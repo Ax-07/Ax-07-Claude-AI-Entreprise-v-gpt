@@ -384,3 +384,17 @@ class AccessTest(ServerBase):
         tid = self.db.add_task("t", "securite")
         ctx = ToolContext(self.cfg, self.db, "securite", self.db.task(tid), list(ROLES))
         self.assertIn("hors de l'espace de travail", run_tool("read_file", ctx, {"path": "../cle-tableau-de-bord.txt"}))
+
+
+class LegalBlockApiTest(ServerBase):
+    def test_blocked_request_needs_explicit_override_from_dashboard(self):
+        aid = self.db.add_approval("ventes", None, "decision", {"question": "Publier ?"}, "r")
+        self.db.set_approval(aid, legal_block=1, review="⛔ Risque juridique — promesse de résultat")
+        st, body, _ = self.post(f"/api/approvals/{aid}", {"decision": "approve", "note": "ok"})
+        self.assertEqual(st, 400); self.assertIn("dérogation", body["error"])
+        self.assertEqual(self.db.approval(aid)["status"], "pending")
+        st, body, _ = self.post(f"/api/approvals/{aid}", {"decision": "approve", "note": "ok", "override_legal": True})
+        self.assertEqual(st, 200)
+        self.assertTrue(self.db.one("SELECT 1 FROM events WHERE kind='derogation'"))
+        st, rows, _ = self.req("GET", "/api/approvals")
+        self.assertEqual(rows, [])

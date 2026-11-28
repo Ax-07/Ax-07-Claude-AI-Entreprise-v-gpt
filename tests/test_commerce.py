@@ -64,6 +64,9 @@ class Base(unittest.TestCase):
         self.cfg = load_config(self.dir)
         self.cfg.data["security"]["daily_review"] = False   # revue quotidienne testée à part
         self.cfg.data["finance"] = {"daily_review": False}
+        # identité légale complète par défaut (sans elle, la prospection est refusée) ; adresse vide pour certains tests
+        self.cfg.data["company"]["legal"] = {"name": "Studio Test", "siret": "000 000 000 00001", "address": "1 rue du Test, Lyon",
+                                             "email": "contact@studio-test.fr"}
         self.cfg.ensure_dirs()
         self.db = DB(self.cfg.db_path)
         self.addCleanup(self.db.conn.close)
@@ -246,14 +249,19 @@ class AgentGuidanceTest(Base):
         self.assertIn("Jean Martin", system_prompt(ROLES["juridique"], self.cfg))
         self.assertIn("jamais des conditions bloquantes", ROLES["juridique"].mission)
 
-    def test_missing_sender_identity_is_flagged_not_blocking(self):
+    def test_missing_sender_identity_blocks_prospection(self):
+        self.cfg.data["company"]["legal"] = {"name": "Studio Test"}           # SIRET, adresse et email manquants
         out = run_tool("send_email", self.ctx(), {"to": "a@b.fr", "subject": "s", "body": "b", "reason": "r"})
-        self.assertIn("partira automatiquement", out)
-        self.assertIn("Identité de l'expéditeur incomplète", self.db.pending_approvals()[0]["reason"])
+        self.assertIn("Refusé : identité légale de l'expéditeur incomplète", out)
+        self.assertIn("SIRET", out)
+        self.assertFalse(self.db.pending_approvals())
+        self.cfg.data["company"]["test_mode"] = {"enabled": True, "recipients": ["a@b.fr"]}   # mode test : identité fictive
+        self.assertIn("partira automatiquement", run_tool("send_email", self.ctx(), {"to": "a@b.fr", "subject": "s", "body": "b", "reason": "r"}))
 
     def test_test_mode_fake_identity_and_recipient_lock(self):
         import json as _j
         from ai_studio.agents import ROLES, system_prompt
+        self.cfg.data["company"]["legal"] = {}                                # identité réelle pas encore renseignée
         self.cfg.data["company"]["test_mode"] = {"enabled": True, "recipients": ["Moi@Exemple.fr"]}
         out = run_tool("send_email", self.ctx(), {"to": "tiers@societe.fr", "subject": "s", "body": "b", "reason": "r"})
         self.assertIn("mode test actif", out)
@@ -369,13 +377,23 @@ class PageTest(Base):
         self.assertIn("invalide", run_tool("propose_page", self.ctx("marketing"), {**args, "page_path": "../x.html"}))
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM approvals")[0], 0)
 
+    def test_page_refused_without_legal_notice_outside_test_mode(self):
+        self.write("<html><body><h1>Offre</h1><p>Prix : 250 €</p></body></html>")
+        self.cfg.data["company"]["legal"] = {"name": "Studio Test"}
+        args = {"file": "site/offre.html", "page_path": "offre.html", "title": "Offre", "reason": "page"}
+        out = run_tool("propose_page", self.ctx("marketing"), args)
+        self.assertIn("Page refusée : mentions légales incomplètes", out)
+        self.assertFalse(self.db.one("SELECT 1 FROM approvals"))
+        self.cfg.data["company"]["test_mode"] = {"enabled": True, "recipients": ["moi@exemple.fr"]}
+        self.assertIn("MODE TEST", run_tool("propose_page", self.ctx("marketing"), args))
+
     def test_propose_then_publish(self):
         self.write("<html><body><h1>Diagnostic SEO local</h1><p>Prix : 250 €</p><a class='cta' href='https://buy.stripe.com/x'>Commander</a>"
                    "<footer>faux pied</footer></body></html>")
         out = run_tool("propose_page", self.ctx("marketing"), {"file": "site/offre.html", "page_path": "Diagnostic-SEO.html",
                                                                 "title": "Diagnostic SEO local", "reason": "page d'offre"})
         self.assertIn("https://ax-07.github.io/ai-studio-site/diagnostic-seo.html", out)
-        self.assertIn("mentions légales incomplètes", out)        # SIRET etc. pas encore renseignés
+        self.assertNotIn("incomplètes", out)                      # identité complète (Base)
         a = self.db.one("SELECT * FROM approvals")
         html = json.loads(a["payload"])["html"]
         self.assertIn("<h1>Diagnostic SEO local</h1>", html)

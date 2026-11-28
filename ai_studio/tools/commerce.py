@@ -69,10 +69,14 @@ def propose_page(ctx: ToolContext, file: str, page_path: str, title: str, reason
     if problem:
         return f"Page refusée : {problem}. Corrige le fichier puis propose-la à nouveau."
     _, missing = legal_footer(ctx.cfg)
+    from ..config import test_recipients
+    if missing and test_recipients(ctx.cfg) is None:
+        return (f"Page refusée : mentions légales incomplètes ({', '.join(missing)}). Une page publique doit les afficher : "
+                "le propriétaire doit compléter company.legal dans config.json. Signale-le dans ton résultat.")
     _, _, _, base = site_settings()
     url = f"{base}/{page_path}"
-    note = (f" ATTENTION : mentions légales incomplètes ({', '.join(missing)}) — à compléter dans config.json "
-            "(company.legal) avant toute page de vente.") if missing else ""
+    note = (f" (MODE TEST : mentions légales incomplètes — {', '.join(missing)} — à compléter avant toute vraie page.)"
+            if missing else "")
     aid = ctx.db.add_approval(ctx.agent, ctx.task["id"] if ctx.task is not None else None, "publish_page",
                               {"path": page_path, "url": url, "title": title, "file": file, "html": html},
                               reason + note)

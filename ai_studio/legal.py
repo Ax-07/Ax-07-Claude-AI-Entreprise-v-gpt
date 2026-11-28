@@ -6,7 +6,10 @@ n'est pas encore visible dans les validations. Le Juridique la relit :
 - « corrections » ou « risque » → elle est renvoyée à l'agent qui l'a faite, avec les corrections ; il corrige et
   refait la demande, qui repasse par le Juridique. Après N allers-retours (legal_review.max_rounds), la demande arrive
   au propriétaire avec l'avis, pour qu'il tranche (pas de boucle sans fin).
-Si la relecture n'est pas faite (échec, délai dépassé), la demande arrive au propriétaire, avec cette mention.
+Si la relecture n'est pas faite (échec, délai dépassé), elle est relancée une fois ; si elle échoue encore, la demande
+arrive au propriétaire BLOQUÉE (audit : blocage par défaut). Même chose pour un avis « risque », ou « corrections »
+après le nombre maximal d'allers-retours : le propriétaire ne peut la valider qu'avec une dérogation explicite,
+journalisée (approvals.decide, override_legal).
 """
 from __future__ import annotations
 
@@ -60,8 +63,8 @@ def queue_reviews(cfg, db) -> list[int]:
     return created
 
 
-def release(db, a, note: str) -> None:
-    db.set_approval(a["id"], status="pending", review=note)
+def release(db, a, note: str, blocked: bool = False) -> None:
+    db.set_approval(a["id"], status="pending", review=note, legal_block=1 if blocked else 0)
 
 
 def release_stale(cfg, db) -> list[int]:
@@ -77,8 +80,19 @@ def release_stale(cfg, db) -> list[int]:
             why = ("tâche de relecture en échec" if t is not None and t["status"] in ("failed", "blocked", "cancelled")
                    else "relecture terminée sans avis" if t is not None and t["status"] == "done"
                    else f"pas d'avis après {hours:g} h" if late else "tâche de relecture introuvable")
-            release(db, a, f"Relecture juridique non faite ({why}) : décide sans avis, ou demande une modification.")
-            db.log("juridique", "juridique", f"Demande #{a['id']} transmise sans avis juridique ({why})", a["review_task"])
+            key = f"legal_retry_{a['id']}"
+            if not late and db.kv_get(key) != "1":           # un second essai avant de bloquer
+                db.kv_set(key, "1")
+                tid = db.add_task(f"Relecture juridique de la demande #{a['id']} (2e essai)"[:120], "juridique",
+                                  (t["description"] if t is not None else f"Relis la demande #{a['id']} puis appelle legal_review.")
+                                  + f"\n\n2e essai : le premier n'a pas abouti ({why}). Termine par legal_review(approval_id={a['id']}, …).",
+                                  priority=1, created_by="systeme")
+                db.set_approval(a["id"], review_task=tid)
+                db.log("juridique", "juridique", f"Demande #{a['id']} : relecture relancée ({why}), tâche #{tid}", tid)
+                continue
+            release(db, a, f"⛔ Relecture juridique non faite ({why}). Demande BLOQUÉE : tu ne peux la valider qu'avec "
+                           "une dérogation explicite (enregistrée), ou demander une modification.", blocked=True)
+            db.log("juridique", "juridique", f"Demande #{a['id']} transmise BLOQUÉE, sans avis juridique ({why})", a["review_task"])
             out.append(a["id"])
     return out
 
@@ -92,12 +106,14 @@ def apply_verdict(cfg, db, a, verdict: str, notes: str) -> str:
     """Avis du Juridique sur une demande en relecture : vers le propriétaire, ou retour à l'agent pour correction."""
     text = f"{VERDICTS[verdict]} — {notes.strip()[:1200]}"
     if a["status"] == "pending":                    # déjà transmise (relecture trop tardive) : l'avis s'ajoute à la carte
-        db.set_approval(a["id"], review=text)
+        db.set_approval(a["id"], review=text, legal_block=0 if verdict == "ok" else 1)
         return "Avis enregistré : il s'affiche sur la demande de validation."
     rounds = correction_round(db, a)
     maxr = int(cfg.get("legal_review", "max_rounds", default=2))
     if verdict == "ok" or rounds >= maxr:
-        release(db, a, text + (f" (après {rounds} correction(s) : le propriétaire tranche)" if verdict != "ok" else ""))
+        blocked = verdict != "ok"
+        release(db, a, text + (f" (après {rounds} correction(s) : demande BLOQUÉE, validable seulement avec une dérogation "
+                               "explicite)" if blocked else ""), blocked=blocked)
         db.log("juridique", "juridique", f"Avis sur la demande #{a['id']} : {VERDICTS[verdict]} → transmise au propriétaire")
         return ("Avis enregistré : la demande est transmise au propriétaire avec ton avis."
                 + (" (Nombre maximal de corrections atteint : c'est lui qui tranche.)" if verdict != "ok" else ""))

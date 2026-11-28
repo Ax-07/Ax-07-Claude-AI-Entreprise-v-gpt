@@ -421,7 +421,8 @@ def decide_approval(cfg, db, approval_id: int, body: dict) -> dict:
     from .approvals import NotReady
     try:
         edits = body.get("edits") if isinstance(body.get("edits"), dict) else None
-        msg = decide(cfg, db, approval_id, decision == "approve", str(body.get("note") or "")[:1000], edits)
+        msg = decide(cfg, db, approval_id, decision == "approve", str(body.get("note") or "")[:1000], edits,
+                     override_legal=body.get("override_legal") is True)
     except NotReady as e:
         raise ApiError(409, str(e))
     except ValueError as e:

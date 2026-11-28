@@ -170,8 +170,8 @@ def cmd_validations(cfg, db, a):
 def cmd_decide(cfg, db, a, approve):
     from .approvals import NotReady, decide
     try:
-        _out(decide(cfg, db, a.id, approve, a.note or ""))
-    except NotReady as e:
+        _out(decide(cfg, db, a.id, approve, a.note or "", override_legal=getattr(a, "derogation", False)))
+    except (NotReady, ValueError) as e:
         _out(str(e))
 
 
@@ -515,6 +515,8 @@ def main(argv=None):
     sub.add_parser("status"); sub.add_parser("validations")
     for name in ("valider", "refuser"):
         s = sub.add_parser(name); s.add_argument("id", type=int); s.add_argument("-n", "--note")
+        if name == "valider":
+            s.add_argument("--derogation", action="store_true", help="valider une demande bloquée sans avis juridique favorable (enregistré)")
     s = sub.add_parser("taches"); s.add_argument("-s", "--statut")
     s = sub.add_parser("voir"); s.add_argument("id", type=int)
     s = sub.add_parser("journal"); s.add_argument("-n", type=int, default=30)

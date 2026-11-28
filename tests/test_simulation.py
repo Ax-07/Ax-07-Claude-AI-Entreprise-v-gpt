@@ -85,6 +85,8 @@ class TestSimulation(unittest.TestCase):
         self.cfg = load_config(self.dir)
         self.cfg.data["security"]["daily_review"] = False   # revue quotidienne testée à part
         self.cfg.data["finance"] = {"daily_review": False}
+        self.cfg.data["company"]["legal"] = {"name": "Studio Test", "siret": "000 000 000 00001", "address": "1 rue du Test, Lyon",
+                                             "email": "contact@studio-test.fr"}      # sans identité complète : prospection refusée
         self.db = DB(self.cfg.db_path)
 
     def tearDown(self):

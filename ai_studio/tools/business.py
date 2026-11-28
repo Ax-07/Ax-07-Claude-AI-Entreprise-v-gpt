@@ -147,7 +147,10 @@ def send_email(ctx: ToolContext, to: str, reason: str, subject: str = "", body: 
     if allowed is not None:
         reason = f"[MODE TEST — identité fictive] {reason}"
     elif not in_reply_to and not client and missing:
-        reason = f"{reason}\n⚠ Identité de l'expéditeur incomplète ({', '.join(missing)}) : renseigne company.legal dans config.json."
+        # Prospection sans identité légale complète : interdit (mentions obligatoires) — blocage, plus un simple avertissement
+        return (f"Refusé : identité légale de l'expéditeur incomplète ({', '.join(missing)}). Une prospection doit "
+                "identifier l'entreprise : le propriétaire doit compléter company.legal dans config.json. Signale-le "
+                "dans ton résultat (request_owner_decision si c'est bloquant).")
     today = ctx.db.one("SELECT COUNT(*) FROM approvals WHERE action='send_email' AND substr(created_at,1,10)=substr(datetime('now'),1,10)")[0]
     if today >= int(ctx.cfg.get("email", "daily_limit", default=20)):
         return "Refusé : limite quotidienne de brouillons d'emails atteinte."

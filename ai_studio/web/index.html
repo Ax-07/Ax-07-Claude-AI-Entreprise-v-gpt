@@ -394,11 +394,14 @@ function openApproval(a){
   if (f) f.body.value = pl.body || "";
   const field = (label, el) => h("label",{style:{display:"flex",flexDirection:"column",gap:"4px"}}, h("span",{class:"small muted"}, label), el);
   const btns = [];
+  const derog = a.legal_block ? h("input",{type:"checkbox"}) : null;      // demande bloquée : dérogation explicite
   const act = async (ok, mode) => {
     if (a.action==="decision" && ok && !note.value.trim()) { note.focus(); return toast("Écris ta réponse avant de l’envoyer.", false); }
+    if (ok && !mode && derog && !derog.checked) return toast("Demande bloquée sans avis juridique favorable : coche la dérogation pour la valider quand même.", false);
     if (mode === "change" && !note.value.trim()) { note.focus(); return toast("Explique dans la note ce que l’agent doit modifier.", false); }
     const body = {decision: ok ? "approve" : "reject", note: mode === "change" ? "MODIFICATION DEMANDÉE — refais une nouvelle demande en tenant compte de ceci : " + note.value : note.value};
     if (f && ok) body.edits = {to: f.to.value, subject: f.subject.value, body: f.body.value};
+    if (derog && ok && !mode) body.override_legal = derog.checked;
     btns.forEach(b => b.disabled = true);                       // pas de double envoi
     try { const r = await api("POST",`/api/approvals/${a.id}`, body); closeModal(); toast(r.message, ok); LAST_APPR = ""; refresh(); }
     catch(e){ toast(e.message,false); btns.forEach(b => b.disabled = false); } };
@@ -414,7 +417,10 @@ function openApproval(a){
           pl.review ? h("div",{style:{fontSize:"12px",lineHeight:"1.45",padding:"8px 10px",borderRadius:"10px",background:"rgba(165,180,252,.07)",border:"1px solid rgba(165,180,252,.35)"}}, h("b",{},"Relecture du fond (chef de projet) : "), pl.review) : null,
           field("Texte", f.body))
       : h("pre",{class:"pre",style:{maxHeight:"52vh"}}, approvalLines(a)),
-    reviewBox(a), note,
+    reviewBox(a),
+    derog ? h("label",{style:{display:"flex",gap:"8px",alignItems:"flex-start",padding:"8px 10px",borderRadius:"10px",border:"1px solid rgba(248,113,113,.6)",background:"rgba(248,113,113,.08)",fontSize:"13px"}},
+      derog, h("span",{}, h("b",{},"⛔ Bloquée : pas d’avis juridique favorable. "), "Je décide de la valider quand même, sous ma responsabilité (dérogation enregistrée dans le journal).")) : null,
+    note,
     h("span",{class:"small muted"}, email ? "Tu peux corriger l’email directement ci-dessus avant de l’envoyer. La note, elle, est seulement transmise à l’agent : « Demander une modification » lui renvoie le travail avec ta note."
       : a.action === "decision" ? "" : "La note est transmise à l’agent. Pour qu’il corrige avant exécution, utilise « Demander une modification »."),
     h("div",{style:{display:"flex",gap:"8px",flexWrap:"wrap"}}, ...btns,
@@ -444,7 +450,8 @@ function renderApprovals(list){
     h("div",{style:{display:"flex",justifyContent:"space-between",gap:"8px"}}, h("b",{}, `#${a.id} · ${ACTION[a.action]||a.action}`), agentPill(a)),
     a.reason ? h("span",{class:"small muted"}, a.reason) : null,
     h("pre",{class:"pre",style:{maxHeight:"92px",overflow:"hidden"}}, approvalLines(a)),
-    a.review ? h("span",{class:"small",style:{color:"#CBD5E1"}},"✓ Avis juridique disponible") : a.review_pending ? h("span",{class:"small muted"},"Relecture juridique en cours…") : null,
+    a.legal_block ? h("span",{class:"small",style:{color:"#F87171"}},"⛔ Bloquée : dérogation nécessaire pour valider")
+      : a.review ? h("span",{class:"small",style:{color:"#CBD5E1"}},"✓ Avis juridique disponible") : a.review_pending ? h("span",{class:"small muted"},"Relecture juridique en cours…") : null,
     h("span",{class:"btn",style:{alignSelf:"flex-start"}}, a.action==="decision" ? "Répondre…" : "Examiner et décider…"))));
 }
 

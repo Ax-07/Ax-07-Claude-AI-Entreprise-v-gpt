@@ -116,6 +116,10 @@ SETUP = {"send_email": ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD"), "stripe_paym
          "publish_page": ("GITHUB_PAGES_REPO", "GITHUB_TOKEN")}
 
 
+class LegalBlocked(ValueError):
+    """Demande sans avis juridique favorable : validable seulement avec une dérogation explicite du propriétaire."""
+
+
 class NotReady(Exception):
     """L'action ne peut pas encore être exécutée : un réglage manque dans .env."""
 
@@ -313,12 +317,19 @@ def resolve_uncertain(cfg, db, approval_id: int, done: bool) -> str:
     return "Remise dans les validations : tu peux la valider à nouveau."
 
 
-def decide(cfg, db, approval_id: int, approve: bool, note: str = "", edits: dict | None = None) -> str:
+def decide(cfg, db, approval_id: int, approve: bool, note: str = "", edits: dict | None = None,
+           override_legal: bool = False) -> str:
     a = db.approval(approval_id)
     if not a:
         return "Demande introuvable."
     if a["status"] != "pending":
         return f"Déjà traitée ({a['status']})."
+    if approve and a["legal_block"]:
+        if not override_legal:
+            raise LegalBlocked("Demande bloquée : pas d'avis juridique favorable. Pour la valider quand même, coche la "
+                               "dérogation (elle est enregistrée), ou demande une modification.")
+        db.log("proprietaire", "derogation", f"Demande #{approval_id} ({a['action']}) validée par DÉROGATION, sans avis "
+               f"juridique favorable. Avis : {(a['review'] or 'aucun')[:300]}", a["task_id"])
     payload = json.loads(a["payload"])
     changed = apply_edits(a["action"], payload, edits, cfg) if approve else []
     # Prise en charge atomique : un double clic (ou deux onglets) ne peut pas exécuter deux fois la même action.

@@ -296,6 +296,14 @@ _Mis à jour le 27/11/2026_
   - **Pas de chiffrement** : la bibliothèque standard ne sait pas écrire de zip chiffré. Il est recommandé de choisir un emplacement chiffré (BitLocker, coffre-fort OneDrive). À rediscuter si le propriétaire accepte une dépendance.
   - Commandes : `verifier-sauvegarde [NOM]` ; `restaurer NOM [--forcer]` ; `sauvegardes` indique « complète » ou « ancienne » et la copie externe.
   - `tests/test_backup_full.py` : 8 tests. `test_maintenance` : l'ancienne base est désormais dans `data/archives/`. 278 tests.
+- Phase 2, relecture juridique bloquante (28/11) : défauts confirmés. Une relecture en échec ou en retard laissait arriver la demande au propriétaire avec une simple mention ; même chose pour un avis négatif après le maximum d'allers-retours. Des mentions légales incomplètes ne produisaient qu'un avertissement.
+  - Nouvelle colonne `approvals.legal_block` (1 = pas d'avis favorable).
+  - `release_stale` : premier échec → relecture relancée une fois (kv `legal_retry_<id>`) ; ensuite, ou en cas de retard (`max_wait_hours`), la demande est transmise BLOQUÉE.
+  - `apply_verdict` : « corrections » ou « risque » au-delà de `max_rounds` → BLOQUÉE ; un avis « ok » tardif débloque.
+  - `approvals.decide(..., override_legal=False)` lève `LegalBlocked` (une `ValueError`, donc 400 côté API). Avec `override_legal=True`, la validation passe et l'événement `derogation` est journalisé (avis cité).
+  - Tableau de bord : encadré rouge avec une case de dérogation obligatoire ; la carte indique « dérogation nécessaire ». CLI : `valider ID --derogation`.
+  - Mentions légales (`company.legal` : nom, SIRET, adresse, email) incomplètes hors mode test : prospection (`send_email` au premier contact) et `propose_page` sont REFUSÉS. En mode test, l'identité fictive reste utilisée.
+  - Tests : `test_legal_flow` (relance puis blocage, dérogation journalisée), `LegalBlockApiTest`, `test_missing_sender_identity_blocks_prospection`, `test_page_refused_without_legal_notice_outside_test_mode`. Les bases de tests reçoivent une identité légale complète par défaut. 280 tests.
 
 ## Non vérifié
 - Contre les vrais services (seulement avec des simulations) : la synchronisation Stripe et les clés d'idempotence, la recherche dans « Messages envoyés » (IMAP \Sent), le client réseau sur de vrais sites.
