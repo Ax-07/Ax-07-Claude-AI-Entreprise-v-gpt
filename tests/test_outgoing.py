@@ -40,8 +40,10 @@ class OutgoingTest(Base):
         p.start(); self.addCleanup(p.stop)
         commerce.import_offers(self.db, Path(__file__).resolve().parents[1] / "catalogue" / "offres.json")
 
+    current_order = None
+
     def ctx(self, agent="support"):
-        tid = self.db.add_task("t", agent)
+        tid = self.db.add_task("t", agent, order_ref=self.current_order)     # tâche de la commande (cloisonnement)
         return ToolContext(self.cfg, self.db, agent, self.db.task(tid), list(ROLES))
 
     def set_test_mode(self, *emails):
@@ -49,6 +51,7 @@ class OutgoingTest(Base):
 
     def order_with_report(self, email="marie@cafe-lumiere.fr", name="rapport.md"):
         n = commerce.test_order(self.cfg, self.db, "Diagnostic SEO local", email)
+        self.current_order = n
         d = self.cfg.workspace / "livraisons" / f"commande-{n}"
         d.mkdir(parents=True, exist_ok=True)
         (d / name).write_text(REPORT, encoding="utf-8")
@@ -171,6 +174,7 @@ class OutgoingTest(Base):
     def test_zip_must_contain_reviewed_version(self):
         from test_quality import site
         n = commerce.test_order(self.cfg, self.db, "Site vitrine", "marie@cafe-lumiere.fr")
+        self.current_order = n
         folder = f"livraisons/commande-{n}/site"
         site(self.cfg.workspace / folder)
         self.review(n, f"{folder}/index.html")

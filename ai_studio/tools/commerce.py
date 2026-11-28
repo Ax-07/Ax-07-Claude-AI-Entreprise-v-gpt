@@ -497,7 +497,7 @@ SECRET_NAMES = {".env", "id_rsa", "id_ed25519", "credentials.json"}
 def package_files(ctx: ToolContext, folder: str, name: str) -> str:
     import re
     import zipfile
-    src = _safe_path(ctx, folder)
+    src = _safe_path(ctx, folder, write=True)        # l'archive est écrite à côté du dossier
     if not src.is_dir():
         return f"Dossier introuvable : {folder}"
     files = [f for f in sorted(src.rglob("*")) if f.is_file()]

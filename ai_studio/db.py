@@ -232,6 +232,7 @@ class DB:
         ("sales", "content_review_at", "TEXT"),
         ("inbox", "bounce_info", "TEXT"),
         ("approvals", "legal_block", "INTEGER"),
+        ("memory", "trust", "TEXT"),                      # owner | agent | external (écrit pendant une tâche exposée à un contenu externe)
         # résultat réel d'une tâche « done » (audit IA-02) : completed (complete_task), answered (réponse texte seule),
         # partial (plafond ou limite d'étapes), verified (mission confirmée par le propriétaire), rejected (renvoyée)
         ("tasks", "outcome", "TEXT"),          # 1 = pas d'avis juridique favorable : dérogation explicite exigée                 # non-distribution détectée à la réception (adresses, motif)
@@ -371,9 +372,10 @@ class DB:
         return self.one("SELECT COUNT(*) FROM tasks WHERE status IN ('pending','running','blocked')")[0]
 
     # ---------- mémoire ----------
-    def remember(self, agent: str, topic: str, content: str, shared: bool = True) -> int:
-        return self.run("INSERT INTO memory(agent, topic, content, shared, created_at) VALUES (?,?,?,?,?)",
-                        (agent, topic.strip().lower()[:80], content[:4000], 1 if shared else 0, iso()))
+    def remember(self, agent: str, topic: str, content: str, shared: bool = True, trust: str | None = None) -> int:
+        trust = trust or ("owner" if agent == "proprietaire" else "agent")
+        return self.run("INSERT INTO memory(agent, topic, content, shared, created_at, trust) VALUES (?,?,?,?,?,?)",
+                        (agent, topic.strip().lower()[:80], content[:4000], 1 if shared else 0, iso(), trust))
 
     def recall(self, query: str, agent: str | None = None, limit: int = 8):
         words = [w for w in query.lower().split() if len(w) > 2][:6] or [query.lower()]
@@ -386,8 +388,9 @@ class DB:
             params.append(agent)
         params.append(limit)
         # Les consignes du propriétaire passent en premier : elles corrigent ce que les agents ont pu mémoriser de faux.
-        return self.q(f"SELECT * FROM memory WHERE ({cond}) AND {vis} ORDER BY (agent='proprietaire') DESC, id DESC LIMIT ?",
-                      tuple(params))
+        # … et ce qui vient d'un contenu externe (email, page web) passe en dernier (audit SEC-03).
+        return self.q(f"SELECT * FROM memory WHERE ({cond}) AND {vis} ORDER BY (agent='proprietaire') DESC, "
+                      f"(COALESCE(trust,'agent')='external') ASC, id DESC LIMIT ?", tuple(params))
 
     # ---------- coûts ----------
     def add_cost(self, agent: str, task_id, model: str, inp: int, out: int, searches: int, usd: float) -> None:

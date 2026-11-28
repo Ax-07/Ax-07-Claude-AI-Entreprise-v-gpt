@@ -89,7 +89,9 @@ def _briefing(db, task, cfg=None) -> str:
             parts += ["", "MÉTHODE DE PRODUCTION DE L'OFFRE (à suivre, elle s'impose) :", meth]
     mem = db.recall(task["title"], task["agent"], limit=5)
     if mem:
-        parts += ["", "Éléments de mémoire possiblement utiles :"] + [f"- [{m['topic']}] {m['content'][:300]}" for m in mem]
+        from .tools import EXTERNAL_NOTE
+        parts += ["", "Éléments de mémoire possiblement utiles :"] + [
+            f"- [{m['topic']}] " + (f"[{EXTERNAL_NOTE}] " if m["trust"] == "external" else "") + m["content"][:300] for m in mem]
     return "\n".join(parts)
 
 
@@ -112,6 +114,8 @@ def run_task(cfg, db, llm, guard, task) -> str:
     db.log(role.name, "start", f"Début : {task['title']}", task["id"])
 
     ctx = ToolContext(cfg, db, role.name, task, list(ROLES.keys()))
+    from .commerce import UNTRUSTED_START
+    ctx.tainted = UNTRUSTED_START in (task["description"] or "")     # tâche née d'un email reçu (audit SEC-03)
     ctx.allowed = frozenset(n for n in role.granted_tools() if n in REGISTRY and REGISTRY[n].available())
     from .audit import rules_text
     system = [{"type": "text", "text": system_prompt(role, cfg) + rules_text(db, role.name), "cache_control": {"type": "ephemeral"}}]

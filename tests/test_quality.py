@@ -25,11 +25,14 @@ def site(folder, extra=None):
 
 
 class QualityTest(Base):
+    current_order = None
+
     def ctx(self, agent="developpement"):
         from ai_studio.agents import ROLES
-        return ToolContext(self.cfg, self.db, agent, self.db.task(self.db.add_task("t", agent)), list(ROLES))
+        return ToolContext(self.cfg, self.db, agent, self.db.task(self.db.add_task("t", agent, order_ref=self.current_order)), list(ROLES))
 
     def test_site_checks(self):
+        self.current_order = 1
         d = self.cfg.workspace / "livraisons" / "commande-1" / "site"
         site(d)
         r = quality.check_path(self.cfg.workspace, d)
@@ -55,6 +58,7 @@ class QualityTest(Base):
         from pathlib import Path
         commerce.import_offers(self.db, Path(__file__).resolve().parents[1] / "catalogue" / "offres.json")
         n = commerce.test_order(self.cfg, self.db, "Site vitrine", "proprio@studio.fr")
+        self.current_order = n
         d = self.cfg.workspace / "livraisons" / f"commande-{n}" / "site"
         site(d, {"services.html": PAGE.format(t="Services").replace("index.html", "tarifs.html")})
         self.assertIn("Archive prête", run_tool("package_files", self.ctx(), {"folder": f"livraisons/commande-{n}/site", "name": "site"}))
@@ -73,6 +77,7 @@ class QualityTest(Base):
         from pathlib import Path
         commerce.import_offers(self.db, Path(__file__).resolve().parents[1] / "catalogue" / "offres.json")
         n = commerce.test_order(self.cfg, self.db, "Diagnostic SEO local", "proprio@studio.fr")
+        self.current_order = n
         d = self.cfg.workspace / "livraisons" / f"commande-{n}"
         d.mkdir(parents=True, exist_ok=True)
         (d / "rapport.html").write_text(

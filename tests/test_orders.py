@@ -18,9 +18,11 @@ class OrdersTest(Base):
         os.environ["STRIPE_SECRET_KEY"] = "rk_test"
         self.db.kv_set("stripe_sync_ts", "0")       # pas de premier passage « historique »
 
+    current_order = None
+
     def ctx(self, agent="support"):
         from ai_studio.agents import ROLES
-        tid = self.db.add_task("t", agent)
+        tid = self.db.add_task("t", agent, order_ref=self.current_order)
         return ToolContext(self.cfg, self.db, agent, self.db.task(tid), list(ROLES))
 
     def offer(self, approve=True, **kw):
@@ -181,6 +183,7 @@ class OrdersTest(Base):
 
     def test_deliver_order_flow(self):
         n = self.sell()
+        self.current_order = n
         d = self.cfg.workspace / "livraisons" / f"commande-{n}"
         d.mkdir(parents=True)
         (d / "plan.md").write_text("plan", encoding="utf-8")
@@ -329,9 +332,11 @@ class AtelierTest(Base):
 
 
 class DeveloppementTest(Base):
+    current_order = None
+
     def ctx(self, agent="developpement"):
         from ai_studio.agents import ROLES
-        return ToolContext(self.cfg, self.db, agent, self.db.task(self.db.add_task("t", agent)), list(ROLES))
+        return ToolContext(self.cfg, self.db, agent, self.db.task(self.db.add_task("t", agent, order_ref=self.current_order)), list(ROLES))
 
     def test_role_and_routing(self):
         from ai_studio.agents import DIVISION_OF, ROLES
@@ -345,6 +350,7 @@ class DeveloppementTest(Base):
         self.assertEqual(self.db.one("SELECT producer FROM offers")[0], "developpement")
 
     def test_package_files(self):
+        self.current_order = 1
         import zipfile
         site = self.cfg.workspace / "livraisons" / "commande-1" / "site"
         (site / "css").mkdir(parents=True)
