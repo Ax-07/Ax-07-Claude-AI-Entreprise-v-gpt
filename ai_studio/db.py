@@ -59,6 +59,14 @@ CREATE TABLE IF NOT EXISTS costs (
     web_searches INTEGER NOT NULL DEFAULT 0,
     usd REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS budget_reservations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent TEXT NOT NULL,
+    task_id INTEGER,
+    model TEXT,
+    usd REAL NOT NULL,                               -- coût maximal possible de l'appel en cours
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS approvals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     agent TEXT NOT NULL,
@@ -66,7 +74,7 @@ CREATE TABLE IF NOT EXISTS approvals (
     action TEXT NOT NULL,
     payload TEXT NOT NULL,
     reason TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'pending',          -- pending | approved | rejected | executed | error
+    status TEXT NOT NULL DEFAULT 'pending',          -- pending | review | processing | uncertain | approved | rejected | executed | error
     result TEXT,
     created_at TEXT NOT NULL,
     decided_at TEXT
@@ -105,7 +113,7 @@ CREATE TABLE IF NOT EXISTS inbox (
     subject TEXT,
     received_at TEXT,
     body TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'new',              -- new | queued | ignored | replied
+    status TEXT NOT NULL DEFAULT 'new',              -- received | waiting | queued | ignored | bounce | replied (new : ancien)
     reason TEXT,
     task_id INTEGER,
     recorded_at TEXT NOT NULL
@@ -222,6 +230,17 @@ class DB:
         ("sales", "info_received_at", "TEXT"),            # informations du client reçues : le délai promis démarre
         ("sales", "content_review", "TEXT"),              # relecture du fond par le chef de projet (avant livraison)
         ("sales", "content_review_at", "TEXT"),
+        ("inbox", "bounce_info", "TEXT"),
+        ("approvals", "legal_block", "INTEGER"),
+        ("memory", "trust", "TEXT"),                      # owner | agent | external (écrit pendant une tâche exposée à un contenu externe)
+        # résultat réel d'une tâche « done » (audit IA-02) : completed (complete_task), answered (réponse texte seule),
+        # partial (plafond ou limite d'étapes), verified (mission confirmée par le propriétaire), rejected (renvoyée)
+        ("tasks", "outcome", "TEXT"),          # 1 = pas d'avis juridique favorable : dérogation explicite exigée                 # non-distribution détectée à la réception (adresses, motif)
+        ("approvals", "exec_key", "TEXT"),                # clé unique de l'exécution (idempotence Stripe, Message-ID de l'email)
+        ("approvals", "started_at", "TEXT"),              # début de l'exécution externe (détection d'une exécution interrompue)
+        ("approvals", "exec_attempts", "INTEGER"),        # essais de réconciliation d'une opération incertaine
+        ("sales", "content_review_file", "TEXT"),         # fichier relu par le chef de projet (chemin dans l'espace de travail)
+        ("sales", "content_review_sha", "TEXT"),          # son empreinte SHA-256 : la livraison doit contenir cette version exacte
         ("objectives", "owner_check", "TEXT"),            # vérification du propriétaire : ok | issue
         ("objectives", "owner_note", "TEXT"),
         ("objectives", "checked_at", "TEXT"),
@@ -234,7 +253,7 @@ class DB:
         ("sales", "checked_at", "TEXT"),
         ("tasks", "order_ref", "INTEGER"),                # commande concernée (suivi jusqu'à la livraison)
         ("sales", "offer_id", "INTEGER"),
-        ("sales", "stage", "TEXT"),                       # a_livrer | attente_client | livree | historique
+        ("sales", "stage", "TEXT"),                       # nouvelle | a_livrer | attente_client | livree | historique
         ("sales", "due_at", "TEXT"),
         ("sales", "delivered_at", "TEXT"),
         ("sales", "nudges", "INTEGER NOT NULL DEFAULT 0"),
@@ -353,9 +372,10 @@ class DB:
         return self.one("SELECT COUNT(*) FROM tasks WHERE status IN ('pending','running','blocked')")[0]
 
     # ---------- mémoire ----------
-    def remember(self, agent: str, topic: str, content: str, shared: bool = True) -> int:
-        return self.run("INSERT INTO memory(agent, topic, content, shared, created_at) VALUES (?,?,?,?,?)",
-                        (agent, topic.strip().lower()[:80], content[:4000], 1 if shared else 0, iso()))
+    def remember(self, agent: str, topic: str, content: str, shared: bool = True, trust: str | None = None) -> int:
+        trust = trust or ("owner" if agent == "proprietaire" else "agent")
+        return self.run("INSERT INTO memory(agent, topic, content, shared, created_at, trust) VALUES (?,?,?,?,?,?)",
+                        (agent, topic.strip().lower()[:80], content[:4000], 1 if shared else 0, iso(), trust))
 
     def recall(self, query: str, agent: str | None = None, limit: int = 8):
         words = [w for w in query.lower().split() if len(w) > 2][:6] or [query.lower()]
@@ -368,8 +388,9 @@ class DB:
             params.append(agent)
         params.append(limit)
         # Les consignes du propriétaire passent en premier : elles corrigent ce que les agents ont pu mémoriser de faux.
-        return self.q(f"SELECT * FROM memory WHERE ({cond}) AND {vis} ORDER BY (agent='proprietaire') DESC, id DESC LIMIT ?",
-                      tuple(params))
+        # … et ce qui vient d'un contenu externe (email, page web) passe en dernier (audit SEC-03).
+        return self.q(f"SELECT * FROM memory WHERE ({cond}) AND {vis} ORDER BY (agent='proprietaire') DESC, "
+                      f"(COALESCE(trust,'agent')='external') ASC, id DESC LIMIT ?", tuple(params))
 
     # ---------- coûts ----------
     def add_cost(self, agent: str, task_id, model: str, inp: int, out: int, searches: int, usd: float) -> None:

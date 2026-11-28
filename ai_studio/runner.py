@@ -89,7 +89,9 @@ def _briefing(db, task, cfg=None) -> str:
             parts += ["", "MÉTHODE DE PRODUCTION DE L'OFFRE (à suivre, elle s'impose) :", meth]
     mem = db.recall(task["title"], task["agent"], limit=5)
     if mem:
-        parts += ["", "Éléments de mémoire possiblement utiles :"] + [f"- [{m['topic']}] {m['content'][:300]}" for m in mem]
+        from .tools import EXTERNAL_NOTE
+        parts += ["", "Éléments de mémoire possiblement utiles :"] + [
+            f"- [{m['topic']}] " + (f"[{EXTERNAL_NOTE}] " if m["trust"] == "external" else "") + m["content"][:300] for m in mem]
     return "\n".join(parts)
 
 
@@ -112,6 +114,9 @@ def run_task(cfg, db, llm, guard, task) -> str:
     db.log(role.name, "start", f"Début : {task['title']}", task["id"])
 
     ctx = ToolContext(cfg, db, role.name, task, list(ROLES.keys()))
+    from .commerce import UNTRUSTED_START
+    ctx.tainted = UNTRUSTED_START in (task["description"] or "")     # tâche née d'un email reçu (audit SEC-03)
+    ctx.allowed = frozenset(n for n in role.granted_tools() if n in REGISTRY and REGISTRY[n].available())
     from .audit import rules_text
     system = [{"type": "text", "text": system_prompt(role, cfg) + rules_text(db, role.name), "cache_control": {"type": "ephemeral"}}]
     messages: list[dict] = [{"role": "user", "content": _briefing(db, task, cfg)}]
@@ -119,17 +124,25 @@ def run_task(cfg, db, llm, guard, task) -> str:
     max_steps = int(role.max_steps or rt["max_steps_per_task"])
 
     try:
+        forced = False
         for step in range(max_steps + 1):
             if step == max_steps:
+                forced = True                     # clôture imposée par la limite d'étapes : résultat partiel
                 note = {"type": "text", "text": "Limite d'étapes atteinte. Appelle maintenant complete_task avec le meilleur résultat possible."}
                 if messages[-1]["role"] == "user" and isinstance(messages[-1]["content"], list):
                     messages[-1]["content"].append(note)
                 else:
                     messages.append({"role": "user", "content": [note]})
-            guard.check(task["id"])
             compact_history(messages, int(rt.get("keep_full_tool_results", 2)), int(rt.get("old_tool_result_chars", 600)))
-            resp = llm.complete(model, system, _clean_for_api(messages), _tools_for(cfg, role, guard), int(rt["max_output_tokens"]))
-            guard.record(role.name, task["id"], model, resp.get("usage", {}))
+            msgs, tools = _clean_for_api(messages), _tools_for(cfg, role, guard)
+            # coût maximal réservé AVANT l'appel (plafonds stricts, appels concurrents compris) — audit FIN-01
+            rid, max_out = guard.reserve(role.name, task["id"], model, system, msgs, tools, int(rt["max_output_tokens"]))
+            try:
+                resp = llm.complete(model, system, msgs, tools, max_out)
+            except BaseException:
+                guard.release(rid)
+                raise
+            guard.settle(rid, role.name, task["id"], model, resp.get("usage", {}))
             content = resp.get("content", [])
             messages.append({"role": "assistant", "content": content})
             texts = [b.get("text", "") for b in content if b.get("type") == "text"]
@@ -156,7 +169,7 @@ def run_task(cfg, db, llm, guard, task) -> str:
     except BudgetExceeded as e:
         cost = db.task_cost(task["id"])
         if "par tâche" in str(e):
-            db.set_task(task["id"], status="done", cost_usd=cost,
+            db.set_task(task["id"], status="done", outcome="partial", cost_usd=cost,
                         result=(last_text or "") + f"\n\n[Arrêt : {e}. Résultat partiel.]")
             db.log(role.name, "budget", f"Tâche #{task['id']} arrêtée : {e}", task["id"])
             return "done"
@@ -186,7 +199,11 @@ def run_task(cfg, db, llm, guard, task) -> str:
             wake_pm(db, task)
         return status
     result = ctx.result or last_text
-    db.set_task(task["id"], status="done", result=result, cost_usd=cost)
+    # Terminée ≠ réussie (audit IA-02) : clôture explicite, simple réponse texte, ou arrêt à la limite d'étapes.
+    outcome = "partial" if forced or not ctx.finished else ("completed" if ctx.explicit else "answered")
+    if outcome == "partial":
+        result += "\n\n[Arrêt : limite d'étapes atteinte. Résultat partiel.]"
+    db.set_task(task["id"], status="done", outcome=outcome, result=result, cost_usd=cost)
     db.log(role.name, "done", f"Terminé : {task['title']} ({cost:.4f} $)", task["id"])
     wake_pm(db, task)                      # mission pilotée : le chef de projet relit l'étape et enchaîne
     from .missions import relaunch_if_stalled

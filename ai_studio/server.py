@@ -128,10 +128,18 @@ def deliverable_preview(cfg, db, approval_id: int, sub: str = "") -> tuple[bytes
     att = json.loads(a["payload"]).get("attachment") if a and a["action"] == "send_email" else None
     if not att:
         raise ApiError(404, "Aucun livrable à prévisualiser")
-    base = cfg.workspace.resolve()
-    p = (base / att).resolve()
-    if base not in p.parents or not p.is_file():
-        raise ApiError(404, "Livrable introuvable")
+    payload = json.loads(a["payload"])
+    if payload.get("attachment_sha256"):
+        from .outgoing import OutgoingError, frozen_path
+        try:
+            p = frozen_path(cfg, payload)                 # exactement le fichier qui partira si tu valides
+        except OutgoingError as e:
+            raise ApiError(409, str(e))
+    else:
+        base = cfg.workspace.resolve()
+        p = (base / att).resolve()
+        if base not in p.parents or not p.is_file():
+            raise ApiError(404, "Livrable introuvable")
     if p.suffix.lower() == ".zip":
         sub = str(PurePosixPath("/" + (sub or "index.html"))).lstrip("/") or "index.html"
         if sub.endswith("/"):
@@ -174,6 +182,8 @@ def agents(cfg, db) -> list[dict]:
         pending = db.one("SELECT COUNT(*) FROM tasks WHERE agent=? AND status='pending'", (r.name,))[0]
         done = db.one("SELECT COUNT(*) FROM tasks WHERE agent=? AND status='done'", (r.name,))[0]
         failed = db.one("SELECT COUNT(*) FROM tasks WHERE agent=? AND status='failed'", (r.name,))[0]
+        oc = dict(db.q("SELECT COALESCE(outcome,''), COUNT(*) FROM tasks WHERE agent=? AND status='done' GROUP BY 1", (r.name,)))
+        verified, rejected, partial = oc.get("verified", 0), oc.get("rejected", 0), oc.get("partial", 0)
         last = db.one("SELECT id, title, status, updated_at FROM tasks WHERE agent=? ORDER BY updated_at DESC LIMIT 1", (r.name,))
         cost = db.one("SELECT COALESCE(SUM(usd),0) FROM costs WHERE agent=? AND month=?", (r.name, month))[0]
         state = "running" if running else ("waiting" if pending else "idle")
@@ -183,7 +193,10 @@ def agents(cfg, db) -> list[dict]:
                     "current": _row(running) if running else None, "pending": pending, "done": done, "failed": failed,
                     "level": 1 + done // 10,   # même barème que l'entreprise : 10 XP par tâche réussie, 100 XP par niveau
                     "last": _row(last) if last else None, "cost_month": round(float(cost), 4),
-                    "success_rate": round(100 * done / (done + failed)) if done + failed else None})
+                    # réussite = résultats VÉRIFIÉS par le propriétaire (audit IA-02) ; « terminées » reste affiché à part
+                    "verified": verified, "rejected": rejected, "partial": partial,
+                    "success_rate": round(100 * verified / (verified + rejected + failed)) if verified + rejected + failed else None,
+                    "completion_rate": round(100 * done / (done + failed)) if done + failed else None})
     return out
 
 
@@ -224,6 +237,11 @@ def events(cfg, db, since_id: int = 0, limit: int = 40) -> list[dict]:
 
 def approvals(cfg, db) -> list[dict]:
     out = []
+    for a in db.q("SELECT * FROM approvals WHERE status='uncertain' ORDER BY id"):  # issue inconnue : le propriétaire vérifie
+        d = _row(a)
+        d["payload"] = {k: v for k, v in json.loads(a["payload"]).items() if k != "html"}
+        d["uncertain"] = True
+        out.append(d)
     for a in db.q("SELECT * FROM approvals WHERE status='review' ORDER BY id"):     # en relecture : visibles, pas encore à décider
         d = _row(a)
         d["payload"] = {k: v for k, v in json.loads(a["payload"]).items() if k != "html"}
@@ -320,9 +338,11 @@ def insights(cfg, db, days: int = 7) -> dict:
         d = (today - timedelta(days=i)).isoformat()
         n_done = db.one("SELECT COUNT(*) FROM tasks WHERE status='done' AND substr(updated_at,1,10)=?", (d,))[0]
         n_fail = db.one("SELECT COUNT(*) FROM tasks WHERE status='failed' AND substr(updated_at,1,10)=?", (d,))[0]
+        n_part = db.one("SELECT COUNT(*) FROM tasks WHERE status='done' AND outcome IN ('partial','rejected') AND substr(updated_at,1,10)=?", (d,))[0]
         usd = db.one("SELECT COALESCE(SUM(usd),0) FROM costs WHERE day=?", (d,))[0]
         labels.append(d); done.append(n_done); cost.append(round(float(usd), 4))
-        rate.append(round(100 * n_done / (n_done + n_fail)) if n_done + n_fail else None)
+        # tâches abouties : ni échec, ni résultat partiel, ni travail renvoyé par le propriétaire (audit IA-02)
+        rate.append(round(100 * (n_done - n_part) / (n_done + n_fail)) if n_done + n_fail else None)
     count = lambda sql: db.one(sql)[0]
     pipeline = [
         {"stage": "Pistes en mémoire", "value": count("SELECT COUNT(*) FROM memory")},
@@ -408,12 +428,24 @@ def decide_approval(cfg, db, approval_id: int, body: dict) -> dict:
     from .approvals import NotReady
     try:
         edits = body.get("edits") if isinstance(body.get("edits"), dict) else None
-        msg = decide(cfg, db, approval_id, decision == "approve", str(body.get("note") or "")[:1000], edits)
+        msg = decide(cfg, db, approval_id, decision == "approve", str(body.get("note") or "")[:1000], edits,
+                     override_legal=body.get("override_legal") is True)
     except NotReady as e:
         raise ApiError(409, str(e))
     except ValueError as e:
         raise ApiError(400, str(e))
     return {"ok": True, "message": msg}
+
+
+def resolve_approval(cfg, db, approval_id: int, body: dict) -> dict:
+    """Opération à l'issue incertaine : le propriétaire indique si elle a eu lieu (ex. email présent dans Gmail)."""
+    from .approvals import resolve_uncertain
+    if body.get("done") not in (True, False):
+        raise ApiError(400, "done doit valoir true ou false")
+    a = db.approval(approval_id)
+    if not a or a["status"] != "uncertain":
+        raise ApiError(409, "Cette demande n'est pas dans l'état incertain")
+    return {"ok": True, "message": resolve_uncertain(cfg, db, approval_id, body["done"])}
 
 
 def add_objective(cfg, db, body: dict) -> dict:
@@ -479,6 +511,7 @@ def make_handler(cfg):
             self.send_header("Cache-Control", "no-cache" if etag else "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Security-Policy",
                              "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
                              "font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'")
@@ -522,10 +555,34 @@ def make_handler(cfg):
             url = urlparse(self.path)
             path, qs = url.path.rstrip("/") or "/", parse_qs(url.query)
             q = lambda k, d="": (qs.get(k) or [d])[0]
-            if method == "GET" and (path == "/" or not path.startswith("/api")):
+            from . import auth
+            session_ok = auth.valid(cfg, auth.cookie_value(self.headers))
+            if method == "GET" and path == "/" and "cle" in qs:          # lien d'accès : cookie posé, clé retirée de l'adresse
+                if not auth.valid(cfg, q("cle")):
+                    return self._send(403, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
+                self.send_response(303)
+                self.send_header("Location", "/")
+                self.send_header("Set-Cookie", auth.set_cookie_header(cfg))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if method == "GET" and path == "/" and not session_ok:
+                return self._send(401, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
+            if method == "GET" and not path.startswith("/api"):
                 return self._static(path)
-            if method == "POST" and self.headers.get("X-AI-Studio") != "1":
-                return self._send(403, {"error": "En-tête X-AI-Studio manquant"})
+            if not session_ok:                                            # audit SEC-04 : clé secrète obligatoire
+                return self._send(401, {"error": "Session absente ou expirée : rouvre le tableau de bord avec ton lien "
+                                                 "d'accès (commande : python -m ai_studio lien)."})
+            if method == "POST":
+                origin = self.headers.get("Origin")
+                if self.headers.get("X-AI-Studio") != "1":
+                    return self._send(403, {"error": "En-tête X-AI-Studio manquant"})
+                if origin is not None and origin != f"http://{self.headers.get('Host')}":
+                    return self._send(403, {"error": "Origine refusée"})
+                if (self.headers.get("Sec-Fetch-Site") or "same-origin") not in ("same-origin", "none"):
+                    return self._send(403, {"error": "Requête d'un autre site refusée"})
             db = self._db()
             try:
                 parts = path.split("/")[2:]          # /api/<a>/<b>
@@ -585,6 +642,8 @@ def make_handler(cfg):
                     body = self._body()
                     if len(parts) == 2 and parts[0] == "approvals" and parts[1].isdigit():
                         return self._send(200, decide_approval(cfg, db, int(parts[1]), body))
+                    if len(parts) == 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "resolve":
+                        return self._send(200, resolve_approval(cfg, db, int(parts[1]), body))
                     if parts == ["objectives"]:
                         return self._send(200, add_objective(cfg, db, body))
                     if parts == ["map"]:

@@ -64,6 +64,9 @@ class Base(unittest.TestCase):
         self.cfg = load_config(self.dir)
         self.cfg.data["security"]["daily_review"] = False   # revue quotidienne testée à part
         self.cfg.data["finance"] = {"daily_review": False}
+        # identité légale complète par défaut (sans elle, la prospection est refusée) ; adresse vide pour certains tests
+        self.cfg.data["company"]["legal"] = {"name": "Studio Test", "siret": "000 000 000 00001", "address": "1 rue du Test, Lyon",
+                                             "email": "contact@studio-test.fr"}
         self.cfg.ensure_dirs()
         self.db = DB(self.cfg.db_path)
         self.addCleanup(self.db.conn.close)
@@ -91,7 +94,7 @@ class StripeTest(Base):
                     "has_more": False}
         r = commerce.sync_stripe(self.cfg, self.db, req)
         self.assertEqual(r["new"], 1)
-        self.assertEqual(calls[0]["created[gt]"], old)
+        self.assertLessEqual(calls[0]["created[gte]"], old)          # fenêtre qui recouvre le passage précédent (sessions encore ouvertes)
         self.assertEqual(calls[0]["expand[]"], "data.line_items")
         t = self.db.one("SELECT * FROM tasks WHERE agent='chef_projet'")    # chaque commande a son chef de projet
         self.assertEqual(t["priority"], 1)
@@ -152,7 +155,7 @@ class InboxTest(Base):
             6: mail("Inconnu <marie@cafe.fr>", "Question", "<p>Bonjour,<br>quel <b>prix</b> ?</p>", "<6@x>"),
         })
         r = commerce.sync_inbox(self.cfg, self.db, connect=lambda: imap)
-        self.assertEqual(r, {"new": 5, "queued": 2, "ignored": 3})
+        self.assertEqual(r, {"new": 5, "queued": 2, "ignored": 3, "waiting": 0})
         t = self.db.one("SELECT * FROM tasks WHERE title LIKE 'Répondre à Paul%'")
         self.assertEqual(t["agent"], "ventes")                  # on lui avait écrit : c'est un prospect
         self.assertIn(commerce.UNTRUSTED_START, t["description"])
@@ -169,8 +172,13 @@ class InboxTest(Base):
         imap.msgs.update({2: mail("a@x.fr", "1", "a", "<a@x>"), 3: mail("b@x.fr", "2", "b", "<b@x>")})
         r = commerce.sync_inbox(self.cfg, self.db, connect=lambda: imap)
         self.assertEqual(r["queued"], 1)
-        self.assertEqual(self.db.one("SELECT COUNT(*) FROM inbox WHERE status='new'")[0], 1)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM inbox WHERE status='waiting'")[0], 1)
         self.assertTrue(any("Beaucoup d'emails" in x for x in self.toasts))
+        # le lendemain, le message en attente est repris (avant cette correction, il restait « new » pour toujours)
+        self.db.run("UPDATE inbox SET recorded_at='2000-01-01T00:00:00+00:00'")
+        r = commerce.sync_inbox(self.cfg, self.db, connect=lambda: imap)
+        self.assertEqual((r["queued"], r["new"]), (1, 0))
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM inbox WHERE status='queued'")[0], 2)
 
     def test_reply_threads_and_attachment(self):
         iid = self.db.run("INSERT INTO inbox(uid, message_id, from_addr, subject, body, status, recorded_at) VALUES (1,'<q@x>','marie@cafe.fr','Question','?','queued','t')")
@@ -241,14 +249,19 @@ class AgentGuidanceTest(Base):
         self.assertIn("Jean Martin", system_prompt(ROLES["juridique"], self.cfg))
         self.assertIn("jamais des conditions bloquantes", ROLES["juridique"].mission)
 
-    def test_missing_sender_identity_is_flagged_not_blocking(self):
+    def test_missing_sender_identity_blocks_prospection(self):
+        self.cfg.data["company"]["legal"] = {"name": "Studio Test"}           # SIRET, adresse et email manquants
         out = run_tool("send_email", self.ctx(), {"to": "a@b.fr", "subject": "s", "body": "b", "reason": "r"})
-        self.assertIn("partira automatiquement", out)
-        self.assertIn("Identité de l'expéditeur incomplète", self.db.pending_approvals()[0]["reason"])
+        self.assertIn("Refusé : identité légale de l'expéditeur incomplète", out)
+        self.assertIn("SIRET", out)
+        self.assertFalse(self.db.pending_approvals())
+        self.cfg.data["company"]["test_mode"] = {"enabled": True, "recipients": ["a@b.fr"]}   # mode test : identité fictive
+        self.assertIn("partira automatiquement", run_tool("send_email", self.ctx(), {"to": "a@b.fr", "subject": "s", "body": "b", "reason": "r"}))
 
     def test_test_mode_fake_identity_and_recipient_lock(self):
         import json as _j
         from ai_studio.agents import ROLES, system_prompt
+        self.cfg.data["company"]["legal"] = {}                                # identité réelle pas encore renseignée
         self.cfg.data["company"]["test_mode"] = {"enabled": True, "recipients": ["Moi@Exemple.fr"]}
         out = run_tool("send_email", self.ctx(), {"to": "tiers@societe.fr", "subject": "s", "body": "b", "reason": "r"})
         self.assertIn("mode test actif", out)
@@ -364,13 +377,23 @@ class PageTest(Base):
         self.assertIn("invalide", run_tool("propose_page", self.ctx("marketing"), {**args, "page_path": "../x.html"}))
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM approvals")[0], 0)
 
+    def test_page_refused_without_legal_notice_outside_test_mode(self):
+        self.write("<html><body><h1>Offre</h1><p>Prix : 250 €</p></body></html>")
+        self.cfg.data["company"]["legal"] = {"name": "Studio Test"}
+        args = {"file": "site/offre.html", "page_path": "offre.html", "title": "Offre", "reason": "page"}
+        out = run_tool("propose_page", self.ctx("marketing"), args)
+        self.assertIn("Page refusée : mentions légales incomplètes", out)
+        self.assertFalse(self.db.one("SELECT 1 FROM approvals"))
+        self.cfg.data["company"]["test_mode"] = {"enabled": True, "recipients": ["moi@exemple.fr"]}
+        self.assertIn("MODE TEST", run_tool("propose_page", self.ctx("marketing"), args))
+
     def test_propose_then_publish(self):
         self.write("<html><body><h1>Diagnostic SEO local</h1><p>Prix : 250 €</p><a class='cta' href='https://buy.stripe.com/x'>Commander</a>"
                    "<footer>faux pied</footer></body></html>")
         out = run_tool("propose_page", self.ctx("marketing"), {"file": "site/offre.html", "page_path": "Diagnostic-SEO.html",
                                                                 "title": "Diagnostic SEO local", "reason": "page d'offre"})
         self.assertIn("https://ax-07.github.io/ai-studio-site/diagnostic-seo.html", out)
-        self.assertIn("mentions légales incomplètes", out)        # SIRET etc. pas encore renseignés
+        self.assertNotIn("incomplètes", out)                      # identité complète (Base)
         a = self.db.one("SELECT * FROM approvals")
         html = json.loads(a["payload"])["html"]
         self.assertIn("<h1>Diagnostic SEO local</h1>", html)
@@ -418,12 +441,13 @@ class ServerCommerceTest(Base):
         os.environ.update(GITHUB_PAGES_REPO="Ax-07/ai-studio-site", GITHUB_TOKEN="t")
         self.db.add_approval("marketing", None, "publish_page", {"path": "o.html", "url": "u", "title": "T", "file": "f", "html": "<h1>Bonjour</h1>"}, "r")
         self.db.run("INSERT INTO sales(id, created_at, amount, currency, livemode, recorded_at) VALUES ('s', '2026-11-27T10:00:00+00:00', 49, 'EUR', 1, 'x')")
+        from ai_studio.auth import COOKIE, get_key
         srv = make_server(self.cfg, 0); port = srv.server_address[1]
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close); self.addCleanup(srv.shutdown)
         def get(path):
             c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-            c.request("GET", path, headers={"Host": f"127.0.0.1:{port}"})
+            c.request("GET", path, headers={"Host": f"127.0.0.1:{port}", "Cookie": f"{COOKIE}={get_key(self.cfg)}"})
             r = c.getresponse(); body = r.read(); c.close()
             return r, body
         r, body = get("/api/approvals")
@@ -438,7 +462,8 @@ class ServerCommerceTest(Base):
         self.db.add_approval("ventes", None, "send_email", {"to": "a@b.fr", "subject": "s", "body": "b"}, "r")
         c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
         c.request("POST", "/api/approvals/2", body=json.dumps({"decision": "approve"}),
-                  headers={"Host": f"127.0.0.1:{port}", "X-AI-Studio": "1", "Content-Type": "application/json"})
+                  headers={"Host": f"127.0.0.1:{port}", "X-AI-Studio": "1", "Content-Type": "application/json",
+                           "Cookie": f"{COOKIE}={get_key(self.cfg)}"})
         r = c.getresponse(); err = json.loads(r.read()); c.close()
         self.assertEqual(r.status, 409)
         self.assertIn("SMTP_HOST", err["error"])

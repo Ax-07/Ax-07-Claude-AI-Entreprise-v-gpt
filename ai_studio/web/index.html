@@ -394,11 +394,14 @@ function openApproval(a){
   if (f) f.body.value = pl.body || "";
   const field = (label, el) => h("label",{style:{display:"flex",flexDirection:"column",gap:"4px"}}, h("span",{class:"small muted"}, label), el);
   const btns = [];
+  const derog = a.legal_block ? h("input",{type:"checkbox"}) : null;      // demande bloquée : dérogation explicite
   const act = async (ok, mode) => {
     if (a.action==="decision" && ok && !note.value.trim()) { note.focus(); return toast("Écris ta réponse avant de l’envoyer.", false); }
+    if (ok && !mode && derog && !derog.checked) return toast("Demande bloquée sans avis juridique favorable : coche la dérogation pour la valider quand même.", false);
     if (mode === "change" && !note.value.trim()) { note.focus(); return toast("Explique dans la note ce que l’agent doit modifier.", false); }
     const body = {decision: ok ? "approve" : "reject", note: mode === "change" ? "MODIFICATION DEMANDÉE — refais une nouvelle demande en tenant compte de ceci : " + note.value : note.value};
     if (f && ok) body.edits = {to: f.to.value, subject: f.subject.value, body: f.body.value};
+    if (derog && ok && !mode) body.override_legal = derog.checked;
     btns.forEach(b => b.disabled = true);                       // pas de double envoi
     try { const r = await api("POST",`/api/approvals/${a.id}`, body); closeModal(); toast(r.message, ok); LAST_APPR = ""; refresh(); }
     catch(e){ toast(e.message,false); btns.forEach(b => b.disabled = false); } };
@@ -414,7 +417,10 @@ function openApproval(a){
           pl.review ? h("div",{style:{fontSize:"12px",lineHeight:"1.45",padding:"8px 10px",borderRadius:"10px",background:"rgba(165,180,252,.07)",border:"1px solid rgba(165,180,252,.35)"}}, h("b",{},"Relecture du fond (chef de projet) : "), pl.review) : null,
           field("Texte", f.body))
       : h("pre",{class:"pre",style:{maxHeight:"52vh"}}, approvalLines(a)),
-    reviewBox(a), note,
+    reviewBox(a),
+    derog ? h("label",{style:{display:"flex",gap:"8px",alignItems:"flex-start",padding:"8px 10px",borderRadius:"10px",border:"1px solid rgba(248,113,113,.6)",background:"rgba(248,113,113,.08)",fontSize:"13px"}},
+      derog, h("span",{}, h("b",{},"⛔ Bloquée : pas d’avis juridique favorable. "), "Je décide de la valider quand même, sous ma responsabilité (dérogation enregistrée dans le journal).")) : null,
+    note,
     h("span",{class:"small muted"}, email ? "Tu peux corriger l’email directement ci-dessus avant de l’envoyer. La note, elle, est seulement transmise à l’agent : « Demander une modification » lui renvoie le travail avec ta note."
       : a.action === "decision" ? "" : "La note est transmise à l’agent. Pour qu’il corrige avant exécution, utilise « Demander une modification »."),
     h("div",{style:{display:"flex",gap:"8px",flexWrap:"wrap"}}, ...btns,
@@ -424,16 +430,28 @@ function openApproval(a){
 let LAST_APPR = "";
 function renderApprovals(list){
   const sig = JSON.stringify(list); if (sig === LAST_APPR) return; LAST_APPR = sig;     // rien de neuf : on ne redessine pas
+  const unsure = list.filter(a => a.uncertain); list = list.filter(a => !a.uncertain);
   const inReview = list.filter(a => a.in_review); list = list.filter(a => !a.in_review);
   const head = hd("Validations", "SHIELD", "#FBBF24", h("span",{style:{fontSize:"12px",fontWeight:"600",color:list.length?"#0B1029":"#C7CEF0",background:list.length?"#FBBF24":"rgba(255,255,255,.06)",borderRadius:"999px",padding:"3px 10px"}}, String(list.length)));
   const rv = inReview.length ? h("div",{class:"small muted",style:{padding:"8px 10px",borderRadius:"10px",border:"1px dashed rgba(203,213,225,.3)",marginBottom:"8px"},title:"Le Juridique relit ces demandes ; elles t’arriveront une fois conformes, ou corrigées par l’agent."},
     `⚖ ${inReview.length} demande(s) en relecture juridique : ` + inReview.map(a => `#${a.id} ${ACTION[a.action]||a.action} (${a.agent})`).join(", ")) : null;
-  if (!list.length) return put($("#validations"), head, rv, h("div",{class:"empty"},"Rien à valider pour l’instant. Les emails et paiements préparés par les agents apparaîtront ici."));
-  put($("#validations"), head, rv, list.map(a => h("div",{class:"appr click",role:"button",tabindex:"0",onclick:()=>openApproval(a),onkeydown:e=>{ if(e.key==="Enter") openApproval(a); },title:"Ouvrir pour décider"},
+  const resolve = async (a, done) => {
+    try { const r = await api("POST", `/api/approvals/${a.id}/resolve`, {done}); toast(r.message, true); LAST_APPR = ""; refresh(); }
+    catch(e){ toast(e.message, false); } };
+  const un = unsure.map(a => h("div",{style:{padding:"10px",borderRadius:"10px",border:"1px solid rgba(248,113,113,.55)",background:"rgba(248,113,113,.07)",marginBottom:"8px",display:"flex",flexDirection:"column",gap:"6px"}},
+    h("b",{}, `⚠ #${a.id} · ${ACTION[a.action]||a.action} : issue incertaine`),
+    h("span",{class:"small"}, (a.result || "Coupure pendant l’exécution.") + (a.action==="send_email" ? ` Vérifie dans Gmail (Messages envoyés) si l’email à ${a.payload.to} « ${a.payload.subject||""} » est parti.` : " Vérifie dans Stripe / GitHub.")),
+    h("span",{class:"small muted"}, "Rien ne sera renvoyé sans ta réponse."),
+    h("div",{style:{display:"flex",gap:"8px",flexWrap:"wrap"}},
+      h("button",{class:"btn ok",onclick:()=>resolve(a, true)}, a.action==="send_email" ? "Il est bien parti" : "C’est fait"),
+      h("button",{class:"btn",onclick:()=>resolve(a, false)}, a.action==="send_email" ? "Il n’est pas parti (le remettre à valider)" : "Pas fait (le remettre à valider)"))));
+  if (!list.length) return put($("#validations"), head, ...un, rv, h("div",{class:"empty"},"Rien à valider pour l’instant. Les emails et paiements préparés par les agents apparaîtront ici."));
+  put($("#validations"), head, ...un, rv, list.map(a => h("div",{class:"appr click",role:"button",tabindex:"0",onclick:()=>openApproval(a),onkeydown:e=>{ if(e.key==="Enter") openApproval(a); },title:"Ouvrir pour décider"},
     h("div",{style:{display:"flex",justifyContent:"space-between",gap:"8px"}}, h("b",{}, `#${a.id} · ${ACTION[a.action]||a.action}`), agentPill(a)),
     a.reason ? h("span",{class:"small muted"}, a.reason) : null,
     h("pre",{class:"pre",style:{maxHeight:"92px",overflow:"hidden"}}, approvalLines(a)),
-    a.review ? h("span",{class:"small",style:{color:"#CBD5E1"}},"✓ Avis juridique disponible") : a.review_pending ? h("span",{class:"small muted"},"Relecture juridique en cours…") : null,
+    a.legal_block ? h("span",{class:"small",style:{color:"#F87171"}},"⛔ Bloquée : dérogation nécessaire pour valider")
+      : a.review ? h("span",{class:"small",style:{color:"#CBD5E1"}},"✓ Avis juridique disponible") : a.review_pending ? h("span",{class:"small muted"},"Relecture juridique en cours…") : null,
     h("span",{class:"btn",style:{alignSelf:"flex-start"}}, a.action==="decision" ? "Répondre…" : "Examiner et décider…"))));
 }
 
@@ -484,7 +502,7 @@ function renderAgents(list){
       h("div",{style:{display:"flex",gap:"12px",alignItems:"center"}}, h("span",{class:"av",style:{width:"50px",height:"50px",background:`radial-gradient(circle at 35% 30%, ${a.color}55, ${a.color}14 70%)`,border:`1.5px solid ${a.color}`,boxShadow:`0 0 20px ${a.color}66`}}, ico("BOT","#FFFFFF",24)),
         h("span",{style:{display:"flex",flexDirection:"column",gap:"2px",minWidth:"0"}}, h("span",{style:{fontSize:"14px",fontWeight:"600",color:"#F4F6FF"}}, a.title.split(" — ")[0]), h("span",{class:"small muted"}, a.current ? a.current.title : (a.title.split(" — ")[1]||a.pole)),
           h("span",{style:{display:"flex",alignItems:"center",gap:"6px",fontSize:"12px",color:st[1]}}, h("span",{class:a.state==="running"?"live":null,style:{width:"7px",height:"7px",borderRadius:"50%",background:st[1],boxShadow:`0 0 8px ${st[1]}`}}), st[0] + (a.pending ? ` (${a.pending})` : "")))),
-      h("div",{style:{display:"flex",alignItems:"center",gap:"10px"}}, h("span",{class:"bar",style:{flex:"1"}}, h("i",{style:{width:rate+"%",background:a.color,boxShadow:`0 0 10px ${a.color}`}})), h("span",{class:"gro",style:{fontSize:"13px",color:"#C7CEF0"}}, a.success_rate==null ? "—" : rate+" %")),
+      h("div",{style:{display:"flex",alignItems:"center",gap:"10px"},title:`Réussite vérifiée : part des tâches dont tu as confirmé la mission (${a.verified||0} vérifiées, ${a.rejected||0} renvoyées). Terminées : ${a.completion_rate==null?"—":a.completion_rate+" %"} · résultats partiels : ${a.partial||0}.`}, h("span",{class:"bar",style:{flex:"1"}}, h("i",{style:{width:rate+"%",background:a.color,boxShadow:`0 0 10px ${a.color}`}})), h("span",{class:"gro",style:{fontSize:"13px",color:"#C7CEF0"}}, a.success_rate==null ? "—" : rate+" %")),
       h("span",{class:"small muted",style:{display:"flex",justifyContent:"space-between"}}, h("span",{}, `${a.done} terminée(s)`), h("span",{}, money4(a.cost_month)))); };
   const dcol = name => ({"Direction":"#818CF8","Division commerciale":"#38BDF8","Division production":"#FB923C","Tech & Données":"#E2E8F0"})[name] || "#9AA4C7";
   put($("#acards"), order.map(dv => h("div",{style:{gridColumn:"1 / -1",display:"flex",flexDirection:"column",gap:"10px"}},
@@ -699,7 +717,7 @@ async function openSales(){
       h("td",{class:{livree:"st-done",a_livrer:"st-running",attente_client:"st-pending"}[s.stage]||"muted"}, ({a_livrer:"À livrer",attente_client:"Attente client",livree:"Livrée",historique:"Historique"})[s.stage]||"—", s.due_at && s.stage!=="livree" ? h("div",{class:"small muted"}, "avant le " + new Date(s.due_at).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"})) : null))))) : h("div",{class:"empty"},"Aucune vente pour l’instant. Elles apparaîtront ici dans les 10 minutes qui suivent un paiement Stripe.")));
 }
 async function openInbox(){
-  const list = await api("GET","/api/inbox"), LBL = {new:"Nouveau",queued:"Confié à un agent",ignored:"Ignoré",replied:"Répondu"};
+  const list = await api("GET","/api/inbox"), LBL = {new:"En attente",received:"Reçu, en cours de traitement",waiting:"En attente (plafond du jour)",queued:"Confié à un agent",ignored:"Ignoré",replied:"Répondu",bounce:"Non distribué"};
   modal("Emails reçus", h("div",{}, list.length ? list.map(m => h("details",{class:"box",style:{marginBottom:"8px"}},
     h("summary",{style:{cursor:"pointer",display:"flex",gap:"10px",flexWrap:"wrap",justifyContent:"space-between"}}, h("span",{}, h("b",{}, m.from_name || m.from_addr), " — ", m.subject), h("span",{class:"small muted"}, `${LBL[m.status]||m.status}${m.reason?" ("+m.reason+")":""} · ${ago(m.received_at)}`)),
     h("div",{class:"small muted",style:{margin:"6px 0"}}, m.from_addr, m.task_id ? h("button",{class:"link",style:{marginLeft:"10px"},onclick:()=>openTask(m.task_id)}, `tâche #${m.task_id} →`) : null),

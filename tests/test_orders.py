@@ -18,9 +18,11 @@ class OrdersTest(Base):
         os.environ["STRIPE_SECRET_KEY"] = "rk_test"
         self.db.kv_set("stripe_sync_ts", "0")       # pas de premier passage « historique »
 
+    current_order = None
+
     def ctx(self, agent="support"):
         from ai_studio.agents import ROLES
-        tid = self.db.add_task("t", agent)
+        tid = self.db.add_task("t", agent, order_ref=self.current_order)
         return ToolContext(self.cfg, self.db, agent, self.db.task(tid), list(ROLES))
 
     def offer(self, approve=True, **kw):
@@ -62,7 +64,7 @@ class OrdersTest(Base):
         self.assertIn("créé automatiquement", out)
         aid = self.db.pending_approvals()[0]["id"]
         calls = iter([{"id": "price_1"}, {"id": "plink_9", "url": "https://buy.stripe.com/test_9"}])
-        with unittest.mock.patch.object(approvals, "stripe_request", lambda *a: next(calls)):
+        with unittest.mock.patch.object(approvals, "stripe_request", lambda *a, **k: next(calls)):
             approvals.decide(self.cfg, self.db, aid, True)
         o = self.db.one("SELECT * FROM offers")
         self.assertEqual((o["price_eur"], o["payment_link_id"]), (290, "plink_9"))
@@ -175,12 +177,13 @@ class OrdersTest(Base):
         self.db.kv_set("inbox_last_uid", "0"); self.db.kv_set("inbox_uidvalidity", "7")
         commerce.sync_inbox(self.cfg, self.db, connect=lambda: FakeIMAP({1: mail("Marie <marie@cafe.fr>", "Re: infos", "Voici l'URL", "<m@x>")}))
         s = commerce.get_order(self.db, n)
-        self.assertEqual((s["stage"], s["nudges"]), ("a_livrer", 0))
+        self.assertEqual((s["stage"], s["nudges"]), ("attente_client", 0))       # relancée, délai pas encore démarré
         t = self.db.one("SELECT * FROM tasks WHERE title LIKE 'Répondre à Marie%'")
         self.assertEqual((t["order_ref"], t["priority"]), (n, 1))
 
     def test_deliver_order_flow(self):
         n = self.sell()
+        self.current_order = n
         d = self.cfg.workspace / "livraisons" / f"commande-{n}"
         d.mkdir(parents=True)
         (d / "plan.md").write_text("plan", encoding="utf-8")
@@ -329,9 +332,11 @@ class AtelierTest(Base):
 
 
 class DeveloppementTest(Base):
+    current_order = None
+
     def ctx(self, agent="developpement"):
         from ai_studio.agents import ROLES
-        return ToolContext(self.cfg, self.db, agent, self.db.task(self.db.add_task("t", agent)), list(ROLES))
+        return ToolContext(self.cfg, self.db, agent, self.db.task(self.db.add_task("t", agent, order_ref=self.current_order)), list(ROLES))
 
     def test_role_and_routing(self):
         from ai_studio.agents import DIVISION_OF, ROLES
@@ -345,6 +350,7 @@ class DeveloppementTest(Base):
         self.assertEqual(self.db.one("SELECT producer FROM offers")[0], "developpement")
 
     def test_package_files(self):
+        self.current_order = 1
         import zipfile
         site = self.cfg.workspace / "livraisons" / "commande-1" / "site"
         (site / "css").mkdir(parents=True)

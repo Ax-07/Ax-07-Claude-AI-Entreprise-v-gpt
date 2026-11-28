@@ -2,6 +2,7 @@
 import json
 import os
 import unittest
+import unittest.mock
 from datetime import timedelta
 from pathlib import Path
 
@@ -67,7 +68,7 @@ class LegalFlowTest(Base):
         self.assertEqual(len(notify.check(self.cfg, self.db, {})), 1)              # notifiée une fois, à ce moment-là
         self.assertEqual(notify.check(self.cfg, self.db, {}), [])
 
-    def test_round_limit_lets_owner_decide(self):
+    def test_round_limit_blocks_until_explicit_override(self):
         tid = self.db.add_task("Créer le lien", "ventes")
         for _ in range(2):
             a = self.submit(tid)
@@ -77,19 +78,37 @@ class LegalFlowTest(Base):
         out = self.verdict(a, "corrections")
         self.assertIn("c'est lui qui tranche", out)
         a = self.db.approval(a["id"])
-        self.assertEqual(a["status"], "pending"); self.assertIn("le propriétaire tranche", a["review"])
+        self.assertEqual((a["status"], a["legal_block"]), ("pending", 1))
+        self.assertIn("BLOQUÉE", a["review"])
+        from ai_studio import approvals
+        with self.assertRaises(approvals.LegalBlocked):                       # un simple « Valider » ne suffit pas
+            approvals.decide(self.cfg, self.db, a["id"], True)
+        self.assertEqual(self.db.approval(a["id"])["status"], "pending")
+        with unittest.mock.patch.dict(approvals.EXECUTORS, {"stripe_payment_link": lambda c, p: "Lien créé"}):
+            os.environ["STRIPE_SECRET_KEY"] = "rk_test"
+            self.assertIn("exécuté", approvals.decide(self.cfg, self.db, a["id"], True, override_legal=True))
+        self.assertTrue(self.db.one("SELECT 1 FROM events WHERE kind='derogation' AND message LIKE ?", (f"Demande #{a['id']}%",)))
 
-    def test_failed_or_late_review_releases_with_mention(self):
+    def test_failed_or_late_review_is_retried_then_blocked(self):
         tid = self.db.add_task("Créer le lien", "ventes")
         a = self.submit(tid)
         self.db.set_task(a["review_task"], status="failed")
         legal.release_stale(self.cfg, self.db)
-        a = self.db.approval(a["id"])
-        self.assertEqual(a["status"], "pending"); self.assertIn("Relecture juridique non faite (tâche de relecture en échec)", a["review"])
+        a2 = self.db.approval(a["id"])
+        self.assertEqual(a2["status"], "review")                              # 1er échec : relecture relancée
+        self.assertNotEqual(a2["review_task"], a["review_task"])
+        self.db.set_task(a2["review_task"], status="failed")
+        legal.release_stale(self.cfg, self.db)
+        a3 = self.db.approval(a["id"])
+        self.assertEqual((a3["status"], a3["legal_block"]), ("pending", 1))   # 2e échec : transmise BLOQUÉE
+        self.assertIn("Relecture juridique non faite (tâche de relecture en échec)", a3["review"])
         b = self.submit(self.db.add_task("Autre", "ventes"))
         self.db.run("UPDATE approvals SET created_at=? WHERE id=?", (iso(now() - timedelta(hours=4)), b["id"]))
         legal.release_stale(self.cfg, self.db)
-        self.assertIn("pas d'avis après 3 h", self.db.approval(b["id"])["review"])
+        b = self.db.approval(b["id"])
+        self.assertIn("pas d'avis après 3 h", b["review"]); self.assertEqual(b["legal_block"], 1)
+        legal.apply_verdict(self.cfg, self.db, b, "ok", "rien à signaler")    # avis favorable tardif : débloquée
+        self.assertEqual(self.db.approval(b["id"])["legal_block"], 0)
 
     def test_mission_with_request_in_review_is_not_stalled(self):
         from ai_studio import missions
