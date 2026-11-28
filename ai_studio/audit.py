@@ -18,10 +18,12 @@ def dossier(cfg, db, days: int = 7) -> dict:
     since = iso(now() - timedelta(days=days))
     from .agents import ROLES
     A = defaultdict(lambda: defaultdict(float))
-    for t in db.q("SELECT agent, status, attempts, cost_usd FROM tasks WHERE updated_at>=?", (since,)):
+    for t in db.q("SELECT agent, status, outcome, attempts, cost_usd FROM tasks WHERE updated_at>=?", (since,)):
         a = A[t["agent"]]
         a["tasks"] += 1
         a[t["status"]] += 1
+        if t["status"] == "done":
+            a["oc_" + (t["outcome"] or "completed")] += 1
         a["retries"] += t["attempts"] > 1
         a["cost"] += t["cost_usd"] or 0
     for e in db.q("SELECT agent, kind, message FROM events WHERE ts>=? AND kind IN ('tool','error')", (since,)):
@@ -83,8 +85,12 @@ def dossier(cfg, db, days: int = 7) -> dict:
         if name not in ROLES or not a["tasks"] and not a["submitted"]:
             continue
         done, fail = a["done"], a["failed"] + a["blocked"]
+        ver, rej = a["oc_verified"], a["oc_rejected"]
         agents.append({"agent": name, "title": ROLES[name].title, "tasks": int(a["tasks"]), "done": int(done), "failed": int(fail),
-                       "success_pct": round(100 * done / (done + fail), 1) if done + fail else None,
+                       "success_pct": round(100 * done / (done + fail), 1) if done + fail else None,      # terminées
+                       "partial": int(a["oc_partial"]), "answered": int(a["oc_answered"]),
+                       "verified": int(ver), "tasks_rejected": int(rej),
+                       "verified_pct": round(100 * ver / (ver + rej + fail), 1) if ver + rej + fail else None,
                        "empty": int(a["empty"]), "retries": int(a["retries"]), "cost_usd": round(a["cost"], 4),
                        "cost_per_task": round(a["cost"] / a["tasks"], 4) if a["tasks"] else None,
                        "tool_calls": int(a["tool_calls"]), "tool_refusals": int(a["tool_refusals"]),
@@ -101,7 +107,11 @@ def signals(a: dict) -> list[str]:
     """Points d'attention objectifs, pour guider l'analyse (seuils simples, pas un jugement)."""
     out = []
     if a["success_pct"] is not None and a["success_pct"] < 80 and a["done"] + a["failed"] >= 3:
-        out.append(f"taux de réussite {a['success_pct']:.0f} %")
+        out.append(f"taux de tâches terminées {a['success_pct']:.0f} %")
+    if a.get("partial", 0) >= 2:
+        out.append(f"{a['partial']} tâches arrêtées avec un résultat partiel (plafond ou limite d'étapes)")
+    if a.get("tasks_rejected", 0) >= 1:
+        out.append(f"{a['tasks_rejected']} tâche(s) dont la mission a été renvoyée par le propriétaire")
     if a["empty"]:
         out.append(f"{a['empty']} fin(s) de tâche sans résultat")
     if a["duplicates"]:
@@ -123,16 +133,19 @@ def to_markdown(d: dict) -> str:
     pc = lambda v: "—" if v is None else f"{v:.0f} %"
     L = [f"# Audit des agents — du {d['since']} au {d['until']}", "",
          "Dossier calculé automatiquement (journal, tâches, coûts, validations) : chiffres exacts, sans interprétation.", "",
-         "| Agent | Tâches | Réussite | Sans résultat | Coût | Coût/tâche | Outils refusés | Délégations (refusées) | Mémoire/bibliothèque | Recherches web | Doublons | Demandes (acceptées / refusées / renvoyées / corrigées) |",
-         "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+         "« Terminées » compte les tâches closes ; « Vérifiées » seulement celles dont le propriétaire a confirmé la mission "
+         "(réussite réelle). Partielles : arrêtées au plafond ou à la limite d'étapes ; réponses : closes par un simple texte.", "",
+         "| Agent | Tâches | Terminées | Vérifiées (renvoyées) | Partielles / réponses | Sans résultat | Coût | Coût/tâche | Outils refusés | Délégations (refusées) | Mémoire/bibliothèque | Recherches web | Doublons | Demandes (acceptées / refusées / renvoyées / corrigées) |",
+         "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for a in d["agents"]:
         cpt = "—" if a["cost_per_task"] is None else f"{a['cost_per_task']:.3f} $"
-        L.append(f"| {a['agent']} | {a['tasks']} | {pc(a['success_pct'])} | {a['empty']} | {a['cost_usd']:.3f} $ | "
+        L.append(f"| {a['agent']} | {a['tasks']} | {pc(a['success_pct'])} | {pc(a['verified_pct'])} ({a['tasks_rejected']}) | "
+                 f"{a['partial']} / {a['answered']} | {a['empty']} | {a['cost_usd']:.3f} $ | "
                  f"{cpt} | {a['tool_refusals']}/{a['tool_calls']} | "
                  f"{a['delegations']} ({a['delegation_refused']}) | {a['memory_checks']} | {a['web_searches']} | {a['duplicates']} | "
                  f"{a['submitted']} ({a['accepted']} / {a['rejected']} / {a['sent_back']} / {a['edited_by_owner']}) |")
     if not d["agents"]:
-        L.append("| (aucune activité) |  |  |  |  |  |  |  |  |  |  |  |")
+        L.append("| (aucune activité) |  |  |  |  |  |  |  |  |  |  |  |  |  |")
     m = d["missions"]
     L += ["", "## Pilotage des missions",
           f"- Relances de chefs de projet : {m['relaunches']} · arbitrages du PDG : {m['arbitrations']} · missions bloquées remontées au propriétaire : {m['blocked_decisions']}",

@@ -182,6 +182,8 @@ def agents(cfg, db) -> list[dict]:
         pending = db.one("SELECT COUNT(*) FROM tasks WHERE agent=? AND status='pending'", (r.name,))[0]
         done = db.one("SELECT COUNT(*) FROM tasks WHERE agent=? AND status='done'", (r.name,))[0]
         failed = db.one("SELECT COUNT(*) FROM tasks WHERE agent=? AND status='failed'", (r.name,))[0]
+        oc = dict(db.q("SELECT COALESCE(outcome,''), COUNT(*) FROM tasks WHERE agent=? AND status='done' GROUP BY 1", (r.name,)))
+        verified, rejected, partial = oc.get("verified", 0), oc.get("rejected", 0), oc.get("partial", 0)
         last = db.one("SELECT id, title, status, updated_at FROM tasks WHERE agent=? ORDER BY updated_at DESC LIMIT 1", (r.name,))
         cost = db.one("SELECT COALESCE(SUM(usd),0) FROM costs WHERE agent=? AND month=?", (r.name, month))[0]
         state = "running" if running else ("waiting" if pending else "idle")
@@ -191,7 +193,10 @@ def agents(cfg, db) -> list[dict]:
                     "current": _row(running) if running else None, "pending": pending, "done": done, "failed": failed,
                     "level": 1 + done // 10,   # même barème que l'entreprise : 10 XP par tâche réussie, 100 XP par niveau
                     "last": _row(last) if last else None, "cost_month": round(float(cost), 4),
-                    "success_rate": round(100 * done / (done + failed)) if done + failed else None})
+                    # réussite = résultats VÉRIFIÉS par le propriétaire (audit IA-02) ; « terminées » reste affiché à part
+                    "verified": verified, "rejected": rejected, "partial": partial,
+                    "success_rate": round(100 * verified / (verified + rejected + failed)) if verified + rejected + failed else None,
+                    "completion_rate": round(100 * done / (done + failed)) if done + failed else None})
     return out
 
 
@@ -333,9 +338,11 @@ def insights(cfg, db, days: int = 7) -> dict:
         d = (today - timedelta(days=i)).isoformat()
         n_done = db.one("SELECT COUNT(*) FROM tasks WHERE status='done' AND substr(updated_at,1,10)=?", (d,))[0]
         n_fail = db.one("SELECT COUNT(*) FROM tasks WHERE status='failed' AND substr(updated_at,1,10)=?", (d,))[0]
+        n_part = db.one("SELECT COUNT(*) FROM tasks WHERE status='done' AND outcome IN ('partial','rejected') AND substr(updated_at,1,10)=?", (d,))[0]
         usd = db.one("SELECT COALESCE(SUM(usd),0) FROM costs WHERE day=?", (d,))[0]
         labels.append(d); done.append(n_done); cost.append(round(float(usd), 4))
-        rate.append(round(100 * n_done / (n_done + n_fail)) if n_done + n_fail else None)
+        # tâches abouties : ni échec, ni résultat partiel, ni travail renvoyé par le propriétaire (audit IA-02)
+        rate.append(round(100 * (n_done - n_part) / (n_done + n_fail)) if n_done + n_fail else None)
     count = lambda sql: db.one(sql)[0]
     pipeline = [
         {"stage": "Pistes en mémoire", "value": count("SELECT COUNT(*) FROM memory")},

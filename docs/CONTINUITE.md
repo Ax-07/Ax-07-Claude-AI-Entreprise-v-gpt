@@ -304,6 +304,13 @@ _Mis à jour le 27/11/2026_
   - Tableau de bord : encadré rouge avec une case de dérogation obligatoire ; la carte indique « dérogation nécessaire ». CLI : `valider ID --derogation`.
   - Mentions légales (`company.legal` : nom, SIRET, adresse, email) incomplètes hors mode test : prospection (`send_email` au premier contact) et `propose_page` sont REFUSÉS. En mode test, l'identité fictive reste utilisée.
   - Tests : `test_legal_flow` (relance puis blocage, dérogation journalisée), `LegalBlockApiTest`, `test_missing_sender_identity_blocks_prospection`, `test_page_refused_without_legal_notice_outside_test_mode`. Les bases de tests reçoivent une identité légale complète par défaut. 280 tests.
+- Phase 2, IA-02 corrigé (28/11) : nouvelle colonne `tasks.outcome`. Défaut confirmé : une simple réponse texte, une limite d'étapes ou le plafond par tâche donnaient « done » comme une vraie réussite, et le « taux de réussite » valait done / (done + failed).
+  - Valeurs : `completed` (`complete_task` appelé, `ToolContext.explicit`) ; `answered` (réponse texte seule) ; `partial` (plafond par tâche, ou limite d'étapes atteinte, même si l'agent clôt ensuite) ; `verified` et `rejected`, posés par `missions.verify` (« ok » ou « à reprendre ») sur les tâches « done » de la mission.
+  - Le statut `done` reste inchangé pour ne pas casser l'enchaînement des missions.
+  - Taux : `server.agents` → `success_rate` = vérifiées / (vérifiées + renvoyées + échecs), plus `completion_rate`, `verified`, `rejected` et `partial` ; la carte de l'agent l'explique en infobulle. `insights` : une tâche partielle ou renvoyée ne compte pas comme aboutie.
+  - Dossier RH : colonnes « Terminées », « Vérifiées (renvoyées) » et « Partielles / réponses » ; signaux sur les résultats partiels (≥ 2) et les missions renvoyées. La clé `tasks_rejected` évite la collision avec `rejected` (demandes refusées).
+  - Le chef de projet voit « RÉSULTAT PARTIEL » dans le dossier de mission et dans son réveil (« vérifie avant d'enchaîner »).
+  - `tests/test_outcomes.py` : 7 tests. `test_audit` : nouveau libellé « taux de tâches terminées ». 287 tests.
 
 ## Non vérifié
 - Contre les vrais services (seulement avec des simulations) : la synchronisation Stripe et les clés d'idempotence, la recherche dans « Messages envoyés » (IMAP \Sent), le client réseau sur de vrais sites.

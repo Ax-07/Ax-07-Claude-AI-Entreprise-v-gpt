@@ -20,6 +20,7 @@ from ..db import iso
       ["result"])
 def complete_task(ctx: ToolContext, result: str) -> str:
     ctx.finished = True
+    ctx.explicit = True                 # clôture explicite (≠ simple réponse texte) — audit IA-02
     ctx.result = result
     return "Tâche marquée comme terminée."
 

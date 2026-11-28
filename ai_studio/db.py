@@ -231,7 +231,10 @@ class DB:
         ("sales", "content_review", "TEXT"),              # relecture du fond par le chef de projet (avant livraison)
         ("sales", "content_review_at", "TEXT"),
         ("inbox", "bounce_info", "TEXT"),
-        ("approvals", "legal_block", "INTEGER"),          # 1 = pas d'avis juridique favorable : dérogation explicite exigée                 # non-distribution détectée à la réception (adresses, motif)
+        ("approvals", "legal_block", "INTEGER"),
+        # résultat réel d'une tâche « done » (audit IA-02) : completed (complete_task), answered (réponse texte seule),
+        # partial (plafond ou limite d'étapes), verified (mission confirmée par le propriétaire), rejected (renvoyée)
+        ("tasks", "outcome", "TEXT"),          # 1 = pas d'avis juridique favorable : dérogation explicite exigée                 # non-distribution détectée à la réception (adresses, motif)
         ("approvals", "exec_key", "TEXT"),                # clé unique de l'exécution (idempotence Stripe, Message-ID de l'email)
         ("approvals", "started_at", "TEXT"),              # début de l'exécution externe (détection d'une exécution interrompue)
         ("approvals", "exec_attempts", "INTEGER"),        # essais de réconciliation d'une opération incertaine

@@ -22,6 +22,7 @@ class ToolContext:
     # Outils réellement proposés au modèle pour cette exécution. None = ceux du rôle de l'agent (ROLES).
     # C'est le code qui fait foi, pas le modèle : tout outil hors de cette liste est refusé (SEC-01).
     allowed: frozenset | None = None
+    explicit: bool = False             # True si l'agent a appelé complete_task
 
 
 @dataclass

@@ -120,8 +120,10 @@ def run_task(cfg, db, llm, guard, task) -> str:
     max_steps = int(role.max_steps or rt["max_steps_per_task"])
 
     try:
+        forced = False
         for step in range(max_steps + 1):
             if step == max_steps:
+                forced = True                     # clôture imposée par la limite d'étapes : résultat partiel
                 note = {"type": "text", "text": "Limite d'étapes atteinte. Appelle maintenant complete_task avec le meilleur résultat possible."}
                 if messages[-1]["role"] == "user" and isinstance(messages[-1]["content"], list):
                     messages[-1]["content"].append(note)
@@ -163,7 +165,7 @@ def run_task(cfg, db, llm, guard, task) -> str:
     except BudgetExceeded as e:
         cost = db.task_cost(task["id"])
         if "par tâche" in str(e):
-            db.set_task(task["id"], status="done", cost_usd=cost,
+            db.set_task(task["id"], status="done", outcome="partial", cost_usd=cost,
                         result=(last_text or "") + f"\n\n[Arrêt : {e}. Résultat partiel.]")
             db.log(role.name, "budget", f"Tâche #{task['id']} arrêtée : {e}", task["id"])
             return "done"
@@ -193,7 +195,11 @@ def run_task(cfg, db, llm, guard, task) -> str:
             wake_pm(db, task)
         return status
     result = ctx.result or last_text
-    db.set_task(task["id"], status="done", result=result, cost_usd=cost)
+    # Terminée ≠ réussie (audit IA-02) : clôture explicite, simple réponse texte, ou arrêt à la limite d'étapes.
+    outcome = "partial" if forced or not ctx.finished else ("completed" if ctx.explicit else "answered")
+    if outcome == "partial":
+        result += "\n\n[Arrêt : limite d'étapes atteinte. Résultat partiel.]"
+    db.set_task(task["id"], status="done", outcome=outcome, result=result, cost_usd=cost)
     db.log(role.name, "done", f"Terminé : {task['title']} ({cost:.4f} $)", task["id"])
     wake_pm(db, task)                      # mission pilotée : le chef de projet relit l'étape et enchaîne
     from .missions import relaunch_if_stalled

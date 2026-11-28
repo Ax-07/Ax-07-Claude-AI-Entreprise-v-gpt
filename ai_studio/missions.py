@@ -11,6 +11,9 @@ STUCK_MINUTES = 30            # une tâche « en cours » depuis plus longtemps 
 IDLE_HOURS = 24               # mission active sans aucune activité depuis
 
 
+OUTCOME_LABEL = {"partial": "RÉSULTAT PARTIEL", "answered": "réponse sans clôture", "verified": "vérifiée", "rejected": "renvoyée"}
+
+
 def _short(text: str, n: int = 70) -> str:
     text = " ".join((text or "").split())
     return text if len(text) <= n else text[:n - 1] + "…"
@@ -142,7 +145,7 @@ def detail(db, kind: str, mid: int) -> dict:
     if not m:
         raise KeyError("Mission introuvable")
     col = "objective_id" if kind == "objectif" else "order_ref"
-    m["tasks"] = [dict(r) for r in db.q(f"SELECT t.id, t.parent_id, t.title, t.agent, t.status, t.priority, t.result, t.created_by, "
+    m["tasks"] = [dict(r) for r in db.q(f"SELECT t.id, t.parent_id, t.title, t.agent, t.status, t.outcome, t.priority, t.result, t.created_by, "
                                         f"t.updated_at, t.attempts, (SELECT ROUND(COALESCE(SUM(usd),0), 4) FROM costs c WHERE c.task_id=t.id) AS cost_usd "
                                         f"FROM tasks t WHERE t.{col}=? ORDER BY t.id", (int(mid),))]
     for t in m["tasks"]:
@@ -177,6 +180,10 @@ def verify(cfg, db, kind: str, mid: int, verdict: str, note: str = "") -> str:
         else:
             add_owner_note(db, mid, "Mission à reprendre : " + note)
             db.run("UPDATE sales SET owner_check='issue', checked_at=?, stage='a_livrer' WHERE rowid=?", (iso(), mid))
+    # Résultat réel des tâches de la mission (audit IA-02) : vérifiées si tu confirmes, rejetées si tu la renvoies.
+    col = "objective_id" if kind == "objectif" else "order_ref"
+    db.run(f"UPDATE tasks SET outcome=? WHERE {col}=? AND status='done' AND COALESCE(outcome,'') NOT IN ('verified','rejected')",
+           ("verified" if verdict == "ok" else "rejected", mid))
     db.log("proprietaire", "mission", f"{m['title']} : " + ("vérifiée, terminée." if verdict == "ok" else f"à reprendre — {note}"))
     if verdict == "ok":
         return "Mission confirmée comme terminée."
@@ -252,7 +259,8 @@ def dossier(db, kind: str, mid: int) -> str:
         head += f"\nEn attente de validation du propriétaire : #{', #'.join(map(str, m['waiting']))} (ne rien relancer en double)."
     lines = []
     for t in m["tasks"][-25:]:
-        lines.append(f"- #{t['id']} [{t['status']}] {t['agent']} : {t['title']}" + (f"\n    → {t['result'][:300]}" if t["result"] else ""))
+        st = t["status"] + (f", {OUTCOME_LABEL[t['outcome']]}" if t["status"] == "done" and t.get("outcome") in OUTCOME_LABEL else "")
+        lines.append(f"- #{t['id']} [{st}] {t['agent']} : {t['title']}" + (f"\n    → {t['result'][:300]}" if t["result"] else ""))
     return head + "\n\nTâches de la mission :\n" + ("\n".join(lines) or "(aucune)")
 
 
@@ -281,7 +289,8 @@ def wake_pm(db, task) -> int | None:
         return None
     col = "objective_id" if m[0] == "objectif" else "order_ref"
     t = db.task(task["id"])
-    line = f"- #{t['id']} {t['agent']} « {t['title']} » → {t['status']}"
+    line = f"- #{t['id']} {t['agent']} « {t['title']} » → {t['status']}" + (
+        f" ({OUTCOME_LABEL[t['outcome']]} : vérifie avant d'enchaîner)" if t["status"] == "done" and t["outcome"] in ("partial", "answered") else "")
     pending = db.one(f"SELECT id, description FROM tasks WHERE agent=? AND {col}=? AND status='pending' ORDER BY id LIMIT 1", (PM, m[1]))
     if pending:                                   # déjà réveillé : on complète sa liste au lieu d'empiler les tâches
         db.run("UPDATE tasks SET description=? WHERE id=?", (pending["description"] + "\n" + line, pending["id"]))

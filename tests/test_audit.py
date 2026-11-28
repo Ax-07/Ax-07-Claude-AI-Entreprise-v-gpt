@@ -47,7 +47,7 @@ class AuditTest(Base):
         self.assertEqual((v["duplicates"], v["delegation_refused"], v["empty"], v["web_searches"], v["memory_checks"]), (1, 1, 1, 4, 0))
         self.assertEqual((v["submitted"], v["accepted"], v["sent_back"], v["edited_by_owner"]), (2, 1, 1, 1))
         sig = " ; ".join(audit.signals(v))
-        for part in ("taux de réussite 75 %", "en double", "délégation", "sans consulter mémoire", "renvois"):
+        for part in ("taux de tâches terminées 75 %", "en double", "délégation", "sans consulter mémoire", "renvois"):
             self.assertIn(part, sig)
         j = next(a for a in d["agents"] if a["agent"] == "juridique")
         self.assertEqual(j["memory_checks"], 1)
