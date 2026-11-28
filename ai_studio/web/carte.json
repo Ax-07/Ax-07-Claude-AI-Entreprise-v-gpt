@@ -28,6 +28,7 @@
   "research": "recherche",
   "atelier": "atelier",
   "dev": "developpement",
+  "video": "video",
   "data": "data",
   "security": "securite"
  },
@@ -64,7 +65,9 @@
   "dev": [
    "developpement"
   ],
-  "video": [],
+  "video": [
+   "video"
+  ],
   "data": [
    "data"
   ],
@@ -472,14 +475,14 @@
    "id": "video",
    "name": "Studio vidéo",
    "color": "#F43F5E",
-   "agent": null,
-   "planned": true,
+   "agent": "video",
+   "planned": false,
    "quarter": "production",
    "division": "production",
    "left": "90.40%",
    "top": "51.77%",
-   "role": "Pôle production · En préparation",
-   "desc": "Future division vidéo : une chaîne YouTube de promotion de l’entreprise, puis des chaînes de contenu monétisées, à l’international.",
+   "role": "Pôle production · Vidéos YouTube",
+   "desc": "Produit les vidéos des chaînes YouTube : sujet, faits sourcés, voix off, montage et contrôle ; publication après relecture juridique et ta validation.",
    "variants": [
     {
      "L": "A",

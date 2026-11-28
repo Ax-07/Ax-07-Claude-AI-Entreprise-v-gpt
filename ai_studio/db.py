@@ -194,6 +194,28 @@ CREATE TABLE IF NOT EXISTS offers (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS videos (                 -- Studio vidéo : chaque rendu, de la production à la publication
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel TEXT NOT NULL,
+    slug TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    format TEXT NOT NULL DEFAULT 'short',
+    storyboard TEXT NOT NULL DEFAULT '',             -- fichier de l'espace de travail
+    storyboard_json TEXT NOT NULL DEFAULT '',        -- contenu au moment du rendu (titre, description, sources…)
+    narration TEXT NOT NULL DEFAULT '',              -- texte de la voix off (contrôle de variété)
+    sequence TEXT NOT NULL DEFAULT '',               -- enchaînement des types de scènes
+    status TEXT NOT NULL DEFAULT 'rendering',        -- rendering | rendered | failed | replaced | proposed | published | rejected
+    file TEXT,                                       -- data/videos/<id>/video.mp4 (hors de l'espace des agents)
+    sha256 TEXT,
+    duration REAL,
+    checks TEXT,                                     -- résultat du contrôle qualité (JSON)
+    task_id INTEGER,
+    approval_id INTEGER,
+    youtube_id TEXT,
+    url TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, priority, id);
 CREATE INDEX IF NOT EXISTS idx_costs_day ON costs(day);
 CREATE INDEX IF NOT EXISTS idx_memory_topic ON memory(topic);

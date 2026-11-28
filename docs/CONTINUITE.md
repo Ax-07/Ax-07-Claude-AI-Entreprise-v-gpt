@@ -1,6 +1,6 @@
 # Résumé de continuité
 
-_Mis à jour le 27/11/2026_
+_Mis à jour le 28/11/2026_
 
 ## Contexte
 - Micro-entreprise française enregistrée ; comptes Stripe et GitHub ; pas encore de nom de domaine.
@@ -320,14 +320,71 @@ _Mis à jour le 27/11/2026_
 - **Fin de la phase 2 de l'audit externe (28/11)** : FIN-01, SEC-04, SEC-07, OPS-02, OPS-01, relecture juridique bloquante, IA-02 et SEC-03 traités (PR #80 à #87, empilées sur #74 à #79).
   - Restent de l'audit : OPS-03 (supervision indépendante du moteur, verrou d'instance unique, alertes externes), FIN-04 (comptabilité réelle : remboursements, litiges, fiscalité), IA-01 et IA-04 (contrôleurs indépendants, mesure de la valeur de chaque intervention), RGPD (durées de conservation, droit d'accès et d'effacement), GIT-01 (licence, SECURITY.md, protection de main : réglages du propriétaire).
 
+## Studio vidéo (28/11/2026)
+- Choix du propriétaire : d'abord la chaîne **promo de l'entreprise** (`promo-fr`), en **Shorts verticaux** de 30 à 60 s,
+  avec des visuels en **motion design généré par le code** (pas d'images d'IA, pas de banques d'images).
+- Un seul agent nouveau : `video` (pôle Studio vidéo, division production, modèle fort, recherche web, 14 étapes,
+  0,40 $ par tâche). Il réutilise le Labo (veille), le Juridique (relecture) et la Trésorerie (coûts). 14 agents.
+- `ai_studio/video.py` : storyboard JSON → MP4 avec ffmpeg (dépendance externe, comme Edge pour les PDF).
+  - Le storyboard est validé avant toute dépense : longueurs, chiffres obligatoirement sourcés, format.
+  - Contrôle de variété contre les vidéos de la chaîne (règle YouTube « inauthentic content ») : refus d'un sujet
+    presque identique (titre ≥ 0,8), d'une voix off proche (≥ 0,6) ou d'une même structure 3 fois de suite.
+  - Rendu : une passe ffmpeg par scène (drawtext avec `textfile`, `expansion=none`, `y_align=font` si ffmpeg ≥ 6.1),
+    barre de progression en overlay (drawbox ne réévalue pas sa position image par image), sous-titres incrustés et
+    `.srt`, fondus, assemblage (concat), `loudnorm` à -14 LUFS, aperçu JPEG.
+  - Contrôle bloquant : résolution, codec, durée (10 à 60 s pour un Short), piste son audible (volumedetect > -45 dB).
+  - Rendus dans `data/videos/<n>/` : hors de l'espace des agents et des sauvegardes quotidiennes, en lecture seule,
+    avec leur SHA-256. Rotation : `video.keep_renders`.
+- `ai_studio/tts.py` : voix off OpenAI (`/v1/audio/speech`, `gpt-4o-mini-tts`, voix de la chaîne).
+  - Nouveaux `BudgetGuard.reserve_fixed` et `settle_fixed` : coût maximal réservé (2 × l'estimation) avec les mêmes
+    plafonds stricts, puis coût réel calculé sur la durée de l'audio (`prices.tts_usd_per_minute`).
+  - Cache des voix. Une erreur ne coûte rien (réservation libérée).
+- Outils : `channel_brief`, `list_videos` (aussi pour le PDG), `render_video`, `propose_video`.
+  - `propose_video` exige un rendu contrôlé et une empreinte intacte. Au plus `video.max_pending` vidéos en attente
+    par chaîne.
+  - Ajout automatique dans la description : sources, pied de chaîne et mention d'IA.
+- Publication : action `youtube_upload` dans `approvals`, avec `ai_studio/youtube.py`.
+  - OAuth « application de bureau » avec PKCE et retour sur 127.0.0.1 (`youtube-connexion`), jeton écrit dans `.env`.
+  - Envoi « resumable » : l'ouverture de session échouée est un échec certain ; une coupure pendant le PUT donne un
+    état incertain (jamais de renvoi).
+  - Déclarations : `containsSyntheticMedia`, `selfDeclaredMadeForKids: false`.
+  - La relecture juridique est toujours faite (`legal.ALWAYS`), même avec une ancienne liste `legal_review.actions`.
+  - Pas de tâche de suite payante après une publication réussie sans note.
+  - Limite Google : les vidéos d'un projet non audité restent privées.
+- Chaînes : `catalogue/chaines/<id>.json` (réglages) et `<id>.md` (ligne éditoriale).
+  - `promo-fr` est livrée inactive. La cadence (`active`, `cadence_per_week`) est gérée par
+    `Studio.schedule_videos` : une tâche à la fois, et rien tant que trop de vidéos attendent.
+- Tableau de bord :
+  - bâtiment Studio vidéo actif (carte régénérée) ;
+  - validation « Publication d'une vidéo YouTube » avec lecteur vidéo (`/api/approvals/<id>/video`, empreinte vérifiée).
+- CLI : `video`, `video-essai` (rendu muet sans coût), `video-nouvelle CHAINE [-s sujet]`, `youtube-connexion [--chaine]`.
+- Autres :
+  - Cybersécurité : détection des secrets Google recopiés (`GOCSPX-`, jeton `1//0`).
+  - `repartir-propre` efface les vidéos non publiées.
+  - CI : ffmpeg installé sous Linux et Windows.
+- `tests/test_video.py` : 24 tests. Ils couvrent le rendu réel avec ffmpeg, le budget, le cache, la chaîne complète
+  pilotée par le moteur, l'incertitude à l'envoi, le refus et la cadence. 2 tests existants adaptés (14 agents,
+  bâtiment vidéo actif). 318 tests au total, verts sous Python 3.11 et 3.13 (Linux).
+- Guide du propriétaire : `docs/VIDEO.md`.
+
 ## Non vérifié
 - Contre les vrais services (seulement avec des simulations) : la synchronisation Stripe et les clés d'idempotence, la recherche dans « Messages envoyés » (IMAP \Sent), le client réseau sur de vrais sites.
 - Les toasts et le démarrage automatique n'ont pas pu être testés sur un vrai Windows (pas de Windows dans l'environnement de Claude) : à vérifier avec `notifier-test` et `demarrage-auto`.
 - Les noms de modèles OpenAI viennent de la page de prix officielle du 27/11/2026 ; si le compte n'y a pas accès, changer `models.openai` dans `config.json`.
+- Studio vidéo :
+  - voix de synthèse réelle (seulement avec une fausse voix) ;
+  - OAuth et envoi YouTube réels (seulement avec un faux Google) ;
+  - rendu sous Windows (la CI l'installe, mais n'a pas encore tourné sur ce code) ;
+  - qualité réelle des storyboards écrits par l'agent.
 
 ## Prochaines étapes
 0. Fusionner la PR #79 (contient #74 à #78), puis la phase 2 de l'audit externe avant toute nouvelle fonctionnalité.
 1. Propriétaire (après `git pull`, `importer-offres`, redémarrage) : analyse SEO de ax-07.fr (vrai site) ; prospection ax-07.fr en mode test ; commande d'essai Diagnostic SEO local ; paiement de test via le lien Stripe (nouvelle synchronisation). Refuser et faire refaire les livraisons en attente créées avant la PR #75.
 2. Premier audit RH réel : le lundi suivant une semaine d'activité (≥ 5 tâches).
 3. Avant de vendre réellement : `mode-test off`, `company.legal` réel, `offers.social_rate` à ajuster (0,212 si BIC), factures automatiques conformes, domaine, email pro, CGV ; Gmail, dépôt public du site + jeton GitHub, clé Stripe déjà prévus.
-4. Ensuite : ordre de lancement vidéo / e-commerce ; export des sprites PNG.
+4. Studio vidéo (docs/VIDEO.md) :
+   - `winget install ffmpeg`, puis `video-essai` ;
+   - connexion YouTube (Google Cloud, `youtube-connexion`) ;
+   - `video-nouvelle promo-fr` pour une première vraie vidéo, à regarder et à écouter avant de mettre `active: true` ;
+   - plus tard : audit de l'API YouTube pour la publication publique directe, puis une chaîne monétisée internationale.
+5. Ensuite : e-commerce ; export des sprites PNG.

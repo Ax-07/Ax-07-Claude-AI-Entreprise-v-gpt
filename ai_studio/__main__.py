@@ -33,6 +33,10 @@ Commandes principales :
   sauvegardes                  liste les sauvegardes
   restaurer NOM                restaure une sauvegarde (moteur arrêté)
   demarrage-auto [--retirer]   lance le moteur automatiquement à l'ouverture de session Windows
+  video                        Studio vidéo : outils installés, chaînes, dernières vidéos
+  video-essai                  rend une vidéo de démonstration muette (vérifie ffmpeg, sans coût d'API)
+  video-nouvelle CHAINE [-s "sujet"]   demande tout de suite une vidéo à l'agent vidéo
+  youtube-connexion [--chaine ID]      relie la chaîne YouTube (une fois) : jeton enregistré dans .env
 """
 from __future__ import annotations
 
@@ -483,6 +487,71 @@ def startup_file() -> Path:
     return Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "AI Enterprise Studio.cmd"
 
 
+def cmd_video(cfg, db, a):
+    import os
+    from . import video
+    st = video.tools_status(cfg)
+    _out("Studio vidéo")
+    _out(f"  ffmpeg  : {st['ffmpeg'] or 'ABSENT — Windows : winget install ffmpeg, puis redémarre le moteur'}")
+    _out(f"  ffprobe : {st['ffprobe'] or 'ABSENT'}")
+    _out(f"  police  : {st['font'] or 'ABSENTE — indique un .ttf dans config.json (video.font)'}")
+    _out(f"  voix off (OPENAI_API_KEY) : {'OK' if os.environ.get('OPENAI_API_KEY') else 'ABSENTE'}")
+    from .approvals import missing_setup
+    miss = missing_setup("youtube_upload")
+    _out(f"  publication YouTube : {'OK' if not miss else 'à configurer (' + miss + ') — voir docs/VIDEO.md'}")
+    _out("\nChaînes :")
+    for cid, ch in video.channels(cfg).items():
+        _out(f"  {cid} : {ch.get('name')} · {ch.get('language')} · {ch.get('format')} · "
+             f"{'ACTIVE, ' + str(ch.get('cadence_per_week')) + ' vidéo(s)/semaine' if ch.get('active') else 'inactive (active: true dans catalogue/chaines/' + cid + '.json)'}")
+    rows = db.q("SELECT id, channel, status, title, duration, url, created_at FROM videos ORDER BY id DESC LIMIT 10")
+    _out("\nDernières vidéos :" if rows else "\nAucune vidéo pour l'instant.")
+    for r in rows:
+        _out(f"  n°{r['id']} [{r['status']}] {r['channel']} « {r['title']} » {r['duration'] or 0:.0f} s {r['url'] or ''}")
+
+
+DEMO = {"channel": "", "title": "Essai du Studio vidéo", "format": "short", "description": "Essai local.",
+        "scenes": [{"type": "title", "title": "Essai du Studio vidéo", "subtitle": "Rendu local, sans voix",
+                    "narration": "Ceci est un essai du montage automatique, sans voix de synthèse."},
+                   {"type": "points", "title": "Ce qui est vérifié", "points": ["ffmpeg installé", "Police trouvée",
+                    "Textes et sous-titres"], "narration": "On vérifie ffmpeg, la police, les textes animés et les sous-titres."},
+                   {"type": "cta", "title": "Tout fonctionne", "subtitle": "Tu peux lancer une vraie vidéo",
+                    "narration": "Si tu lis ceci, le Studio vidéo est prêt."}]}
+
+
+def cmd_video_essai(cfg, db, a):
+    from . import video
+    chs = video.channels(cfg)
+    ch = next(iter(chs.values()), {"id": "essai", "name": "AI Enterprise Studio", "format": "short"})
+    sb = dict(DEMO, channel=ch["id"])
+    out = video.videos_dir(cfg) / "essai"
+    info = video.render(cfg, sb, ch, out)
+    res = video.check(cfg, info["file"], "short", require_voice=False)
+    _out(f"Vidéo d'essai : {info['file']} ({res['info'].get('duration')} s, {res['info'].get('resolution')})")
+    _out("Contrôle : " + ("OK" if not res["errors"] else "; ".join(res["errors"])))
+    _out("Ouvre-la pour vérifier l'affichage (textes, accents, sous-titres). Aucun coût d'API.")
+
+
+def cmd_video_nouvelle(cfg, db, a):
+    from . import video
+    ch = video.channel(cfg, a.chaine)
+    desc = (f"Produis une vidéo pour la chaîne {ch['id']} : channel_brief({ch['id']!r}), faits vérifiés et sourcés, "
+            "storyboard, render_video, puis propose_video. Termine par le numéro de la vidéo et le sujet choisi.")
+    if a.sujet:
+        desc += f"\nSujet demandé par le propriétaire (fait foi) : {a.sujet}"
+    tid = db.add_task(f"Vidéo pour la chaîne {ch['id']}" + (f" : {a.sujet}" if a.sujet else ""), "video", desc,
+                      priority=2, created_by="owner")
+    db.run("UPDATE tasks SET activity='video' WHERE id=?", (tid,))
+    _out(f"Tâche #{tid} confiée à l'agent vidéo. La vidéo arrivera dans tes validations (après relecture juridique).")
+
+
+def cmd_youtube_connexion(cfg, db, a):
+    from . import video, youtube
+    env = "YOUTUBE_REFRESH_TOKEN"
+    if a.chaine:
+        env = video.channel(cfg, a.chaine).get("token_env") or env
+    _out(youtube.connect(Path(cfg.root) / ".env", env, echo=_out))
+
+
 def cmd_demarrage_auto(cfg, db, a):
     if sys.platform != "win32":
         _out("Le démarrage automatique ne concerne que Windows.")
@@ -541,6 +610,9 @@ def main(argv=None):
     s = sub.add_parser("restaurer"); s.add_argument("nom"); s.add_argument("--forcer", action="store_true", help="même si le moteur semble tourner")
     s = sub.add_parser("verifier-sauvegarde"); s.add_argument("nom", nargs="?")
     s = sub.add_parser("demarrage-auto"); s.add_argument("--retirer", action="store_true")
+    sub.add_parser("video"); sub.add_parser("video-essai")
+    s = sub.add_parser("video-nouvelle"); s.add_argument("chaine"); s.add_argument("-s", "--sujet")
+    s = sub.add_parser("youtube-connexion"); s.add_argument("--chaine")
     a = p.parse_args(argv)
 
     cfg = load_config()
@@ -552,7 +624,8 @@ def main(argv=None):
                 "offres": cmd_offres, "client": cmd_client, "repartir-propre": cmd_repartir_propre, "importer-offres": cmd_importer_offres, "commande-test": cmd_commande_test, "commandes": cmd_commandes, "livree": cmd_livree, "consigne": cmd_consigne, "mode-test": cmd_mode_test, "bilan": cmd_bilan, "supprimer-mission": cmd_supprimer_mission,
                 "memoire": cmd_memoire, "oublier": cmd_oublier, "retenir": cmd_retenir,
                 "sauvegarder": cmd_sauvegarder, "sauvegardes": cmd_sauvegardes, "restaurer": cmd_restaurer,
-                "demarrage-auto": cmd_demarrage_auto, "lien": cmd_lien, "verifier-sauvegarde": cmd_verifier_sauvegarde,
+                "demarrage-auto": cmd_demarrage_auto, "video": cmd_video, "video-essai": cmd_video_essai,
+                "video-nouvelle": cmd_video_nouvelle, "youtube-connexion": cmd_youtube_connexion, "lien": cmd_lien, "verifier-sauvegarde": cmd_verifier_sauvegarde,
                 "valider": lambda c, d, x: cmd_decide(c, d, x, True), "refuser": lambda c, d, x: cmd_decide(c, d, x, False)}
     try:
         handlers[a.cmd](cfg, db, a)

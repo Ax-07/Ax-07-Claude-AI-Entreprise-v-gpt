@@ -110,4 +110,4 @@ def _log_refusal(ctx: ToolContext, name: str, why: str) -> None:
 
 
 # Enregistre les outils
-from . import core, business, commerce  # noqa: E402,F401
+from . import core, business, commerce, video  # noqa: E402,F401

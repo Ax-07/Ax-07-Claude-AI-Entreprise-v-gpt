@@ -40,6 +40,14 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo apt-get install -y -qq poppler-utils >/dev/null   # pdftotext : lit le PDF du test d'isolation (SEC-07)
+      - name: ffmpeg pour le Studio vidéo (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y -qq ffmpeg >/dev/null
+      - name: ffmpeg pour le Studio vidéo (Windows, comme sur le PC du propriétaire)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress > $null
+      - name: Outils du Studio vidéo
+        run: python -c "from ai_studio import video; print(video.tools_status(None))"
       - name: Navigateur utilisé pour les PDF
         run: python -c "from ai_studio import pdf; print(pdf.find_browser() or 'aucun (test de conversion réelle ignoré)')"
       - name: Compilation

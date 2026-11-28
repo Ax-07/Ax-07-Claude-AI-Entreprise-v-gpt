@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import json
 
+ALWAYS = {"youtube_upload"}      # publication de vidéo : toujours relue (droits, mentions, promesses), même si config.json
+                                 # fixe une liste d'actions plus ancienne
 VERDICTS = {"ok": "✅ Conforme", "corrections": "⚠️ À corriger", "risque": "⛔ Risque juridique"}
 
 
@@ -22,7 +24,7 @@ def needs_review(cfg, a) -> bool:
     c = cfg["legal_review"]
     if not c.get("enabled", True) or a["agent"] == "juridique":
         return False
-    if a["action"] in c.get("actions", []):
+    if a["action"] in c.get("actions", []) or a["action"] in ALWAYS:
         return True
     if a["action"] == "send_email" and c.get("prospection_emails", False):
         p = json.loads(a["payload"])
@@ -42,6 +44,13 @@ def queue_reviews(cfg, db) -> list[int]:
                     "(lis-le avec read_file ; le pied de page légal est ajouté automatiquement).")
         elif a["action"] == "stripe_payment_link":
             what = f"Lien de paiement : {p.get('product_name')} à {p.get('amount_eur')} €" + (f" / {p['recurring']}" if p.get("recurring") else "")
+        elif a["action"] == "youtube_upload":
+            what = (f"Vidéo YouTube n°{p.get('video_id')} pour la chaîne « {p.get('channel')} » (visibilité demandée : "
+                    f"{p.get('privacy')}). Storyboard complet (textes à l'écran, voix off, sources) : fichier "
+                    f"{p.get('storyboard')} (read_file).\nTitre : {p.get('title')}\nDescription :\n{p.get('description', '')[:2500]}\n"
+                    f"Voix off :\n{p.get('narration', '')[:2500]}\nPoints à vérifier en plus : affirmations sourcées et "
+                    "exactes, aucune promesse de résultat (classement, chiffre d'affaires), aucune marque ou œuvre de tiers "
+                    "utilisée sans droit, transparence (contenu réalisé avec l'IA : déclaré automatiquement).")
         elif a["action"] == "send_email":
             what = f"Email à {p.get('to')}, objet « {p.get('subject')} » :\n{p.get('body', '')[:4000]}"
         else:

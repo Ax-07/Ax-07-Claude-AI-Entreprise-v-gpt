@@ -88,6 +88,11 @@ L'entreprise suit plusieurs activités (services numériques, studio vidéo, e-c
 montre les coûts d'API, les revenus et les tâches de chacune, pour ajuster le budget sur des chiffres réels.
 Un objectif se rattache à une activité : `objectif "texte" -a video`.
 
+**Studio vidéo** : l'agent `video` produit des Shorts YouTube (sujet sourcé, storyboard, voix de synthèse, montage
+ffmpeg, contrôle qualité). Ils sont publiés seulement après la relecture juridique et ta validation, où tu les regardes
+avant. Mise en route : `winget install ffmpeg`, puis `python -m ai_studio video-essai`. Guide complet :
+[docs/VIDEO.md](docs/VIDEO.md).
+
 L'agent Cybersécurité vérifie chaque jour la configuration (clés trop puissantes, fichiers sensibles exposés, secrets
 recopiés, sauvegardes) et les anomalies, et signale les emails suspects. Les problèmes critiques déclenchent une
 notification immédiate, sans coût d'API.
