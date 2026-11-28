@@ -1,0 +1,129 @@
+# Studio vidéo — mise en route et fonctionnement
+
+_Ajouté le 28/11/2026. Première chaîne : `promo-fr` (promotion de l'entreprise, Shorts verticaux en français)._
+
+## Ce que fait le Studio vidéo
+
+1. **Choix du sujet.** L'agent `video` lit la fiche de la chaîne (`channel_brief`). Elle contient la ligne éditoriale
+   et la liste des vidéos déjà faites. Il choisit un sujet nouveau et vérifie les faits sur le web, en gardant les
+   sources.
+2. **Storyboard.** Il écrit un fichier `videos/<sujet>/storyboard.json`, qui contient le titre, la description, les
+   sources et les scènes. Chaque scène a un type (`title`, `points`, `stat`, `text`, `cta`), un texte à l'écran et sa
+   voix off.
+3. **Vérification avant toute dépense** (`render_video`). Le code contrôle :
+   - les longueurs : 140 mots de voix off au maximum pour un Short, des textes courts à l'écran ;
+   - les sources : un chiffre sans source est refusé ;
+   - la ressemblance avec les vidéos déjà faites. Sont refusés un sujet presque identique, une voix off trop proche
+     ou une même structure de scènes trois fois de suite, car YouTube démonétise les contenus produits en série.
+4. **Voix off.** Elle est produite par la synthèse vocale d'OpenAI (`gpt-4o-mini-tts`, environ 1,5 centime par minute).
+   Le coût est réservé avant l'appel, avec les mêmes plafonds que le reste. Un texte déjà lu n'est jamais payé deux
+   fois (cache).
+5. **Montage par ffmpeg, sans coût d'IA** : textes animés, chiffre clé, liste numérotée, sous-titres incrustés, barre
+   de progression et son normalisé. La vidéo est rangée dans `data/videos/<n>/`, hors de portée des agents, en lecture
+   seule et avec son empreinte SHA-256.
+6. **Contrôle qualité bloquant** : 1080 × 1920, H.264, de 10 à 60 s pour un Short, piste son présente et audible.
+7. **Proposition** (`propose_video`). La description reçoit automatiquement les sources et la mention « réalisée avec
+   l'aide d'outils d'IA ». La vidéo passe d'abord par la **relecture juridique** (toujours), puis arrive dans **tes
+   validations**, où tu la regardes avant de cliquer sur « Publier ».
+8. **Publication.** L'envoi sur YouTube se fait seulement après ton clic. C'est le fichier exact que tu as regardé qui
+   part (empreinte revérifiée). La vidéo est déclarée « contenu synthétique » et « non destinée aux enfants ».
+   - Si la connexion est coupée pendant l'envoi : état « incertain », jamais de renvoi automatique. Tu vérifies dans
+     YouTube Studio.
+   - Si tu refuses ou demandes une modification : l'agent reçoit ta note et refait la vidéo.
+
+Au plus 3 vidéos par chaîne peuvent attendre ta validation (`video.max_pending`). Au-delà, l'agent n'en produit plus.
+
+## Mise en route (une fois)
+
+### 1. ffmpeg (obligatoire)
+
+```
+winget install ffmpeg
+```
+
+Ferme puis rouvre le terminal, et redémarre le moteur. Ensuite :
+
+```
+python -m ai_studio video          # état : ffmpeg, police, voix off, connexion YouTube
+python -m ai_studio video-essai    # rend une vidéo muette de démonstration, sans coût d'API
+```
+
+Ouvre `data/videos/essai/video.mp4` pour vérifier l'affichage : accents, textes, sous-titres. La police utilisée est
+Segoe UI Bold (Windows). Tu peux en choisir une autre dans `config.json` : `"video": {"font": "C:\\Windows\\Fonts\\arialbd.ttf"}`.
+
+### 2. Voix off
+
+Elle utilise `OPENAI_API_KEY`, déjà présente dans ton `.env`. Rien à faire.
+
+### 3. Connexion à YouTube (pour publier)
+
+1. Dans [Google Cloud Console](https://console.cloud.google.com/), crée un projet, par exemple « AI Enterprise Studio ».
+2. Dans **API et services > Bibliothèque**, active **YouTube Data API v3**.
+3. Configure l'**écran de consentement OAuth** :
+   - type **Externe** ;
+   - ajoute ton adresse Gmail ;
+   - puis clique sur **Publier l'application** (statut « En production »). En statut « Test », Google fait expirer
+     l'autorisation au bout de 7 jours. L'avertissement « application non validée » est normal pour ton propre usage :
+     clique sur « Paramètres avancés », puis « Accéder ».
+4. Dans **Identifiants > Créer des identifiants > ID client OAuth**, choisis le type **Application de bureau**. Copie
+   l'ID et le secret dans `.env` :
+   ```
+   YOUTUBE_CLIENT_ID=...
+   YOUTUBE_CLIENT_SECRET=...
+   ```
+5. Lance :
+   ```
+   python -m ai_studio youtube-connexion
+   ```
+   Une page Google s'ouvre. Choisis **la chaîne de l'entreprise** et autorise l'accès. Le jeton est enregistré tout
+   seul dans `.env` (`YOUTUBE_REFRESH_TOKEN`). Redémarre ensuite le moteur.
+
+**Limite de Google** : tant que le projet n'a pas passé l'audit de conformité de l'API YouTube, les vidéos envoyées par
+l'API restent **privées**. Après chaque publication, passe la vidéo en « Public » dans YouTube Studio (un clic). L'audit
+se demande plus tard (formulaire « YouTube API Services – Audit and Quota Extension »), une fois la chaîne lancée.
+
+### 4. Lancer la production
+
+- **Une vidéo tout de suite** :
+  ```
+  python -m ai_studio video-nouvelle promo-fr
+  python -m ai_studio video-nouvelle promo-fr -s "répondre à un avis négatif"
+  ```
+- **En continu** : dans `catalogue/chaines/promo-fr.json`, mets `"active": true`. Le rythme est fixé par
+  `"cadence_per_week"` (2 vidéos par semaine par défaut). Le moteur crée une tâche à la fois et s'arrête si des
+  vidéos attendent ta validation.
+
+## Réglages
+
+| Fichier | Contenu |
+| --- | --- |
+| `catalogue/chaines/<id>.json` | nom, langue, format (`short` ou `long`), voix et consignes de voix, couleurs, catégorie YouTube, visibilité, pied de description, cadence, `active` |
+| `catalogue/chaines/<id>.md` | ligne éditoriale (public, thèmes, règles de fond et de forme) : l'agent la suit à chaque vidéo |
+| `config.json` > `video` | chemins de ffmpeg et de la police, modèle de voix (`tts_model`), `max_pending`, `keep_renders` |
+| `config.json` > `prices.tts_usd_per_minute` | tarif de la voix (pour le calcul des coûts) |
+
+Pour ajouter une chaîne (par exemple une chaîne monétisée en anglais), il suffit de deux nouveaux fichiers dans
+`catalogue/chaines/`. Si c'est un autre compte YouTube, indique `"token_env": "YOUTUBE_REFRESH_TOKEN_EN"` et lance
+`youtube-connexion --chaine <id>`.
+
+## Coûts estimés par Short
+
+| Poste | Estimation |
+| --- | --- |
+| Agent vidéo (modèle fort : sujet, recherche, storyboard) | 0,05 à 0,20 $ selon les recherches |
+| Voix off (≈ 50 s) | ≈ 0,013 $ |
+| Relecture juridique | ≈ 0,01 à 0,03 $ |
+| Montage ffmpeg | 0 $ |
+
+Le plafond par tâche de l'agent vidéo est de 0,40 $. À 2 vidéos par semaine, il faut compter environ 1 à 2 $ par
+mois, à vérifier avec les vrais coûts dans le tableau de bord (activité « Studio vidéo »).
+
+## Ce qui n'a pas encore été vérifié en conditions réelles
+
+- La voix de synthèse OpenAI : testée avec une fausse voix. Son rendu en français est à écouter sur la première vraie
+  vidéo. Selon une source tierce, `gpt-4o-mini-tts` serait retiré début 2027 : le modèle se change dans
+  `config.json` (`video.tts_model`).
+- L'envoi sur YouTube et la connexion OAuth : testés uniquement avec un faux serveur Google.
+- Le rendu sous Windows : la CI GitHub installe désormais ffmpeg (Chocolatey sous Windows, apt sous Linux) pour tester le
+  rendu réel, mais elle n'a pas encore tourné sur ce code. Le rendu n'a été vérifié que sous Linux (ffmpeg 6.1, Python
+  3.11 et 3.13).

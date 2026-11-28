@@ -37,10 +37,11 @@ def fresh_start(cfg, db, agent_memory: bool = False, all_prospects: bool = False
         for t in ("tasks", "objectives", "approvals", "events", "chat", "chat_threads"):
             db.conn.execute(f"DELETE FROM {t}")
         db.conn.execute("DELETE FROM sales WHERE livemode=0")              # essais : aucune valeur comptable
+        db.conn.execute("DELETE FROM videos WHERE status!='published'")   # vidéos d'essai (les publiées restent : historique)
         db.conn.execute("UPDATE inbox SET task_id=NULL")
         db.conn.execute(f"DELETE FROM prospects WHERE {where_p}")
         db.conn.execute("DELETE FROM kv WHERE k LIKE 'order_%' OR k LIKE 'mission_stuck_%' OR k LIKE 'legal_round_task_%' "
-                        "OR k IN ('security_review_day')")
+                        "OR k LIKE 'video_task_%' OR k IN ('security_review_day')")
         # numérotation repartant de 1 pour les missions, validations et discussions (pas pour les tâches : les coûts
         # historiques y sont rattachés par numéro)
         db.conn.execute("DELETE FROM sqlite_sequence WHERE name IN ('objectives','approvals','events','chat','chat_threads')")

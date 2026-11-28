@@ -29,7 +29,7 @@ WEB_DIR = Path(__file__).resolve().parent / "web"
 POLE_COLORS = {"pdg": "#818CF8", "recherche": "#34D399", "marketing": "#60A5FA", "ventes": "#A78BFA",
                "support": "#FBBF24", "data": "#F1F5F9", "finance": "#F472B6",
                "atelier": "#FB923C", "developpement": "#22D3EE", "chef_projet": "#A5B4FC", "juridique": "#CBD5E1",
-               "securite": "#F87171", "rh": "#E879F9"}
+               "securite": "#F87171", "rh": "#E879F9", "video": "#F43F5E"}
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 
 
@@ -118,6 +118,22 @@ PREVIEW_TYPES = {".html": "text/html; charset=utf-8", ".htm": "text/html; charse
                  ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".svg": "image/svg+xml",
                  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif",
                  ".ico": "image/x-icon", ".woff2": "font/woff2", ".woff": "font/woff", ".pdf": "application/pdf"}
+
+
+def video_preview(cfg, db, approval_id: int) -> bytes:
+    """La vidéo exacte qui partira sur YouTube si tu valides (empreinte vérifiée), pour la regarder avant."""
+    import hashlib
+    a = db.approval(approval_id)
+    if not a or a["action"] != "youtube_upload":
+        raise ApiError(404, "Aucune vidéo à regarder")
+    p = json.loads(a["payload"])
+    f = Path(p.get("file") or "")
+    if not f.is_file():
+        raise ApiError(404, "Fichier vidéo introuvable")
+    data = f.read_bytes()
+    if hashlib.sha256(data).hexdigest() != p.get("sha256"):
+        raise ApiError(409, "La vidéo a été modifiée depuis sa proposition : elle ne sera pas publiée.")
+    return data
 
 
 def deliverable_preview(cfg, db, approval_id: int, sub: str = "") -> tuple[bytes, str]:
@@ -525,7 +541,7 @@ def make_handler(cfg):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            if ctype == "application/pdf":       # la visionneuse PDF du navigateur ne s'ouvre pas dans une page « sandbox »
+            if ctype in ("application/pdf", "video/mp4"):   # visionneuse PDF / lecteur vidéo : pas de page « sandbox »
                 self.send_header("Content-Disposition", "inline")
             else:
                 self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
@@ -601,6 +617,8 @@ def make_handler(cfg):
                         return self._send(200, task_detail(cfg, db, int(parts[1])))
                     if len(parts) >= 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "livrable":
                         return self._preview(*deliverable_preview(cfg, db, int(parts[1]), "/".join(parts[3:])))
+                    if len(parts) == 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "video":
+                        return self._preview(video_preview(cfg, db, int(parts[1])), "video/mp4")
                     if len(parts) == 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "preview":
                         return self._preview(page_preview(cfg, db, int(parts[1])))
                     if parts == ["chat"]:

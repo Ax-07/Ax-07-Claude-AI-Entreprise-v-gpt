@@ -341,6 +341,46 @@ class BudgetGuard:
             conn.rollback()
             raise
 
+    def reserve_fixed(self, agent: str, task_id, model: str, usd: float) -> int:
+        """Réserve un coût connu d'avance (voix de synthèse…), avec les mêmes plafonds stricts (jour, mois, tâche) que
+        les appels au modèle. Lève BudgetExceeded si le budget ne le permet pas."""
+        from .db import iso, now
+        from datetime import timedelta
+        b = self.cfg["budget"]
+        usd = round(max(0.0, float(usd)), 6)
+        conn = self.db.conn
+        conn.commit()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute("DELETE FROM budget_reservations WHERE created_at < ?",
+                         (iso(now() - timedelta(minutes=RESERVATION_TTL_MIN)),))
+            held = self._held()
+            day_left = b["daily_usd"] - self.db.spent("day") - held
+            month_left = b["monthly_usd"] - self.db.spent("month") - held
+            if usd > month_left:
+                raise BudgetExceeded(f"Budget mensuel atteint ({b['monthly_usd']} $)")
+            if usd > day_left:
+                raise BudgetExceeded(f"Budget du jour atteint ({b['daily_usd']} $)")
+            if task_id is not None:
+                cap = self._task_cap(task_id)
+                if self.db.task_cost(task_id) + self._held("AND task_id=?", (task_id,)) + usd > cap:
+                    raise BudgetExceeded(f"Plafond par tâche atteint ({cap} $)")
+            cur = conn.execute("INSERT INTO budget_reservations(agent, task_id, model, usd, created_at) VALUES (?,?,?,?,?)",
+                               (agent, task_id, model, usd, iso()))
+            conn.commit()
+            return cur.lastrowid
+        except BaseException:
+            conn.rollback()
+            raise
+
+    def settle_fixed(self, rid: int | None, agent: str, task_id, model: str, usd: float, units_in: int = 0) -> float:
+        """Remplace la réservation par le coût réel d'une dépense hors modèle de langage."""
+        if rid:
+            self.db.conn.execute("DELETE FROM budget_reservations WHERE id=?", (rid,))
+        usd = round(max(0.0, float(usd)), 6)
+        self.db.add_cost(agent, task_id, model, int(units_in), 0, 0, usd)
+        return usd
+
     def release(self, rid: int | None) -> None:
         if rid:
             self.db.run("DELETE FROM budget_reservations WHERE id=?", (rid,))

@@ -99,7 +99,8 @@ class ServerTest(ServerBase):
         self.assertFalse(s["engine"]["running"])
         st, ag, _ = self.req("GET", "/api/agents")
         by = {a["name"]: a for a in ag}
-        self.assertEqual(len(ag), 13)
+        self.assertEqual(len(ag), 14)
+        self.assertEqual(by["video"]["division"], "Division production")
         self.assertEqual(by["atelier"]["division"], "Division production")
         self.assertEqual(by["data"]["division"], "Tech & Données")
         self.assertEqual(by["securite"]["division"], "Tech & Données")
@@ -250,8 +251,8 @@ class MaquetteTest(ServerBase):
         # chaque pôle occupe un coin de 4 emplacements
         slots = {k: len(q[k]["poles"]) + q[k]["free"] for k in ("direction", "commercial", "production", "tech")}
         planned = {p["id"] for p in meta["poles"] if p["planned"]}
-        self.assertEqual(planned, {"video", "ecommerce", "infra", "auto"})               # bâtiments des divisions en préparation (RH : auditeur)
-        self.assertEqual((meta["agents_of_pole"]["video"], "video" in meta["agent_of_pole"]), ([], False))
+        self.assertEqual(planned, {"ecommerce", "infra", "auto"})               # bâtiments des divisions en préparation (RH : auditeur)
+        self.assertEqual((meta["agents_of_pole"]["video"], meta["agent_of_pole"]["video"]), (["video"], "video"))   # Studio vidéo actif
         self.assertEqual(set(slots.values()), {4})
 
     def test_static_files_revalidated_not_stale(self):

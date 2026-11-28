@@ -32,6 +32,34 @@ class Studio:
         n = self.db.run("UPDATE tasks SET status='pending' WHERE status='running'")
         self.db.log("systeme", "start", "Démarrage du moteur")
 
+    def schedule_videos(self) -> int:
+        """Cadence des chaînes actives (catalogue/chaines/<id>.json : active, cadence_per_week) : une tâche de production
+        à la fois par chaîne, et rien tant que trop de vidéos attendent la validation du propriétaire."""
+        from .video import channels
+        from .db import iso
+        created = 0
+        limit = int(self.cfg.get("video", "max_pending", default=3) or 3)
+        for cid, ch in channels(self.cfg).items():
+            per_week = float(ch.get("cadence_per_week") or 0)
+            if not ch.get("active") or per_week <= 0:
+                continue
+            title = f"Vidéo pour la chaîne {cid}"
+            if self.db.one("SELECT 1 FROM tasks WHERE agent='video' AND title=? AND status IN ('pending','running')", (title,)):
+                continue
+            if self.db.one("SELECT COUNT(*) FROM videos WHERE channel=? AND status='proposed'", (cid,))[0] >= limit:
+                continue
+            last = self.db.kv_get(f"video_task_{cid}")
+            if last and now() - datetime.fromisoformat(last) < timedelta(days=7 / per_week):
+                continue
+            self.db.kv_set(f"video_task_{cid}", iso())
+            tid = self.db.add_task(title, "video",
+                                   f"Produis la prochaine vidéo de la chaîne {cid} : channel_brief({cid!r}), choix d'un sujet "
+                                   "nouveau et utile, faits vérifiés et sourcés, storyboard, render_video, puis propose_video. "
+                                   "Termine par le numéro de la vidéo et le sujet choisi.", priority=3, created_by="systeme")
+            self.db.run("UPDATE tasks SET activity='video' WHERE id=?", (tid,))
+            created += 1
+        return created
+
     def schedule_reviews(self) -> int:
         created = 0
         today = now().strftime("%Y-%m-%d")
@@ -54,6 +82,7 @@ class Studio:
                              "en 3 lignes ; mémorise (remember) seulement un constat nouveau.",
                              priority=3, created_by="systeme")
             created += 1
+        created += self.schedule_videos()
         every = timedelta(minutes=int(self.cfg["runtime"]["ceo_review_minutes"]))
         for o in self.db.active_objectives():
             if o["simple"]:               # mission simple : son unique tâche suffit, le propriétaire vérifie le résultat

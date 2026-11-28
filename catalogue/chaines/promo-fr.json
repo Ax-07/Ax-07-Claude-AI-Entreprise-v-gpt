@@ -1,0 +1,15 @@
+{
+  "name": "AI Enterprise Studio",
+  "brand": "AI Enterprise Studio",
+  "language": "fr",
+  "format": "short",
+  "voice": "coral",
+  "voice_instructions": "Voix française naturelle et chaleureuse, ton de conseil professionnel, débit dynamique sans précipitation, pauses courtes entre les idées.",
+  "category_id": "27",
+  "privacy": "private",
+  "token_env": "YOUTUBE_REFRESH_TOKEN",
+  "active": false,
+  "cadence_per_week": 2,
+  "description_footer": "AI Enterprise Studio — services numériques pour les petites entreprises : diagnostic SEO local, sites vitrines.",
+  "theme": {"bg": "#0B1020", "text": "#F4F6FF", "accent": "#22D3EE", "muted": "#AAB4D8"}
+}

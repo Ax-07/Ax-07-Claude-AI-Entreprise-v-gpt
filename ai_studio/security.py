@@ -20,6 +20,8 @@ SECRET_PATTERNS = [
     (re.compile(r"\bghp_[0-9A-Za-z]{20,}"), "jeton GitHub classique"),
     (re.compile(r"\bgithub_pat_[0-9A-Za-z_]{20,}"), "jeton GitHub"),
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "clé AWS"),
+    (re.compile(r"\bGOCSPX-[0-9A-Za-z_-]{20,}"), "secret OAuth Google (YouTube)"),
+    (re.compile(r"\b1//0[0-9A-Za-z_-]{30,}"), "jeton d'accès durable Google (YouTube)"),
 ]
 
 INJECTION = [

@@ -108,12 +108,19 @@ def publish_page(cfg, payload: dict) -> str:
         raise Uncertain(f"GitHub injoignable pendant la publication ({e})") from e
 
 
-EXECUTORS = {"send_email": send_email, "stripe_payment_link": create_payment_link, "publish_page": publish_page}
+def youtube_upload(cfg, payload: dict) -> str:
+    from .youtube import upload
+    return upload(cfg, payload)
+
+
+EXECUTORS = {"send_email": send_email, "stripe_payment_link": create_payment_link, "publish_page": publish_page,
+             "youtube_upload": youtube_upload}
 
 # Réglages nécessaires à chaque action : s'ils manquent, la validation est refusée et la demande reste en attente,
 # au lieu d'échouer (ce qui faisait croire aux agents qu'aucun moyen d'envoi n'existait).
 SETUP = {"send_email": ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD"), "stripe_payment_link": ("STRIPE_SECRET_KEY",),
-         "publish_page": ("GITHUB_PAGES_REPO", "GITHUB_TOKEN")}
+         "publish_page": ("GITHUB_PAGES_REPO", "GITHUB_TOKEN"),
+         "youtube_upload": ("YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN")}
 
 
 class LegalBlocked(ValueError):
@@ -170,6 +177,10 @@ def _after_success(cfg, db, action: str, payload: dict) -> None:
     if action == "send_email" and payload.get("order"):
         from .commerce import mark_delivered
         mark_delivered(db, payload["order"], f"Livrable envoyé : {payload.get('attachment')}")
+    if action == "youtube_upload" and payload.get("video_id"):
+        res = payload.get("_result") or {}
+        db.run("UPDATE videos SET status='published', youtube_id=?, url=?, updated_at=? WHERE id=?",
+               (res.get("id"), res.get("url"), iso(), payload["video_id"]))
     if action == "stripe_payment_link" and payload.get("offer_id") and payload.get("_result"):
         db.run("UPDATE offers SET payment_link_id=?, payment_link_url=? WHERE id=?",
                (payload["_result"]["id"], payload["_result"]["url"], payload["offer_id"]))
@@ -355,6 +366,8 @@ def decide(cfg, db, approval_id: int, approve: bool, note: str = "", edits: dict
         if a["action"] == "offer":
             from .offers import decide as decide_offer
             decide_offer(db, payload, False)
+        if a["action"] == "youtube_upload" and payload.get("video_id"):
+            db.run("UPDATE videos SET status='rejected', updated_at=? WHERE id=?", (iso(), payload["video_id"]))
         outcome = f"REFUSÉ par le propriétaire. {note}".strip()
     elif a["action"] in EXECUTORS:
         missing = missing_setup(a["action"])
@@ -390,6 +403,8 @@ def decide(cfg, db, approval_id: int, approve: bool, note: str = "", edits: dict
     summary = payload.get("question") or payload.get("subject") or payload.get("product_name") or payload.get("title") or a["action"]
     if a["action"] == "send_email" and payload.get("order") and approve and "exécuté" in outcome:
         return outcome          # livraison faite : rien à poursuivre pour l'agent
+    if a["action"] == "youtube_upload" and approve and "exécuté" in outcome and not note.strip():
+        return outcome          # vidéo publiée sans consigne : pas de tâche (payante) à l'agent pour le lui dire
     if order and not (a["action"] == "send_email" and payload.get("order") and approve):
         from .commerce import delivery_brief
         outcome += "\n\nÉtat complet de la commande :\n" + delivery_brief(db, order)

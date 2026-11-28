@@ -49,6 +49,7 @@ DEFAULTS: dict = {
         "web_search_per_call": 0.01,          # recherche web serveur Anthropic
         "usd_to_eur": 0.92,                   # conversion des coûts d'API (USD) pour calculer les marges en euros
         "brave_search_per_call": 0.005,       # Brave Search API (5 $ / 1 000 requêtes)
+        "tts_usd_per_minute": 0.015,          # voix de synthèse OpenAI (gpt-4o-mini-tts, estimation d'OpenAI par minute)
     },
     "budget": {
         "monthly_usd": 20.0,
@@ -83,7 +84,7 @@ DEFAULTS: dict = {
     "missions": {"max_usd_per_mission": 3.0},           # plafond de dépense d'une mission pilotée par un chef de projet
     # Relecture juridique AVANT ta décision : la demande n'arrive dans tes validations qu'avec l'accord du Juridique, ou
     # après max_rounds corrections (tu tranches), ou sans avis au bout de max_wait_hours.
-    "legal_review": {"enabled": True, "actions": ["publish_page", "stripe_payment_link"], "prospection_emails": False,
+    "legal_review": {"enabled": True, "actions": ["publish_page", "stripe_payment_link", "youtube_upload"], "prospection_emails": False,
                      "max_rounds": 2, "max_wait_hours": 3},
     # Suivi des commandes : relance du PDG si plus personne ne travaille sur une commande non livrée.
     "commerce": {"stripe_sync_minutes": 10, "inbox_sync_minutes": 5, "inbox_tasks_per_day": 10,
@@ -104,6 +105,11 @@ DEFAULTS: dict = {
     "prospects": {"followup_days": 7, "close_after_days": 7},
     # Sauvegarde quotidienne de la base et des livrables dans data/sauvegardes (les N plus récentes sont gardées).
     "backup": {"enabled": True, "keep": 14, "external_dir": ""},   # external_dir : OneDrive, clé USB… (copie hors du PC)
+    # Studio vidéo : chaînes dans catalogue/chaines/ ; ffmpeg et la police sont trouvés automatiquement (chemins
+    # réglables ici). Le modèle de voix change souvent chez OpenAI : à mettre à jour ici si besoin.
+    "video": {"ffmpeg": "", "ffprobe": "", "font": "", "tts_model": "gpt-4o-mini-tts",
+              "max_pending": 3,          # vidéos en attente de ta validation au-delà desquelles l'agent n'en propose plus
+              "keep_renders": 30},       # rendus non publiés gardés dans data/videos (les plus anciens sont effacés)
     "email": {
         "from_name": "AI Enterprise Studio",
         "daily_limit": 20,
