@@ -73,6 +73,29 @@ tr.click{cursor:pointer}tr.click:hover td{background:rgba(255,255,255,.03)}
 .st-done{color:#6EE7B7}.st-failed{color:#FCA5A5}.st-running{color:#93C5FD}.st-pending{color:#FDE68A}.st-blocked{color:#94A3B8}
 #map svg{width:100%;height:auto;display:block}
 .empty{color:#9AA4C7;font-size:13px;padding:8px 0}
+/* Command HQ V2 : priorité aux décisions, surfaces sobres et navigation stable. */
+:root{--bg:#080d1e;--panel:#121c31;--line:#2b3853;--text:#eef1ff;--muted:#a6b2ce;--accent:#818cf8;--good:#6ee7b7;--warn:#fbbf24;--bad:#fca5a5;color-scheme:dark}
+[hidden]{display:none!important}body{background:var(--bg);color:var(--text)}.page{background:radial-gradient(ellipse at 80% 0,#19203d 0,transparent 55%),var(--bg);padding:16px}
+.wrap{display:grid;grid-template-columns:230px minmax(0,1fr);gap:20px;align-items:start;max-width:1800px}
+.side{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto;gap:12px;padding:16px 12px}
+.pn{background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:none;backdrop-filter:none}
+.side>.box{padding:12px}.navgroup{font-size:10px;letter-spacing:.12em;color:var(--muted);font-weight:600;padding:12px 12px 3px}
+.navlink{padding:9px 10px;gap:9px;font-size:13px;border-radius:8px}.navlink.on{background:#29345e;border-color:#6366f1;box-shadow:none}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.topbar h1{font:700 28px/1.25 "Space Grotesk",sans-serif;margin:2px 0 4px}.eyebrow{font-size:10px;letter-spacing:.13em;color:#a5b4fc;margin:0}.topbar p{margin:0}
+.topactions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.btn{min-height:40px}.btn.pri{background:#4f46c7;border-color:#818cf8}.btn:disabled{cursor:not-allowed}
+#overview{display:flex;flex-direction:column;gap:16px}.urgent{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border-left:4px solid var(--warn)}.urgent h2{margin:0 0 4px;font-size:17px}.urgent p{margin:0}
+.systemalert{padding:10px 14px;border:1px solid #a67736;background:#332817;border-radius:10px;color:#fde68a;white-space:pre-line}
+.workspace{padding:22px;min-width:0;overflow-wrap:anywhere}.workhead{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px}.workhead h2{font-size:23px;margin:0}.workspace table{min-width:0}.workspace .pre{max-height:60vh}
+.kpi{flex:1 1 190px;min-width:0;box-shadow:none}.kpi .ic{box-shadow:none!important}.hd .t{font-size:15px;letter-spacing:0;text-transform:none;color:#e0e7ff;font-weight:600}.lab{letter-spacing:.06em}
+#mapwrap{min-width:0}#mapwrap.zoomed{overflow:auto;max-height:70vh}#mapwrap.zoomed #map,#mapwrap.zoomed #labels{min-width:1000px}#mapwrap.zoomed #labels{position:absolute;inset:0;pointer-events:none}#mapwrap.zoomed #labels button{pointer-events:auto}
+.maplegend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);padding:8px 4px 0}.maplegend b{color:var(--text)}.maptools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+.decisiongrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}.decisiongrid .appr{margin:0}.decisiongrid .pre{max-height:120px}.decisiongrid .btn{min-height:32px}
+.muted{color:var(--muted)}.small{font-size:13px}.pre{font-size:13px;line-height:1.6}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:2px solid #a5b4fc;outline-offset:3px}
+th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px);overflow:auto}.modal{padding:20px 12px}.toast{max-width:min(440px,calc(100vw - 40px))}
+#chat{background:#10182c;box-shadow:-15px 0 40px #0006}.msg{max-width:95%}#chatin{min-width:0}#navtoggle{display:none}
+@media(max-width:1250px){.wrap{grid-template-columns:205px minmax(0,1fr)}.grid2{grid-template-columns:minmax(0,1fr)}.grid2>aside,.grid2>#agents,.grid2>main{grid-column:1;grid-row:auto}.grid2>aside{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}}
+@media(max-width:760px){.page{padding:10px}.wrap{display:flex;flex-direction:column;gap:12px}.side{position:static;max-height:none;width:100%;padding:12px;overflow:visible}.side>div.box,.side>div:last-child{display:none!important}.side nav{display:none!important}.side.navopen nav{display:flex!important}.side #navtoggle{display:block;margin-left:auto}.side>div:first-child{width:100%}.col{width:100%;flex:auto;gap:12px}.topbar h1{font-size:22px}.urgent{align-items:flex-start;flex-direction:column}.kpi{flex:1 1 135px;padding:12px}.kpi .ic{width:32px;height:32px}.kpi .gro{font-size:19px!important}.workspace{padding:12px}.grid2>aside{grid-template-columns:minmax(0,1fr)}.agrid{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}.modal{padding:8px}.modal>.pn{padding:14px;max-height:calc(100dvh - 16px)}#labels{display:none}.maptools .btn{min-height:44px}.navlink{min-height:44px}.topactions .btn{min-height:44px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
@@ -83,6 +106,7 @@ tr.click{cursor:pointer}tr.click:hover td{background:rgba(255,255,255,.03)}
     <span style="width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(135deg,#6366F1,#22D3EE);box-shadow:0 0 22px rgba(99,102,241,.6)" data-ico="BOT" data-col="#C7D2FE" data-size="22"></span>
     <span style="display:flex;flex-direction:column"><span class="gro" style="font-size:17px;font-weight:700;letter-spacing:.02em" id="company">AI Enterprise</span><span style="font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#A5B4FC">Studio · HQ</span></span>
   </div>
+  <button class="btn" id="navtoggle" aria-expanded="false" aria-controls="nav">☰ Menu</button>
   <nav aria-label="Navigation principale" style="display:flex;flex-direction:column;gap:4px" id="nav"></nav>
   <div class="box">
     <span class="lab">Niveau du HQ</span>
@@ -103,7 +127,12 @@ tr.click{cursor:pointer}tr.click:hover td{background:rgba(255,255,255,.03)}
   </div>
 </aside>
 
-<div class="col">
+<div class="col" id="maincol">
+  <header class="topbar"><div><p class="eyebrow">AI ENTERPRISE STUDIO</p><h1 id="pagetitle">Centre de commandement</h1><p id="freshness" class="small muted" role="status">Connexion en cours…</p></div><div class="topactions"><button class="btn" id="globalchat">Parler au PDG</button><button class="btn pri" id="newmission">＋ Mission</button></div></header>
+  <div id="systemalert" role="status" class="systemalert" hidden></div>
+  <div id="workspace" class="pn workspace" hidden><div class="workhead"><button class="btn" id="workback" hidden>← Retour</button><h2 id="worktitle" class="gro" tabindex="-1"></h2></div><div id="workbody"></div></div>
+  <div id="overview">
+  <div id="urgent" class="pn urgent" aria-label="Décisions prioritaires"><div><h2>À traiter en priorité</h2><p id="urgenttext" class="muted">Chargement des décisions…</p></div><button class="btn pri" id="urgentgo">Centre de décisions →</button></div>
   <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:stretch">
     <div style="flex:999 1 700px;display:flex;flex-wrap:wrap;gap:14px" id="kpis"></div>
     <div style="flex:0 0 auto;display:flex;align-items:center;gap:12px">
@@ -121,7 +150,7 @@ tr.click{cursor:pointer}tr.click:hover td{background:rgba(255,255,255,.03)}
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px"><span class="small muted">Clique sur un bâtiment pour l’ouvrir</span>
             <div class="seg" role="group" aria-label="Type de vue"><button data-view="ville">Vue ville</button><button data-view="bureaux">Vue bureaux</button></div></div>
         </div>
-        <div style="position:relative" id="mapwrap"><div id="map"><div class="empty" style="padding:40px;text-align:center">Chargement de la carte…</div></div><div id="labels"></div></div>
+        <div class="maptools"><button class="btn" id="mapzoom" aria-pressed="false">Agrandir la carte</button><label class="small muted">Pôle <select id="polepick" aria-label="Sélectionner un pôle"></select></label></div><div style="position:relative" id="mapwrap"><div id="map"><div class="empty" style="padding:40px;text-align:center">Chargement de la carte…</div></div><div id="labels"></div></div><div class="maplegend"><span><b>●</b> Disponible</span><span style="color:#6ee7b7">● En cours</span><span style="color:#fbbf24">● En attente</span></div>
       </div>
       <div class="pn" id="detail" style="padding:18px 20px;display:flex;flex-wrap:wrap;gap:20px;align-items:center"></div>
     </main>
@@ -132,8 +161,8 @@ tr.click{cursor:pointer}tr.click:hover td{background:rgba(255,255,255,.03)}
         <div id="perf"></div>
         <div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;font-size:12px;color:#B4BCDD">
           <span style="display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:#34D399"></span>Tâches terminées</span>
-          <span style="display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:#A78BFA"></span>Taux de réussite</span>
-          <span style="display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:#22D3EE"></span>Dépense API</span>
+          <span style="display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:#A78BFA"></span>Taux de tâches abouties (détail)</span>
+          <span style="display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:#22D3EE"></span>Dépense API (détail)</span>
         </div>
       </div>
       <div class="pn" style="padding:18px"><div class="hd"><span class="t"><span data-ico="BELL" data-col="#60A5FA" data-size="16"></span>Fil d’activité</span></div><div id="feed" style="display:flex;flex-direction:column"></div><button class="link" style="display:block;margin:10px 0 0 auto" id="btnallev">Voir toute l’activité →</button></div>
@@ -144,13 +173,14 @@ tr.click{cursor:pointer}tr.click:hover td{background:rgba(255,255,255,.03)}
 
   <section class="row">
     <div class="pn" style="flex:1 1 300px;padding:18px"><div class="hd"><span class="t"><span data-ico="GRID" data-col="#A78BFA" data-size="16"></span>File de tâches</span><button class="link" id="btnalltasks">Toutes les tâches →</button></div><div style="display:flex;flex-direction:column;gap:8px" id="queue"></div></div>
-    <div class="pn" style="flex:1 1 280px;padding:18px"><div class="hd"><span class="t"><span data-ico="COIN" data-col="#F472B6" data-size="16"></span>Pipeline de revenus</span></div><div style="display:flex;flex-direction:column;gap:14px" id="pipe"></div></div>
+    <div class="pn" style="flex:1 1 280px;padding:18px"><div class="hd"><span class="t"><span data-ico="COIN" data-col="#F472B6" data-size="16"></span>Activité commerciale</span><!-- ancien intitulé : Pipeline de revenus --></div><div style="display:flex;flex-direction:column;gap:14px" id="pipe"></div></div>
     <div class="pn" style="flex:1 1 280px;padding:18px"><div class="hd"><span class="t"><span data-ico="CAL" data-col="#818CF8" data-size="16"></span>Prochains événements</span></div><div style="display:flex;flex-direction:column" id="sched"></div></div>
   </section>
 </div>
+</div>
 </div></div>
 
-<div class="modal" id="modal" role="dialog" aria-modal="true"><div class="pn"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px"><h3 class="gro" id="mtitle" style="margin:0"></h3><button class="btn" id="mclose">Fermer</button></div><div id="mbody"></div></div></div>
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mtitle"><div class="pn"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px"><h3 class="gro" id="mtitle" style="margin:0"></h3><div class="topactions"><button class="btn" id="modalback" hidden>← Retour</button><button class="btn" id="mclose">Fermer</button></div></div><div id="mbody"></div></div></div>
 <aside id="chat" role="dialog" aria-label="Discussion avec le PDG">
   <div style="display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid rgba(130,150,255,.16)">
     <span style="width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:rgba(129,140,248,.18)"><span data-ico="BOT" data-col="#A5B4FC" data-size="18"></span></span>
@@ -159,14 +189,14 @@ tr.click{cursor:pointer}tr.click:hover td{background:rgba(255,255,255,.03)}
     <button class="btn" id="chathist" title="Discussions précédentes" aria-label="Discussions précédentes">☰</button>
     <button class="btn" id="chatclose" aria-label="Fermer">✕</button>
   </div>
-  <div id="chatlog"></div>
+  <div id="chatlog" role="log" aria-live="polite"></div>
   <form id="chatform" style="display:flex;gap:8px;padding:12px 16px;border-top:1px solid rgba(130,150,255,.16)">
     <textarea id="chatin" rows="2" placeholder="Ex. : trouve 20 artisans sans site web à Lyon et prépare la prospection" aria-label="Message au PDG" style="flex:1;resize:none"></textarea>
     <button class="btn" id="chatsend" type="submit" style="align-self:stretch">Envoyer</button>
   </form>
   <div class="small muted" style="padding:0 16px 12px">Entrée pour envoyer, Maj+Entrée pour aller à la ligne. Chaque réponse coûte quelques centimes (modèle fort).</div>
 </aside>
-<div class="toast" id="toast" role="status"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
 "use strict";
@@ -179,7 +209,7 @@ const LEVELS = ["Start-up naissante","Entreprise émergente","Entreprise structu
 let HOVER = null, ST = {}, AG = [], META = null, MAP = {variants:{}, view:"ville"}, SEL = "hq", DAYS = 7, lastEv = 0, EVENTS = [];
 
 // ------------------------------------------------ outils DOM (le texte des agents n'est jamais interprété comme du HTML)
-function h(tag, attrs, ...kids){ const e=document.createElement(tag); for(const [k,v] of Object.entries(attrs||{})){ if(v==null||v===false) continue; if(k==="style"&&typeof v==="object") Object.assign(e.style,v); else if(k.startsWith("on")) e.addEventListener(k.slice(2),v); else e.setAttribute(k,v);} for(const k of kids.flat()) if(k!=null&&k!==false) e.append(k instanceof Node?k:String(k)); return e; }
+function h(tag, attrs, ...kids){ const e=document.createElement(tag); for(const [k,v] of Object.entries(attrs||{})){ if(v==null||v===false) continue; if(k==="style"&&typeof v==="object") Object.assign(e.style,v); else if(k.startsWith("on")) e.addEventListener(k.slice(2),v); else e.setAttribute(k,v);} for(const k of kids.flat()) if(k!=null&&k!==false) e.append(k instanceof Node?k:String(k)); if(attrs?.onclick && ["TR","DIV"].includes(e.tagName) && !e.hasAttribute("tabindex")){e.tabIndex=0;if(e.tagName==="DIV")e.setAttribute("role","button");e.addEventListener("keydown",ev=>{if(ev.target===e&&(ev.key==="Enter"||ev.key===" ")){ev.preventDefault();e.click();}});} return e; }
 const put = (el, ...kids) => el.replaceChildren(...kids.flat().filter(k => k != null && k !== false));
 function ico(name, col="currentColor", size=18){ const s=document.createElementNS("http://www.w3.org/2000/svg","svg"); s.setAttribute("width",size); s.setAttribute("height",size); s.setAttribute("viewBox","0 0 24 24"); s.setAttribute("fill","none"); s.setAttribute("stroke",col); s.setAttribute("stroke-width","1.8"); s.setAttribute("stroke-linecap","round"); s.setAttribute("stroke-linejoin","round"); s.setAttribute("aria-hidden","true"); s.innerHTML = ICONS["I_"+name] || ""; return s; }
 document.querySelectorAll("[data-ico]").forEach(e => e.append(ico(e.dataset.ico, e.dataset.col, +e.dataset.size)));
@@ -191,9 +221,23 @@ const hhmm = ts => new Date(ts).toLocaleTimeString("fr-FR",{hour:"2-digit",minut
 const pct = (a,b) => b ? Math.min(100, Math.round(100*a/b)) : 0;
 async function api(method, path, body){ const r = await fetch(path,{method,headers: method==="POST"?{"Content-Type":"application/json","X-AI-Studio":"1"}:{},body: body?JSON.stringify(body):undefined}); const d = await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.error||("Erreur "+r.status)); return d; }
 function toast(m, ok=true){ const t=$("#toast"); t.textContent=m; t.style.borderColor= ok?"rgba(52,211,153,.6)":"rgba(248,113,113,.6)"; t.style.display="block"; clearTimeout(toast.t); toast.t=setTimeout(()=>t.style.display="none",5000); }
-function modal(title, body){ $("#mtitle").textContent=title; put($("#mbody"), body); $("#modal").classList.add("on"); }
-const closeModal = () => $("#modal").classList.remove("on");
-$("#mclose").onclick = closeModal; $("#modal").onclick = e => { if(e.target.id==="modal") closeModal(); }; document.addEventListener("keydown", e => { if(e.key==="Escape") closeModal(); });
+let PAGE="home", workStack=[], modalStack=[], opener=null, currentWork="", currentModal="";
+function focusHeading(el){el.tabIndex=-1;el.focus({preventScroll:true});}
+function modal(title, body){
+  if(PAGE!=="home" && PAGE!=="agents"){
+    if(currentWork && currentWork!==title) workStack.push({title:currentWork,body:[...$("#workbody").childNodes]});
+    currentWork=title;$("#worktitle").textContent=title;put($("#workbody"),body);$("#workback").hidden=!workStack.length;focusHeading($("#worktitle"));return;
+  }
+  if(!$("#modal").classList.contains("on")){opener=document.activeElement;modalStack=[];currentModal="";}
+  if(currentModal && currentModal!==title)modalStack.push({title:currentModal,body:[...$("#mbody").childNodes]});
+  currentModal=title;$("#mtitle").textContent=title;put($("#mbody"),body);$("#modal").classList.add("on");$("#modalback").hidden=!modalStack.length;
+  $("#maincol").inert=true;$(".side").inert=true;focusHeading($("#mtitle"));
+}
+const closeModal=()=>{if(!$("#modal").classList.contains("on"))return;$("#modal").classList.remove("on");$("#maincol").inert=false;$(".side").inert=false;currentModal="";modalStack=[];if(opener?.isConnected)opener.focus();};
+$("#mclose").onclick=closeModal;$("#modal").onclick=e=>{if(e.target.id==="modal")closeModal();};
+$("#modalback").onclick=()=>{const p=modalStack.pop();if(!p)return;currentModal=p.title;$("#mtitle").textContent=p.title;put($("#mbody"),...p.body);$("#modalback").hidden=!modalStack.length;focusHeading($("#mtitle"));};
+$("#workback").onclick=()=>{const p=workStack.pop();if(!p)return;currentWork=p.title;$("#worktitle").textContent=p.title;put($("#workbody"),...p.body);$("#workback").hidden=!workStack.length;focusHeading($("#worktitle"));};
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("#modal").classList.contains("on")){e.stopImmediatePropagation();closeModal();}if(e.key==="Tab"&&$("#modal").classList.contains("on")){const f=[...$("#modal").querySelectorAll("button:not([disabled]),a[href],input:not([disabled]),select,textarea,[tabindex='0']")].filter(x=>x.getClientRects().length);if(!f.length)return;if(e.shiftKey&&document.activeElement===f[0]){e.preventDefault();f.at(-1).focus();}else if(!e.shiftKey&&document.activeElement===f.at(-1)){e.preventDefault();f[0].focus();}}});
 const hd = (title, icon, col, extra) => h("div",{class:"hd"}, h("span",{class:"t"}, icon ? h("span",{style:{display:"flex",color:col}}, ico(icon,col,16)) : null, title), extra||null);
 
 // ------------------------------------------------ discussion avec le PDG
@@ -226,21 +270,40 @@ $("#chatnew").onclick = () => { showChat(null, []); CHAT_THREAD = "new"; };
 $("#chathist").onclick = chatHistory;
 $("#btnchat").onclick = openChat; $("#chatclose").onclick = () => $("#chat").classList.remove("on");
 $("#chatin").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey){ e.preventDefault(); $("#chatform").requestSubmit(); } });
-$("#chatform").onsubmit = async e => { e.preventDefault(); const text = $("#chatin").value.trim(); if (!text) return;
+$("#chatform").onsubmit = async e => { e.preventDefault(); const text = $("#chatin").value.trim(); if (!text || $("#chatsend").disabled) return;
   const log = $("#chatlog"); log.append(chatMsg({role:"owner", text}));
   const wait = h("div",{class:"msg pdg live"}, "Le PDG réfléchit…"); log.append(wait); log.scrollTop = 1e9;
   $("#chatin").value = ""; $("#chatsend").disabled = true;
   try { const r = await api("POST","/api/chat",{text, thread: typeof CHAT_THREAD === "number" ? CHAT_THREAD : null}); wait.replaceWith(chatMsg(r));
     if (CHAT_THREAD !== r.thread){ CHAT_THREAD = r.thread; $("#chattitle").textContent = text.split("\n")[0].slice(0,60); }
     if ((r.actions||[]).length) refresh && refresh(); }
-  catch(err){ wait.replaceWith(h("div",{class:"msg pdg"}, "Erreur : " + err.message)); }
+  catch(err){ wait.replaceWith(h("div",{class:"msg pdg"}, "Erreur : " + err.message)); if(!$("#chatin").value)$("#chatin").value=text; }
   finally { $("#chatsend").disabled = false; log.scrollTop = 1e9; $("#chatin").focus(); } };
 document.addEventListener("keydown", e => { if(e.key==="Escape") $("#chat").classList.remove("on"); });
 
 // ------------------------------------------------ navigation (même menu que la maquette)
-const NAV = [["Vue d’ensemble","HOME",()=>window.scrollTo({top:0,behavior:"smooth"})],["Agents","USERS",()=>$("#agents").scrollIntoView({behavior:"smooth"})],["Missions","FLAG",()=>openMissions()],["Prospects","TARGET",()=>openProspects()],["Analyses","CHART",()=>openCosts()],["Connaissances","BOOK",()=>openFiles()],["Intégrations","PLUG",()=>openIntegrations()],["Paramètres","GEAR",()=>openSettings()]];
-put($("#nav"), NAV.map(([l,i,f],k) => h("button",{class:"navlink"+(k===0?" on":""),onclick:f}, ico(i, k===0?"#A5B4FC":"#8590B8", 18), l)));
-$("#btnobj").onclick = () => openObjectives(); $("#bell").onclick = () => $("#validations").scrollIntoView({behavior:"smooth"});
+const NAV=[["PILOTAGE",[
+["home","Vue d’ensemble","HOME",()=>{}],["decisions","Centre de décisions","SHIELD",()=>openDecisions()],["missions","Missions","FLAG",()=>openMissions("open")],["objectives","Objectifs","TARGET",()=>openObjectives()],["agents","Agents et ville","USERS",()=>{}]]],
+["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["inbox","Messagerie","MAIL",()=>openInbox()],["analyses","Finances","CHART",()=>openCosts()]]],
+["RESSOURCES",[["files","Documents","BOOK",()=>openFiles()],["events","Journal d’activité","BELL",()=>openEvents()],["integrations","Intégrations","PLUG",()=>openIntegrations()],["settings","Paramètres","GEAR",()=>openSettings()]]]];
+const ROUTES=Object.fromEntries(NAV.flatMap(([,rows])=>rows.map(r=>[r[0],r])));
+function navigate(key, push=true){
+  if(!ROUTES[key])key="home";closeModal();PAGE=key;workStack=[];currentWork="";$("#workback").hidden=true;
+  const home=key==="home"||key==="agents";$("#overview").hidden=!home;$("#workspace").hidden=home;
+  $("#pagetitle").textContent=key==="home"?"Centre de commandement":ROUTES[key][1];
+  document.querySelectorAll("[data-page]").forEach(b=>{const on=b.dataset.page===key;b.classList.toggle("on",on);if(on)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
+  if(push&&location.hash!=="#"+key)history.pushState(null,"","#"+key);
+  $(".side").classList.remove("navopen");$("#navtoggle").setAttribute("aria-expanded","false");
+  if(home){if(key==="agents")$("#agents").scrollIntoView();else window.scrollTo(0,0);return;}
+  $("#worktitle").textContent=ROUTES[key][1];put($("#workbody"),h("p",{class:"muted",role:"status"},"Chargement…"));
+  Promise.resolve().then(()=>ROUTES[key][3]()).catch(e=>{if(PAGE===key)put($("#workbody"),h("p",{role:"alert"},e.message),h("button",{class:"btn",onclick:()=>navigate(key,false)},"Réessayer"));});
+  window.scrollTo(0,0);
+}
+put($("#nav"),NAV.flatMap(([group,rows])=>[h("span",{class:"navgroup"},group),...rows.map(([key,l,i])=>h("button",{class:"navlink","data-page":key,onclick:()=>navigate(key)},ico(i==="MAIL"?"BELL":i,"#a5b4fc",18),l,key==="decisions"?h("span",{id:"navcount",style:{marginLeft:"auto",color:"#fde68a"}}):null))]));
+$("#navtoggle").onclick=()=>{$(".side").classList.toggle("navopen");$("#navtoggle").setAttribute("aria-expanded",$(".side").classList.contains("navopen"));};
+$("#globalchat").onclick=openChat;$("#newmission").onclick=()=>navigate("objectives");$("#urgentgo").onclick=()=>navigate("decisions");
+window.addEventListener("popstate",()=>navigate(location.hash.slice(1)||"home",false));
+$("#btnobj").onclick = () => openObjectives(); $("#bell").onclick = () => navigate("decisions");
 $("#btnalltasks").onclick = () => openTasks(); $("#btnalltasks2").onclick = () => openTasks(); $("#btnallev").onclick = () => openEvents();
 
 // ------------------------------------------------ indicateurs (6 tuiles de la maquette, valeurs réelles)
@@ -253,13 +316,13 @@ function kpi(icon, col, label, value, delta, sub, deltaOk=true){
 function renderStatus(s){
   ST = s; $("#company").textContent = s.company.replace(/ Studio$/,"");
   document.title = (s.approvals_pending ? `(${s.approvals_pending}) ` : "") + "Command HQ — " + s.company;
-  const t = s.tasks, b = s.budget, rate = (t.done + t.failed) ? Math.round(100*t.done/(t.done+t.failed)) : null;
+  const t = s.tasks, b = s.budget, rate = s.verified_rate;
   put($("#kpis"),
     kpi("BOT","#818CF8","Agents actifs", String(s.active_agents), "", `sur ${s.agents_total} agents`),
     kpi("TREND","#60A5FA","Tâches en cours", String(t.pending + t.running), t.running ? `${t.running} en exécution` : "", t.blocked ? `${t.blocked} bloquée(s)` : "file d'attente des agents"),
     kpi("CHECK","#34D399","Tâches terminées", String(t.done), t.done_today ? `+${t.done_today}` : "", "dont aujourd'hui"),
-    kpi("BOLT","#F472B6","Efficacité", rate===null ? "—" : rate+" %", "", t.failed ? `${t.failed} tâche(s) en échec` : "taux de réussite des tâches"),
-    s.stripe ? kpi("COIN","#FBBF24","Revenus du mois", eur(s.revenue.month), s.revenue.count_month ? `${s.revenue.count_month} vente${s.revenue.count_month>1?"s":""}` : "", s.revenue.test_month ? "dont des paiements en mode test" : `Total : ${eur(s.revenue.total)}`)
+    kpi("BOLT","#F472B6","Réussite vérifiée", rate==null ? "—" : rate+" %", "", `${s.evaluated_tasks||0} résultats évalués`),
+    s.stripe ? kpi("COIN","#FBBF24","CA réel du mois", eur(s.real_revenue_month), "", s.revenue.test_month ? `${s.revenue.test_month} paiement(s) test exclus` : "Hors paiements de test")
              : kpi("COIN","#FBBF24","Revenus du mois", "— €", "", "Connecte ton compte Stripe", false),
     kpi("CHIP","#22D3EE","Budget API", money(b.day), `/ ${money(b.day_limit)}`, `Mois : ${money(b.month)} / ${money(b.month_limit)}`, b.day < b.day_limit));
   const lvl = s.level, xpIn = s.level_progress;
@@ -269,7 +332,12 @@ function renderStatus(s){
   $("#objtext").textContent = o ? "Objectif : " + o.text : "Aucun objectif actif"; $("#ringarc").setAttribute("stroke-dasharray", `${(276.5*p/100).toFixed(1)} 276.5`); $("#ringtxt").textContent = p + "%";
   const run = s.engine.running;
   put($("#engine"), h("span",{class:"live",style:{width:"8px",height:"8px",borderRadius:"50%",background:run?"#34D399":"#F87171",boxShadow:`0 0 10px ${run?"#34D399":"#F87171"}`,animation:run?null:"none"}}), h("span",{style:{color:run?"#34D399":"#FCA5A5"}}, run ? "Moteur en marche" : "Moteur arrêté — lance demarrer.bat"));
-  $("#belldot").style.display = s.approvals_pending ? "block" : "none";
+  const ac=s.approval_counts||{}, urgent=(ac.pending||0)+(ac.uncertain||0);
+  $("#belldot").style.display = urgent ? "block" : "none";$("#navcount").textContent=urgent||"";
+  $("#urgenttext").textContent=`${ac.pending||0} à décider · ${ac.uncertain||0} incident(s) · ${ac.review||0} en relecture · ${s.orders_to_deliver||0} commande(s) réelle(s) à livrer`;
+  const alerts=[];if(s.test_mode)alerts.push("MODE TEST — destinataires email limités");if(!run)alerts.push("Moteur : dernier cycle absent ou ancien");if(b.day>=b.day_limit||b.month>=b.month_limit)alerts.push("Budget API : plafond atteint");else if(b.day_limit&&b.day/b.day_limit>=.8)alerts.push("Budget API : plus de 80 % du plafond quotidien consommé");
+  $("#systemalert").hidden=!alerts.length;$("#systemalert").textContent=alerts.join("\n");
+  $("#freshness").textContent="Actualisé à "+hhmm(Date.now())+(s.engine.last_cycle_at?" · dernier cycle "+ago(s.engine.last_cycle_at):" · aucun cycle enregistré");
   put($("#ach"), s.achievements.map((a,i) => { const col = ["#FBBF24","#34D399","#60A5FA","#A78BFA"][i%4], icn = ["STAR","TROPHY","BOOK","SHIELD"][i%4];
     return h("div",{style:{display:"flex",gap:"12px",alignItems:"center",padding:"10px 0"}}, h("span",{style:{width:"40px",height:"40px",flex:"none",borderRadius:"12px",display:"grid",placeItems:"center",background:col+"1f",border:`1px solid ${col}77`,boxShadow:`0 0 16px ${col}44`}}, ico(icn,col,20)),
       h("span",{style:{flex:"1",minWidth:"0",display:"flex",flexDirection:"column",gap:"5px"}}, h("span",{style:{display:"flex",justifyContent:"space-between",gap:"8px"}}, h("span",{style:{fontSize:"13px",fontWeight:"600",color: a.value>=a.max?"#FDE68A":"#EEF1FF"}},a.name), h("span",{class:"small",style:{color:"#C7CEF0"}},`${a.value} / ${a.max}`)),
@@ -288,6 +356,9 @@ async function loadMap(){
   // un clic sur un agent au repos (place de rassemblement) ouvre la fiche de son pôle
   document.querySelectorAll("#map .idle").forEach(g => { g.style.cursor = "pointer";
     g.addEventListener("click", () => { SEL = g.dataset.pole; renderLabels(); renderDetail(); }); });
+  put($("#polepick"), META.poles.map(p=>h("option",{value:p.id},p.name)));$("#polepick").value=SEL;
+  $("#polepick").onchange=()=>{SEL=$("#polepick").value;renderLabels();renderDetail();};
+  $("#mapzoom").onclick=()=>{const on=$("#mapwrap").classList.toggle("zoomed");$("#mapzoom").setAttribute("aria-pressed",on);$("#mapzoom").textContent=on?"Réduire la carte":"Agrandir la carte";};
   applyMap(); renderLabels(); renderDetail();
 }
 const variantOf = pole => MAP.variants[pole] || (META ? META.default_variants[pole] : "A");
@@ -337,6 +408,7 @@ function renderLabels(){
 }
 function renderDetail(){
   if (!META) return;
+  $("#polepick").value=SEL;
   const p = META.poles.find(x => x.id === SEL) || META.poles[0], ags = agentsOfPole(p.id), city = MAP.view !== "bureaux";
   const active = poleState(ags).n;
   const tasksBox = h("div",{style:{flex:"1 1 240px",display:"flex",flexDirection:"column",gap:"8px"}});
@@ -409,7 +481,7 @@ function openApproval(a){
     if (f && ok) body.edits = {to: f.to.value, subject: f.subject.value, body: f.body.value};
     if (derog && ok && !mode) body.override_legal = derog.checked;
     btns.forEach(b => b.disabled = true);                       // pas de double envoi
-    try { const r = await api("POST",`/api/approvals/${a.id}`, body); closeModal(); toast(r.message, ok); LAST_APPR = ""; refresh(); }
+    try { const r = await api("POST",`/api/approvals/${a.id}`, body); closeModal(); toast(r.message, ["executed","approved","rejected"].includes(r.status)); LAST_APPR = ""; await refresh(); if(PAGE==="decisions")openDecisions(); }
     catch(e){ toast(e.message,false); btns.forEach(b => b.disabled = false); } };
   btns.push(h("button",{class:"btn ok",onclick:()=>act(true)}, a.action==="decision"?"Répondre":(a.action==="publish_page"||a.action==="youtube_upload")?"Publier":email?"Valider et envoyer":"Valider"));
   if (a.action !== "decision") btns.push(h("button",{class:"btn",onclick:()=>act(false,"change")}, "Demander une modification"));
@@ -436,14 +508,17 @@ function openApproval(a){
   setTimeout(() => (f ? f.to : note).focus(), 50);
 }
 let LAST_APPR = "";
+let ALL_APPROVALS=[];
 function renderApprovals(list){
+  ALL_APPROVALS=list;
   const sig = JSON.stringify(list); if (sig === LAST_APPR) return; LAST_APPR = sig;     // rien de neuf : on ne redessine pas
   const unsure = list.filter(a => a.uncertain); list = list.filter(a => !a.uncertain);
   const inReview = list.filter(a => a.in_review); list = list.filter(a => !a.in_review);
-  const head = hd("Validations", "SHIELD", "#FBBF24", h("span",{style:{fontSize:"12px",fontWeight:"600",color:list.length?"#0B1029":"#C7CEF0",background:list.length?"#FBBF24":"rgba(255,255,255,.06)",borderRadius:"999px",padding:"3px 10px"}}, String(list.length)));
+  const head = hd("Validations", "SHIELD", "#FBBF24", h("span",{style:{fontSize:"12px",fontWeight:"600",color:list.length?"#0B1029":"#C7CEF0",background:list.length?"#FBBF24":"rgba(255,255,255,.06)",borderRadius:"999px",padding:"3px 10px"}}, String(list.length+unsure.length)));
   const rv = inReview.length ? h("div",{class:"small muted",style:{padding:"8px 10px",borderRadius:"10px",border:"1px dashed rgba(203,213,225,.3)",marginBottom:"8px"},title:"Le Juridique relit ces demandes ; elles t’arriveront une fois conformes, ou corrigées par l’agent."},
     `⚖ ${inReview.length} demande(s) en relecture juridique : ` + inReview.map(a => `#${a.id} ${ACTION[a.action]||a.action} (${a.agent})`).join(", ")) : null;
   const resolve = async (a, done) => {
+    if(!confirm(done?"Confirmer que l’action a réellement eu lieu ?":"Confirmer que l’action n’a pas eu lieu ? Elle pourra être proposée à nouveau."))return;
     try { const r = await api("POST", `/api/approvals/${a.id}/resolve`, {done}); toast(r.message, true); LAST_APPR = ""; refresh(); }
     catch(e){ toast(e.message, false); } };
   const un = unsure.map(a => h("div",{style:{padding:"10px",borderRadius:"10px",border:"1px solid rgba(248,113,113,.55)",background:"rgba(248,113,113,.07)",marginBottom:"8px",display:"flex",flexDirection:"column",gap:"6px"}},
@@ -453,7 +528,7 @@ function renderApprovals(list){
     h("div",{style:{display:"flex",gap:"8px",flexWrap:"wrap"}},
       h("button",{class:"btn ok",onclick:()=>resolve(a, true)}, a.action==="send_email" ? "Il est bien parti" : "C’est fait"),
       h("button",{class:"btn",onclick:()=>resolve(a, false)}, a.action==="send_email" ? "Il n’est pas parti (le remettre à valider)" : "Pas fait (le remettre à valider)"))));
-  if (!list.length) return put($("#validations"), head, ...un, rv, h("div",{class:"empty"},"Rien à valider pour l’instant. Les emails et paiements préparés par les agents apparaîtront ici."));
+  if (!list.length) return put($("#validations"), head, ...un, rv, h("div",{class:"empty"},unsure.length?"Résous les incidents avant de poursuivre.":inReview.length?"Les demandes sont en relecture.":"Rien à valider pour l’instant. Les emails et paiements préparés par les agents apparaîtront ici."));
   put($("#validations"), head, ...un, rv, list.map(a => h("div",{class:"appr click",role:"button",tabindex:"0",onclick:()=>openApproval(a),onkeydown:e=>{ if(e.key==="Enter") openApproval(a); },title:"Ouvrir pour décider"},
     h("div",{style:{display:"flex",justifyContent:"space-between",gap:"8px"}}, h("b",{}, `#${a.id} · ${ACTION[a.action]||a.action}`), agentPill(a)),
     a.reason ? h("span",{class:"small muted"}, a.reason) : null,
@@ -463,19 +538,33 @@ function renderApprovals(list){
     h("span",{class:"btn",style:{alignSelf:"flex-start"}}, a.action==="decision" ? "Répondre…" : "Examiner et décider…"))));
 }
 
+// Centre de décisions : même composant de validation, sans dupliquer les actions.
+async function openDecisions(){
+  const list=await api("GET","/api/approvals");if(PAGE!=="decisions")return;
+  const pending=list.filter(a=>!a.uncertain&&!a.in_review), incidents=list.filter(a=>a.uncertain), review=list.filter(a=>a.in_review);
+  const summary=h("p",{class:"muted"},pending.length+" à décider · "+incidents.length+" incident(s) · "+review.length+" en relecture");
+  const area=h("div",{class:"decisiongrid"});
+  const filter=h("select",{"aria-label":"Type de décision"},h("option",{value:"all"},"Tous les types"),...Object.entries(ACTION).map(([k,v])=>h("option",{value:k},v)));
+  function draw(){const shown=[...incidents,...pending,...review].filter(a=>filter.value==="all"||a.action===filter.value);put(area,shown.length?shown.map(a=>h("div",{class:"appr",style:{borderColor:a.uncertain?"#f87171":a.in_review?"#64748b":"#a67736"}},
+    h("b",{}, "#"+a.id+" · "+(ACTION[a.action]||a.action)),h("span",{class:"small muted"},a.agent+" · "+(a.uncertain?"Résultat incertain":a.in_review?"Relecture juridique":a.legal_block?"Bloquée juridiquement":"À décider")),
+    h("pre",{class:"pre"},approvalLines(a)),a.uncertain?h("div",{},h("p",{class:"small"},a.result||"Vérifie le résultat dans le service externe avant de décider."),... [true,false].map(done=>h("button",{class:"btn",onclick:async e=>{if(!confirm(done?"Confirmer l’exécution réelle ?":"Confirmer l’absence d’exécution ?"))return;e.currentTarget.disabled=true;try{const r=await api("POST","/api/approvals/"+a.id+"/resolve",{done});toast(r.message,true);await refresh();openDecisions();}catch(err){toast(err.message,false);}}},done?"Action effectuée":"Action non effectuée"))):a.in_review?h("span",{class:"muted small"},"En attente de l’avis juridique"):h("button",{class:"btn pri",onclick:()=>openApproval(a)},"Examiner et décider"))):h("p",{class:"empty"},"Aucune demande pour ce filtre."));}
+  filter.onchange=draw;draw();workStack=[];currentWork="";modal("Centre de décisions",h("div",{},summary,h("div",{class:"topactions",style:{marginBottom:"14px"}},filter,h("button",{class:"btn",onclick:openDecisions},"Actualiser")),area));
+}
 // ------------------------------------------------ performance (séries réelles)
 document.querySelectorAll(".seg [data-days]").forEach(b => b.onclick = () => { DAYS = +b.dataset.days; loadInsights(); });
 function renderPerf(d){
   document.querySelectorAll(".seg [data-days]").forEach(b => b.classList.toggle("on", +b.dataset.days === DAYS));
-  const n = d.days.length, W = 300, H = 130, x = i => (i*W/(n-1)).toFixed(1);
+  const n = d.days.length, W = 300, H = 130, x = i => (25+i*(W-35)/Math.max(1,n-1)).toFixed(1);
   const line = (vals, max) => vals.map((v,i) => v==null ? null : `${x(i)},${(118 - 100*(v/(max||1))).toFixed(1)}`).filter(Boolean).join(" ");
   const mk = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k,v] of Object.entries(attrs)) e.setAttribute(k,v); return e; };
   const s = mk("svg",{viewBox:`0 0 ${W} ${H}`,width:"100%",role:"img","aria-label":"Performance réelle des agents"});
   for (const y of [18,68,118]) s.append(mk("line",{x1:0,y1:y,x2:W,y2:y,stroke:"rgba(255,255,255,.06)"}));
-  const series = [[d.cost, Math.max(...d.cost), "#22D3EE"], [d.success_rate, 100, "#A78BFA"], [d.done, Math.max(...d.done), "#34D399"]];
+  const series = [[d.done, Math.max(1,...d.done), "#34D399"]];
   for (const [vals, max, col] of series){ const pts = line(vals, max); if (pts) s.append(mk("polyline",{points:pts,fill:"none",stroke:col,"stroke-width":2.5,"stroke-linejoin":"round",style:`filter:drop-shadow(0 0 4px ${col})`})); }
   const tot = d.done.reduce((a,b)=>a+b,0), cost = d.cost.reduce((a,b)=>a+b,0);
-  put($("#perf"), s, h("div",{class:"small muted",style:{marginTop:"6px"}}, `${tot} tâche(s) terminée(s) · ${money4(cost)} dépensés sur ${DAYS} jours`));
+  const axis=[Math.max(1,...d.done),0];axis.forEach((v,i)=>{const a=mk("text",{x:0,y:i?118:22,fill:"#a6b2ce","font-size":10});a.textContent=v;s.append(a);});
+  const rows=h("details",{},h("summary",{},"Détail quotidien : tâches, coûts et réussite"),h("table",{},h("thead",{},h("tr",{},...["Date","Tâches","Coût","Abouties"].map(v=>h("th",{},v)))),h("tbody",{},d.days.map((day,i)=>h("tr",{},h("td",{},day),h("td",{},d.done[i]),h("td",{},money4(d.cost[i])),h("td",{},d.success_rate[i]==null?"—":d.success_rate[i]+" %"))))));
+  put($("#perf"), s, h("div",{class:"small muted",style:{marginTop:"6px"}}, `${tot} tâche(s) terminée(s) · ${money4(cost)} dépensés sur ${DAYS} jours`),rows);
 }
 function renderPipe(d){
   const max = Math.max(1, ...d.pipeline.map(p=>p.value)), cols = ["#34D399","#60A5FA","#A78BFA","#F472B6"];
@@ -533,7 +622,7 @@ async function openTasks(agent=""){
   const load = async () => { const list = await api("GET",`/api/tasks?limit=150&status=${fs.value}&agent=${fa.value}`);
     put(tb, list.length ? list.map(t => h("tr",{class:"click",onclick:()=>openTask(t.id)}, h("td",{class:"muted"},t.id), h("td",{},t.title), h("td",{}, h("span",{style:{display:"inline-block",width:"7px",height:"7px",borderRadius:"50%",background:C[t.agent],marginRight:"6px"}}), t.agent), h("td",{class:"st-"+t.status}, STATUS[t.status]), h("td",{class:"muted"}, t.created_by), h("td",{}, money4(t.cost_usd)), h("td",{class:"muted"}, ago(t.updated_at)))) : h("tr",{}, h("td",{colspan:7,class:"empty"},"Aucune tâche."))); };
   fs.onchange = load; fa.onchange = load; await load();
-  modal("Missions", h("div",{}, h("div",{style:{display:"flex",gap:"8px",flexWrap:"wrap",marginBottom:"12px"}}, fs, fa), h("div",{style:{overflowX:"auto"}}, h("table",{}, h("thead",{}, h("tr",{}, ["#","Tâche","Agent","Statut","Créée par","Coût","Mise à jour"].map(x=>h("th",{},x)))), tb))));
+  modal("Tâches", h("div",{}, h("div",{style:{display:"flex",gap:"8px",flexWrap:"wrap",marginBottom:"12px"}}, fs, fa), h("div",{style:{overflowX:"auto"}}, h("table",{}, h("thead",{}, h("tr",{}, ["#","Tâche","Agent","Statut","Créée par","Coût","Mise à jour"].map(x=>h("th",{},x)))), tb))));
 }
 // ------------------------------------------------ tableau des missions (objectifs et commandes)
 const MCHECK = {ok:["✓ Vérifiée","#34D399"], issue:["⚠ À reprendre","#FBBF24"]};
@@ -629,7 +718,7 @@ async function openTask(id){
   const t = await api("GET",`/api/tasks/${id}`);
   const retry = ["failed","blocked"].includes(t.status) ? h("button",{class:"btn",onclick:async()=>{ try{ await api("POST",`/api/tasks/${id}/retry`,{}); toast("Tâche remise en attente"); closeModal(); refresh(); }catch(e){ toast(e.message,false); } }},"Relancer") : null;
   const pill = (txt, cls) => h("span",{class:cls||"",style:{fontSize:"12px",border:"1px solid rgba(130,150,255,.25)",borderRadius:"999px",padding:"3px 10px"}}, txt);
-  modal(`#${t.id} · ${t.title}`, h("div",{style:{display:"flex",flexDirection:"column",gap:"12px"}}, h("div",{style:{display:"flex",gap:"8px",flexWrap:"wrap",alignItems:"center"}}, pill(t.agent), pill(STATUS[t.status],"st-"+t.status), pill("coût "+money4(t.cost_usd)), pill("par "+t.created_by), retry),
+  modal(`#${t.id} · ${t.title}`, h("div",{style:{display:"flex",flexDirection:"column",gap:"12px"}}, h("div",{style:{display:"flex",gap:"8px",flexWrap:"wrap",alignItems:"center"}}, pill(t.agent), pill(STATUS[t.status],"st-"+t.status), t.outcome?pill(({verified:"Vérifié",partial:"Partiel",rejected:"À reprendre"})[t.outcome]||t.outcome):null, pill("coût "+money4(t.cost_usd)), pill("par "+t.created_by), retry),
     h("span",{class:"lab"},"Consigne"), h("div",{class:"pre"}, t.description||"—"), h("span",{class:"lab"},"Résultat"), h("div",{class:"pre",style:{maxHeight:"420px"}}, t.result||"(pas encore de résultat)"),
     t.children.length ? h("div",{}, h("span",{class:"lab"},"Tâches créées"), t.children.map(c => h("div",{style:{cursor:"pointer",padding:"4px 0"},onclick:()=>openTask(c.id)}, `#${c.id} [${STATUS[c.status]}] ${c.agent} : ${c.title}`))) : null,
     h("span",{class:"lab"},"Journal"), h("div",{class:"pre"}, t.events.map(e => `${hhmm(e.ts)} ${e.kind} — ${e.message}`).join("\n") || "—")));
@@ -741,17 +830,17 @@ function openEvents(details){
 // ------------------------------------------------ rafraîchissement
 async function refresh(){
   try { const [s, ag, ap, ev] = await Promise.all([api("GET","/api/status"), api("GET","/api/agents"), api("GET","/api/approvals"), api("GET","/api/events?since="+lastEv+"&limit=60")]);
-    renderStatus(s); renderAgents(ag); renderApprovals(ap); renderEvents(ev); renderDetail(); loadQueue().catch(()=>{});
-  } catch(e){ toast("Connexion au moteur impossible : " + e.message, false); }
+    renderStatus(s); const sig=JSON.stringify(ag); if(sig!==lastAgents){lastAgents=sig;renderAgents(ag);renderDetail();} renderApprovals(ap); renderEvents(ev); loadQueue().catch(()=>{});
+  } catch(e){ $("#freshness").textContent="Connexion indisponible · données potentiellement anciennes";$("#systemalert").hidden=false;$("#systemalert").textContent="Impossible d’actualiser les données : "+e.message; }
 }
-let tick = 0;
+let lastAgents="", tick = 0;
 async function loop(){ await refresh(); if (tick % 3 === 0) loadInsights(); tick++; setTimeout(loop, 5000); }
 loadMap().catch(e => toast("Carte : " + e.message, false));
 loop();
 // ?vue=missions|analyses|prospects|agents : ouvre directement une vue (captures automatiques pour les vidéos)
 const VUE = new URLSearchParams(location.search).get("vue");
-if (VUE) setTimeout(() => { const go = {missions:()=>openMissions("open"), analyses:()=>openCosts(), prospects:()=>openProspects(),
-  agents:()=>$("#agents").scrollIntoView()}[VUE]; if (go) go(); }, 1500);
+navigate(location.hash.slice(1)||"home",false);
+if(VUE&&ROUTES[VUE])setTimeout(()=>navigate(VUE),1500);
 </script>
 </body>
 </html>

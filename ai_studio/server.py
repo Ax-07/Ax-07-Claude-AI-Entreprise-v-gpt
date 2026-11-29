@@ -61,6 +61,15 @@ def status(cfg, db) -> dict:
     b = cfg["budget"]
     counts = {r["status"]: r["n"] for r in db.q("SELECT status, COUNT(*) n FROM tasks GROUP BY status")}
     done = counts.get("done", 0)
+    outcomes = dict(db.q("SELECT COALESCE(outcome,\x27\x27), COUNT(*) FROM tasks WHERE status=\x27done\x27 GROUP BY 1"))
+    verified = outcomes.get("verified", 0)
+    rejected = outcomes.get("rejected", 0)
+    failed = counts.get("failed", 0)
+    evaluated = verified + rejected + failed
+    approval_counts = dict(db.q("SELECT status, COUNT(*) FROM approvals GROUP BY status"))
+    real_revenue = db.one("SELECT COALESCE(SUM(amount),0) FROM sales WHERE livemode=1 AND currency=\x27EUR\x27 AND substr(created_at,1,7)=?", (now().strftime("%Y-%m"),))[0]
+    due = db.one("SELECT COUNT(*) FROM sales WHERE stage=\x27a_livrer\x27 AND livemode=1")[0]
+    from .config import test_recipients
     executed = db.one("SELECT COUNT(*) FROM approvals WHERE status='executed'")[0]
     xp = done * 10 + executed * 25
     level = 1 + xp // 100
@@ -85,6 +94,13 @@ def status(cfg, db) -> dict:
                   "failed": counts.get("failed", 0), "blocked": counts.get("blocked", 0), "done_today": done_today},
         "active_agents": active_agents, "agents_total": len(ROLES),
         "approvals_pending": len(db.pending_approvals()),
+        "approval_counts": approval_counts,
+        "verified_rate": round(100 * verified / evaluated) if evaluated else None,
+        "evaluated_tasks": evaluated,
+        "verified_tasks": verified,
+        "test_mode": test_recipients(cfg) is not None,
+        "real_revenue_month": round(real_revenue, 2),
+        "orders_to_deliver": due,
         "xp": xp, "level": level, "level_progress": xp % 100,
         "objective": obj,
         "achievements": achievements(db, done),
@@ -466,7 +482,8 @@ def decide_approval(cfg, db, approval_id: int, body: dict) -> dict:
         raise ApiError(409, str(e))
     except ValueError as e:
         raise ApiError(400, str(e))
-    return {"ok": True, "message": msg}
+    current = db.approval(approval_id)
+    return {"ok": True, "message": msg, "status": current["status"] if current else "unknown"}
 
 
 def resolve_approval(cfg, db, approval_id: int, body: dict) -> dict:
@@ -477,7 +494,9 @@ def resolve_approval(cfg, db, approval_id: int, body: dict) -> dict:
     a = db.approval(approval_id)
     if not a or a["status"] != "uncertain":
         raise ApiError(409, "Cette demande n'est pas dans l'état incertain")
-    return {"ok": True, "message": resolve_uncertain(cfg, db, approval_id, body["done"])}
+    msg = resolve_uncertain(cfg, db, approval_id, body["done"])
+    current = db.approval(approval_id)
+    return {"ok": True, "message": msg, "status": current["status"] if current else "unknown"}
 
 
 def add_objective(cfg, db, body: dict) -> dict:
