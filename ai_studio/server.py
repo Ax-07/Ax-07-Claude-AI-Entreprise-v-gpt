@@ -129,6 +129,43 @@ def sales(cfg, db) -> list[dict]:
     return [_row(r) for r in db.q("SELECT rowid AS n, * FROM sales ORDER BY created_at DESC LIMIT 100")]
 
 
+def mission_history(db, kind: str, mid: int) -> dict:
+    col = "objective_id" if kind == "objectif" else "order_ref"
+    # col est choisi dans une liste fermée, jamais fourni librement par le navigateur.
+    where = f"t.{col}=?"
+    params = (mid,)
+    if kind == "commande":
+        where += " OR CASE WHEN json_valid(a.payload) THEN CAST(json_extract(a.payload,'$.order') AS TEXT) END=?"
+        params += (str(mid),)
+    decisions = [_row(r) for r in db.q("SELECT a.id, a.agent, a.action, a.status, a.created_at, a.decided_at, "
+                                      "substr(a.result,1,2000) AS result FROM approvals a LEFT JOIN tasks t ON t.id=a.task_id "
+                                      f"WHERE {where} ORDER BY a.id DESC LIMIT 100", params)]
+    events = [_row(r) for r in db.q("SELECT e.ts, e.agent, e.kind, substr(e.message,1,1000) AS message, e.task_id "
+                                   f"FROM events e JOIN tasks t ON t.id=e.task_id WHERE t.{col}=? ORDER BY e.id DESC LIMIT 100", (mid,))]
+    return {"decisions": decisions, "events": events}
+
+
+def order_detail(cfg, db, order_id: int) -> dict:
+    row = db.one("SELECT rowid AS n, * FROM sales WHERE rowid=?", (order_id,))
+    if not row:
+        raise ApiError(404, "Commande introuvable")
+    keys = ("n", "created_at", "amount", "currency", "customer_email", "customer_name", "product", "livemode",
+            "stage", "due_at", "delivered_at", "task_id", "feedback", "satisfied", "owner_notes")
+    order = {k: row[k] for k in keys}
+    email = (row["customer_email"] or "").strip().lower()
+    messages = []
+    orders = []
+    if email:
+        # Ne pas mélanger paiements d'essai et paiements réels dans l'historique d'un client.
+        orders = [_row(r) for r in db.q("SELECT rowid AS n, created_at, amount, currency, product, stage FROM sales "
+                                      "WHERE lower(trim(customer_email))=? AND livemode=? ORDER BY created_at DESC LIMIT 100", (email, row["livemode"]))]
+        messages = [_row(r) for r in db.q("SELECT id, subject, received_at, status, task_id, substr(body,1,20000) AS body FROM inbox "
+                                        "WHERE lower(trim(from_addr))=? ORDER BY id DESC LIMIT 50", (email,))]
+    tasks = [_row(r) for r in db.q("SELECT id, title, agent, status, outcome FROM tasks WHERE order_ref=? ORDER BY id DESC LIMIT 100", (order_id,))]
+    mission_available = bool(row["stage"] and (row["stage"] != "historique" or row["owner_check"] == "archived"))
+    return {"order": order, "orders": orders, "messages": messages, "tasks": tasks, "mission_available": mission_available}
+
+
 def inbox(cfg, db) -> list[dict]:
     return [_row(r) for r in db.q("SELECT id, from_addr, from_name, subject, received_at, body, status, reason, task_id "
                                   "FROM inbox ORDER BY id DESC LIMIT 100")]
@@ -364,11 +401,13 @@ def costs(cfg, db) -> dict:
         row = {"kind": m["kind"], "id": m["id"], "title": m["title"], "state": m["state"], "tasks": m["total"],
                "cost_usd": m["cost_usd"], "cost_eur": round(m["cost_usd"] * rate, 4), "test": m.get("test", False)}
         s = sales.get(m["id"]) if m["kind"] == "commande" else None
-        if s and s["currency"] == "EUR" and s["livemode"]:
-            row["revenue_eur"] = s["amount"]
+        if s and s["currency"] == "EUR":
+            revenue_key = "revenue_eur" if s["livemode"] else "simulated_revenue_eur"
+            margin_key = "margin_eur" if s["livemode"] else "simulated_margin_eur"
+            row[revenue_key] = s["amount"]
             oc = cfg.get("offers", default={}) or {}       # même calcul que le bilan par offre : Stripe, cotisations, API
             fees = s["amount"] * float(oc.get("stripe_pct", 0.028)) + float(oc.get("stripe_fixed_eur", 0.25))
-            row["margin_eur"] = round(s["amount"] - fees - s["amount"] * float(oc.get("social_rate", 0.256)) - row["cost_eur"], 2)
+            row[margin_key] = round(s["amount"] - fees - s["amount"] * float(oc.get("social_rate", 0.256)) - row["cost_eur"], 2)
         by_mission.append(row)
     by_mission.sort(key=lambda r: -r["cost_usd"])
     outside = db.one("SELECT COALESCE(SUM(c.usd),0) FROM costs c LEFT JOIN tasks t ON t.id=c.task_id "
@@ -572,6 +611,8 @@ def add_objective(cfg, db, body: dict) -> dict:
     text = str(body.get("text") or "").strip()
     if len(text) < 5:
         raise ApiError(400, "Objectif trop court")
+    if len(text) > 1000:
+        raise ApiError(400, "Objectif trop long (1 000 caractères maximum)")
     from .activities import exists
     act = body.get("activity") or None
     if act and not exists(db, act):
@@ -717,6 +758,8 @@ def make_handler(cfg):
                         "activities": lambda: activities(cfg, db),
                         "studio": lambda: studio(cfg, db), "maintenance": lambda: maintenance(cfg, db),
                     }
+                    if len(parts) == 2 and parts[0] == "sales" and parts[1].isdigit():
+                        return self._send(200, order_detail(cfg, db, int(parts[1])))
                     if parts == ["tasks"]:
                         return self._send(200, tasks(cfg, db, q("status"), q("agent"), int(q("limit", "50") or 50)))
                     if len(parts) == 2 and parts[0] == "tasks" and parts[1].isdigit():
@@ -751,7 +794,8 @@ def make_handler(cfg):
                     if len(parts) == 3 and parts[0] == "missions" and parts[1] in ("objectif", "commande") and parts[2].isdigit():
                         from .missions import detail
                         try:
-                            return self._send(200, detail(db, parts[1], int(parts[2])))
+                            m = detail(db, parts[1], int(parts[2]))
+                            return self._send(200, {**m, **mission_history(db, parts[1], int(parts[2]))})
                         except KeyError as e:
                             raise ApiError(404, str(e))
                     if parts == ["library"]:

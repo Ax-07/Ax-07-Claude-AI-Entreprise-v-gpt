@@ -340,7 +340,7 @@ function renderStatus(s){
   put($("#engine"), h("span",{class:"live",style:{width:"8px",height:"8px",borderRadius:"50%",background:run?"#34D399":"#F87171",boxShadow:`0 0 10px ${run?"#34D399":"#F87171"}`,animation:run?null:"none"}}), h("span",{style:{color:run?"#34D399":"#FCA5A5"}}, !run?"Dernier cycle absent ou ancien":limit?"Cycle récent · plafond atteint":t.running?"Production en cours":"Cycle récent"));
   const ac=s.approval_counts||{}, urgent=(ac.pending||0)+(ac.uncertain||0);
   $("#belldot").style.display = urgent ? "block" : "none";$("#navcount").textContent=urgent||"";
-  $("#urgenttext").textContent=`${ac.pending||0} à décider · ${ac.uncertain||0} incident(s) · ${ac.review||0} en relecture · ${s.orders_to_deliver||0} commande(s) réelle(s) à livrer`;
+  $("#urgenttext").textContent=`${ac.pending||0} à décider · ${ac.uncertain||0} incident(s) · ${ac.review||0} en relecture · ${ac.processing||0} en exécution · ${s.orders_to_deliver||0} commande(s) réelle(s) à livrer`;
   const alerts=[];if(s.test_mode)alerts.push("MODE TEST — destinataires email limités");if(!run)alerts.push("Moteur : dernier cycle absent ou ancien");if(b.day>=b.day_limit||b.month>=b.month_limit)alerts.push("Budget API : plafond atteint");else if(b.day_limit&&b.day/b.day_limit>=.8)alerts.push("Budget API : plus de 80 % du plafond quotidien consommé");
   $("#systemalert").hidden=!alerts.length;$("#systemalert").textContent=alerts.join("\n");
   $("#freshness").textContent="Actualisé à "+hhmm(Date.now())+(s.engine.last_cycle_at?" · dernier cycle "+ago(s.engine.last_cycle_at):" · aucun cycle enregistré");
@@ -678,25 +678,16 @@ async function openProspects(filter){
   const groups = {actifs:["En cours", p => ["nouveau","a_valider","contacte","relance","repondu","interesse"].includes(p.status)],
     reponses:["Réponses", p => ["repondu","interesse","client"].includes(p.status)], clos:["Clos", p => ["client","refus","stop","sans_suite","invalide"].includes(p.status)],
     tous:["Tous", p => true]};
-  const shown = d.prospects.filter(groups[filter][1]);
+  const shown = d.prospects.filter(groups[filter][1]);const search=h("input",{type:"search",placeholder:"Entreprise, email, offre…","aria-label":"Rechercher un prospect"}),tbody=h("tbody");
   const day = v => v ? new Date(v).toLocaleDateString("fr-FR",{day:"2-digit",month:"2-digit"}) : "—";
   const c = d.counts, sent = (c.contacte||0)+(c.relance||0)+(c.repondu||0)+(c.interesse||0)+(c.client||0)+(c.refus||0)+(c.stop||0)+(c.sans_suite||0);
   const answered = (c.repondu||0)+(c.interesse||0)+(c.client||0)+(c.refus||0)+(c.stop||0);
-  modal("Prospects — qui a été contacté, quand, avec quelle réponse", h("div",{},
-    h("div",{style:{display:"flex",gap:"8px",flexWrap:"wrap",marginBottom:"10px",alignItems:"center"}},
-      Object.entries(groups).map(([k,[lbl,fn]]) => h("button",{class:"btn"+(k===filter?" on":""),onclick:()=>openProspects(k)}, `${lbl} (${d.prospects.filter(fn).length})`)),
-      h("span",{style:{flex:"1"}}), h("span",{class:"small muted"}, `${sent} contacté(s) · ${answered} réponse(s)` + (sent ? ` · taux de réponse ${Math.round(100*answered/sent)} %` : "") + ` · ${c.client||0} client(s)`)),
-    h("div",{class:"small muted",style:{marginBottom:"10px"}},"Une seule relance automatique 7 jours après le premier email sans réponse, puis « sans suite ». Une réponse « STOP » ou un refus retire le prospect définitivement."),
-    h("div",{style:{overflowX:"auto",maxHeight:"60vh"}}, h("table",{}, h("thead",{}, h("tr",{}, ["Prospect","Statut","1er contact","Réponse","Prochaine action","Offre","Source"].map(x=>h("th",{},x)))),
-      h("tbody",{}, shown.length ? shown.map(p => h("tr",{title:p.notes||""},
-        h("td",{}, h("b",{}, p.company || p.site || p.email), h("div",{class:"small muted"}, (p.name ? p.name + " · " : "") + p.email)),
-        h("td",{}, h("span",{class:"pill",style:{color:(PST[p.status]||[])[1]}}, (PST[p.status]||[p.status])[0])),
-        h("td",{class:"muted"}, day(p.first_contact_at)), h("td",{class:"muted"}, day(p.replied_at)),
-        h("td",{class:"muted"}, p.next_action_at ? (p.status==="relance" ? "sans suite le " : "relance le ") + day(p.next_action_at) : "—"),
-        h("td",{class:"muted"}, p.offer || "—"),
-        h("td",{}, p.source ? h("a",{href:p.source,target:"_blank",rel:"noopener noreferrer",class:"small"}, "lien") : "—"))) :
-        h("tr",{}, h("td",{colspan:"7",class:"empty"}, "Aucun prospect ici pour l’instant.")))))));
+  function draw(){const term=search.value.trim().toLowerCase(),rows=shown.filter(p=>[p.company,p.name,p.email,p.site,p.offer].some(v=>String(v||"").toLowerCase().includes(term)));put(tbody,rows.length?rows.map(p=>h("tr",{},h("td",{},h("button",{class:"link",onclick:()=>openProspect(p)},p.company||p.site||p.email),h("div",{class:"small muted"},p.email)),h("td",{},h("span",{class:"pill",style:{color:(PST[p.status]||[])[1]}},(PST[p.status]||[p.status])[0])),h("td",{},day(p.first_contact_at)),h("td",{},day(p.replied_at)),h("td",{},day(p.next_action_at)),h("td",{},p.offer||"—"))):h("tr",{},h("td",{colspan:6,class:"empty"},"Aucun prospect pour ces critères.")));}
+  search.oninput=draw;draw();
+  modal("Prospects",h("div",{class:"v2stack"},metricTiles([["Prospects affichables",d.prospects.length],["Contactés (statuts)",sent],["Réponses (statuts)",answered],["Clients (statut)",c.client||0]]),h("p",{class:"small muted"},"Liste limitée à 500 prospects. Les totaux de statuts ne sont pas un taux de conversion par cohorte ; voir la vue d’ensemble pour cette mesure."),h("div",{class:"topactions"},Object.entries(groups).map(([k,[label,fn]])=>h("button",{class:"btn"+(k===filter?" on":""),onclick:()=>openProspects(k)},label+" ("+d.prospects.filter(fn).length+")")),search),h("div",{class:"tablewrap"},h("table",{},h("thead",{},h("tr",{},["Prospect","Statut","1er contact","Réponse","Prochaine action","Offre"].map(x=>h("th",{scope:"col"},x)))),tbody)),h("p",{class:"small muted"},"Un refus ou STOP interdit de recontacter le prospect.")));
 }
+function openProspect(p){const source=/^https?:\/\//i.test(p.source||"")?h("a",{href:p.source,target:"_blank",rel:"noopener noreferrer",class:"link"},"Consulter la source publique"):null;modal(p.company||p.name||p.email,h("div",{class:"v2stack"},metricTiles([["Statut",(PST[p.status]||[p.status])[0]],["Contact",p.email],["Offre",p.offer||"—"]]),h("div",{class:"box"},h("span",{},"Premier contact : "+dateLabel(p.first_contact_at)),h("span",{},"Réponse : "+dateLabel(p.replied_at)),h("span",{},"Action suivante : "+dateLabel(p.next_action_at)),source),h("h3",{},"Notes"),h("div",{class:"pre"},p.notes||"Aucune note."),p.status==="stop"||p.status==="refus"?h("p",{class:"st-failed"},"Ne pas recontacter."):null));}
+
 async function openMissions(filter){
   let list; try { list = await viewApi("/api/missions"); } catch(e){ return toast(e.message,false); }
   filter = filter || "todo";
@@ -722,6 +713,14 @@ async function openMissions(filter){
         h("td",{class:"muted",style:{whiteSpace:"nowrap"}}, m.last_activity ? ago(m.last_activity) : "—")))
         : h("tr",{}, h("td",{class:"empty",colspan:"7"}, filter==="todo" ? "Rien à vérifier pour l’instant." : "Aucune mission.")))))));
 }
+function dossierTabs(sections){
+  const box=h("div",{class:"v2stack"}),bar=h("div",{class:"topactions",role:"group","aria-label":"Sections du dossier"}),body=h("div",{});
+  function show(key){bar.querySelectorAll("button").forEach(b=>{const on=b.dataset.section===key;b.classList.toggle("on",on);b.setAttribute("aria-pressed",on);});put(body,sections[key]());}
+  put(bar,Object.keys(sections).map(key=>h("button",{class:"btn","data-section":key,onclick:()=>show(key)},key)));show(Object.keys(sections)[0]);put(box,bar,body);return box;
+}
+const dateLabel=v=>v?new Date(v).toLocaleString("fr-FR"):"—";
+const approvalState={pending:"À décider",review:"Relecture juridique",processing:"Exécution en cours",uncertain:"Issue incertaine",approved:"Validée",rejected:"Refusée",executed:"Exécutée",error:"Erreur"};
+function dossierTable(headers,rows,empty="Aucune donnée."){return h("div",{class:"tablewrap"},h("table",{},h("thead",{},h("tr",{},headers.map(x=>h("th",{scope:"col"},x)))),h("tbody",{},rows.length?rows:h("tr",{},h("td",{colspan:headers.length,class:"empty"},empty)))));}
 async function openMission(kind, id){
   let m; try { m = await viewApi(`/api/missions/${kind}/${id}`); } catch(e){ return toast(e.message,false); }
   const note = h("textarea",{"aria-label":"Note de vérification",rows:"3",placeholder:"Ce qui manque ou ce qui ne va pas (obligatoire pour la renvoyer au PDG)…",style:{width:"100%",resize:"vertical"}});
@@ -731,11 +730,11 @@ async function openMission(kind, id){
     onclick:()=>{ if (del.dataset.armed) return send("delete"); del.dataset.armed = "1"; del.textContent = "Confirmer la suppression"; setTimeout(()=>{ delete del.dataset.armed; del.textContent = "Supprimer"; }, 5000); }},"Supprimer");
   const kids = {}; m.tasks.forEach(t => (kids[t.parent_id||0] = kids[t.parent_id||0]||[]).push(t));
   const ids = new Set(m.tasks.map(t=>t.id)), roots = m.tasks.filter(t => !t.parent_id || !ids.has(t.parent_id));
-  const row = (t, depth) => [h("div",{class:"feedrow click",style:{paddingLeft:(depth*18)+"px",alignItems:"flex-start"},onclick:()=>openTask(t.id)},
+  const row = (t, depth) => [h("div",{class:"feedrow click",style:{paddingLeft:Math.min(depth,5)*14+"px",alignItems:"flex-start"},onclick:()=>openTask(t.id)},
       h("span",{class:"st-"+t.status,style:{fontSize:"12px",whiteSpace:"nowrap",minWidth:"86px"}}, STATUS[t.status]||t.status),
       h("span",{style:{flex:"1",minWidth:"0",display:"flex",flexDirection:"column",gap:"2px"}}, h("span",{style:{fontSize:"13px"}}, h("b",{},`#${t.id} `), t.title, h("span",{class:"muted"}, " · " + t.agent + (t.cost_usd ? " · " + money4(t.cost_usd) : ""))),
         t.result ? h("span",{class:"small muted",style:{wordBreak:"break-word"}}, t.result) : null)),
-    ...(kids[t.id]||[]).map(c => row(c, depth+1)).flat()];
+    ...(depth<50?(kids[t.id]||[]).map(c => row(c, depth+1)).flat():[])];
   modal(m.title, h("div",{style:{display:"flex",flexDirection:"column",gap:"12px"}},
     h("div",{style:{display:"flex",gap:"10px",flexWrap:"wrap",alignItems:"center"}}, h("span",{class:"pill"}, m.state), progressBar(m), h("span",{class:"pill",title:"Coût d’API cumulé de la mission"}, "coût " + money4(m.cost_usd)),
       m.owner_check ? h("span",{style:{color:(MCHECK[m.owner_check]||["Archivée","#a6b2ce"])[1],fontSize:"13px"}}, (MCHECK[m.owner_check]||["Archivée","#a6b2ce"])[0] + (m.checked_at ? " · " + ago(m.checked_at) : "")) : null),
@@ -747,8 +746,12 @@ async function openMission(kind, id){
       : m.aftercare_at ? h("span",{class:"small muted"}, "Suivi après livraison lancé " + ago(m.aftercare_at) + " (remerciement, demande d’avis).") : null,
     m.issues.length ? h("div",{style:{fontSize:"13px",padding:"8px 10px",borderRadius:"10px",background:"rgba(248,113,113,.08)",border:"1px solid rgba(248,113,113,.4)",color:"#FCA5A5"}}, "Anomalies détectées : " + m.issues.join(" · ")) : null,
     m.waiting.length ? h("div",{style:{fontSize:"13px",padding:"8px 10px",borderRadius:"10px",background:"rgba(251,191,36,.08)",border:"1px solid rgba(251,191,36,.4)",color:"#FCD34D"}}, `Elle attend ta décision : validation(s) #${m.waiting.join(", #")}. `,h("button",{class:"btn",onclick:()=>navigate("decisions")},"Centre de décisions")) : null,
-    h("span",{class:"lab"},"Tâches (clique pour le détail et le résultat complet)"),
-    h("div",{style:{maxHeight:"40vh",overflow:"auto"}}, roots.length ? roots.map(t => row(t,0)).flat() : h("div",{class:"empty"},"Aucune tâche pour cette mission.")),
+    dossierTabs({
+      "Tâches":()=>h("div",{},roots.length?roots.map(t=>row(t,0)).flat():h("p",{class:"empty"},"Aucune tâche pour cette mission.")),
+      "Décisions":()=>dossierTable(["Demande","Agent","État","Date","Action"],(m.decisions||[]).map(a=>h("tr",{},h("td",{},"#"+a.id+" · "+(ACTION[a.action]||a.action),a.result?h("div",{class:"small muted"},a.result):null),h("td",{},a.agent),h("td",{},approvalState[a.status]||a.status),h("td",{},dateLabel(a.decided_at||a.created_at)),h("td",{},["pending","review","uncertain"].includes(a.status)?h("button",{class:"btn",onclick:()=>{navigate("decisions");}},"Centre de décisions"):null)))),
+      "Dépenses":()=>dossierTable(["Tâche","Agent","Coût API"],m.tasks.map(t=>h("tr",{},h("td",{},h("button",{class:"link",onclick:()=>openTask(t.id)},t.title)),h("td",{},t.agent),h("td",{},money4(t.cost_usd))))),
+      "Journal":()=>h("div",{},h("p",{class:"small muted"},"100 derniers événements rattachés aux tâches de la mission."),(m.events||[]).length?m.events.map(e=>h("div",{class:"feedrow"},h("span",{class:"small muted"},dateLabel(e.ts)),h("span",{},e.agent+" · "+e.message),h("button",{class:"link",onclick:()=>openTask(e.task_id)},"#"+e.task_id))):h("p",{class:"empty"},"Aucun événement."))
+    }),
     h("span",{class:"lab"},"Ta vérification"), note,
     m.archived ? h("div",{style:{display:"flex",gap:"10px",alignItems:"center",flexWrap:"wrap"}}, h("span",{class:"small muted"},"Mission archivée : elle n’est plus suivie."), canDel ? del : null) :
     h("div",{style:{display:"flex",gap:"8px",flexWrap:"wrap"}}, h("button",{class:"btn ok",onclick:()=>send("ok")},"Confirmer : terminée"), h("button",{class:"btn no",onclick:()=>send("issue")},"Pas terminée : renvoyer au PDG"),
@@ -788,20 +791,20 @@ async function openCosts(){
         h("td",{class:"muted"}, o.satisfied || o.unsatisfied ? `${o.satisfied} 👍 · ${o.unsatisfied} 👎` : "—"),
         h("td",{class:"muted"}, o.prospects ? `${o.prospects} contacté(s) · réponse ${pc(o.response_pct)} · ${o.clients} client(s)` : "—")))
         : h("tr",{}, h("td",{class:"empty",colspan:"8"},"Aucune offre pour l’instant."))))),
-    h("div",{class:"small muted",style:{marginTop:"6px"}}, `Ce mois : CA ${eur(rep.revenue)} · API ${eur(rep.api_month_eur)} · résultat après frais, cotisations et toutes les dépenses d’API : ${eur(rep.net_after_all_api)}`));
+    h("div",{class:"small muted",style:{marginTop:"6px"}}, `Ce mois : CA ${eur(rep.revenue)} · API ${eur(rep.api_month_eur)} · résultat estimé après frais, cotisations et dépenses d’API : ${eur(rep.net_after_all_api)}`));
   const ST = {active:"Active", preparation:"En préparation", pause:"En pause"};
   const actTable = h("div",{style:{marginBottom:"18px"}}, h("span",{class:"lab"},"Par activité — pour ajuster le budget sur les coûts réels"),
     h("table",{style:{marginTop:"6px"}}, h("thead",{}, h("tr",{}, ["Activité","État","API (mois)","API (total)","Revenus (mois)","Tâches"].map(x=>h("th",{},x)))),
       h("tbody",{}, acts.map(a => h("tr",{}, h("td",{}, h("b",{}, a.name), h("div",{class:"small muted"}, a.description)), h("td",{class:"muted"}, ST[a.status]||a.status),
         h("td",{}, money4(a.cost_month)), h("td",{class:"muted"}, money4(a.cost_total)), h("td",{}, a.id ? eur(a.revenue_month) : "—"), h("td",{class:"muted"}, `${a.tasks_done} / ${a.tasks_open} en cours`))))));
-  const misTable = h("div",{style:{marginBottom:"18px"}}, h("span",{class:"lab"},"Par mission — coût d’API, et pour une commande : chiffre d’affaires et marge (après Stripe, cotisations et API)"),
+  const misTable = h("div",{style:{marginBottom:"18px"}}, h("span",{class:"lab"},"Par mission — coût d’API, CA réel ou simulation, marge estimée (hors autres charges)"),
     h("div",{style:{overflowX:"auto",maxHeight:"40vh",marginTop:"6px"}}, h("table",{}, h("thead",{}, h("tr",{}, ["Mission","État","Tâches","Coût API","Chiffre d’affaires","Marge"].map(x=>h("th",{},x)))),
       h("tbody",{}, c.by_mission.length ? c.by_mission.map(m => h("tr",{class:"click",onclick:()=>openMission(m.kind, m.id)},
         h("td",{style:{maxWidth:"320px"}}, (m.kind==="objectif" ? `#${m.id} ` : "") + m.title, m.test ? h("span",{class:"pill",style:{marginLeft:"6px"}},"essai") : null),
         h("td",{class:"muted",style:{whiteSpace:"nowrap"}}, m.state), h("td",{class:"muted"}, m.tasks),
         h("td",{style:{whiteSpace:"nowrap"}}, `${money4(m.cost_usd)} (${eur(m.cost_eur)})`),
-        h("td",{}, m.revenue_eur != null ? eur(m.revenue_eur) : "—"),
-        h("td",{style:{color:m.margin_eur == null ? "" : m.margin_eur >= 0 ? "#6EE7B7" : "#FCA5A5"}}, m.margin_eur != null ? eur(m.margin_eur) : "—")))
+        h("td",{}, m.revenue_eur != null ? eur(m.revenue_eur) : m.simulated_revenue_eur!=null ? eur(m.simulated_revenue_eur)+" (test)" : "—"),
+        h("td",{style:{color:m.margin_eur == null ? "" : m.margin_eur >= 0 ? "#6EE7B7" : "#FCA5A5"}}, m.margin_eur != null ? eur(m.margin_eur) : m.simulated_margin_eur!=null ? eur(m.simulated_margin_eur)+" (simulation)" : "—")))
         : h("tr",{}, h("td",{class:"empty",colspan:"6"},"Aucune mission avec des coûts pour l’instant."))))),
     h("div",{class:"small muted",style:{marginTop:"6px"}}, `Hors mission ce mois (revues quotidiennes, discussions avec le PDG…) : ${money4(c.outside_missions_month_usd)}. Conversion : 1 $ = ${c.usd_to_eur} € (prices.usd_to_eur dans config.json).`));
   modal("Analyses — offres et coûts", h("div",{}, offTable, actTable, misTable, h("div",{style:{display:"flex",alignItems:"flex-end",gap:"6px",height:"140px",marginBottom:"8px"}}, c.days.length ? c.days.map(d => h("div",{title:`${d.day} : ${money4(d.usd)} · ${d.searches} recherche(s)`,style:{flex:"1",minWidth:"10px",height:Math.max(3,100*d.usd/max)+"%",background:"linear-gradient(180deg,#22D3EE,#6366F1)",borderRadius:"4px 4px 0 0"}})) : h("span",{class:"empty"},"Pas encore de dépense")),
@@ -847,8 +850,8 @@ async function openMaintenance(){
 }
 async function openIntegrations(){
   const list = await viewApi("/api/integrations");
-  modal("Intégrations", h("div",{}, list.map(i => h("div",{class:"feedrow"}, h("span",{style:{width:"10px",height:"10px",borderRadius:"50%",background:i.ok?"#34D399":"#F87171",boxShadow:`0 0 8px ${i.ok?"#34D399":"#F87171"}`}}), h("span",{style:{flex:"1"}}, h("b",{}, i.name), h("span",{class:"small muted"}, " · " + i.detail)), h("span",{class:"small",style:{color:i.ok?"#6EE7B7":"#FCA5A5"}}, i.ok?"Connecté":"Non configuré"))),
-    h("p",{class:"small muted"},"Les clés se règlent dans le fichier .env du projet (elles ne quittent jamais ton PC). Redémarre le moteur après une modification.")));
+  modal("Intégrations", h("div",{}, list.map(i => h("div",{class:"feedrow"}, h("span",{style:{width:"10px",height:"10px",borderRadius:"50%",background:i.ok?"#34D399":"#F87171",boxShadow:`0 0 8px ${i.ok?"#34D399":"#F87171"}`}}), h("span",{style:{flex:"1"}}, h("b",{}, i.name), h("span",{class:"small muted"}, " · " + i.detail)), h("span",{class:"small",style:{color:i.ok?"#6EE7B7":"#FCA5A5"}}, i.ok?"Configuré":"Non configuré"))),
+    h("p",{class:"small muted"},"La présence d’une configuration ne garantit pas le bon fonctionnement du service. Les clés se règlent dans le fichier .env du projet. Redémarre le moteur après une modification.")));
 }
 function pref(key,value){try{if(value!==undefined)localStorage.setItem("hq-"+key,value?"1":"0");return localStorage.getItem("hq-"+key)==="1";}catch(e){return !!value;}}
 function applyPrefs(){document.body.classList.toggle("compact-ui",pref("compact"));document.body.classList.toggle("quiet-ui",pref("quiet"));}
@@ -872,10 +875,19 @@ async function openSales(){
   const filter=h("select",{"aria-label":"Filtrer les commandes"},h("option",{value:"all"},"Toutes les commandes"),h("option",{value:"real"},"Réelles"),h("option",{value:"test"},"Tests"),h("option",{value:"due"},"À livrer"));
   const body=h("tbody");function draw(){
     const term=q.value.toLowerCase().trim();const rows=list.filter(s=>(filter.value==="all"||filter.value==="real"&&s.livemode||filter.value==="test"&&!s.livemode||filter.value==="due"&&s.stage==="a_livrer")&&[s.n,s.customer_name,s.customer_email,s.product].some(x=>String(x??"").toLowerCase().includes(term)));
-    put(body,rows.length?rows.map(s=>h("tr",{},h("td",{},h("b",{},"#"+s.n),h("div",{class:"small muted"},new Date(s.created_at).toLocaleDateString("fr-FR"))),h("td",{},s.amount.toLocaleString("fr-FR")+" "+s.currency,!s.livemode?h("span",{class:"pill"},"Test"):null),h("td",{},s.customer_name||s.customer_email||"—",h("div",{class:"small muted"},s.product||"—")),h("td",{},labels[s.stage]||s.stage||"—",s.due_at&&s.stage!=="livree"?h("div",{class:new Date(s.due_at)<new Date()?"st-failed":"small muted"},new Date(s.due_at).toLocaleString("fr-FR")):null),h("td",{},s.stage!=="historique"?h("button",{class:"btn",onclick:()=>openMission("commande",s.n)},"Dossier"):null,s.task_id?h("button",{class:"link",onclick:()=>openTask(s.task_id)},"Tâche"):null))):h("tr",{},h("td",{colspan:5,class:"empty"},"Aucune commande pour ces critères.")));
+    put(body,rows.length?rows.map(s=>h("tr",{},h("td",{},h("b",{},"#"+s.n),h("div",{class:"small muted"},new Date(s.created_at).toLocaleDateString("fr-FR"))),h("td",{},s.amount.toLocaleString("fr-FR")+" "+s.currency,!s.livemode?h("span",{class:"pill"},"Test"):null),h("td",{},s.customer_name||s.customer_email||"—",h("div",{class:"small muted"},s.product||"—")),h("td",{},labels[s.stage]||s.stage||"—",s.due_at&&s.stage!=="livree"?h("div",{class:new Date(s.due_at)<new Date()?"st-failed":"small muted"},new Date(s.due_at).toLocaleString("fr-FR")):null),h("td",{},h("button",{class:"btn",onclick:()=>openOrder(s.n)},"Dossier"),s.task_id?h("button",{class:"link",onclick:()=>openTask(s.task_id)},"Tâche"):null))):h("tr",{},h("td",{colspan:5,class:"empty"},"Aucune commande pour ces critères.")));
   }
   q.oninput=draw;filter.onchange=draw;draw();
   modal("Clients et commandes",h("div",{class:"v2stack"},metricTiles([["Commandes affichées",list.length],["Réelles",list.filter(s=>s.livemode).length],["Tests",list.filter(s=>!s.livemode).length],["À livrer",list.filter(s=>s.stage==="a_livrer").length]]),h("p",{class:"small muted"},"100 dernières ventes synchronisées au maximum. Les paiements de test sont identifiés séparément."),h("div",{class:"topactions"},q,filter,h("button",{class:"btn",onclick:openSales},"Actualiser")),h("div",{class:"tablewrap"},h("table",{},h("thead",{},h("tr",{},...["Commande","Montant","Client / produit","Livraison","Dossier"].map(x=>h("th",{},x)))),body))));
+}
+async function openOrder(id){
+  const d=await viewApi("/api/sales/"+id),s=d.order;
+  modal("Commande #"+s.n,h("div",{class:"v2stack"},h("p",{class:"muted"},s.product||"Commande"),metricTiles([["Client",s.customer_name||s.customer_email||"—"],["Montant"+(s.livemode?" réel":" test"),s.amount+" "+s.currency],["État",s.stage||"—"],["Échéance",dateLabel(s.due_at)]]),h("div",{class:"box"},h("span",{},s.customer_email||"Adresse inconnue"),h("span",{class:"small muted"},"Créée : "+dateLabel(s.created_at)+" · Livrée : "+dateLabel(s.delivered_at)),s.feedback?h("p",{},s.feedback):null),d.mission_available?h("button",{class:"btn pri",onclick:()=>openMission("commande",s.n)},"Mission de livraison"):null,
+    dossierTabs({
+      "Historique client":()=>h("div",{},h("p",{class:"small muted"},"Commandes correspondant au même email et au même mode de paiement (100 dernières)."),dossierTable(["Commande","Produit","Montant","Date"],d.orders.map(o=>h("tr",{},h("td",{},o.n===s.n?"#"+o.n+" (actuelle)":h("button",{class:"link",onclick:()=>openOrder(o.n)},"#"+o.n)),h("td",{},o.product||"—"),h("td",{},o.amount+" "+o.currency),h("td",{},dateLabel(o.created_at)))))),
+      "Échanges reçus":()=>h("div",{},h("p",{class:"small muted"},"50 derniers emails provenant de cette adresse ; aucun rattachement certain à cette commande. Aperçu limité à 20 000 caractères."),d.messages.length?d.messages.map(m=>h("details",{class:"box"},h("summary",{},(m.subject||"Sans objet")+" · "+dateLabel(m.received_at)),h("div",{class:"pre"},m.body),m.task_id?h("button",{class:"link",onclick:()=>openTask(m.task_id)},"Tâche associée"):null)):h("p",{class:"empty"},"Aucun email correspondant.")),
+      "Tâches":()=>dossierTable(["Tâche","Agent","État","Résultat"],d.tasks.map(t=>h("tr",{},h("td",{},h("button",{class:"link",onclick:()=>openTask(t.id)},t.title)),h("td",{},t.agent),h("td",{},STATUS[t.status]||t.status),h("td",{},t.outcome||"—"))))
+    })));
 }
 async function openInbox(){
   const list = await viewApi("/api/inbox"), LBL = {new:"En attente",received:"Reçu, en cours de traitement",waiting:"En attente (plafond du jour)",queued:"Confié à un agent",ignored:"Ignoré",replied:"Répondu",bounce:"Non distribué"};

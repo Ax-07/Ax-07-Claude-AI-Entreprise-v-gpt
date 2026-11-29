@@ -41,3 +41,11 @@ La configuration des voix, des chaînes et des budgets, le téléchargement séc
 ### Tests navigateur automatisés
 
 Le job Chromium ouvre le vrai serveur local avec une base temporaire fictive, vérifie la carte, l'équipe IA, le retour contextuel, une décision sans action externe, le téléchargement, les écrans métier et la création d'objectif. Captures 1440/768/375 px enregistrées comme artefacts GitHub Actions. Il ne lance pas le moteur, bloque les requêtes externes et n'utilise aucune donnée réelle. Playwright est une dépendance de test seulement. Les budgets techniques restent modifiables uniquement dans la configuration locale, après redémarrage.
+
+## Lot 4 — Dossiers et validation
+
+- Dossiers commandes et historique par email, mode réel/test isolé, emails entrants et tâches rattachées ; les emails sont associés à l'adresse, pas nécessairement à la commande.
+- Dossiers missions : onglets tâches, historique des décisions, dépenses et journal ; accès direct aux anciennes missions hors de la limite des 60 dernières commandes.
+- Prospection : recherche, fiche et notes, sans nouvelle capacité d'envoi. Sources HTTP(S) uniquement.
+- CA/marge des essais dans des champs de simulation séparés, test de non-régression pour les deux modes ; résultats financiers clairement estimés.
+- Le premier test navigateur (run 46269658911) a réussi ; un ancien test attendait la marge fictive sous la clé réservée aux revenus réels. Correction et nouvelles vérifications nécessaires.

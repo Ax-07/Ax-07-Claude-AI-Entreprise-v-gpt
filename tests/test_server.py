@@ -56,6 +56,29 @@ class ServerBase(unittest.TestCase):
 
 class ServerTest(ServerBase):
 
+    def test_v2_order_dossier_and_mission_history(self):
+        from ai_studio.db import iso
+        stamp = iso()
+        for ident, email, live in (("one", "a@example.invalid", 1), ("two", "a@example.invalid", 0), ("three", "b@example.invalid", 1)):
+            self.db.run("INSERT INTO sales(id,created_at,amount,currency,customer_email,livemode,recorded_at,stage) VALUES (?,?,?,?,?,?,?,?)",
+                        (ident,stamp,12,"EUR",email,live,stamp,"a_livrer"))
+        n = self.db.one("SELECT rowid FROM sales WHERE id='one'")[0]
+        t = self.db.add_task("Livraison fictive", "support", order_ref=n)
+        aid = self.db.add_approval("support", t, "decision", {"question":"Test"}, "test")
+        self.db.log("support", "info", "Événement fictif", t)
+        self.db.run("INSERT INTO inbox(from_addr,subject,body,recorded_at) VALUES (?,?,?,?)", ("a@example.invalid","Question","Texte fictif",stamp))
+        st, d, _ = self.req("GET", f"/api/sales/{n}")
+        self.assertEqual(st, 200)
+        self.assertEqual(len(d["orders"]), 1)
+        self.assertEqual(d["messages"][0]["subject"], "Question")
+        self.assertEqual(d["tasks"][0]["id"], t)
+        st, m, _ = self.req("GET", f"/api/missions/commande/{n}")
+        self.assertEqual(st, 200)
+        self.assertEqual(m["decisions"][0]["id"], aid)
+        self.assertTrue(any(e["message"]=="Événement fictif" for e in m["events"]))
+        self.assertEqual(self.req("GET", f"/api/sales/{n}", session=False)[0], 401)
+        self.assertEqual(self.req("GET", "/api/sales/99999")[0], 404)
+
     def test_v2_progress_and_cohort_exclude_tests(self):
         from ai_studio.db import iso
         stamp = iso()

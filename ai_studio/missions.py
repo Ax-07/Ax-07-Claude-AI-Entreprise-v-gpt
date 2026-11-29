@@ -109,7 +109,7 @@ def _costs(db) -> dict:
     return out
 
 
-def missions(db) -> list[dict]:
+def missions(db, order_id: int | None = None) -> list[dict]:
     out, waiting, costs = [], _waiting(db), _costs(db)
     for o in db.q("SELECT * FROM objectives ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 WHEN 'done' THEN 2 ELSE 3 END, id DESC"):
         s = _summary(db, "objective_id=?", o["id"])
@@ -121,8 +121,10 @@ def missions(db) -> list[dict]:
                     "issues": [] if archived else _issues(done, o["status"] == "active", s, o["status"] == "paused", w),
                     "owner_check": o["owner_check"], "owner_note": o["owner_note"], "checked_at": o["checked_at"], "created_at": o["created_at"],
                     "pm": bool(o["project_manager"]), "pm_summary": o["pm_summary"]})
-    for r in db.q("SELECT rowid AS n, * FROM sales WHERE stage IS NOT NULL AND (stage!='historique' OR owner_check='archived') "
-                  "ORDER BY created_at DESC LIMIT 60"):
+    order_sql = "SELECT rowid AS n, * FROM sales WHERE stage IS NOT NULL AND (stage!='historique' OR owner_check='archived')"
+    if order_id is not None:
+        order_sql += " AND rowid=?"
+    for r in db.q(order_sql + " ORDER BY created_at DESC LIMIT 60", (order_id,) if order_id is not None else ()):
         s = _summary(db, "order_ref=?", r["n"])
         done, w = r["stage"] == "livree", waiting.get(("commande", r["n"]), [])
         archived = r["owner_check"] == "archived"
@@ -143,7 +145,7 @@ def missions(db) -> list[dict]:
 
 
 def detail(db, kind: str, mid: int) -> dict:
-    m = next((x for x in missions(db) if x["kind"] == kind and x["id"] == int(mid)), None)
+    m = next((x for x in missions(db, int(mid) if kind == "commande" else None) if x["kind"] == kind and x["id"] == int(mid)), None)
     if not m:
         raise KeyError("Mission introuvable")
     col = "objective_id" if kind == "objectif" else "order_ref"
