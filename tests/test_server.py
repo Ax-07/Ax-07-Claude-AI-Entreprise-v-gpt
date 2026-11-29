@@ -56,6 +56,18 @@ class ServerBase(unittest.TestCase):
 
 class ServerTest(ServerBase):
 
+    def test_v2_queue_keeps_old_priority_tasks(self):
+        old = self.db.add_task("Priorité ancienne", "data", priority=1)
+        for i in range(45):
+            self.db.set_task(self.db.add_task(f"Terminée {i}", "data"), status="done")
+        running = self.db.add_task("En cours", "support", priority=5)
+        self.db.set_task(running, status="running")
+        self.db.add_task("Moins urgente", "support", priority=4)
+        st, rows, _ = self.req("GET", "/api/queue")
+        self.assertEqual(st, 200)
+        self.assertEqual([r["id"] for r in rows[:2]], [running, old])
+        self.assertEqual(self.req("GET", "/api/queue", session=False)[0], 401)
+
     def test_v2_order_dossier_and_mission_history(self):
         from ai_studio.db import iso
         stamp = iso()

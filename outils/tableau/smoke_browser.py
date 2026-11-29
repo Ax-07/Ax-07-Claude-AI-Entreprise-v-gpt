@@ -52,6 +52,9 @@ def main():
                 page.locator("#mapmode").select_option("supervision")
                 expect(page.locator("#mapsummary")).to_contain_text("tâches bloquées")
                 expect(page.locator("#labels button").first).to_be_visible()
+                assert page.locator("#kpis .kpi").count() == 6
+                widths = page.locator("#kpis .kpi").evaluate_all("(cards) => cards.map(c => c.getBoundingClientRect().width)")
+                assert max(widths) - min(widths) < 2, f"Tuiles irrégulières : {widths}"
                 page.screenshot(path=str(out / "cockpit-1440.png"), animations="disabled")
                 page.locator('[data-page="agents"]').click()
                 expect(page.locator("#worktitle")).to_have_text("Équipe IA")
@@ -88,12 +91,17 @@ def main():
                 for width in (768, 375):
                     page.set_viewport_size({"width": width, "height": 900})
                     page.goto(base + "/#home", wait_until="domcontentloaded")
+                    page.reload(wait_until="domcontentloaded")
                     expect(page.locator("#urgenttext")).to_contain_text("à décider", timeout=20000)
-                    if width < 760:
+                    assert page.locator(".side").bounding_box()["height"] < 110, "Menu fermé trop haut"
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Débordement horizontal"
+                    if width <= 1020:
                         page.locator("#navtoggle").click()
                         expect(page.locator('[data-page="missions"]')).to_be_visible()
                         page.locator("#navtoggle").click()
+                    expect(page.locator("#toast")).not_to_be_visible()
                     page.screenshot(path=str(out / f"cockpit-{width}.png"), animations="disabled")
+                    page.screenshot(path=str(out / f"cockpit-{width}-complet.png"), full_page=True, animations="disabled")
                 assert not errors, f"Exceptions JavaScript : {errors}"
                 browser.close()
         finally:

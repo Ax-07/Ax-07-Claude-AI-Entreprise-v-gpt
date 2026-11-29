@@ -99,8 +99,17 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
 .v2stack{display:flex;flex-direction:column;gap:14px}.metricgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}.metricvalue{font-size:20px;overflow-wrap:anywhere}.chiplist{display:flex;gap:6px;flex-wrap:wrap;padding-top:10px}.detailrow{display:flex;justify-content:space-between;gap:12px;text-align:left}.tablewrap{overflow-x:auto}.v2stack h3{margin:6px 0 0}.v2stack>div>.box{margin:8px 0}.v2stack input{max-width:100%}
 .teamcard{padding:14px;text-align:left;color:inherit;display:flex;flex-direction:column;align-items:flex-start;gap:8px;cursor:pointer;min-width:0}.teamcard:hover{border-color:#818cf8}.teamcard span{overflow-wrap:anywhere}
 .mapissue{filter:drop-shadow(0 0 8px #f87171)}.brief-field{display:flex;flex-direction:column;gap:5px;flex:1 1 200px;min-width:0}.brief-field:has(textarea){flex-basis:100%}.prefrow{display:flex;gap:10px;align-items:center;padding:8px 0}.compact-ui .pn{padding:12px!important}.compact-ui .feedrow{padding:5px 0}.quiet-ui *, .quiet-ui *::before,.quiet-ui *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}.quiet-ui .pn,.quiet-ui .lbl{box-shadow:none!important}.quiet-ui #map .hov{filter:none!important}
-#overview>div:nth-child(2)>div:last-child{display:none!important}.maplegend{margin-top:6px}#mapsummary{padding:8px 0}.topactions input[type=text]{min-width:0;max-width:100%}.workspace{min-height:240px}.workspace input,.workspace textarea{max-width:100%}.detailrow{white-space:normal}.tablewrap{max-width:100%}
+ .legacy-actions{display:none!important}.maplegend{margin-top:6px}#mapsummary{padding:8px 0}.topactions input[type=text]{min-width:0;max-width:100%}.workspace{min-height:240px}.workspace input,.workspace textarea{max-width:100%}.detailrow{white-space:normal}.tablewrap{max-width:100%}
 .mapdecision{filter:drop-shadow(0 0 8px #fbbf24)}
+/* Dernier contrôle visuel : grille stable et en-tête mobile sans espace vide. */
+.kpi-grid{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.kpi-grid .kpi{min-width:0;padding:12px 14px;min-height:100px}.kpi .lab{font-size:11px}.kpi .small{overflow-wrap:anywhere}.kpi .ic{flex-shrink:0}
+.urgent.clear{border-left-color:#34d399}.urgent.clear h2{color:#a7f3d0}.urgent.clear .btn{background:#26364d;border-color:#50617d}
+.navlink{min-height:38px}.side .navgroup{padding-top:9px}.side .box{overflow-wrap:anywhere}.side #objtext{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#mapwrap{border-radius:8px}.maptools select{max-width:100%}.maptools label{max-width:100%;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#detail:focus-within{scroll-margin-top:12px}.workspace .topactions{min-width:0}.tablewrap{overflow-x:auto;max-width:100%}.workspace .box{min-width:0}
+@media(min-width:1650px){.kpi-grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media(max-width:1020px){.wrap{display:flex;flex-direction:column;gap:12px}.side{flex:0 0 auto;position:static;width:100%;max-height:none;overflow:visible;display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;padding:12px;gap:10px}.side>div:first-child{flex:1 1 auto;width:auto!important;min-width:0;padding:0!important;gap:8px!important}.side>div:first-child>span:first-child{flex-shrink:0}.side>div.box,.side>div:last-child{display:none!important}.side #navtoggle{display:block;flex:0 0 auto;margin-left:auto;min-height:44px}.side nav{display:none!important;width:100%;flex:0 0 100%}.side.navopen nav{display:flex!important}.col{width:100%;flex:0 0 auto;gap:12px}.navlink{min-height:44px}.kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.grid2>aside{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kpi-grid .kpi{padding:10px;gap:8px;min-height:100px}.kpi-grid .kpi .ic{width:28px;height:28px}.kpi-grid .kpi .ic svg{width:17px;height:17px}.grid2>aside{grid-template-columns:minmax(0,1fr)}.topbar h1{font-size:22px}.maptools .btn,.maptools select{min-height:44px}.topbar .topactions{width:100%}.topbar .topactions .btn{flex:1}.toast{right:10px;bottom:10px;max-width:calc(100vw - 20px)}.side #company{font-size:15px!important}.workspace{padding:12px}}
 </style>
 </head>
 <body>
@@ -139,8 +148,8 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
   <div id="overview">
   <div id="urgent" class="pn urgent" aria-label="Décisions prioritaires"><div><h2>À traiter en priorité</h2><p id="urgenttext" class="muted">Chargement des décisions…</p></div><button class="btn pri" id="urgentgo">Centre de décisions →</button></div>
   <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:stretch">
-    <div style="flex:999 1 700px;display:flex;flex-wrap:wrap;gap:14px" id="kpis"></div>
-    <div style="flex:0 0 auto;display:flex;align-items:center;gap:12px">
+    <div id="kpis" class="kpi-grid"></div>
+    <div class="legacy-actions" hidden>
       <button class="btn" id="btnchat" style="display:flex;align-items:center;gap:8px;height:46px;padding:0 16px;border-radius:14px"><span data-ico="BOT" data-col="#A5B4FC" data-size="18"></span>Parler au PDG</button>
       <button aria-label="Validations en attente" id="bell" style="position:relative;width:46px;height:46px;border-radius:14px;display:grid;place-items:center;cursor:pointer;background:rgba(255,255,255,.04);border:1px solid rgba(130,150,255,.2)"><span data-ico="BELL" data-col="#C7CEF0" data-size="20"></span><span id="belldot" style="display:none;position:absolute;top:8px;right:9px;width:9px;height:9px;border-radius:50%;background:#F43F5E;box-shadow:0 0 8px #F43F5E"></span></button>
       <span aria-label="Profil du propriétaire" class="gro" style="width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-weight:700;background:linear-gradient(135deg,#A78BFA,#6366F1);box-shadow:0 0 16px rgba(167,139,250,.5)">P</span>
@@ -163,7 +172,7 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
       <div class="pn" style="padding:18px" id="validations"></div>
       <div class="pn" style="padding:18px">
         <div class="hd"><span class="t">Performance</span><div class="seg sm" role="group" aria-label="Période"><button data-days="7">7 jours</button><button data-days="30">30 jours</button></div></div>
-        <div id="perf"></div>
+        <div id="insightstate" class="small muted" role="status"></div><div id="perf"></div>
         <div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;font-size:12px;color:#B4BCDD">
           <span style="display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:#34D399"></span>Tâches terminées</span>
           <span style="display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:#A78BFA"></span>Taux de tâches abouties (détail)</span>
@@ -177,7 +186,7 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
   </section>
 
   <section class="row">
-    <div class="pn" style="flex:1 1 300px;padding:18px"><div class="hd"><span class="t"><span data-ico="GRID" data-col="#A78BFA" data-size="16"></span>File de tâches</span><button class="link" id="btnalltasks">Toutes les tâches →</button></div><div style="display:flex;flex-direction:column;gap:8px" id="queue"></div></div>
+    <div class="pn" style="flex:1 1 300px;padding:18px"><div class="hd"><span class="t"><span data-ico="GRID" data-col="#A78BFA" data-size="16"></span>File de tâches</span><button class="link" id="btnalltasks">Toutes les tâches →</button></div><div style="display:flex;flex-direction:column;gap:8px" id="queue"></div><p id="queuestate" class="small muted" role="status"></p></div>
     <div class="pn" style="flex:1 1 280px;padding:18px"><div class="hd"><span class="t"><span data-ico="COIN" data-col="#F472B6" data-size="16"></span>Activité commerciale</span><!-- ancien intitulé : Pipeline de revenus --></div><div style="display:flex;flex-direction:column;gap:14px" id="pipe"></div></div>
     <div class="pn" style="flex:1 1 280px;padding:18px"><div class="hd"><span class="t"><span data-ico="CAL" data-col="#818CF8" data-size="16"></span>Prochains événements</span></div><div style="display:flex;flex-direction:column" id="sched"></div></div>
   </section>
@@ -321,7 +330,7 @@ function kpi(icon, col, label, value, delta, sub, deltaOk=true){
 }
 function renderStatus(s){
   ST = s; $("#company").textContent = s.company.replace(/ Studio$/,"");
-  document.title = (s.approvals_pending ? `(${s.approvals_pending}) ` : "") + "Command HQ — " + s.company;
+  document.title = ((s.approval_counts?.pending||0)+(s.approval_counts?.uncertain||0) ? `(${(s.approval_counts?.pending||0)+(s.approval_counts?.uncertain||0)}) ` : "") + "Command HQ — " + s.company;
   const t = s.tasks, b = s.budget, rate = s.verified_rate;
   put($("#kpis"),
     kpi("BOT","#818CF8","Agents actifs", String(s.active_agents), "", `sur ${s.agents_total} agents`),
@@ -329,7 +338,7 @@ function renderStatus(s){
     kpi("CHECK","#34D399","Tâches terminées", String(t.done), t.done_today ? `+${t.done_today}` : "", "dont aujourd'hui"),
     kpi("BOLT","#F472B6","Réussite vérifiée", rate==null ? "—" : rate+" %", "", `${s.evaluated_tasks||0} résultats évalués`),
     s.stripe ? kpi("COIN","#FBBF24","CA réel du mois", eur(s.real_revenue_month), "", s.revenue.test_month ? `${s.revenue.test_month} paiement(s) test exclus` : "Hors paiements de test")
-             : kpi("COIN","#FBBF24","Revenus du mois", "— €", "", "Connecte ton compte Stripe", false),
+             : kpi("COIN","#FBBF24","CA réel enregistré", eur(s.real_revenue_month||0), "", "Stripe non configuré · données locales", false),
     kpi("CHIP","#22D3EE","Budget API", money(b.day), `/ ${money(b.day_limit)}`, `Mois : ${money(b.month)} / ${money(b.month_limit)}`, b.day < b.day_limit));
   const lvl = s.level, xpIn = s.level_progress;
   $("#lvl").textContent = lvl; $("#lvlname").textContent = LEVELS[Math.min(LEVELS.length-1, lvl-1)];
@@ -340,7 +349,8 @@ function renderStatus(s){
   put($("#engine"), h("span",{class:"live",style:{width:"8px",height:"8px",borderRadius:"50%",background:run?"#34D399":"#F87171",boxShadow:`0 0 10px ${run?"#34D399":"#F87171"}`,animation:run?null:"none"}}), h("span",{style:{color:run?"#34D399":"#FCA5A5"}}, !run?"Dernier cycle absent ou ancien":limit?"Cycle récent · plafond atteint":t.running?"Production en cours":"Cycle récent"));
   const ac=s.approval_counts||{}, urgent=(ac.pending||0)+(ac.uncertain||0);
   $("#belldot").style.display = urgent ? "block" : "none";$("#navcount").textContent=urgent||"";
-  $("#urgenttext").textContent=`${ac.pending||0} à décider · ${ac.uncertain||0} incident(s) · ${ac.review||0} en relecture · ${ac.processing||0} en exécution · ${s.orders_to_deliver||0} commande(s) réelle(s) à livrer`;
+  const clear=!urgent&&!ac.review&&!ac.processing&&!s.orders_to_deliver&&!t.blocked;$("#urgent").classList.toggle("clear",clear);$("#urgent h2").textContent=clear?"Aucune action prioritaire":"À traiter en priorité";
+  $("#urgenttext").textContent=`${ac.pending||0} à décider · ${ac.uncertain||0} incident(s) · ${ac.review||0} en relecture · ${ac.processing||0} en exécution · ${s.orders_to_deliver||0} commande(s) réelle(s) à livrer · ${t.blocked||0} tâche(s) bloquée(s)`;
   const alerts=[];if(s.test_mode)alerts.push("MODE TEST — destinataires email limités");if(!run)alerts.push("Moteur : dernier cycle absent ou ancien");if(b.day>=b.day_limit||b.month>=b.month_limit)alerts.push("Budget API : plafond atteint");else if(b.day_limit&&b.day/b.day_limit>=.8)alerts.push("Budget API : plus de 80 % du plafond quotidien consommé");
   $("#systemalert").hidden=!alerts.length;$("#systemalert").textContent=alerts.join("\n");
   $("#freshness").textContent="Actualisé à "+hhmm(Date.now())+(s.engine.last_cycle_at?" · dernier cycle "+ago(s.engine.last_cycle_at):" · aucun cycle enregistré");
@@ -429,7 +439,7 @@ function renderDetail(){
     const list = ls.flat().sort((x,y) => (y.updated_at||"").localeCompare(x.updated_at||"")).slice(0,4);
     put(tasksBox, list.length ? list.map(t => h("button",{onclick:()=>openTask(t.id),style:{display:"flex",alignItems:"center",gap:"10px",fontSize:"13px",color:"#EEF1FF",padding:"9px 12px",borderRadius:"10px",background:"rgba(255,255,255,.04)",border:"0",cursor:"pointer",textAlign:"left"}},
       h("span",{style:{width:"7px",height:"7px",flex:"none",borderRadius:"50%",background:C[t.agent]||p.color}}), h("span",{style:{flex:"1"}}, t.title), h("span",{class:"small muted"}, t.agent), h("span",{class:"small st-"+t.status}, STATUS[t.status]))) : h("span",{class:"empty"},"Aucune tâche pour ce pôle."));
-  }).catch(()=>{});
+  }).catch(()=>{put(tasksBox,h("p",{class:"small muted"},"Tâches non disponibles — actualise le pôle."));});
   // les agents qui travaillent dans ce bâtiment
   const team = h("div",{style:{display:"flex",flexWrap:"wrap",gap:"6px",marginTop:"4px"}}, ags.map(a => { const s = STATE[a.state];
     return h("span",{title:`${a.title} · ${a.model} · ${a.done} tâche(s) terminée(s) · ${money4(a.cost_month)} ce mois`,style:{display:"flex",alignItems:"center",gap:"6px",fontSize:"12px",padding:"4px 10px",borderRadius:"999px",border:`1px solid ${a.color}66`,background:a.color+"14"}},
@@ -596,7 +606,7 @@ function renderSched(d){
     h("span",{style:{flex:"1",display:"flex",flexDirection:"column"}}, h("span",{style:{fontSize:"13px",fontWeight:"600"}}, e.title), h("span",{class:"small muted"}, (who[e.who]||e.who) + " · " + ago(e.at))),
     h("span",{class:"gro",style:{fontSize:"13px",color:"#C7CEF0"}}, hhmm(e.at)))));
 }
-async function loadInsights(){ try { const d = await api("GET","/api/insights?days="+DAYS); renderPerf(d); renderPipe(d); renderSched(d); } catch(e){} }
+let lastInsights="";async function loadInsights(){ const days=DAYS;try { const d=await api("GET","/api/insights?days="+days);if(days!==DAYS)return;const sig=JSON.stringify(d);$("#insightstate").textContent="";if(sig===lastInsights)return;lastInsights=sig;renderPerf(d);renderPipe(d);renderSched(d); }catch(e){$("#insightstate").textContent="Actualisation impossible — données potentiellement anciennes.";}}
 
 // ------------------------------------------------ fil d'activité, agents, file de tâches
 const evRow = e => h("div",{class:"feedrow"}, h("span",{class:"av",style:{width:"32px",height:"32px",background:(C[e.agent]||"#94A3B8")+"22",border:`1px solid ${(C[e.agent]||"#94A3B8")}55`}}, ico("BOT",C[e.agent]||"#94A3B8",16)),
@@ -604,8 +614,8 @@ const evRow = e => h("div",{class:"feedrow"}, h("span",{class:"av",style:{width:
     e.mission ? h("button",{class:"link",style:{fontSize:"12px",fontWeight:"700",textAlign:"left",padding:"0",color:"#C7D2FE",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"},title:"Ouvrir la mission",onclick:()=>openMission(e.mission.kind, e.mission.id)}, e.mission.label) : null,
     h("span",{style:{fontSize:"13px",fontWeight:"600"}}, e.agent), h("span",{class:"small muted",style:{wordBreak:"break-word"}}, e.message.length>140 ? e.message.slice(0,140)+"…" : e.message)),
   h("span",{style:{fontSize:"11px",color:"#8590B8",whiteSpace:"nowrap"}}, ago(e.ts)));
-function renderEvents(ev){ if (ev.length){ lastEv = Math.max(lastEv, ...ev.map(e=>e.id)); EVENTS = [...ev, ...EVENTS].slice(0,200); }
-  const shown = EVENTS.filter(e => e.kind !== "tool").slice(0,5);
+let lastFeed="";function renderEvents(ev){ if (ev.length){ lastEv = Math.max(lastEv, ...ev.map(e=>e.id)); EVENTS = [...ev, ...EVENTS].slice(0,200); }
+  const shown = EVENTS.filter(e => e.kind !== "tool").slice(0,5); const sig=JSON.stringify(shown);if(sig===lastFeed)return;lastFeed=sig;
   put($("#feed"), shown.length ? shown.map(evRow) : h("div",{class:"empty"},"Pas encore d’activité.")); }
 function renderAgents(list){
   AG = list; applyMap(); renderLabels();
@@ -645,8 +655,8 @@ async function openAgent(name){
   }catch(e){toast(e.message,false);}
 }
 function metricTiles(items){return h("div",{class:"metricgrid"},items.map(([label,value])=>h("div",{class:"box"},h("span",{class:"small muted"},label),h("strong",{class:"gro metricvalue"},String(value??"—")))));}
-async function loadQueue(){
-  const list = (await api("GET","/api/tasks?limit=40")).filter(t => t.status==="pending"||t.status==="running").sort((a,b)=>(a.status==="running"?-1:0)-(b.status==="running"?-1:0)).slice(0,5);
+let lastQueue="";async function loadQueue(){
+  const list=await api("GET","/api/queue");$("#queuestate").textContent="";const sig=JSON.stringify(list);if(sig===lastQueue)return;lastQueue=sig;
   const pr = p => p<=2 ? ["Haute","#FB923C"] : p===3 ? ["Moyenne","#60A5FA"] : ["Basse","#34D399"];
   put($("#queue"), list.length ? list.map(t => { const [l,c] = pr(t.priority); return h("button",{onclick:()=>openTask(t.id),style:{display:"flex",alignItems:"center",gap:"12px",padding:"10px 12px",borderRadius:"10px",background:"rgba(255,255,255,.03)",border:"0",cursor:"pointer",textAlign:"left",color:"#EEF1FF"}},
     h("span",{class:t.status==="running"?"live":null,style:{width:"8px",height:"8px",flex:"none",borderRadius:"50%",background:c,boxShadow:`0 0 8px ${c}`}}), h("span",{style:{flex:"1",minWidth:"0",display:"flex",flexDirection:"column"}}, h("span",{style:{fontSize:"13px",fontWeight:"600"}}, t.title), h("span",{class:"small muted"}, `${t.agent} · ${STATUS[t.status]}`)),
@@ -906,7 +916,7 @@ function openEvents(details){
 // ------------------------------------------------ rafraîchissement
 async function refresh(){
   try { const [s, ag, ap, ev] = await Promise.all([api("GET","/api/status"), api("GET","/api/agents"), api("GET","/api/approvals"), api("GET","/api/events?since="+lastEv+"&limit=60")]);
-    renderStatus(s); const sig=JSON.stringify(ag); if(sig!==lastAgents){lastAgents=sig;renderAgents(ag);renderDetail();} renderApprovals(ap); renderEvents(ev); loadQueue().catch(()=>{});
+    renderStatus(s); const sig=JSON.stringify(ag); if(sig!==lastAgents){lastAgents=sig;renderAgents(ag);renderDetail();} renderApprovals(ap); renderEvents(ev); loadQueue().catch(()=>{$("#queuestate").textContent="File non actualisée.";});
   } catch(e){ $("#freshness").textContent="Connexion indisponible · données potentiellement anciennes";$("#systemalert").hidden=false;$("#systemalert").textContent="Impossible d’actualiser les données : "+e.message; }
 }
 let lastAgents="", tick = 0;

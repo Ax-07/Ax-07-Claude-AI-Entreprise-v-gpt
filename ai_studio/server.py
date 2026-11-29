@@ -336,6 +336,12 @@ def tasks(cfg, db, status_: str = "", agent: str = "", limit: int = 50) -> list[
     return [_row(r) for r in db.q(sql, tuple(params))]
 
 
+def queue(cfg, db) -> list[dict]:
+    return [_row(r) for r in db.q("SELECT id, title, agent, status, priority FROM tasks "
+                                  "WHERE status IN ('pending','running') "
+                                  "ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END, priority, id LIMIT 5")]
+
+
 def task_detail(cfg, db, task_id: int) -> dict:
     t = db.task(task_id)
     if not t:
@@ -760,6 +766,8 @@ def make_handler(cfg):
                     }
                     if len(parts) == 2 and parts[0] == "sales" and parts[1].isdigit():
                         return self._send(200, order_detail(cfg, db, int(parts[1])))
+                    if parts == ["queue"]:
+                        return self._send(200, queue(cfg, db))
                     if parts == ["tasks"]:
                         return self._send(200, tasks(cfg, db, q("status"), q("agent"), int(q("limit", "50") or 50)))
                     if len(parts) == 2 and parts[0] == "tasks" and parts[1].isdigit():

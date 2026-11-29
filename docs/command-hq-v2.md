@@ -49,3 +49,33 @@ Le job Chromium ouvre le vrai serveur local avec une base temporaire fictive, v�
 - Prospection : recherche, fiche et notes, sans nouvelle capacité d'envoi. Sources HTTP(S) uniquement.
 - CA/marge des essais dans des champs de simulation séparés, test de non-régression pour les deux modes ; résultats financiers clairement estimés.
 - Le premier test navigateur (run 46269658911) a réussi ; un ancien test attendait la marge fictive sous la clé réservée aux revenus réels. Correction et nouvelles vérifications nécessaires.
+
+## Lot 5 — Vérification visuelle et livraison candidate
+
+Les sept jobs du run [46270167304](https://github.com/Ax-07/Ax-07-Claude-AI-Entreprise-v-gpt/actions/runs/46270167304) ont réussi. Les trois captures de ce run ont été examinées : le menu fermé occupait 230 px en hauteur sur téléphone, le budget se retrouvait seul sur une ligne à 1440 px, et la barre latérale réduisait excessivement la zone utile sur tablette. Correction : grille KPI régulière, navigation compacte jusqu'à 1020 px, états prioritaires plus explicites. Les nouveaux tests vérifient la taille du menu, l'absence de débordement horizontal et la largeur homogène des KPI, et produisent des captures sans toast précédent.
+
+La file prioritaire interroge maintenant les tâches ouvertes directement, et les échecs d'actualisation sont visibles. Les paramètres financiers restent hors édition web. Les validations de l'agent, la livraison des commandes et les actions externes demeurent soumises aux contrôles du moteur existant.
+
+### Essai local sans activité réelle
+
+Sur Windows, dans **un nouveau dossier**, sans copier `.env` ni `data/` du projet d'origine :
+
+```powershell
+git clone --branch refonte-ux-ui-v2 --single-branch https://github.com/Ax-07/Ax-07-Claude-AI-Entreprise-v-gpt.git Command-HQ-V2
+cd Command-HQ-V2
+python -m ai_studio init
+python -m ai_studio serveur
+```
+
+Utiliser le lien local d'accès ouvert par le programme. Ne pas lancer `demarrer.bat` ou `run` pour un essai visuel : ils démarrent le moteur. Si le port 8765 est occupé, arrêter le serveur local concurrent ou consulter `python -m ai_studio serveur --help`. Pour une démo alimentée de données fictives : installer Playwright puis lancer `python -m outils.tableau.smoke_browser` (instructions en tête du fichier). Les captures sont sous `artifacts/ux-smoke/`.
+
+### Critères avant fusion
+
+- Les six jobs Python et le job Chromium du dernier commit doivent être verts.
+- Examiner les nouvelles captures, notamment à 375 et 768 px ; vérifier la navigation clavier et le contraste sur les parcours fréquents. Aucun certificat WCAG n'est revendiqué.
+- Tester sur le PC cible, serveur seul, sans secret ni données de production.
+- Sauvegarder avant migration de données, puis conserver l'ancien dossier et ne pas faire tourner deux moteurs sur les mêmes comptes externes.
+
+### Périmètre restant
+
+Édition des paramètres moteur et des chaînes, calendrier vidéo complet, recherche globale, association certaine client/commande/email, mesures de rentabilité complètes et audit accessibilité exhaustif ne sont pas livrés. Les limites de liste et les estimations sont indiquées dans l'interface. La refonte n'est pas un nouvel audit de sécurité du moteur ; aucun compte externe n'a été utilisé.
