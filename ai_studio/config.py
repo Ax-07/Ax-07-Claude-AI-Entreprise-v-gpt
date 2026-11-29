@@ -50,6 +50,7 @@ DEFAULTS: dict = {
         "usd_to_eur": 0.92,                   # conversion des coûts d'API (USD) pour calculer les marges en euros
         "brave_search_per_call": 0.005,       # Brave Search API (5 $ / 1 000 requêtes)
         "tts_usd_per_minute": 0.015,          # voix de synthèse OpenAI (gpt-4o-mini-tts, estimation d'OpenAI par minute)
+        "elevenlabs_usd_per_1k_chars": 0.10,  # ElevenLabs Multilingual v2/v3, tarif à l'usage (un abonnement peut l'inclure)
     },
     "budget": {
         "monthly_usd": 20.0,
@@ -108,6 +109,8 @@ DEFAULTS: dict = {
     # Studio vidéo : chaînes dans catalogue/chaines/ ; ffmpeg et la police sont trouvés automatiquement (chemins
     # réglables ici). Le modèle de voix change souvent chez OpenAI : à mettre à jour ici si besoin.
     "video": {"ffmpeg": "", "ffprobe": "", "font": "", "tts_model": "gpt-4o-mini-tts",
+              "elevenlabs_model": "eleven_multilingual_v2",
+              "channels": {},            # réglages locaux par chaîne (voix choisie…), prioritaires sur catalogue/chaines
               "max_pending": 3,          # vidéos en attente de ta validation au-delà desquelles l'agent n'en propose plus
               "keep_renders": 30},       # rendus non publiés gardés dans data/videos (les plus anciens sont effacés)
     "email": {

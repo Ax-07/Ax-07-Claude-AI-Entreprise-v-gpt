@@ -366,10 +366,13 @@ function renderDetail(){
 }
 
 // ------------------------------------------------ validations (en haut de la colonne de droite)
-const ACTION = {send_email:"Envoi d'email", stripe_payment_link:"Lien de paiement Stripe", decision:"Décision demandée", publish_page:"Publication d'une page", offer:"Validation d'une offre", agent_rule:"Consigne permanente d'un agent", youtube_upload:"Publication d'une vidéo YouTube"};
+const ACTION = {send_email:"Envoi d'email", stripe_payment_link:"Lien de paiement Stripe", decision:"Décision demandée", publish_page:"Publication d'une page", offer:"Validation d'une offre", agent_rule:"Consigne permanente d'un agent", youtube_upload:"Publication d'une vidéo YouTube", media:"Image pour les vidéos"};
 function approvalLines(a){ const pl = a.payload, lines = [];
   if (a.action==="send_email") lines.push(`À : ${pl.to}`, `Objet : ${pl.subject}`, ...(pl.in_reply_to ? [`En réponse à l'email reçu #${pl.in_reply_to}`] : []), ...(pl.attachment ? [`Pièce jointe : ${pl.attachment}`] : []), "", pl.body);
   else if (a.action==="publish_page") lines.push(`Adresse : ${pl.url}`, `Titre : ${pl.title}`, `Fichier : ${pl.file} (${Math.round((pl.size||0)/1024)} Ko)`);
+  else if (a.action==="media") lines.push(`Fichier déposé : ${pl.name}`, "",
+    "Vérifie qu'aucune donnée personnelle (nom, email, téléphone de prospect ou de client) ni aucun secret n'apparaît.",
+    "Si tu valides, les agents pourront l'utiliser dans des vidéos publiques. Ta note éventuelle devient son titre.");
   else if (a.action==="youtube_upload") lines.push(`Chaîne : ${pl.channel} · vidéo n°${pl.video_id} · ${Math.round(pl.duration||0)} s · ${pl.size_mb} Mo`,
     `Visibilité demandée : ${({private:"privée",unlisted:"non répertoriée",public:"publique"})[pl.privacy]||pl.privacy}` + (pl.publish_at ? ` · programmée le ${pl.publish_at}` : ""),
     `Titre : ${pl.title}`, "", pl.description||"", "", `Tags : ${(pl.tags||[]).join(", ")}`, "", "Voix off :", pl.narration||"");
@@ -420,6 +423,7 @@ function openApproval(a){
           pl.review ? h("div",{style:{fontSize:"12px",lineHeight:"1.45",padding:"8px 10px",borderRadius:"10px",background:"rgba(165,180,252,.07)",border:"1px solid rgba(165,180,252,.35)"}}, h("b",{},"Relecture du fond (chef de projet) : "), pl.review) : null,
           field("Texte", f.body))
       : h("pre",{class:"pre",style:{maxHeight:"52vh"}}, approvalLines(a)),
+    a.action==="media" ? h("img",{src:`/api/approvals/${a.id}/media`,alt:"Image soumise",style:{width:"100%",maxHeight:"60vh",objectFit:"contain",borderRadius:"10px",background:"#000"}}) : null,
     a.action==="youtube_upload" ? h("video",{src:`/api/approvals/${a.id}/video`,controls:"",preload:"metadata",style:{width:"100%",maxHeight:"60vh",borderRadius:"10px",background:"#000"}}) : null,
     reviewBox(a),
     derog ? h("label",{style:{display:"flex",gap:"8px",alignItems:"flex-start",padding:"8px 10px",borderRadius:"10px",border:"1px solid rgba(248,113,113,.6)",background:"rgba(248,113,113,.08)",fontSize:"13px"}},
@@ -744,6 +748,10 @@ let tick = 0;
 async function loop(){ await refresh(); if (tick % 3 === 0) loadInsights(); tick++; setTimeout(loop, 5000); }
 loadMap().catch(e => toast("Carte : " + e.message, false));
 loop();
+// ?vue=missions|analyses|prospects|agents : ouvre directement une vue (captures automatiques pour les vidéos)
+const VUE = new URLSearchParams(location.search).get("vue");
+if (VUE) setTimeout(() => { const go = {missions:()=>openMissions("open"), analyses:()=>openCosts(), prospects:()=>openProspects(),
+  agents:()=>$("#agents").scrollIntoView()}[VUE]; if (go) go(); }, 1500);
 </script>
 </body>
 </html>

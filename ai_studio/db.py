@@ -216,6 +216,20 @@ CREATE TABLE IF NOT EXISTS videos (                 -- Studio vidéo : chaque re
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS medias (                 -- Studio vidéo : images utilisables dans les vidéos (captures de l'app)
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    key TEXT UNIQUE,                                 -- auto-<vue> pour les captures automatiques, owner-<empreinte> sinon
+    file TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL,                            -- auto (données fictives) | proprietaire
+    status TEXT NOT NULL DEFAULT 'pending',          -- pending | approved | rejected
+    sha256 TEXT NOT NULL,
+    width INTEGER, height INTEGER,
+    approval_id INTEGER,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status, priority, id);
 CREATE INDEX IF NOT EXISTS idx_costs_day ON costs(day);
 CREATE INDEX IF NOT EXISTS idx_memory_topic ON memory(topic);

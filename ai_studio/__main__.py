@@ -38,11 +38,18 @@ Commandes principales :
   installer-ffmpeg             installe ffmpeg avec winget (Windows), puis vérifie qu'il est trouvé
   video-nouvelle CHAINE [-s "sujet"]   demande tout de suite une vidéo à l'agent vidéo
   youtube-connexion [--chaine ID]      relie la chaîne YouTube (une fois) : jeton enregistré dans .env
+  captures-app                 captures de l'app sur données FICTIVES, pour les vidéos (Edge ou Chrome)
+  medias                       images utilisables dans les vidéos ; range les captures déposées dans data/medias/a-valider
+  voix-liste                   voix ElevenLabs de ton compte (identifiants), voix françaises en premier
+  voix-essai [--chaine ID] [--fournisseur elevenlabs|openai] [--voix ID ...]
+                               lit la même phrase avec plusieurs voix (fichiers MP3 à écouter, quelques centimes)
+  voix-choisir CHAINE VOIX [--fournisseur elevenlabs|openai]   voix de la chaîne (enregistrée dans config.json)
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sys
 from datetime import datetime
@@ -586,6 +593,87 @@ def cmd_youtube_connexion(cfg, db, a):
     _out(youtube.connect(Path(cfg.root) / ".env", env, echo=_out))
 
 
+def cmd_captures_app(cfg, db, a):
+    from . import captures
+    _out("Captures de l'app sur une base de démonstration (données fictives, ta vraie base n'est pas touchée)…")
+    ids = captures.capture_app(cfg, db, echo=_out)
+    _out(f"{len(ids)} image(s) prêtes pour les vidéos (commande `medias` pour les voir).")
+
+
+def cmd_medias(cfg, db, a):
+    from . import medias
+    new = medias.scan_inbox(cfg, db)
+    if new:
+        _out(f"{len(new)} capture(s) déposée(s) : à valider dans le tableau de bord (Validations).")
+    rows = db.q("SELECT * FROM medias ORDER BY status, id")
+    lbl = {"approved": "utilisable", "pending": "à valider", "rejected": "écartée"}
+    for r in rows:
+        _out(f"  n°{r['id']} [{lbl.get(r['status'], r['status'])}] {r['source']} « {r['title']} » "
+             f"{r['width']}×{r['height']} — {r['file']}")
+    if not rows:
+        _out("Aucune image. Lance `python -m ai_studio captures-app`, ou dépose tes captures dans "
+             f"{medias.inbox(cfg)} (vérifie qu'elles ne montrent aucune donnée personnelle).")
+
+
+def cmd_voix_liste(cfg, db, a):
+    from . import tts
+    voices = tts.elevenlabs_voices()
+    if not voices:
+        _out("Aucune voix sur ton compte ElevenLabs. Ajoute des voix françaises depuis la bibliothèque du site "
+             "(Voices > Voice Library, filtre Français, « Add to my voices »), puis relance.")
+        return
+    for v in voices:
+        tag = "FR " if v["french"] else "   "
+        info = " · ".join(x for x in (v["gender"], v["age"], v["accent"], v["use"]) if x)
+        _out(f"{tag}{v['id']}  {v['name']}  ({info})")
+    _out("\nÉcoute-les : python -m ai_studio voix-essai --voix ID1 ID2 …  (sans --voix : les 4 premières françaises)")
+
+
+def cmd_voix_essai(cfg, db, a):
+    from . import tts, video
+    ch = dict(video.channel(cfg, a.chaine))
+    provider = a.fournisseur or ("elevenlabs" if os.environ.get("ELEVENLABS_API_KEY") else tts.provider_of(ch))
+    voices = a.voix or []
+    if not voices:
+        if provider == "elevenlabs":
+            fr = [v for v in tts.elevenlabs_voices() if v["french"]] or tts.elevenlabs_voices()
+            voices = [v["id"] for v in fr[:4]]
+        else:
+            voices = ["marin", "cedar", "coral"]
+    if not voices:
+        _out("Aucune voix à essayer : ajoute des voix à ton compte ElevenLabs (voir `voix-liste`).")
+        return
+    out_dir = video.videos_dir(cfg) / "essais-voix"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    before = db.spent("day")
+    for v in voices:
+        ch.update(tts_provider=provider, voice=v)
+        speak = tts.speaker(cfg, db, "proprietaire", None, ch)
+        f = out_dir / f"{provider}-{video.slugify(v)[:40]}.mp3"
+        try:
+            speak(tts.SAMPLE, 0, f)
+            _out(f"  {v} → {f}")
+        except tts.TTSError as e:
+            _out(f"  {v} : échec — {e}")
+    _out(f"Coût : {db.spent('day') - before:.4f} $. Écoute les fichiers, puis : "
+         f"python -m ai_studio voix-choisir {ch['id']} <VOIX> --fournisseur {provider}")
+
+
+def cmd_voix_choisir(cfg, db, a):
+    import json as _json
+    from . import tts, video
+    video.channel(cfg, a.chaine)                       # vérifie que la chaîne existe
+    provider = a.fournisseur or ("elevenlabs" if os.environ.get("ELEVENLABS_API_KEY") else "openai")
+    if provider not in tts.PROVIDERS:
+        raise ValueError(f"Fournisseur inconnu : {provider} (elevenlabs ou openai)")
+    path = cfg.root / "config.json"
+    data = _json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    data.setdefault("video", {}).setdefault("channels", {}).setdefault(a.chaine, {}).update(tts_provider=provider, voice=a.voix)
+    path.write_text(_json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    _out(f"Chaîne {a.chaine} : voix {provider} « {a.voix} » enregistrée dans config.json. Redémarre le moteur. "
+         "Les prochaines vidéos l'utiliseront (les anciennes ne changent pas).")
+
+
 def cmd_demarrage_auto(cfg, db, a):
     if sys.platform != "win32":
         _out("Le démarrage automatique ne concerne que Windows.")
@@ -647,6 +735,11 @@ def main(argv=None):
     sub.add_parser("video"); sub.add_parser("video-essai"); sub.add_parser("installer-ffmpeg")
     s = sub.add_parser("video-nouvelle"); s.add_argument("chaine"); s.add_argument("-s", "--sujet")
     s = sub.add_parser("youtube-connexion"); s.add_argument("--chaine")
+    sub.add_parser("voix-liste"); sub.add_parser("captures-app"); sub.add_parser("medias")
+    s = sub.add_parser("voix-essai"); s.add_argument("--chaine", default="promo-fr")
+    s.add_argument("--fournisseur", choices=["elevenlabs", "openai"]); s.add_argument("--voix", nargs="*")
+    s = sub.add_parser("voix-choisir"); s.add_argument("chaine"); s.add_argument("voix")
+    s.add_argument("--fournisseur", choices=["elevenlabs", "openai"])
     a = p.parse_args(argv)
 
     cfg = load_config()
@@ -660,7 +753,8 @@ def main(argv=None):
                 "sauvegarder": cmd_sauvegarder, "sauvegardes": cmd_sauvegardes, "restaurer": cmd_restaurer,
                 "demarrage-auto": cmd_demarrage_auto, "video": cmd_video, "video-essai": cmd_video_essai,
                 "installer-ffmpeg": cmd_installer_ffmpeg,
-                "video-nouvelle": cmd_video_nouvelle, "youtube-connexion": cmd_youtube_connexion, "lien": cmd_lien, "verifier-sauvegarde": cmd_verifier_sauvegarde,
+                "video-nouvelle": cmd_video_nouvelle, "youtube-connexion": cmd_youtube_connexion,
+                "voix-liste": cmd_voix_liste, "captures-app": cmd_captures_app, "medias": cmd_medias, "voix-essai": cmd_voix_essai, "voix-choisir": cmd_voix_choisir, "lien": cmd_lien, "verifier-sauvegarde": cmd_verifier_sauvegarde,
                 "valider": lambda c, d, x: cmd_decide(c, d, x, True), "refuser": lambda c, d, x: cmd_decide(c, d, x, False)}
     try:
         handlers[a.cmd](cfg, db, a)

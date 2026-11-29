@@ -29,7 +29,9 @@ import textwrap
 from pathlib import Path
 
 FORMATS = {"short": (1080, 1920), "long": (1920, 1080)}
-SCENE_TYPES = ("title", "points", "stat", "text", "cta")
+SCENE_TYPES = ("title", "points", "stat", "text", "cta", "screen")
+FOCUS = {"center": (0.5, 0.5), "top": (0.5, 0.0), "bottom": (0.5, 1.0), "left": (0.0, 0.5), "right": (1.0, 0.5),
+         "top-left": (0.0, 0.0), "top-right": (1.0, 0.0), "bottom-left": (0.0, 1.0), "bottom-right": (1.0, 1.0)}
 WORDS_PER_SECOND = 2.6          # débit de la voix de synthèse (français), pour estimer avant la synthèse
 VOICE_DELAY = 0.25              # silence avant la voix, dans chaque scène
 TAIL = 0.45                     # temps de lecture après la voix
@@ -163,6 +165,12 @@ def channels(cfg) -> dict[str, dict]:
             md = p.with_suffix(".md")
             ch["editorial"] = md.read_text(encoding="utf-8") if md.is_file() else ""
             out[p.stem] = ch
+    # réglages locaux du propriétaire (config.json > video.channels.<id>, ex. la voix choisie) : ils l'emportent sur les
+    # fichiers versionnés, pour qu'un `git pull` ne les écrase jamais
+    local = (cfg.get("video", "channels", default={}) or {}) if cfg is not None else {}
+    for cid, over in local.items():
+        if cid in out and isinstance(over, dict):
+            out[cid].update({k: v for k, v in over.items() if k not in ("id", "editorial")})
     return out
 
 
@@ -229,7 +237,8 @@ def validate(sb, ch: dict) -> tuple[list[str], list[str]]:
         kind = s.get("type")
         if kind not in SCENE_TYPES:
             errors.append(f"scène {i} : type « {kind} » inconnu ({', '.join(SCENE_TYPES)})"); continue
-        need = {"title": ["title"], "points": ["title", "points"], "stat": ["value", "label"], "text": ["text"], "cta": ["title"]}[kind]
+        need = {"title": ["title"], "points": ["title", "points"], "stat": ["value", "label"], "text": ["text"],
+                "cta": ["title"], "screen": ["media"]}[kind]
         for k in need:
             if not s.get(k):
                 errors.append(f"scène {i} ({kind}) : champ « {k} » manquant")
@@ -243,6 +252,14 @@ def validate(sb, ch: dict) -> tuple[list[str], list[str]]:
                 errors.append(f"scène {i} : 1 à {TEXT_LIMITS['points']} points")
             elif any(len(str(p)) > TEXT_LIMITS["point"] for p in pts):
                 errors.append(f"scène {i} : chaque point fait {TEXT_LIMITS['point']} caractères au maximum")
+        if kind == "screen":
+            if not isinstance(s.get("media"), int) or isinstance(s.get("media"), bool):
+                errors.append(f"scène {i} (screen) : « media » doit être le numéro d'une image de list_media")
+            if s.get("focus") is not None and s.get("focus") not in FOCUS:
+                errors.append(f"scène {i} : focus inconnu ({', '.join(FOCUS)})")
+            z = s.get("zoom", 1.25)
+            if not isinstance(z, (int, float)) or not 1.0 <= z <= 1.8:
+                errors.append(f"scène {i} : zoom entre 1.0 et 1.8")
         if kind == "stat" and not sources:
             errors.append(f"scène {i} : un chiffre doit être sourcé (ajoute l'adresse de la source dans sources)")
         w = _words(s.get("narration", ""))
@@ -259,6 +276,21 @@ def validate(sb, ch: dict) -> tuple[list[str], list[str]]:
     if scenes and isinstance(scenes[-1], dict) and scenes[-1].get("type") != "cta":
         warnings.append("la dernière scène n'est pas un appel à l'action (cta)")
     return errors, warnings
+
+
+def check_medias(db, sb: dict) -> tuple[list[str], dict]:
+    """Images des scènes « screen » : seulement des images APPROUVÉES et intactes (médiathèque). Renvoie les erreurs et
+    {numéro: (fichier, largeur, hauteur)} pour le montage."""
+    from .medias import get_approved
+    errors, files = [], {}
+    for i, sc in enumerate(sb.get("scenes", []), 1):
+        if isinstance(sc, dict) and sc.get("type") == "screen":
+            m = get_approved(db, sc.get("media"))
+            if not m:
+                errors.append(f"scène {i} : image n°{sc.get('media')} inconnue, non validée ou modifiée (list_media)")
+            else:
+                files[m["id"]] = (m["file"], m["width"] or 1600, m["height"] or 1000)
+    return errors, files
 
 
 def estimate_seconds(sb: dict) -> float:
@@ -408,6 +440,14 @@ def scene_filters(sc: _Scene, scene: dict, dur: float, voice: float, offset: flo
     elif kind == "text":
         fs, ls = _fit(scene["text"], int(70 * S), width, 6, int(48 * S))
         sc.lines(ls, fs, H * (0.30 if H > W else 0.25), fg, 0.1)
+    elif kind == "screen":
+        panel = screen_panel(W, H, scene.get("_img_size") or (1600, 1000))
+        px, py, pw, ph = panel
+        if scene.get("title"):
+            fs, ls = _fit(scene["title"], int(66 * S), width, 2, int(48 * S))
+            sc.lines(ls, fs, py - (len(ls) * fs * 1.22) - 40 * S, fg, 0.05)
+        border = max(4, int(6 * S))
+        sc.box(px - border, py - border, pw + 2 * border, ph + 2 * border, accent + "@0.55")
     elif kind == "cta":
         fs, ls = _fit(scene["title"], int(86 * S), width, 4, int(56 * S))
         y0 = H * (0.30 if H > W else 0.25)
@@ -423,9 +463,31 @@ def scene_filters(sc: _Scene, scene: dict, dur: float, voice: float, offset: flo
     # barre de progression de la vidéo entière (overlay : drawbox ne recalcule pas sa position à chaque image)
     bh = max(6, int(12 * S))
     fade = min(0.25, dur / 4)
-    return (f"[0:v]{','.join(sc.filters)}[base];color=c={accent}:s={W}x{bh}:r={FPS}:d={dur:.3f}[bar];"
+    head = f"[0:v]{','.join(sc.filters)}[base];"
+    if kind == "screen":                    # capture : zoom lent vers la zone utile (effet « Ken Burns »), fondu d'entrée
+        px, py, pw, ph = screen_panel(W, H, scene.get("_img_size") or (1600, 1000))
+        fx, fy = FOCUS.get(scene.get("focus") or "center", FOCUS["center"])
+        z = float(scene.get("zoom", 1.25))
+        frames = max(1, int(dur * FPS))
+        head = (f"[0:v]{','.join(sc.filters)}[b0];[2:v]scale={pw * 2}:{ph * 2},setsar=1,"
+                f"zoompan=z='1+{z - 1:.3f}*on/{frames}':x='(iw-iw/zoom)*{fx}':y='(ih-ih/zoom)*{fy}':d=1:s={pw}x{ph}:fps={FPS},"
+                f"format=rgba,fade=t=in:st=0.1:d=0.4:alpha=1[shot];[b0][shot]overlay=x={px}:y={py}:shortest=1[base];")
+    return (head + f"color=c={accent}:s={W}x{bh}:r={FPS}:d={dur:.3f}[bar];"
             f"[base][bar]overlay=x='-{W}+{W}*({offset:.3f}+t)/{total:.3f}':y={H - bh}:eval=frame,"
             f"fade=t=in:st=0:d={fade:.2f},fade=t=out:st={dur - fade:.3f}:d={fade:.2f},format=yuv420p[v]")
+
+
+def screen_panel(W: int, H: int, img: tuple) -> tuple[int, int, int, int]:
+    """Cadre de la capture : (x, y, largeur, hauteur), au ratio de l'image, entre le titre et les sous-titres."""
+    iw, ih = img if img and img[0] and img[1] else (1600, 1000)
+    vertical = H > W
+    pw = int(W * (0.90 if vertical else 0.56))
+    max_h = int(H * (0.40 if vertical else 0.60))
+    ph = int(pw * ih / iw)
+    if ph > max_h:
+        ph, pw = max_h, int(max_h * iw / ih)
+    pw, ph = pw - pw % 2, ph - ph % 2
+    return (W - pw) // 2, int(H * (0.32 if vertical else 0.20)), pw, ph
 
 
 # ====================================================================== rendu
@@ -443,7 +505,7 @@ def media_duration(cfg, path: Path) -> float:
         raise VideoError(f"durée illisible : {path.name}") from None
 
 
-def render(cfg, sb: dict, ch: dict, out_dir: Path, speak=None) -> dict:
+def render(cfg, sb: dict, ch: dict, out_dir: Path, speak=None, media_files: dict | None = None) -> dict:
     """Rend la vidéo dans out_dir. speak(texte, scène, fichier_mp3) produit la voix off (None = vidéo muette, refusée
     au contrôle mais utile pour un aperçu). Renvoie les informations du rendu."""
     ffmpeg = _need(cfg, "ffmpeg")
@@ -478,6 +540,16 @@ def render(cfg, sb: dict, ch: dict, out_dir: Path, speak=None) -> dict:
     # 2) une vidéo par scène
     offset, parts, srt = 0.0, [], []
     for i, p in enumerate(plan):
+        scene = dict(p["scene"])
+        img = None
+        if scene["type"] == "screen":
+            f, iw, ih = (media_files or {}).get(scene.get("media"), (None, 0, 0))
+            if not f or not Path(f).is_file():
+                raise VideoError(f"scène {i + 1} : image n°{scene.get('media')} introuvable")
+            img = f"img{i}{Path(f).suffix.lower()}"
+            shutil.copyfile(f, work / img)
+            scene["_img_size"] = (iw, ih)
+        p = {**p, "scene": scene}
         sc = _Scene(work, i, W, H, th, y_align)
         vf = scene_filters(sc, p["scene"], p["dur"], p["voice"], offset, total, brand)
         if len(vf) > 28000:
@@ -489,6 +561,8 @@ def render(cfg, sb: dict, ch: dict, out_dir: Path, speak=None) -> dict:
         else:
             cmd += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
             af = "[1:a]anull[a]"
+        if img:
+            cmd += ["-loop", "1", "-framerate", str(FPS), "-t", f"{p['dur']:.3f}", "-i", img]
         cmd += ["-filter_complex", f"{vf};{af}", "-map", "[v]", "-map", "[a]", "-t", f"{p['dur']:.3f}",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-r", str(FPS), "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", f"part{i}.mp4"]

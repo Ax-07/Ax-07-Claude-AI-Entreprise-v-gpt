@@ -64,9 +64,40 @@ python -m ai_studio video-essai    # rend une vidéo muette de démonstration, s
 Ouvre `data/videos/essai/video.mp4` pour vérifier l'affichage : accents, textes, sous-titres. La police utilisée est
 Segoe UI Bold (Windows). Tu peux en choisir une autre dans `config.json` : `"video": {"font": "C:\\Windows\\Fonts\\arialbd.ttf"}`.
 
-### 2. Voix off
+### 2. Voix off (ElevenLabs recommandé)
 
-Elle utilise `OPENAI_API_KEY`, déjà présente dans ton `.env`. Rien à faire.
+Les voix d'OpenAI sont optimisées pour l'anglais et sonnent artificielles en français. Elles restent la voix par
+défaut (voix `marin`) tant qu'aucune voix ElevenLabs n'est choisie.
+
+1. Crée un compte sur [ElevenLabs](https://elevenlabs.io). Un abonnement payant (Starter ou plus) est nécessaire :
+   l'offre gratuite n'autorise pas l'usage commercial. Copie ta clé API dans `.env` : `ELEVENLABS_API_KEY=...`.
+2. Facultatif : dans **Voices > Voice Library**, filtre « French » et ajoute 2 ou 3 voix qui te plaisent à ton compte
+   (« Add to my voices »).
+3. Écoute et choisis :
+   ```
+   python -m ai_studio voix-liste                      # voix de ton compte, françaises en premier
+   python -m ai_studio voix-essai                      # la même phrase lue par 4 voix françaises (≈ 0,02 $ chacune)
+   python -m ai_studio voix-essai --voix ID1 ID2       # ou les voix de ton choix
+   python -m ai_studio voix-choisir promo-fr ID        # enregistre la voix dans config.json
+   ```
+   Les fichiers sont dans `data/videos/essais-voix/`. Redémarre ensuite le moteur.
+
+Avec ElevenLabs, chaque scène est lue avec le texte des scènes voisines : l'intonation reste continue d'une scène à
+l'autre. Le coût est compté au caractère (0,10 $ les 1 000 caractères, environ 0,08 $ par Short), réservé avant
+l'appel. Si ton abonnement inclut des crédits, le coût réel est plus bas que celui affiché.
+
+### 2 bis. Captures de l'app
+
+Les vidéos peuvent montrer l'app (scène `screen` : capture cadrée avec un zoom lent vers la zone dont parle la voix).
+L'agent ne peut utiliser que des images **validées** :
+
+- **Captures automatiques** : `python -m ai_studio captures-app`. L'app est lancée sur une base de **démonstration**
+  aux données fictives (ta vraie base n'est jamais lue), puis photographiée par Edge. Vues : tableau de bord,
+  prospects, missions, analyses. Relance la commande après une évolution de l'app pour garder des images à jour.
+- **Tes captures** : dépose-les (PNG ou JPEG) dans `data/medias/a-valider/`. Le moteur les range et les place dans tes
+  validations (« Image pour les vidéos »). Regarde-les : **aucune donnée personnelle** (nom, email ou téléphone de
+  prospect ou de client) ni aucun secret ne doit apparaître. Ta note, si tu en écris une, devient le titre de l'image.
+- `python -m ai_studio medias` liste les images et leur statut.
 
 ### 3. Connexion à YouTube (pour publier)
 
@@ -110,7 +141,8 @@ se demande plus tard (formulaire « YouTube API Services – Audit and Quota Ext
 
 | Fichier | Contenu |
 | --- | --- |
-| `catalogue/chaines/<id>.json` | nom, langue, format (`short` ou `long`), voix et consignes de voix, couleurs, catégorie YouTube, visibilité, pied de description, cadence, `active` |
+| `catalogue/chaines/<id>.json` | nom, langue, format (`short` ou `long`), fournisseur de voix (`tts_provider`) et voix, couleurs, catégorie YouTube, visibilité, pied de description, cadence, `active` |
+| `config.json` > `video.channels.<id>` | tes réglages locaux par chaîne (voix choisie par `voix-choisir`…), prioritaires sur le catalogue et jamais écrasés par `git pull` |
 | `catalogue/chaines/<id>.md` | ligne éditoriale (public, thèmes, règles de fond et de forme) : l'agent la suit à chaque vidéo |
 | `config.json` > `video` | chemins de ffmpeg et de la police, modèle de voix (`tts_model`), `max_pending`, `keep_renders` |
 | `config.json` > `prices.tts_usd_per_minute` | tarif de la voix (pour le calcul des coûts) |
@@ -124,7 +156,7 @@ Pour ajouter une chaîne (par exemple une chaîne monétisée en anglais), il su
 | Poste | Estimation |
 | --- | --- |
 | Agent vidéo (modèle fort : sujet, recherche, storyboard) | 0,05 à 0,20 $ selon les recherches |
-| Voix off (≈ 50 s) | ≈ 0,013 $ |
+| Voix off (≈ 50 s) | ElevenLabs ≈ 0,08 $ (ou inclus dans l'abonnement) · OpenAI ≈ 0,013 $ |
 | Relecture juridique | ≈ 0,01 à 0,03 $ |
 | Montage ffmpeg | 0 $ |
 

@@ -358,6 +358,12 @@ def decide(cfg, db, approval_id: int, approve: bool, note: str = "", edits: dict
     if order and note.strip():
         from .commerce import add_owner_note
         add_owner_note(db, order, note)             # la consigne reste attachée à la commande, au-delà de cette tâche
+    if a["action"] == "media":                      # image pour les vidéos : décision interne, aucun agent à relancer
+        from .medias import decide as decide_media
+        res = decide_media(db, payload, approve, note)
+        db.set_approval(approval_id, status="approved" if approve else "rejected", decided_at=iso(), result=res)
+        db.log("proprietaire", "decision", f"Demande #{approval_id} (media) : {res}")
+        return ("VALIDÉ : " if approve else "REFUSÉ : ") + res
     if not approve:
         db.set_approval(approval_id, status="rejected", decided_at=iso(), result=note or "Refusé")
         if a["action"] == "send_email" and payload.get("prospect"):

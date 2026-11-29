@@ -27,7 +27,8 @@ PS_SCRIPT = (
 )
 
 ACTIONS = {"send_email": "Envoi d'email", "stripe_payment_link": "Lien de paiement Stripe", "decision": "Décision demandée",
-           "publish_page": "Publication d'une page"}
+           "publish_page": "Publication d'une page", "youtube_upload": "Publication d'une vidéo YouTube",
+           "media": "Image pour les vidéos"}
 
 
 def toast_xml(title: str, message: str, url: str) -> str:

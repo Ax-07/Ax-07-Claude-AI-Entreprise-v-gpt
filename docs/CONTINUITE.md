@@ -378,6 +378,32 @@ _Mis à jour le 28/11/2026_
   - commande `installer-ffmpeg` (winget, paquet Gyan.FFmpeg) ;
   - 5 tests ; 323 au total.
 
+- **29/11 — Voix naturelle et captures de l'app** (retour du propriétaire sur la première vidéo : la voix OpenAI n'est
+  pas naturelle en français, et il veut montrer l'app). Choix du propriétaire : **ElevenLabs**, et des captures à la fois
+  **automatiques (données fictives)** et **fournies par lui (validées une par une)**.
+  - `tts.py` multi-fournisseurs (`tts_provider` : openai | elevenlabs) :
+    - ElevenLabs `eleven_multilingual_v2`, avec `previous_text` / `next_text` pour une intonation continue ;
+    - coût au caractère réservé exactement (`prices.elevenlabs_usd_per_1k_chars`) ;
+    - erreurs sans coût, cache.
+    - OpenAI par défaut avec la voix `marin` (au lieu de `coral`).
+  - Choix local de la voix : `config.json > video.channels.<id>`, prioritaire sur le catalogue et à l'abri de `git pull`.
+    CLI `voix-liste`, `voix-essai`, `voix-choisir`.
+  - `medias.py` et la table `medias` : l'agent n'utilise que des images « approved » à l'empreinte intacte.
+    - Les dépôts dans `data/medias/a-valider/` passent par la file de validation (action `media`, décision interne,
+      sans tâche d'agent), avec un aperçu d'image vérifié dans le tableau de bord.
+  - `captures.py` (`captures-app`) :
+    - base de démonstration dans un dossier temporaire (`seed_demo`) et serveur sur un port libre ;
+    - Edge ou Chrome sans fenêtre ; paramètre `?vue=` conservé par le lien d'accès ;
+    - 4 vues : tableau de bord, prospects, missions, analyses ;
+    - images approuvées d'office, vues retirées écartées ;
+    - vérifié en vrai ici avec Chrome. La vue « agents » a été abandonnée : le défilement ne passe pas en capture sans fenêtre.
+  - Scène `screen` (`media`, `title`, `focus`, `zoom`) :
+    - cadre au ratio de l'image ;
+    - zoompan (effet « Ken Burns ») avec fondu ;
+    - `check_medias` avant toute dépense ; outil `list_media`, et consigne de l'agent mise à jour.
+  - 12 tests (`tests/test_video_medias.py`) : la base réelle n'est jamais lue par les captures, prix au caractère,
+    contexte de voix, validation des images, rendu réel d'une scène `screen`. 335 au total.
+
 ## Non vérifié
 - Contre les vrais services (seulement avec des simulations) : la synchronisation Stripe et les clés d'idempotence, la recherche dans « Messages envoyés » (IMAP \Sent), le client réseau sur de vrais sites.
 - Les toasts et le démarrage automatique n'ont pas pu être testés sur un vrai Windows (pas de Windows dans l'environnement de Claude) : à vérifier avec `notifier-test` et `demarrage-auto`.
