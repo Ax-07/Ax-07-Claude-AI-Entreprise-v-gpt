@@ -38,10 +38,23 @@ Au plus 3 vidéos par chaîne peuvent attendre ta validation (`video.max_pending
 ### 1. ffmpeg (obligatoire)
 
 ```
-winget install ffmpeg
+python -m ai_studio installer-ffmpeg
 ```
 
-Ferme puis rouvre le terminal, et redémarre le moteur. Ensuite :
+Cette commande installe ffmpeg avec winget (paquet Gyan.FFmpeg) et vérifie qu'il est trouvé. Tu peux aussi lancer
+`winget install ffmpeg` toi-même. Le moteur cherche ffmpeg dans le PATH et dans les emplacements habituels (winget,
+Chocolatey, Scoop, `C:\ffmpeg\bin`) : il le trouve même sans redémarrage.
+
+**Si ffmpeg manque quand l'agent veut monter une vidéo**, rien n'est perdu :
+- le storyboard est mis en attente (statut `waiting_tools`) ;
+- tu reçois une notification (une fois par jour au plus) ;
+- dès que ffmpeg est là, le moteur confie la reprise à l'agent vidéo. Il fait au plus 2 tentatives, pour éviter
+  une boucle payante.
+
+Les storyboards valides écrits avant cette reprise automatique, qui n'ont jamais été montés, sont repris de la
+même façon.
+
+Ensuite :
 
 ```
 python -m ai_studio video          # état : ffmpeg, police, voix off, connexion YouTube

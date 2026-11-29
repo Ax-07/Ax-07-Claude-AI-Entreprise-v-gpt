@@ -86,6 +86,34 @@ def _prune(cfg, db) -> None:
         db.run("UPDATE videos SET file=NULL WHERE id=?", (r["id"],))
 
 
+def _wait_for_tools(ctx, sb: dict, slug: str, storyboard: str, missing: list, tid) -> str:
+    """ffmpeg absent : le storyboard (déjà validé) est mis en attente et sera repris automatiquement par le moteur
+    dès que les outils seront là. Le propriétaire est prévenu une fois par jour."""
+    from .. import notify, video
+    from ..db import iso
+    ch_id = sb["channel"]
+    row = ctx.db.one("SELECT id FROM videos WHERE channel=? AND slug=? AND status='waiting_tools'", (ch_id, slug))
+    data = json.dumps(sb, ensure_ascii=False)
+    if row:
+        ctx.db.run("UPDATE videos SET storyboard=?, storyboard_json=?, title=?, task_id=?, updated_at=? WHERE id=?",
+                   (storyboard, data, str(sb["title"]), tid, iso(), row["id"]))
+        vid = row["id"]
+    else:
+        vid = ctx.db.run("INSERT INTO videos(channel, slug, title, format, storyboard, storyboard_json, narration, sequence, "
+                         "status, task_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?, 'waiting_tools', ?,?,?)",
+                         (ch_id, slug, str(sb["title"]), sb.get("format") or "short", storyboard, data,
+                          video.narration_text(sb), video.sequence(sb), tid, iso(), iso()))
+    day = iso()[:10]
+    if ctx.db.kv_get("video_tools_alert") != day:
+        ctx.db.kv_set("video_tools_alert", day)
+        notify.send(ctx.cfg, ctx.db, "Studio vidéo : ffmpeg manquant",
+                    "Une vidéo attend son montage. Installe ffmpeg : python -m ai_studio installer-ffmpeg")
+    ctx.db.log(ctx.agent, "video", f"Vidéo n°{vid} en attente : {', '.join(missing)} introuvable(s)", tid)
+    return (f"Storyboard valide, mis en attente (vidéo n°{vid}) : {', '.join(missing)} introuvable(s) sur le PC. "
+            "Le propriétaire est prévenu (commande : python -m ai_studio installer-ffmpeg). Le moteur reprendra "
+            "automatiquement le rendu dès que ffmpeg sera disponible : termine ta tâche en le signalant, ne relance pas.")
+
+
 @tool("render_video",
       "Fabrique la vidéo à partir d'un storyboard JSON écrit avec write_file (ex. videos/<slug>/storyboard.json). "
       "Champs : channel, title (titre YouTube), slug, format (short|long), description, tags (liste), sources (URL https "
@@ -117,11 +145,10 @@ def render_video(ctx: ToolContext, storyboard: str) -> str:
     if errors:
         return "Storyboard refusé (aucune dépense) :\n- " + "\n- ".join(errors) + (
             "\nAvertissements :\n- " + "\n- ".join(warnings) if warnings else "")
+    tid = _task_id(ctx)
     missing = [k for k, v in video.tools_status(ctx.cfg).items() if not v]
     if missing:
-        return (f"Rendu impossible : {', '.join(missing)} introuvable(s) sur le PC. Le propriétaire doit installer ffmpeg "
-                "(Windows : winget install ffmpeg) puis redémarrer le moteur. Signale-le dans ton résultat.")
-    tid = _task_id(ctx)
+        return _wait_for_tools(ctx, sb, slug, storyboard, missing, tid)
     if tid is not None:
         ctx.db.run("UPDATE tasks SET activity='video' WHERE id=? AND activity IS NULL", (tid,))   # coûts : activité vidéo
     fmt = sb.get("format") or ch.get("format", "short")
@@ -147,7 +174,7 @@ def render_video(ctx: ToolContext, storyboard: str) -> str:
                (status, str(info["file"]), digest, res["info"].get("duration"), json.dumps(res, ensure_ascii=False), iso(), vid))
     if status == "rendered":                     # les versions précédentes du même sujet ne comptent plus
         ctx.db.run("UPDATE videos SET status='replaced', updated_at=? WHERE channel=? AND slug=? AND id!=? "
-                   "AND status IN ('rendered','failed')", (iso(), ch["id"], slug, vid))
+                   "AND status IN ('rendered','failed','waiting_tools')", (iso(), ch["id"], slug, vid))
     _prune(ctx.cfg, ctx.db)
     ctx.db.log(ctx.agent, "video", f"Vidéo n°{vid} « {sb['title']} » : {status} ({res['info'].get('duration')} s)", tid)
     i = res["info"]

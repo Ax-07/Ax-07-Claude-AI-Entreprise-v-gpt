@@ -56,12 +56,33 @@ def _which(cfg, name: str) -> str | None:
     found = shutil.which(name)
     if found:
         return found
-    if sys.platform.startswith("win"):            # winget installe un lien ici ; le PATH du moteur peut être ancien
-        base = os.environ.get("LOCALAPPDATA")
-        cand = Path(base) / "Microsoft" / "WinGet" / "Links" / f"{name}.exe" if base else None
-        if cand and cand.is_file():
-            return str(cand)
+    if sys.platform.startswith("win"):
+        for cand in windows_candidates(name):
+            if cand.is_file():
+                return str(cand)
     return None
+
+
+def windows_candidates(name: str, env=None) -> list[Path]:
+    """Emplacements habituels de ffmpeg sous Windows. Le PATH du moteur date de son démarrage : un ffmpeg installé
+    ensuite (winget, Chocolatey, Scoop, archive dézippée) n'y figure pas tant que le moteur n'est pas relancé."""
+    env = os.environ if env is None else env
+    exe = f"{name}.exe"
+    out = []
+    local, pf, home = env.get("LOCALAPPDATA"), env.get("ProgramFiles"), env.get("USERPROFILE")
+    if local:
+        out.append(Path(local) / "Microsoft" / "WinGet" / "Links" / exe)
+        pk = Path(local) / "Microsoft" / "WinGet" / "Packages"
+        if pk.is_dir():                                  # paquet winget « Gyan.FFmpeg » : …\ffmpeg-8.0-full_build\bin
+            out += sorted(pk.glob(f"Gyan.FFmpeg*/*/bin/{exe}"), reverse=True)
+    if pf:
+        out.append(Path(pf) / "WinGet" / "Links" / exe)
+        out.append(Path(pf) / "ffmpeg" / "bin" / exe)
+    out.append(Path(env.get("ProgramData") or r"C:\ProgramData") / "chocolatey" / "bin" / exe)
+    if home:
+        out.append(Path(home) / "scoop" / "shims" / exe)
+    out.append(Path(r"C:\ffmpeg\bin") / exe)
+    return out
 
 
 _OPTIONS: dict = {}

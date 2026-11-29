@@ -198,6 +198,12 @@ class RenderAndPublishTest(VideoBase):
         self.assertTrue(legal.needs_review(self.cfg, a))
         self.assertIn("statut « proposed »", run_tool("propose_video", ctx, {"video_id": v["id"], "reason": "x"}))   # pas deux fois
 
+    def test_waiting_storyboard_is_replaced_once_rendered(self):
+        with unittest.mock.patch.object(video, "tools_status", lambda cfg: {"ffmpeg": None, "ffprobe": None, "font": "f"}):
+            run_tool("render_video", self.ctx(), {"storyboard": self.write_sb(storyboard())})
+        self.render()
+        self.assertEqual([r["status"] for r in self.db.q("SELECT status FROM videos ORDER BY id")], ["replaced", "rendered"])
+
     def test_rerender_replaces_previous_version(self):
         self.render()
         self.render()
@@ -329,6 +335,71 @@ class FakeYouTube:
         if self.fail_put:
             raise urllib.error.URLError("connexion coupée")
         return 200, {}, b'{"id": "abc123"}'
+
+
+class MissingFfmpegTest(VideoBase):
+    """Cas réel du 29/11 : ffmpeg absent du PC → le storyboard n'est pas perdu, le propriétaire est prévenu, et le rendu
+    reprend tout seul quand ffmpeg arrive."""
+    NO_TOOLS = {"ffmpeg": None, "ffprobe": None, "font": "font.ttf"}
+    TOOLS = {"ffmpeg": "ffmpeg", "ffprobe": "ffprobe", "font": "font.ttf"}
+
+    def test_storyboard_waits_and_owner_is_warned_once_a_day(self):
+        from ai_studio import notify
+        sent = []
+        with unittest.mock.patch.object(video, "tools_status", lambda cfg: self.NO_TOOLS), \
+                unittest.mock.patch.object(notify, "send", lambda cfg, db, t, m: sent.append(t) or True):
+            out = run_tool("render_video", self.ctx(), {"storyboard": self.write_sb(storyboard())})
+            out2 = run_tool("render_video", self.ctx(), {"storyboard": self.write_sb(storyboard())})
+        self.assertIn("mis en attente", out)
+        self.assertIn("ne relance pas", out2)
+        rows = self.db.q("SELECT status, slug FROM videos")
+        self.assertEqual([tuple(r) for r in rows], [("waiting_tools", "trois-reglages")])     # une seule ligne
+        self.assertEqual(sent, ["Studio vidéo : ffmpeg manquant"])
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM costs")[0], 0)
+
+    def test_resumes_automatically_when_ffmpeg_appears(self):
+        ctx = self.ctx()
+        with unittest.mock.patch.object(video, "tools_status", lambda cfg: self.NO_TOOLS):
+            run_tool("render_video", ctx, {"storyboard": self.write_sb(storyboard())})
+        studio = Studio(self.cfg, self.db, llm=None)
+        with unittest.mock.patch.object(video, "tools_status", lambda cfg: self.NO_TOOLS):
+            self.assertEqual(studio.resume_waiting_videos(), 0)          # toujours absent : rien
+        with unittest.mock.patch.object(video, "tools_status", lambda cfg: self.TOOLS):
+            self.assertEqual(studio.resume_waiting_videos(), 1)
+            self.assertEqual(studio.resume_waiting_videos(), 0)          # une seule tâche de reprise
+        t = self.db.one("SELECT * FROM tasks WHERE title='Reprendre la vidéo n°1'")
+        self.assertEqual((t["agent"], t["parent_id"], t["activity"]), ("video", ctx.task["id"], "video"))
+        self.assertIn("videos/trois-reglages/storyboard.json", t["description"])
+
+    def test_storyboard_written_before_the_fix_is_adopted_once(self):
+        """Mission #3 du 29/11 : storyboard écrit, rendu impossible, aucune ligne vidéo. Rien ne doit être perdu."""
+        rel = self.write_sb(storyboard())
+        self.write_sb({"channel": "test-fr", "title": "x"}, "videos/brouillon/storyboard.json")    # invalide : ignoré
+        old = self.db.add_task("Créer un clip promotionnel de l'entreprise", "video")
+        self.db.run("UPDATE tasks SET status='done', result=? WHERE id=?", (f"Storyboard : {rel} ; rendu impossible", old))
+        studio = Studio(self.cfg, self.db, llm=None)
+        with unittest.mock.patch.object(video, "tools_status", lambda cfg: self.TOOLS):
+            self.assertEqual(studio.resume_waiting_videos(), 1)
+            self.db.run("UPDATE tasks SET status='done' WHERE title LIKE 'Reprendre%'")
+            self.assertEqual(studio.resume_waiting_videos(), 1)          # 2e tentative
+            self.db.run("UPDATE tasks SET status='done' WHERE title LIKE 'Reprendre%'")
+            self.assertEqual(studio.resume_waiting_videos(), 0)          # pas de 3e : aucune boucle payante
+        rows = self.db.q("SELECT slug, status, task_id FROM videos")
+        self.assertEqual([tuple(r) for r in rows], [("trois-reglages", "waiting_tools", old)])
+        t = self.db.one("SELECT parent_id FROM tasks WHERE title='Reprendre la vidéo n°1' ORDER BY id LIMIT 1")
+        self.assertEqual(t[0], old)
+
+    def test_windows_install_locations_are_searched(self):
+        local = self.dir / "local"
+        exe = local / "Microsoft" / "WinGet" / "Packages" / "Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe" / \
+            "ffmpeg-8.0-full_build" / "bin" / "ffmpeg.exe"
+        exe.parent.mkdir(parents=True)
+        exe.write_bytes(b"")
+        c = video.windows_candidates("ffmpeg", {"LOCALAPPDATA": str(local), "ProgramFiles": r"C:\Program Files",
+                                                "USERPROFILE": r"C:\Users\x"})
+        self.assertIn(exe, c)
+        self.assertIn(Path(r"C:\Program Files") / "WinGet" / "Links" / "ffmpeg.exe", c)
+        self.assertTrue(any("chocolatey" in str(x) for x in c))
 
 
 class ScheduleAndSetupTest(VideoBase):
