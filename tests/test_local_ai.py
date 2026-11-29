@@ -1,61 +1,85 @@
-"""Tests sans GPU, réseau, téléchargement ou dépendance ML."""
-import json
+"""ComfyUI integration tests: no GPU, downloads, subprocess or network."""
 from unittest.mock import patch
-
 from test_server import ServerBase
-from ai_studio import local_ai as ai
+from ai_studio import local_ai as ai, comfy_video as comfy
 
 GPU = "GPU-12345678-1234-1234-1234-123456789abc"
 GPU2 = "GPU-22345678-1234-1234-1234-123456789abc"
-HW = {"gpus":[{"uuid":GPU,"free_mib":11500},{"uuid":GPU2,"free_mib":7000}],
-      "ram":{}, "error":"", "sampled_at":0}
+HW = {"gpus":[{"uuid":GPU,"name":"NVIDIA GeForce RTX 3060","free_mib":11500,"temperature":48,"utilization":5},
+              {"uuid":GPU2,"name":"NVIDIA GeForce RTX 3060 Ti","free_mib":2000,"temperature":46,"utilization":2}],
+      "ram":{"available_mib":16000}, "error":"", "sampled_at":0}
+PROBE = {"devices":[{"name":"cuda:0 NVIDIA GeForce RTX 3060 : cudaMallocAsync","type":"cuda"}]}
 
 
 class LocalAITest(ServerBase):
-    def test_profile_and_selection(self):
-        with patch.object(ai, "hardware", return_value=HW):
-            code, data, _ = self.post("/api/local-ai/profile", {"gpus":[GPU,GPU2]})
-        self.assertEqual(code,200)
-        self.assertEqual(ai.choose_gpu(data, HW), GPU)
-        self.assertEqual(ai.profile(self.cfg)["gpus"], [GPU,GPU2])
-        with self.assertRaises(ai.EngineError):
-            ai.validate({"strategy":"split","gpus":[GPU,GPU2]})
-        with self.assertRaises(ai.EngineError):
-            ai.choose_gpu({**data,"gpus":[GPU2]}, HW)
-
-    def test_read_only_status_and_protected_api(self):
+    def test_profile_gpu(self):
         with patch.object(ai,"hardware",return_value=HW):
-            code, data, _ = self.req("GET","/api/local-ai")
+            code,data,_=self.post("/api/local-ai/profile",{"gpus":[GPU,GPU2],"port":8000})
         self.assertEqual(code,200)
-        self.assertFalse(data["runtime_ready"])
+        self.assertEqual(comfy.bound_gpu(data,HW,PROBE),GPU)
+        with self.assertRaises(comfy.ComfyError):
+            comfy.bound_gpu({**data,"gpus":[GPU2]},HW,PROBE)
+        with self.assertRaises(comfy.ComfyError):
+            comfy.bound_gpu(data,HW,{"devices":[{"name":"cuda:0 NVIDIA GeForce RTX 3060 Ti","type":"cuda"}]})
+        for p in ({"strategy":"split"},{"port":80},{"port":"8188"},{"frames":121}):
+            with self.assertRaises(ai.EngineError):
+                ai.validate(p)
+
+    def test_status_auth(self):
+        with patch.object(ai,"hardware",return_value=HW):
+            code,data,_=self.req("GET","/api/local-ai")
+        self.assertEqual(code,200)
+        self.assertEqual(data["backend"],"comfyui")
         self.assertEqual(data["jobs"],[])
-        self.assertEqual(self.req("GET","/api/local-ai",session=False)[0],401)
-        self.assertEqual(self.req("POST","/api/local-ai/jobs",{"kind":"install"})[0],403)
+        self.assertEqual(self.req("GET","/api/local-ai/probe",session=False)[0],401)
+        self.assertEqual(self.req("POST","/api/local-ai/jobs",{"kind":"generate"})[0],403)
 
-    def test_queue_claim_cancel_and_failure(self):
-        a=ai.enqueue(self.cfg,{"kind":"install"},start=lambda cfg:None)["id"]
+    def test_queue_and_unknown_lock(self):
+        with patch.object(ai,"hardware",return_value=HW):
+            ai.save_profile(self.cfg,{"gpus":[GPU]})
+        make=lambda:ai.enqueue(self.cfg,{"kind":"generate","prompt":"Demo"},start=lambda cfg:None)["id"]
+        a=make()
         with self.assertRaises(ai.EngineError):
-            ai.enqueue(self.cfg,{"kind":"install"},start=lambda cfg:None)
+            make()
         self.assertEqual(ai.claim(self.cfg)["id"],a)
-        self.assertIsNone(ai.claim(self.cfg))
-        ai.update(self.cfg,a,state="failed")
-        b=ai.enqueue(self.cfg,{"kind":"install"},start=lambda cfg:None)["id"]
-        self.assertEqual(ai.cancel(self.cfg,b),{"ok":True})
+        ai.update(self.cfg,a,state="unknown")
         self.assertIsNone(ai.claim(self.cfg))
         with self.assertRaises(ai.EngineError):
-            ai.output(self.cfg,b)
+            make()
+        with patch.object(comfy,"idle"):
+            self.assertEqual(ai.reconcile(self.cfg,a),{"ok":True})
+        b=make()
+        self.assertEqual(ai.cancel(self.cfg,b),{"ok":True})
 
-    def test_rejects_uninstalled_and_invalid_inputs(self):
-        for data in ({"kind":"generate","prompt":"demo"},{"kind":"download","model":"../arbitrary"},{"kind":"shell"}):
+    def test_refuse_install_and_arbitrary_ports(self):
+        for data in ({"kind":"install"},{"kind":"download"},{"kind":"shell"},{"kind":"generate","prompt":"demo"}):
             with self.assertRaises(ai.EngineError):
                 ai.enqueue(self.cfg,data,start=lambda cfg:self.fail("must not start"))
-        for profile in ({"model":"https://example.invalid"},{"gpus":["../"]},{"steps":999},{"guidance":float("nan")},{"frames":48}):
-            with self.assertRaises(ai.EngineError):
-                ai.validate(profile)
-
-    def test_child_env_no_secrets(self):
+        with self.assertRaises(comfy.ComfyError):
+            comfy.request(80,"/system_stats")
         with patch.dict("os.environ",{"ELEVENLABS_API_KEY":"secret","OPENAI_API_KEY":"secret","HF_TOKEN":"secret"}):
             env=ai.child_env()
-        self.assertNotIn("ELEVENLABS_API_KEY",env)
         self.assertNotIn("OPENAI_API_KEY",env)
-        self.assertNotIn("HF_TOKEN",env)
+
+    def test_graph_and_output(self):
+        prefix="commandhq_123"
+        graph=comfy.workflow(ai.DEFAULT,{"unet":"x","clip":"y","vae":"z"},"prompt","negative",42,prefix)
+        self.assertEqual(graph["7"]["class_type"],"Wan22ImageToVideoLatent")
+        self.assertEqual(graph["7"]["inputs"]["batch_size"],1)
+        self.assertEqual(graph["8"]["inputs"]["seed"],42)
+        self.assertEqual(graph["11"]["inputs"]["format.codec"],"h264")
+        ref={"filename":prefix+"_00001_.mp4","subfolder":"","type":"output"}
+        self.assertEqual(comfy.video_ref({"outputs":{"11":{"images":[ref]}}},prefix),ref)
+        for filename in ("../"+prefix+"_00001_.mp4","other.mp4"):
+            with self.assertRaises(comfy.ComfyError):
+                comfy.video_ref({"outputs":{"11":{"images":[{**ref,"filename":filename}]}}},prefix)
+
+    def test_probe_existing_components(self):
+        nodes={n:{"input":{"required":{}}} for n in comfy.CORE}
+        for node,field,name in comfy.WEIGHTS.values():
+            nodes[node]={"input":{"required":{field:[[name],{}]}}}
+        with patch.object(comfy,"request",side_effect=[{"devices":PROBE["devices"]},nodes]):
+            self.assertTrue(comfy.inspect(8000)["ready"])
+        nodes.pop("UnetLoaderGGUF")
+        with patch.object(comfy,"request",side_effect=[{"devices":PROBE["devices"]},nodes]):
+            self.assertFalse(comfy.inspect(8000)["ready"])

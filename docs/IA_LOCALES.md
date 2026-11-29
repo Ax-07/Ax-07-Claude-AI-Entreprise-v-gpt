@@ -1,20 +1,21 @@
-# Command HQ — AI Engine (candidate expérimentale)
+# Command HQ — vidéo locale avec ComfyUI (candidate expérimentale)
 
-Moteur natif indépendant de ComfyUI. Windows/Linux NVIDIA ; installation du moteur via le tableau de bord avec Python 3.10–3.12 (Python 3.11 recommandé), pilote compatible CUDA 12.8. Pas de dépendance ML dans le processus principal. Les poids et l'environnement sont dans data/local_ai/ ; ils ne sont pas versionnés. Prévoir un SSD avec plusieurs dizaines de Go libres (idéalement 80–100 Go pour les deux modèles et l'environnement). Ne pas lancer d'installation/génération en production avant un essai isolé.
+Branche indépendante integration-video-comfyui. Aucun téléchargement de poids ou installation Python par Command HQ. Le moteur natif historique reste sur refonte-ux-ui-v2. GPT et ElevenLabs sont inchangés.
 
-1. Ouvrir IA locales. Vérifier les cartes détectées, les températures, VRAM, charge, RAM et espace disque. Les valeurs non fournies par le pilote sont indisponibles.
-2. Cliquer Installer le moteur. Cette opération installe les bibliothèques dans un venv isolé, après confirmation. Aucun ComfyUI requis.
-3. Télécharger Wan 2.2 TI2V 5B (texte vers vidéo dans cette version) ou Wan 2.1 T2V 1.3B. Les identifiants et révisions Hugging Face sont autorisés dans le code. Le chargement pour l'inférence est local et hors ligne.
-4. Pour une RTX 3060 12 Go et 32 Go RAM, autoriser uniquement la 3060. Débuter avec le profil séquentiel, 480x832, 17 ou 33 images, 20–25 étapes. Le 5B natif peut dépasser les ressources ; utiliser le 1.3B si nécessaire. Aucun benchmark réel effectué. Les profils 704x1280 sont expérimentaux.
-5. Enregistrer le profil, écrire un prompt, générer. Résultat MP4 affiché après succès. Le seed et le profil sont capturés au moment de la demande. Les fichiers restent dans data/local_ai/outputs.
+## Premier essai Windows
 
-## Limites
-- Une opération lourde à la fois ; plusieurs GPU peuvent être autorisés, le plus libre admissible est choisi pour chaque job. Pas de répartition d'un même modèle, ni d'exécution parallèle, ni de cumul VRAM.
-- File persistante, annulation des jobs en attente uniquement. Si le superviseur s'arrête brutalement, une ligne running peut rester bloquée : ne pas réinitialiser tant qu'un worker est actif. Récupération contrôlée et annulation active à développer.
-- Les échantillons GPU sont ponctuels, actualisés toutes les 5 secondes à l'écran. Pas encore de seuil de température ni limite énergétique active. Les seuils de VRAM libre ne garantissent pas l'absence d'OOM.
-- L'installation télécharge des dépendances et poids sur Internet. Le code utilise les API Diffusers ; la compatibilité réelle GPU/versions doit être vérifiée sur le PC cible. La présence d'un marqueur d'installation ne prouve pas la compatibilité CUDA.
-- Les logs sont locaux (data/local_ai/logs/<id>.log). Pas de téléchargement d'URL arbitraire, de workflow externe, ni de secrets métier transmis au worker.
-- Génération manuelle de clips texte vers vidéo seulement ; image vers vidéo, ajout au montage FFmpeg, agents et automatisation restent à intégrer après validation matérielle. Les clips ne sont jamais publiés automatiquement.
-- Les tests CI simulent les GPU et opérations lourdes. Ils ne prouvent pas une inférence réelle.
+1. Démarrer l'installation ComfyUI Desktop existante avec sa configuration habituelle, sur la RTX 3060 12 Go. Ne pas installer de nœud supplémentaire depuis Command HQ.
+2. Ouvrir IA locales, autoriser la carte 12 Go, choisir le port (8000 Desktop, 8188 standard, 8191 dédié). Enregistrer puis cliquer Vérifier ComfyUI et les modèles.
+3. La vérification attend le nœud UnetLoaderGGUF, le workflow Wan22ImageToVideoLatent, CLIPLoader, VAELoader et les nœuds de montage vidéo natifs. Les trois noms exacts attendus sont Wan2.2-TI2V-5B-Q4_K_M.gguf, umt5_xxl_fp8_e4m3fn_scaled.safetensors et wan2.2_vae.safetensors, éventuellement dans un sous-dossier enregistré. Les variantes Rapid AIO ne sont pas autorisées. Aucun accès direct aux poids : ComfyUI résout sa bibliothèque existante.
+4. Si tout est détecté, vérifier l'état du GPU, démarrer avec 480x832, 17 images, 4 étapes pour un essai technique (20 étapes ensuite). Uniquement une génération manuelle texte vers vidéo. Le résultat est récupéré via l'API /view, contrôlé et stocké en MP4.
+5. Facultatif : définir dans le config.json local (fusionner la clé sans écraser les autres paramètres) {"local_video":{"output_dir":"D:\\IA\\CommandHQ\\videos"}}. Le chemin absolu est créé seulement lors d'une génération. Par défaut data/local_ai_comfy/outputs. Ne pas versionner config.json. La base de file dédiée est data/local_ai_comfy/engine.sqlite.
 
-Sources : https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B-Diffusers ; https://huggingface.co/Wan-AI/Wan2.1-T2V-1.3B-Diffusers ; https://huggingface.co/docs/diffusers/api/pipelines/wan ; https://pytorch.org/get-started/previous-versions/
+## Sécurité et limites
+
+- API exclusivement HTTP sur 127.0.0.1 et ports 8000/8188/8191 ; pas de redirection, proxy, URL libre, workflow arbitraire ni installation. Les seuls poids sélectionnables dans cette version sont les trois noms ci-dessus. Ne jamais exposer ComfyUI à Internet.
+- La connexion existante doit être une instance de confiance. Le contrôle de GPU rapproche le nom de l'unique périphérique CUDA exposé par ComfyUI avec le nom matériel NVIDIA ; les GPU homonymes sont refusés. Il ne peut pas imposer un UUID à un processus externe déjà démarré. Le multi-GPU sélectionne les cartes autorisées mais ne répartit pas le calcul. Le démarrage/arrêt géré est à développer.
+- Préflight : ComfyUI doit être inoccupé, GPU autorisé avec 7500 MiB libres, charge <=85%, température <82°C et 8 Gio RAM disponibles. Seuils expérimentaux, pas de garantie mémoire. Pendant le calcul, alerte si température >=82°C ou RAM disponible <4 Gio. Pas d'interruption globale, car l'instance est partagée. Ne pas utiliser ComfyUI manuellement pendant un job HQ. Course possible entre vérification et soumission externe.
+- Une seule demande à la fois. Si la soumission ou récupération est incertaine, aucun nouvel envoi : état à vérifier. Après vérification manuelle et file ComfyUI vide, clôturer explicitement sans relance. Un crash brutal du worker en état running peut encore nécessiter une récupération administrative ; ne pas modifier la DB si le worker tourne.
+- Le workflow est fixe (Wan 2.2 5B, GGUF, texte vers vidéo) ; aucune génération autonome par les agents, pas d'image vers vidéo ou montage hybride à ce stade. Pas d'annulation active, ni d'estimation fictive de progression. Les modèles ne sont jamais déplacés.
+- Les tests automatisés simulent ComfyUI et les GPU ; aucune génération réelle n'a été validée. Les versions de Desktop et GGUF installées peuvent avoir des différences de schéma.
+- Documentation officielle : https://docs.comfy.org/tutorials/video/wan/wan2_2 ; https://docs.comfy.org/development/comfyui-server/comms_routes ; https://comfy.org/hub/workflows/wan-2-2-5b-video-generation-f83ee3caa04e/

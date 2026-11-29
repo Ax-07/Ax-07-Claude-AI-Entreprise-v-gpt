@@ -1,7 +1,4 @@
-"""Moteur local indépendant : supervision, profils et file persistante.
-Le serveur HQ n'importe jamais torch. Une seule opération lourde à la fois,
-même si plusieurs instances du tableau de bord sont ouvertes.
-"""
+"""Supervision et file vidéo ComfyUI, séparées du moteur natif historique."""
 from __future__ import annotations
 
 import csv
@@ -16,16 +13,12 @@ import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from . import comfy_video as comfy
 
-MODELS = {
-    "wan22-5b": {"name": "Wan 2.2 TI2V 5B", "repo": "Wan-AI/Wan2.2-TI2V-5B-Diffusers",
-                 "revision": "bfbd0086538bbf9b0f7c1f1939879d65e1f872ce", "fps": 24, "min_free_mib": 9000},
-    "wan21-13b": {"name": "Wan 2.1 T2V 1.3B", "repo": "Wan-AI/Wan2.1-T2V-1.3B-Diffusers",
-                  "revision": "0fad780a534b6463e45facd96134c9f345acfa5b", "fps": 16, "min_free_mib": 6500},
-}
+MODELS = {"wan22-5b": {"name": "Wan 2.2 TI2V 5B GGUF", "fps": 24}}
 GPU_RE = re.compile(r"GPU-[0-9a-fA-F-]{36}\Z")
 DEFAULT = {"model": "wan22-5b", "gpus": [], "strategy": "auto", "width": 480, "height": 832,
-           "frames": 49, "steps": 25, "guidance": 5.0, "offload": "sequential"}
+           "frames": 17, "steps": 20, "guidance": 5.0, "port": 8000}
 FIELDS = ("index", "uuid", "name", "memory.total", "memory.used", "memory.free", "utilization.gpu",
           "temperature.gpu", "power.draw", "fan.speed")
 KEYS = ("index", "uuid", "name", "total_mib", "used_mib", "free_mib", "utilization", "temperature", "power_w", "fan_pct")
@@ -36,7 +29,7 @@ class EngineError(ValueError):
 
 
 def root(cfg):
-    p = cfg.data_dir / "local_ai"
+    p = cfg.data_dir / "local_ai_comfy"
     p.mkdir(parents=True, exist_ok=True)
     return p.resolve()
 
@@ -52,7 +45,7 @@ def store(cfg):
             id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, state TEXT NOT NULL,
             payload TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,
             progress INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '',
-            gpu TEXT, worker_pid INTEGER)""")
+            gpu TEXT, worker_pid INTEGER, remote_id TEXT, prefix TEXT)""")
         conn.commit()
         yield conn
         conn.commit()
@@ -126,17 +119,17 @@ def validate(body):
     p["gpus"] = list(dict.fromkeys(p["gpus"]))
     if p["strategy"] == "single" and len(p["gpus"]) != 1:
         raise EngineError("Le mode dédié exige exactement un GPU")
-    if (p["width"], p["height"]) not in ((480, 832), (832, 480), (480, 480), (704, 1280), (1280, 704)):
+    if (p["width"], p["height"]) not in ((480, 832), (832, 480), (480, 480)):
         raise EngineError("Résolution non autorisée")
     for k in ("width", "height", "frames", "steps"):
         if type(p[k]) is not int:
             raise EngineError("Valeur entière attendue : " + k)
-    if p["frames"] not in (17, 33, 49, 81, 121) or not 4 <= p["steps"] <= 50:
+    if p["frames"] not in (17, 33, 49, 81) or not 4 <= p["steps"] <= 50:
         raise EngineError("Nombre d'images ou d'étapes invalide")
     if isinstance(p["guidance"], bool) or not isinstance(p["guidance"], (int, float)) or not 1 <= p["guidance"] <= 10:
         raise EngineError("Guidance invalide")
-    if p["offload"] not in ("sequential", "model"):
-        raise EngineError("Optimisation mémoire inconnue")
+    if type(p["port"]) is not int or p["port"] not in comfy.PORTS:
+        raise EngineError("Port ComfyUI non autorisé")
     return p
 
 
@@ -150,31 +143,31 @@ def save_profile(cfg, body):
     return p
 
 
-def model_dir(cfg, model):
-    if model not in MODELS:
-        raise EngineError("Modèle inconnu")
-    return root(cfg) / "models" / model
+def probe(cfg):
+    p = profile(cfg)
+    try:
+        result = comfy.inspect(p["port"])
+        try:
+            result["gpu"] = comfy.bound_gpu(p, hardware(), result)
+            comfy.idle(p["port"])
+            result["preflight"] = "OK"
+        except comfy.ComfyError as exc:
+            result["preflight"] = str(exc)
+        return result
+    except comfy.ComfyError as exc:
+        return {"connected": False, "ready": False, "error": str(exc)}
 
 
-def python_path(cfg):
-    return root(cfg) / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-
-
-def runtime_ready(cfg):
-    return python_path(cfg).is_file() and (root(cfg) / "runtime.ready").is_file()
-
-
-def model_ready(cfg, model):
-    p = model_dir(cfg, model)
-    return (p / "model_index.json").is_file() and (p / ".hq-ready").is_file()
-
-
-def choose_gpu(p, hw):
-    minimum = MODELS[p["model"]]["min_free_mib"]
-    allowed = [g for g in hw["gpus"] if g["uuid"] in p["gpus"] and (g["free_mib"] or 0) >= minimum]
-    if not allowed:
-        raise EngineError("Aucun GPU autorisé avec assez de VRAM libre (seuil prudent : %d MiB)." % minimum)
-    return max(allowed, key=lambda g: g["free_mib"])["uuid"]
+def output_dir(cfg):
+    # Only local config.json (not an HTTP parameter) can change the storage location.
+    # Does not touch the registered ComfyUI model folders.
+    file = cfg.root / "config.json"
+    data = json.loads(file.read_text(encoding="utf-8")) if file.is_file() else {}
+    custom = (data.get("local_video") or {}).get("output_dir")
+    p = Path(custom) if custom else root(cfg) / "outputs"
+    if not p.is_absolute():
+        raise EngineError("local_video.output_dir doit être absolu")
+    return p.resolve()
 
 
 def jobs(cfg):
@@ -184,10 +177,12 @@ def jobs(cfg):
 
 
 def status(cfg):
-    return {"hardware": hardware(), "profile": profile(cfg), "runtime_ready": runtime_ready(cfg),
-            "models": [{"id": k, **v, "installed": model_ready(cfg, k)} for k, v in MODELS.items()],
-            "jobs": jobs(cfg), "disk_free_mib": shutil.disk_usage(root(cfg)).free // 1048576,
-            "strategy_supported": ["auto", "single"], "max_concurrent": 1}
+    p = profile(cfg)
+    out = output_dir(cfg)
+    disk = next((x for x in (out, *out.parents) if x.exists()), root(cfg))
+    return {"hardware": hardware(), "profile": p, "models": [{"id": k, **v} for k,v in MODELS.items()],
+            "jobs": jobs(cfg), "disk_free_mib": shutil.disk_usage(disk).free // 1048576,
+            "output_dir": str(out), "max_concurrent": 1, "backend": "comfyui"}
 
 
 def child_env():
@@ -212,46 +207,25 @@ def launch(cfg):
 
 
 def enqueue(cfg, body, *, start=launch):
-    if not isinstance(body, dict):
-        raise EngineError("Demande invalide")
-    kind = body.get("kind")
-    if kind not in ("install", "download", "generate"):
-        raise EngineError("Action inconnue")
-    p = profile(cfg)
-    payload = {}
-    if kind == "install":
-        if runtime_ready(cfg):
-            raise EngineError("Environnement déjà installé")
-    elif kind == "download":
-        if not runtime_ready(cfg):
-            raise EngineError("Installe d'abord le moteur")
-        model = body.get("model")
-        if not isinstance(model, str) or model not in MODELS:
-            raise EngineError("Modèle non autorisé")
-        if model_ready(cfg, model):
-            raise EngineError("Modèle déjà installé")
-        payload = {"model": model}
-    else:
-        if not runtime_ready(cfg) or not model_ready(cfg, p["model"]):
-            raise EngineError("Installe le moteur et le modèle avant la génération")
-        p = validate(p)
-        choose_gpu(p, hardware())
-        prompt = body.get("prompt")
-        negative = body.get("negative", "")
-        seed = body.get("seed", 42)
-        if not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 2000 or not isinstance(negative, str) or len(negative) > 2000:
-            raise EngineError("Prompt invalide (2000 caractères maximum)")
-        if type(seed) is not int or not 0 <= seed <= 2**32-1:
-            raise EngineError("Seed invalide")
-        payload = {"profile": p, "prompt": prompt.strip(), "negative": negative, "seed": seed}
+    if not isinstance(body, dict) or body.get("kind") != "generate":
+        raise EngineError("Seule la génération manuelle est autorisée ; aucune installation")
+    p = validate(profile(cfg))
+    prompt = body.get("prompt")
+    negative = body.get("negative", "")
+    seed = body.get("seed", 42)
+    if not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 2000 or not isinstance(negative, str) or len(negative) > 2000:
+        raise EngineError("Prompt invalide (2000 caractères maximum)")
+    if type(seed) is not int or not 0 <= seed <= 2**32-1:
+        raise EngineError("Seed invalide")
+    if not p["gpus"]:
+        raise EngineError("Sélectionne et enregistre un GPU autorisé")
     with store(cfg) as db:
         db.execute("BEGIN IMMEDIATE")
-        if db.execute("SELECT COUNT(*) FROM jobs WHERE state IN ('queued','running')").fetchone()[0] >= 5:
-            raise EngineError("File pleine (5 opérations maximum)")
-        if kind != "generate" and db.execute("SELECT 1 FROM jobs WHERE kind=? AND payload=? AND state IN ('queued','running')", (kind, json.dumps(payload))).fetchone():
-            raise EngineError("Opération déjà en attente")
+        if db.execute("SELECT 1 FROM jobs WHERE state IN ('queued','running','unknown')").fetchone():
+            raise EngineError("Une génération est en cours, en attente ou à vérifier")
         now = time.time()
-        jid = db.execute("INSERT INTO jobs(kind,state,payload,created,updated) VALUES (?,'queued',?,?,?)", (kind,json.dumps(payload),now,now)).lastrowid
+        payload = {"profile": p, "prompt": prompt.strip(), "negative": negative, "seed": seed}
+        jid = db.execute("INSERT INTO jobs(kind,state,payload,created,updated) VALUES ('generate','queued',?,?,?)", (json.dumps(payload),now,now)).lastrowid
     try:
         start(cfg)
     except OSError:
@@ -262,7 +236,7 @@ def enqueue(cfg, body, *, start=launch):
 def claim(cfg):
     with store(cfg) as db:
         db.execute("BEGIN IMMEDIATE")
-        if db.execute("SELECT 1 FROM jobs WHERE state='running'").fetchone():
+        if db.execute("SELECT 1 FROM jobs WHERE state IN ('running','unknown')").fetchone():
             return None
         row = db.execute("SELECT * FROM jobs WHERE state='queued' ORDER BY id LIMIT 1").fetchone()
         if row is None:
@@ -272,7 +246,7 @@ def claim(cfg):
 
 
 def update(cfg, jid, **values):
-    allowed = {"state", "progress", "message", "gpu"}
+    allowed = {"state", "progress", "message", "gpu", "remote_id", "prefix"}
     if set(values) - allowed:
         raise ValueError("Champ interne inconnu")
     values["updated"] = time.time()
@@ -291,7 +265,7 @@ def cancel(cfg, jid):
 def output(cfg, jid):
     with store(cfg) as db:
         row = db.execute("SELECT state,kind FROM jobs WHERE id=?", (jid,)).fetchone()
-    base = (root(cfg) / "outputs").resolve()
+    base = output_dir(cfg)
     p = (base / ("%d.mp4" % jid)).resolve()
     if not row or row["state"] != "done" or row["kind"] != "generate" or p.parent != base or not p.is_file():
         raise EngineError("Vidéo indisponible")
@@ -302,3 +276,20 @@ def output(cfg, jid):
     if len(data) > 100 * 1024 * 1024:
         raise EngineError("Vidéo trop volumineuse")
     return data
+
+
+def reconcile(cfg, jid):
+    """Manual recovery only after the owner confirms ComfyUI has no active jobs.
+    Never interrupt or retry a remote request automatically.
+    """
+    with store(cfg) as db:
+        row = db.execute("SELECT * FROM jobs WHERE id=? AND state IN ('running','unknown')", (jid,)).fetchone()
+    if not row or row["state"] != "unknown":
+        raise EngineError("Seule une génération à vérifier peut être clôturée")
+    p = json.loads(row["payload"])["profile"]
+    try:
+        comfy.idle(p["port"])
+    except comfy.ComfyError as exc:
+        raise EngineError(str(exc)) from exc
+    update(cfg, jid, state="failed", message="Clôturée manuellement après vérification de la file ComfyUI ; aucune relance automatique.")
+    return {"ok": True}

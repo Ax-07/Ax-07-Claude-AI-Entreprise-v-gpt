@@ -782,6 +782,8 @@ def make_handler(cfg):
                         try:
                             if parts == ["local-ai"]:
                                 return self._send(200, la.status(cfg))
+                            if parts == ["local-ai", "probe"]:
+                                return self._send(200, la.probe(cfg))
                             if len(parts) == 3 and parts[1] == "output" and parts[2].isdigit():
                                 return self._preview(la.output(cfg, int(parts[2])), "video/mp4")
                         except la.EngineError as e:
@@ -871,6 +873,8 @@ def make_handler(cfg):
                                 return self._send(200, la.enqueue(cfg, body))
                             if len(parts) == 4 and parts[1] == "jobs" and parts[2].isdigit() and parts[3] == "cancel":
                                 return self._send(200, la.cancel(cfg, int(parts[2])))
+                            if len(parts) == 4 and parts[1] == "jobs" and parts[2].isdigit() and parts[3] == "reconcile":
+                                return self._send(200, la.reconcile(cfg, int(parts[2])))
                         except la.EngineError as e:
                             raise ApiError(400, str(e))
                     if len(parts) == 2 and parts[0] == "approvals" and parts[1].isdigit():

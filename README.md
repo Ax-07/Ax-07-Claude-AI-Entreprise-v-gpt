@@ -172,4 +172,4 @@ ai_studio/
 
 ### IA locales (expérimental)
 
-Le menu IA locales permet d'installer et piloter le moteur vidéo natif sans ComfyUI. Voir [le guide IA locales](docs/IA_LOCALES.md).
+Le menu IA locales permet d'piloter ComfyUI local et réutiliser les poids existants sans téléchargement automatique. Voir [le guide IA locales](docs/IA_LOCALES.md).
