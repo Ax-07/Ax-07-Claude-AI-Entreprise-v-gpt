@@ -169,3 +169,7 @@ ai_studio/
   approvals.py     exécution des actions validées (email SMTP, lien Stripe)
   tools/           outils des agents (core = communs, business = email/Stripe/statistiques)
 ```
+
+### IA locales (expérimental)
+
+Le menu IA locales permet d'installer et piloter le moteur vidéo natif sans ComfyUI. Voir [le guide IA locales](docs/IA_LOCALES.md).

@@ -777,6 +777,15 @@ def make_handler(cfg):
                     }
                     if len(parts) == 2 and parts[0] == "sales" and parts[1].isdigit():
                         return self._send(200, order_detail(cfg, db, int(parts[1])))
+                    if parts[:1] == ["local-ai"]:
+                        from . import local_ai as la
+                        try:
+                            if parts == ["local-ai"]:
+                                return self._send(200, la.status(cfg))
+                            if len(parts) == 3 and parts[1] == "output" and parts[2].isdigit():
+                                return self._preview(la.output(cfg, int(parts[2])), "video/mp4")
+                        except la.EngineError as e:
+                            raise ApiError(400, str(e))
                     if parts == ["queue"]:
                         return self._send(200, queue(cfg, db))
                     if parts == ["tasks"]:
@@ -853,6 +862,17 @@ def make_handler(cfg):
                         return self._send(200, routes[parts[0]]())
                 elif method == "POST":
                     body = self._body()
+                    if parts[:1] == ["local-ai"]:
+                        from . import local_ai as la
+                        try:
+                            if parts == ["local-ai", "profile"]:
+                                return self._send(200, la.save_profile(cfg, body))
+                            if parts == ["local-ai", "jobs"]:
+                                return self._send(200, la.enqueue(cfg, body))
+                            if len(parts) == 4 and parts[1] == "jobs" and parts[2].isdigit() and parts[3] == "cancel":
+                                return self._send(200, la.cancel(cfg, int(parts[2])))
+                        except la.EngineError as e:
+                            raise ApiError(400, str(e))
                     if len(parts) == 2 and parts[0] == "approvals" and parts[1].isdigit():
                         return self._send(200, decide_approval(cfg, db, int(parts[1]), body))
                     if len(parts) == 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "resolve":

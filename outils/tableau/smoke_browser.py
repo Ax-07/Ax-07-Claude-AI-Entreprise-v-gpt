@@ -83,7 +83,7 @@ def main():
                     page.get_by_role("link", name="Télécharger", exact=True).first.click()
                 assert download.value.suggested_filename == "rapport-demo.txt"
                 for key, title in (("sales", "Clients et commandes"), ("studio", "Studio vidéo"),
-                                   ("maintenance", "Maintenance"), ("settings", "Paramètres"),
+                                   ("maintenance", "Maintenance"), ("local-ai", "IA locales"), ("settings", "Paramètres"),
                                    ("objectives", "Objectifs")):
                     page.locator(f'[data-page="{key}"]').click()
                     expect(page.locator("#worktitle")).to_have_text(title)

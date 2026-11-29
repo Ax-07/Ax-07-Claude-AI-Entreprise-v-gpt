@@ -87,3 +87,7 @@ Amont : Ax-07/Claude-AI-Entreprise, commit 45ae92d4497788331dd3bded4435c0b7ae8c1
 ### Intégrations et voix par défaut
 
 ElevenLabs est le fournisseur de voix par défaut (y compris pour les chaînes sans fournisseur explicite). Les choix explicites OpenAI sont conservés. L'ancienne voix OpenAI implicite n'est pas envoyée à ElevenLabs. Le panneau Intégrations distingue présence de clé et test volontaire de lecture des voix ; il n'effectue aucun appel de synthèse. Une clé ou une voix absente bloque la production vocale, sans bascule automatique. YouTube et OpenAI voix sont également visibles.
+
+## Moteur IA local indépendant
+
+Voir [IA_LOCALES.md](IA_LOCALES.md). Première candidate : supervision NVIDIA, sélection GPU par UUID, installation isolée, modèles Wan autorisés, génération manuelle et file persistante. L'inférence n'a pas été testée sur le GPU cible. Pas de génération automatique ni de montage hybride à ce stade.
