@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 from . import backup, commerce, notify, security
@@ -32,12 +33,68 @@ class Studio:
         n = self.db.run("UPDATE tasks SET status='pending' WHERE status='running'")
         self.db.log("systeme", "start", "Démarrage du moteur")
 
+    def _adopt_orphan_storyboards(self) -> None:
+        """Storyboards valides écrits avant la mise en attente automatique (ou dont le rendu n'a jamais eu lieu) :
+        mis en attente une seule fois, pour que le travail déjà fait (et payé) ne soit pas perdu."""
+        import json
+        from . import video
+        from .db import iso
+        base = Path(self.cfg.workspace)
+        for f in sorted((base / "videos").glob("*/storyboard.json")) if (base / "videos").is_dir() else []:
+            rel = f.relative_to(base).as_posix()
+            key = f"video_adopted:{rel}"
+            if self.db.kv_get(key) or self.db.one("SELECT 1 FROM videos WHERE replace(storyboard, '\\', '/')=?", (rel,)):
+                continue
+            self.db.kv_set(key, iso())
+            try:
+                sb = json.loads(f.read_text(encoding="utf-8"))
+                ch = video.channel(self.cfg, str(sb.get("channel", "")))
+            except (OSError, ValueError, video.VideoError, AttributeError):
+                continue
+            slug = sb.get("slug") or video.slugify(str(sb.get("title", "")))
+            if video.validate(sb, ch)[0] or video.variety(self.db, sb, slug)[0]:
+                continue
+            task = self.db.one("SELECT id FROM tasks WHERE agent='video' AND result LIKE ? ORDER BY id DESC LIMIT 1",
+                               (f"%{rel}%",))
+            self.db.run("INSERT INTO videos(channel, slug, title, format, storyboard, storyboard_json, narration, sequence, "
+                        "status, task_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?, 'waiting_tools', ?,?,?)",
+                        (ch["id"], slug, str(sb["title"]), sb.get("format") or "short", rel,
+                         json.dumps(sb, ensure_ascii=False), video.narration_text(sb), video.sequence(sb),
+                         task["id"] if task else None, iso(), iso()))
+
+    def resume_waiting_videos(self) -> int:
+        """Storyboards mis en attente faute de ffmpeg : dès que les outils sont là, une tâche (une seule par vidéo)
+        demande à l'agent vidéo de faire le rendu et de proposer la vidéo. Rien n'est réécrit, rien n'est perdu."""
+        from .video import tools_status
+        if not all(tools_status(self.cfg).values()):
+            return 0
+        self._adopt_orphan_storyboards()
+        waiting = self.db.q("SELECT id, title, storyboard, task_id FROM videos WHERE status='waiting_tools' ORDER BY id")
+        created = 0
+        for v in waiting:
+            title = f"Reprendre la vidéo n°{v['id']}"
+            if self.db.one("SELECT 1 FROM tasks WHERE agent='video' AND title=? AND status IN ('pending','running')", (title,)):
+                continue
+            tries = int(self.db.kv_get(f"video_resume:{v['id']}") or 0)
+            if tries >= 2:                       # deux reprises sans rendu : on n'insiste pas (coût), le propriétaire voit
+                continue                         # la vidéo « en attente » dans `video` et peut relancer à la main
+            self.db.kv_set(f"video_resume:{v['id']}", str(tries + 1))
+            parent = self.db.task(v["task_id"]) if v["task_id"] else None
+            tid = self.db.add_task(title, "video",
+                                   f"ffmpeg est maintenant disponible. Le storyboard de « {v['title']} » est prêt : "
+                                   f"render_video({v['storyboard']!r}), corrige si le contrôle échoue, puis propose_video. "
+                                   "Ne change pas le sujet. Termine par le numéro de la vidéo rendue.",
+                                   priority=2, created_by="systeme", parent_id=parent["id"] if parent else None)
+            self.db.run("UPDATE tasks SET activity='video' WHERE id=?", (tid,))   # même mission que la tâche d'origine
+            created += 1
+        return created
+
     def schedule_videos(self) -> int:
         """Cadence des chaînes actives (catalogue/chaines/<id>.json : active, cadence_per_week) : une tâche de production
         à la fois par chaîne, et rien tant que trop de vidéos attendent la validation du propriétaire."""
         from .video import channels
         from .db import iso
-        created = 0
+        created = self.resume_waiting_videos()
         limit = int(self.cfg.get("video", "max_pending", default=3) or 3)
         for cid, ch in channels(self.cfg).items():
             per_week = float(ch.get("cadence_per_week") or 0)

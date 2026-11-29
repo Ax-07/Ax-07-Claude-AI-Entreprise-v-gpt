@@ -35,6 +35,7 @@ Commandes principales :
   demarrage-auto [--retirer]   lance le moteur automatiquement à l'ouverture de session Windows
   video                        Studio vidéo : outils installés, chaînes, dernières vidéos
   video-essai                  rend une vidéo de démonstration muette (vérifie ffmpeg, sans coût d'API)
+  installer-ffmpeg             installe ffmpeg avec winget (Windows), puis vérifie qu'il est trouvé
   video-nouvelle CHAINE [-s "sujet"]   demande tout de suite une vidéo à l'agent vidéo
   youtube-connexion [--chaine ID]      relie la chaîne YouTube (une fois) : jeton enregistré dans .env
 """
@@ -492,7 +493,7 @@ def cmd_video(cfg, db, a):
     from . import video
     st = video.tools_status(cfg)
     _out("Studio vidéo")
-    _out(f"  ffmpeg  : {st['ffmpeg'] or 'ABSENT — Windows : winget install ffmpeg, puis redémarre le moteur'}")
+    _out(f"  ffmpeg  : {st['ffmpeg'] or 'ABSENT — lance : python -m ai_studio installer-ffmpeg'}")
     _out(f"  ffprobe : {st['ffprobe'] or 'ABSENT'}")
     _out(f"  police  : {st['font'] or 'ABSENTE — indique un .ttf dans config.json (video.font)'}")
     _out(f"  voix off (OPENAI_API_KEY) : {'OK' if os.environ.get('OPENAI_API_KEY') else 'ABSENTE'}")
@@ -529,6 +530,39 @@ def cmd_video_essai(cfg, db, a):
     _out(f"Vidéo d'essai : {info['file']} ({res['info'].get('duration')} s, {res['info'].get('resolution')})")
     _out("Contrôle : " + ("OK" if not res["errors"] else "; ".join(res["errors"])))
     _out("Ouvre-la pour vérifier l'affichage (textes, accents, sous-titres). Aucun coût d'API.")
+
+
+def cmd_installer_ffmpeg(cfg, db, a):
+    import shutil
+    import subprocess
+    from . import video
+    st = video.tools_status(cfg)
+    if st["ffmpeg"] and st["ffprobe"]:
+        _out(f"ffmpeg est déjà installé : {st['ffmpeg']}")
+    elif not sys.platform.startswith("win"):
+        _out("Installe ffmpeg avec le gestionnaire de paquets du système (ex. sudo apt install ffmpeg).")
+        return
+    elif not shutil.which("winget"):
+        _out("winget introuvable : installe « App Installer » depuis le Microsoft Store, ou télécharge ffmpeg sur "
+             "https://www.gyan.dev/ffmpeg/builds/ et dézippe-le dans C:\\ffmpeg (ffmpeg.exe dans C:\\ffmpeg\\bin).")
+        return
+    else:
+        _out("Installation de ffmpeg (winget, paquet Gyan.FFmpeg)… cela peut prendre une ou deux minutes.")
+        r = subprocess.run(["winget", "install", "--id", "Gyan.FFmpeg", "-e", "--source", "winget",
+                            "--accept-source-agreements", "--accept-package-agreements"])
+        st = video.tools_status(cfg)                     # le résultat compte, pas le code de winget (« déjà installé »…)
+        if r.returncode != 0 and not (st["ffmpeg"] and st["ffprobe"]):
+            _out(f"winget a échoué (code {r.returncode}). Essaie dans un terminal : winget install ffmpeg")
+            return
+    if not (st["ffmpeg"] and st["ffprobe"]):
+        _out("ffmpeg est installé mais pas encore visible : ferme ce terminal, rouvre-le, puis relance "
+             "`python -m ai_studio video`.")
+        return
+    _out(f"OK : ffmpeg {st['ffmpeg']} · police {st['font'] or 'ABSENTE'}")
+    waiting = db.one("SELECT COUNT(*) FROM videos WHERE status='waiting_tools'")[0]
+    if waiting:
+        _out(f"{waiting} vidéo(s) en attente seront montées automatiquement par le moteur (au prochain cycle, moteur lancé).")
+    _out("Pour vérifier l'affichage sans coût : python -m ai_studio video-essai")
 
 
 def cmd_video_nouvelle(cfg, db, a):
@@ -610,7 +644,7 @@ def main(argv=None):
     s = sub.add_parser("restaurer"); s.add_argument("nom"); s.add_argument("--forcer", action="store_true", help="même si le moteur semble tourner")
     s = sub.add_parser("verifier-sauvegarde"); s.add_argument("nom", nargs="?")
     s = sub.add_parser("demarrage-auto"); s.add_argument("--retirer", action="store_true")
-    sub.add_parser("video"); sub.add_parser("video-essai")
+    sub.add_parser("video"); sub.add_parser("video-essai"); sub.add_parser("installer-ffmpeg")
     s = sub.add_parser("video-nouvelle"); s.add_argument("chaine"); s.add_argument("-s", "--sujet")
     s = sub.add_parser("youtube-connexion"); s.add_argument("--chaine")
     a = p.parse_args(argv)
@@ -625,6 +659,7 @@ def main(argv=None):
                 "memoire": cmd_memoire, "oublier": cmd_oublier, "retenir": cmd_retenir,
                 "sauvegarder": cmd_sauvegarder, "sauvegardes": cmd_sauvegardes, "restaurer": cmd_restaurer,
                 "demarrage-auto": cmd_demarrage_auto, "video": cmd_video, "video-essai": cmd_video_essai,
+                "installer-ffmpeg": cmd_installer_ffmpeg,
                 "video-nouvelle": cmd_video_nouvelle, "youtube-connexion": cmd_youtube_connexion, "lien": cmd_lien, "verifier-sauvegarde": cmd_verifier_sauvegarde,
                 "valider": lambda c, d, x: cmd_decide(c, d, x, True), "refuser": lambda c, d, x: cmd_decide(c, d, x, False)}
     try:

@@ -367,6 +367,17 @@ _Mis à jour le 28/11/2026_
   bâtiment vidéo actif). 318 tests au total, verts sous Python 3.11 et 3.13 (Linux).
 - Guide du propriétaire : `docs/VIDEO.md`.
 
+- **29/11 — ffmpeg absent chez le propriétaire** (mission #3, tâche #330 « clip promotionnel ») : l'agent a écrit un
+  storyboard valide, mais le rendu a échoué faute de ffmpeg et la tâche s'est terminée sans vidéo. Corrections :
+  - détection élargie sous Windows (`video.windows_candidates` : liens et paquets winget, Program Files, Chocolatey,
+    Scoop, `C:\ffmpeg\bin`), car le PATH du moteur date de son démarrage ;
+  - storyboard mis en attente (`videos.status = 'waiting_tools'`), avec une notification au plus une fois par jour ;
+  - `Studio.resume_waiting_videos` (à chaque cycle) : quand les outils sont là, une tâche « Reprendre la vidéo n°N »
+    est créée, rattachée à la tâche d'origine, avec 2 tentatives au plus par vidéo ;
+  - adoption unique des storyboards valides restés sans vidéo, pour récupérer celui de la mission #3 ;
+  - commande `installer-ffmpeg` (winget, paquet Gyan.FFmpeg) ;
+  - 5 tests ; 323 au total.
+
 ## Non vérifié
 - Contre les vrais services (seulement avec des simulations) : la synchronisation Stripe et les clés d'idempotence, la recherche dans « Messages envoyés » (IMAP \Sent), le client réseau sur de vrais sites.
 - Les toasts et le démarrage automatique n'ont pas pu être testés sur un vrai Windows (pas de Windows dans l'environnement de Claude) : à vérifier avec `notifier-test` et `demarrage-auto`.
