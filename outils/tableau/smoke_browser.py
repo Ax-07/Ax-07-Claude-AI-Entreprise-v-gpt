@@ -6,6 +6,7 @@ Dépendance de test uniquement : pip install playwright && python -m playwright 
 from __future__ import annotations
 
 import os
+import json
 import tempfile
 import threading
 from pathlib import Path
@@ -20,9 +21,12 @@ from ai_studio.server import make_server
 
 def main():
     # Le serveur ne lance pas le moteur et aucun secret externe n'est fourni.
-    for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "STRIPE_SECRET_KEY", "BRAVE_API_KEY"):
+    for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "STRIPE_SECRET_KEY", "BRAVE_API_KEY", "ELEVENLABS_API_KEY", "YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN"):
         os.environ.pop(k, None)
     with tempfile.TemporaryDirectory() as tmp:
+        catalogue = Path(tmp) / "catalogue" / "chaines"
+        catalogue.mkdir(parents=True)
+        (catalogue / "demo-fr.json").write_text(json.dumps({"name": "Chaîne fictive", "language": "fr", "format": "short", "tts_provider": "openai", "voice": "marin", "active": False, "cadence_per_week": 2, "privacy": "private"}), encoding="utf-8")
         cfg = load_config(Path(tmp))
         db = DB(cfg.db_path)
         db.kv_set("last_cycle_at", iso())
@@ -84,6 +88,22 @@ def main():
                     page.locator(f'[data-page="{key}"]').click()
                     expect(page.locator("#worktitle")).to_have_text(title)
                     expect(page.locator("#workbody")).not_to_contain_text("Chargement…")
+                page.locator('[data-page="studio"]').click()
+                page.get_by_role("button", name="Réglages", exact=True).click()
+                expect(page.get_by_label("Voix", exact=True)).to_have_value("marin")
+                page.get_by_label("Voix", exact=True).select_option("cedar")
+                page.get_by_label("Vidéos par semaine", exact=True).fill("3")
+                page.get_by_role("button", name="Enregistrer les réglages").click()
+                expect(page.locator("#workbody")).to_contain_text("Réglages enregistrés")
+                saved = json.loads((Path(tmp) / "config.json").read_text(encoding="utf-8"))["video"]["channels"]["demo-fr"]
+                assert saved["voice"] == "cedar" and saved["cadence_per_week"] == 3
+                assert saved["active"] is False
+                page.screenshot(path=str(out / "studio-reglages-1440.png"), animations="disabled")
+                page.get_by_label("Fournisseur de voix").select_option("elevenlabs")
+                page.get_by_role("button", name="Charger les voix").click()
+                expect(page.locator("#workbody")).to_contain_text("ELEVENLABS_API_KEY")
+                expect(page.get_by_role("button", name="Enregistrer les réglages")).to_be_disabled()
+                page.locator('[data-page="objectives"]').click()
                 page.get_by_label("Nouvel objectif").fill("Créer un document de démonstration")
                 page.get_by_label("Critères de réussite", exact=True).fill("Un texte sans donnée réelle.")
                 page.get_by_role("button", name="Créer la mission").click()

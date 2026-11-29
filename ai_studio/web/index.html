@@ -110,6 +110,7 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
 @media(min-width:1650px){.kpi-grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
 @media(max-width:1020px){.wrap{display:flex;flex-direction:column;gap:12px}.side{flex:0 0 auto;position:static;width:100%;max-height:none;overflow:visible;display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;padding:12px;gap:10px}.side>div:first-child{flex:1 1 auto;width:auto!important;min-width:0;padding:0!important;gap:8px!important}.side>div:first-child>span:first-child{flex-shrink:0}.side>div.box,.side>div:last-child{display:none!important}.side #navtoggle{display:block;flex:0 0 auto;margin-left:auto;min-height:44px}.side nav{display:none!important;width:100%;flex:0 0 100%}.side.navopen nav{display:flex!important}.col{width:100%;flex:0 0 auto;gap:12px}.navlink{min-height:44px}.kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.grid2>aside{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kpi-grid .kpi{padding:10px;gap:8px;min-height:100px}.kpi-grid .kpi .ic{width:28px;height:28px}.kpi-grid .kpi .ic svg{width:17px;height:17px}.grid2>aside{grid-template-columns:minmax(0,1fr)}.topbar h1{font-size:22px}.maptools .btn,.maptools select{min-height:44px}.topbar .topactions{width:100%}.topbar .topactions .btn{flex:1}.toast{right:10px;bottom:10px;max-width:calc(100vw - 20px)}.side #company{font-size:15px!important}.workspace{padding:12px}}
+#workspace select,#workspace audio{max-width:100%;min-width:0}#workspace input[type=number]{max-width:150px}#workspace .brief-field{flex:none;align-items:flex-start}#workspace .brief-field select{width:min(100%,520px)}#workspace [data-tab=settings]{min-height:40px}
 </style>
 </head>
 <body>
@@ -299,10 +300,12 @@ document.addEventListener("keydown", e => { if(e.key==="Escape") $("#chat").clas
 // ------------------------------------------------ navigation (même menu que la maquette)
 const NAV=[["PILOTAGE",[
 ["home","Vue d’ensemble","HOME",()=>{}],["decisions","Centre de décisions","SHIELD",()=>openDecisions()],["missions","Missions","FLAG",()=>openMissions("open")],["objectives","Objectifs","TARGET",()=>openObjectives()],["agents","Équipe IA","USERS",()=>openTeam()],["city","Ville de l’entreprise","GRID",()=>{}]]],
-["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio()],["analyses","Finances","CHART",()=>openCosts()]]],
+["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["analyses","Finances","CHART",()=>openCosts()]]],
 ["RESSOURCES",[["files","Documents","BOOK",()=>openFiles()],["events","Journal d’activité","BELL",()=>openEvents()],["integrations","Intégrations","PLUG",()=>openIntegrations()],["maintenance","Maintenance","SHIELD",()=>openMaintenance()],["settings","Paramètres","GEAR",()=>openSettings()]]]];
+let studioStart="videos";
 const ROUTES=Object.fromEntries(NAV.flatMap(([,rows])=>rows.map(r=>[r[0],r])));
-function navigate(key, push=true){
+function navigate(key, push=true, studioTab="videos"){
+  studioStart=studioTab;
   if(!ROUTES[key])key="home";closeModal();navEpoch++;PAGE=key;workStack=[];currentWork="";$("#workback").hidden=true;
   const home=key==="home"||key==="city";$("#overview").hidden=!home;$("#workspace").hidden=home;
   $("#pagetitle").textContent=key==="home"?"Centre de commandement":ROUTES[key][1];
@@ -843,16 +846,55 @@ async function openLibrary(tabs, query){
     h("div",{style:{display:"flex",gap:"8px",marginBottom:"10px"}}, search, h("button",{class:"btn",onclick:()=>openLibrary(tabs, search.value)},"Chercher")),
     h("div",{style:{overflowX:"auto"}}, h("table",{}, h("tbody",{}, lib.items.length ? lib.items.map(row) : h("tr",{}, h("td",{class:"empty"}, query ? "Rien pour ces mots-clés." : "Aucune recherche enregistrée pour l’instant.")))))));
 }
-async function openStudio(){
+async function openStudio(initial="videos", channelId=null){
   const d=await viewApi("/api/studio"),statusNames={rendering:"Rendu en cours",rendered:"Rendue",failed:"Échec",replaced:"Remplacée",proposed:"À valider",published:"Publiée",rejected:"Refusée",pending:"À valider",approved:"Validée"};
   const current=h("div"),tabs=h("div",{class:"topactions"});
-  function show(key){for(const b of tabs.children)b.classList.toggle("on",b.dataset.tab===key);
-    if(key==="channels")put(current,d.channels.length?d.channels.map(c=>h("div",{class:"box"},h("b",{},c.name||c.id),h("span",{class:"small muted"},(c.active?"Active":"Inactive")+" · "+(c.format||"—")+" · "+(c.privacy||"—")),h("span",{},"Voix : "+(c.voice||"—")+" · "+(c.voice_provider||"Fournisseur par défaut")),h("span",{},"Cadence : "+(c.cadence_per_week??"—")+" / semaine"))):h("p",{class:"empty"},"Aucune chaîne."));
+  let tabVersion=0;
+  function show(key){const version=++tabVersion;for(const b of tabs.children){const on=b.dataset.tab===key;b.classList.toggle("on",on);b.setAttribute("aria-pressed",on);}
+    if(key==="settings"){put(current,h("p",{class:"muted",role:"status"},"Chargement des réglages…"));const epoch=navEpoch;renderVideoSettings(current,channelId,()=>version===tabVersion&&epoch===navEpoch&&PAGE==="studio",()=>openStudio("settings",channelId)).catch(e=>{if(version===tabVersion&&epoch===navEpoch)put(current,h("p",{role:"alert"},e.message),h("button",{class:"btn",onclick:()=>show("settings")},"Réessayer"));});return;}
+    if(key==="channels")put(current,d.channels.length?d.channels.map(c=>h("div",{class:"box"},h("b",{},c.name||c.id),h("span",{class:"small muted"},(c.active?"Active":"Inactive")+" · "+(c.format||"—")+" · "+(c.privacy||"—")),h("span",{},"Voix : "+(c.voice||"—")+" · "+(c.voice_provider||"Fournisseur par défaut")),h("span",{},"Cadence : "+(c.cadence_per_week??"—")+" / semaine"),h("button",{class:"btn",onclick:()=>{channelId=c.id;show("settings");}},"Configurer cette chaîne"))):h("p",{class:"empty"},"Aucune chaîne."));
     else if(key==="videos")put(current,d.videos.length?d.videos.map(v=>h("div",{class:"box"},h("b",{},v.title||"Vidéo #"+v.id),h("span",{class:"small muted"},v.channel+" · "+(statusNames[v.status]||v.status)+" · "+(v.duration?Math.round(v.duration)+" s":"durée non connue")),h("div",{class:"topactions"},v.approval_id?h("a",{class:"btn",href:"/api/approvals/"+v.approval_id+"/video",target:"_blank",rel:"noopener"},"Aperçu vérifié"):null,v.task_id?h("button",{class:"btn",onclick:()=>openTask(v.task_id)},"Tâche de production"):null,v.status==="proposed"?h("button",{class:"btn pri",onclick:()=>navigate("decisions")},"Examiner la publication"):null))):h("p",{class:"empty"},"Aucune vidéo produite."));
     else put(current,d.medias.length?d.medias.map(m=>h("div",{class:"box"},h("b",{},m.title||"Image #"+m.id),h("span",{class:"small muted"},(statusNames[m.status]||m.status)+" · "+m.source+" · "+(m.width||"—")+" × "+(m.height||"—")),h("p",{},m.description||""),h("div",{class:"topactions"},m.approval_id?h("a",{class:"btn",href:"/api/approvals/"+m.approval_id+"/media",target:"_blank",rel:"noopener"},"Aperçu vérifié"):null,m.status==="pending"?h("button",{class:"btn pri",onclick:()=>navigate("decisions")},"Examiner"):null))):h("p",{class:"empty"},"Aucune image enregistrée."));
   }
-  put(tabs,...[["channels","Chaînes"],["videos","Vidéos"],["media","Médiathèque"]].map(([k,t])=>h("button",{class:"btn","data-tab":k,onclick:()=>show(k)},t)));show("videos");
-  modal("Studio vidéo",h("div",{class:"v2stack"},metricTiles([["Chaînes",d.channels.length],["Vidéos récentes",d.videos.length],["À valider",d.videos.filter(v=>v.status==="proposed").length],["Médias récents",d.medias.length]]),h("p",{class:"small muted"},"Supervision en lecture seule. Toute publication reste soumise au centre de décisions. Les réglages des chaînes restent locaux."),tabs,current));
+  put(tabs,...[["channels","Chaînes"],["videos","Vidéos"],["media","Médiathèque"],["settings","Réglages"]].map(([k,t])=>h("button",{class:"btn","data-tab":k,onclick:()=>show(k)},t)));show(initial);
+  modal("Studio vidéo",h("div",{class:"v2stack"},metricTiles([["Chaînes",d.channels.length],["Vidéos récentes",d.videos.length],["À valider",d.videos.filter(v=>v.status==="proposed").length],["Médias récents",d.medias.length]]),h("p",{class:"small muted"},"Productions, médias et réglages des chaînes. Toute publication reste soumise au centre de décisions."),tabs,current));
+}
+async function renderVideoSettings(root,channelId,isCurrent,reload){
+  const st=await viewApi("/api/video/settings");if(!isCurrent())return;
+  const flag=(v)=>v?"Configuré":"Non configuré";
+  const health=metricTiles([["Montage",st.tools.ffmpeg&&st.tools.ffprobe?"Disponible":"ffmpeg / ffprobe manquant"],["ElevenLabs",flag(st.keys.elevenlabs)],["OpenAI",flag(st.keys.openai)],["YouTube",flag(st.keys.youtube)],["Images utilisables",st.medias.approved||0],["Vidéos à valider",st.videos.proposed||0]]);
+  const body=h("div",{class:"v2stack"}),captureStatus=h("p",{class:"small muted",role:"status"});
+  const capt=h("button",{class:"btn",onclick:async()=>{if(!confirm("Créer de nouvelles captures de démonstration de l’application ?"))return;capt.disabled=true;captureStatus.textContent="Capture en cours…";try{const r=await api("POST","/api/video/captures",{});captureStatus.textContent=r.message;toast(r.message,true);}catch(e){captureStatus.textContent=e.message;toast(e.message,false);}finally{capt.disabled=false;}}},"Mettre à jour les captures de l’app");
+  if(!st.channels.length){put(root,health,h("p",{class:"empty"},"Aucune chaîne configurée dans catalogue/chaines/."),capt,captureStatus);return;}
+  const channel=h("select",{"aria-label":"Chaîne"},st.channels.map(c=>h("option",{value:c.id,selected:c.id===(channelId||st.channels[0].id)},c.name||c.id)));
+  if(!channel.value)channel.value=st.channels[0].id;
+  function build(){
+    const ch=st.channels.find(c=>c.id===channel.value)||st.channels[0];
+    const panel=h("div",{class:"v2stack"}),provider=h("select",{"aria-label":"Fournisseur de voix"},h("option",{value:"elevenlabs",selected:ch.tts_provider==="elevenlabs"},"ElevenLabs"),h("option",{value:"openai",selected:ch.tts_provider==="openai"},"OpenAI"));
+    const voice=h("select",{"aria-label":"Voix"}),info=h("p",{class:"small muted",role:"status"}),audio=h("audio",{controls:"",hidden:"",style:{width:"100%"}}),active=h("input",{type:"checkbox",checked:ch.active}),cadence=h("input",{type:"number",min:"0",max:"14",step:"0.5",value:String(ch.cadence_per_week||0),"aria-label":"Vidéos par semaine"}),message=h("p",{role:"status",class:"small muted"});
+    const label=(t,node)=>h("label",{class:"brief-field"},t,node);
+    let voiceRequest=0,loading=false,busy=false,sampleBusy=false,loaded=false;
+    const alive=()=>isCurrent()&&panel.isConnected;
+    function sync(){listen.disabled=busy||sampleBusy||loading||!loaded||!voice.value;save.disabled=busy||sampleBusy||loading||!loaded||!voice.value;provider.disabled=busy||sampleBusy;channel.disabled=busy||sampleBusy;voice.disabled=busy||sampleBusy||loading;fetchVoices.disabled=busy||sampleBusy||loading;}
+    function clearAudio(){audio.pause();audio.removeAttribute("src");audio.hidden=true;}
+    async function listVoices(){
+      const token=++voiceRequest,p=provider.value;loading=true;loaded=false;clearAudio();put(voice,h("option",{value:""},"Chargement…"));info.textContent="Chargement des voix…";sync();
+      try{const rows=await api("GET","/api/video/voices?provider="+encodeURIComponent(p));if(token!==voiceRequest||!alive())return;
+        put(voice,h("option",{value:""},"Choisir une voix"),rows.map(v=>h("option",{value:v.id,selected:p===ch.tts_provider&&v.id===ch.voice},(v.french?"FR · ":"")+v.name+(v.info?" — "+v.info:""))));
+        loaded=rows.length>0;info.textContent=rows.length?rows.length+" voix disponibles":"Aucune voix disponible sur ce compte.";
+      }catch(e){if(token===voiceRequest&&alive()){put(voice,h("option",{value:""},"Voix indisponibles"));info.textContent=e.message;}}
+      finally{if(token===voiceRequest){loading=false;sync();}}
+    }
+    function resetVoice(){voiceRequest++;loading=false;loaded=false;clearAudio();put(voice,h("option",{value:""},"Charger les voix"));info.textContent=provider.value==="elevenlabs"?"Charge les voix de ton compte ElevenLabs. La clé doit autoriser Text to Speech et Voices (lecture).":"Les voix OpenAI sont listées localement.";sync();if(provider.value==="openai")listVoices();}
+    const fetchVoices=h("button",{class:"btn",onclick:listVoices},"Charger les voix");
+    const listen=h("button",{class:"btn",onclick:async()=>{if(!voice.value||sampleBusy)return;if(!confirm("Générer un échantillon vocal ? Cet essai peut consommer du budget API ; un échantillon en cache est réutilisé."))return;sampleBusy=true;sync();message.textContent="Préparation de l’écoute…";try{const r=await api("POST","/api/video/sample",{channel:ch.id,provider:provider.value,voice:voice.value});if(alive()){audio.src=r.url;audio.hidden=false;message.textContent="Échantillon prêt. Lance la lecture avec le lecteur audio.";}}catch(e){if(alive())message.textContent=e.message;}finally{sampleBusy=false;sync();}}},"Écouter un essai");
+    const save=h("button",{class:"btn pri",onclick:async()=>{if(busy||!voice.value)return;if(!cadence.checkValidity()||cadence.value===""){cadence.focus();message.textContent="Cadence invalide : de 0 à 14.";return;}busy=true;sync();message.textContent="Enregistrement…";try{const r=await api("POST","/api/video/channel/"+encodeURIComponent(ch.id),{tts_provider:provider.value,voice:voice.value,active:active.checked,cadence_per_week:Number(cadence.value)});Object.assign(ch,r.channel);if(alive()){message.textContent="Réglages enregistrés. Redémarre le moteur s’il fonctionne dans un processus séparé.";toast(message.textContent,true);}}catch(e){if(alive())message.textContent=e.message;}finally{busy=false;sync();}}},"Enregistrer les réglages");
+    provider.onchange=resetVoice;voice.onchange=()=>{clearAudio();sync();};
+    put(panel,h("h3",{},"Voix off"),label("Fournisseur de voix",provider),label("Voix",voice),fetchVoices,info,h("p",{class:"small muted"},"L’offre gratuite ElevenLabs est destinée aux essais non commerciaux. Vérifie ta licence avant toute publication commerciale."),h("div",{class:"topactions"},listen,h("span",{class:"small muted"},"Essai soumis au budget ; cache réutilisé.")),audio,h("h3",{},"Production automatique"),label("Chaîne active",active),label("Vidéos par semaine",cadence),h("p",{class:"small muted"},"La visibilité YouTube et les jetons ne sont pas modifiables ici. Les publications restent à valider."),save,message);
+    put(body,panel);resetVoice();
+  }
+  channel.onchange=build;
+  put(root,h("div",{class:"v2stack"},health,h("p",{class:"small muted"},"État de configuration, pas un test de connexion. Aucune clé API n’est affichée."),h("label",{class:"brief-field"},"Chaîne",channel),body,h("h3",{},"Captures de démonstration"),h("p",{class:"small muted"},"Les captures automatiques sont fictives. Tes propres images déposées dans data/medias/a-valider passent par une validation."),capt,captureStatus));build();
 }
 async function openMaintenance(){
   const d=await viewApi("/api/maintenance");
@@ -870,7 +912,7 @@ async function openSettings(){
   const b = ST.budget || {};
   let rules = []; try { rules = await viewApi("/api/agent-rules"); } catch(e){if(e.message==="Navigation interrompue")return;toast(e.message,false);}
   const rm = async r => { try { const x = await api("POST",`/api/agent-rules/${r.id}/remove`,{}); toast(x.message, true); openSettings(); } catch(e){ toast(e.message,false); } };
-  modal("Paramètres", h("div",{style:{display:"flex",flexDirection:"column",gap:"8px"}},h("h3",{},"Préférences de cet appareil"),prefControl("Affichage compact","compact"),prefControl("Réduire les animations et les lueurs","quiet"),h("h3",{},"Configuration du moteur"), h("div",{}, h("b",{},"Fournisseur : "), `${ST.provider} (${Object.values(ST.models||{}).join(" / ")})`), h("div",{}, h("b",{},"Plafonds : "), `${money(b.day_limit)} par jour, ${money(b.month_limit)} par mois, ${b.searches_limit} recherches web par jour`),
+  modal("Paramètres", h("div",{style:{display:"flex",flexDirection:"column",gap:"8px"}},h("h3",{},"Préférences de cet appareil"),prefControl("Affichage compact","compact"),prefControl("Réduire les animations et les lueurs","quiet"),h("button",{class:"btn",onclick:()=>navigate("studio",true,"settings")},"Studio vidéo : voix, chaîne et captures →"),h("h3",{},"Configuration du moteur"), h("div",{}, h("b",{},"Fournisseur : "), `${ST.provider} (${Object.values(ST.models||{}).join(" / ")})`), h("div",{}, h("b",{},"Plafonds : "), `${money(b.day_limit)} par jour, ${money(b.month_limit)} par mois, ${b.searches_limit} recherches web par jour`),
     h("p",{class:"small muted"},"Ces réglages se modifient dans config.json, puis on redémarre le moteur. Les modifier depuis cette page viendra dans une prochaine version."),
     h("span",{class:"lab",style:{marginTop:"10px"}},"Consignes permanentes des agents (proposées par l’auditeur RH, validées par toi)"),
     rules.length ? h("table",{}, h("tbody",{}, rules.map(r => h("tr",{title:r.reason||""}, h("td",{}, h("span",{class:"pill",style:{color:C[r.agent]}}, r.agent)),
@@ -926,7 +968,7 @@ loop();
 // ?vue=missions|analyses|prospects|agents : ouvre directement une vue (captures automatiques pour les vidéos)
 const VUE = new URLSearchParams(location.search).get("vue");
 applyPrefs();navigate(location.hash.slice(1)||"home",false);
-if(VUE&&ROUTES[VUE])setTimeout(()=>navigate(VUE),1500);
+if(VUE==="reglages-video")navigate("studio",true,"settings");else if(VUE&&ROUTES[VUE])setTimeout(()=>navigate(VUE),1500);
 </script>
 </body>
 </html>
