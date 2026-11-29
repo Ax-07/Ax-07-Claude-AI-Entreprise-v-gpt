@@ -118,6 +118,21 @@ class ServerTest(ServerBase):
         self.assertEqual({a["name"]: a for a in ag}["recherche"]["level"], 2)
         self.assertEqual(by["ventes"]["state"], "waiting")
 
+    def test_studio_and_maintenance_are_read_only_views(self):
+        st, studio, _ = self.req("GET", "/api/studio")
+        self.assertEqual(st, 200)
+        self.assertIn("channels", studio)
+        self.assertEqual(studio["videos"], [])
+        self.assertEqual(studio["medias"], [])
+        self.assertTrue(all("token_env" not in ch for ch in studio["channels"]))
+        st, maintenance, _ = self.req("GET", "/api/maintenance")
+        self.assertEqual(st, 200)
+        self.assertIn("backups", maintenance)
+        self.assertIn("engine", maintenance)
+        _, agents, _ = self.req("GET", "/api/agents")
+        self.assertIn("mission", agents[0])
+        self.assertIn("granted_tools", agents[0])
+
     def test_engine_heartbeat(self):
         from ai_studio.db import iso
         self.db.kv_set("last_cycle_at", iso())

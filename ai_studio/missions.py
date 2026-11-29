@@ -133,7 +133,9 @@ def missions(db) -> list[dict]:
                     "activity": "services", "state": st, "status": r["stage"], "declared_done": done, "archived": archived, "waiting": w, **s, "issues": issues,
                     "owner_check": r["owner_check"], "owner_note": r["owner_notes"], "checked_at": r["checked_at"], "created_at": r["created_at"],
                     "test": not r["livemode"], "pm": bool(r["project_manager"]), "pm_summary": None,
-                    "feedback": r["feedback"], "satisfied": r["satisfied"], "aftercare_at": r["aftercare_at"]})
+                    "feedback": r["feedback"], "satisfied": r["satisfied"], "aftercare_at": r["aftercare_at"],
+                    "due_at": r["due_at"], "amount": r["amount"], "currency": r["currency"],
+                    "customer_name": r["customer_name"], "customer_email": r["customer_email"], "delivered_at": r["delivered_at"]})
     for m in out:
         m["to_check"] = _to_check(m)
         m["cost_usd"] = round(costs.get((m["kind"], m["id"]), 0), 4)

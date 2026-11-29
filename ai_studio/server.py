@@ -123,6 +123,32 @@ def inbox(cfg, db) -> list[dict]:
                                   "FROM inbox ORDER BY id DESC LIMIT 100")]
 
 
+def studio(cfg, db) -> dict:
+    """Vue propriétaire en lecture seule : aucun chemin local ni secret n'est retourné."""
+    from .video import channels
+    channel_rows = []
+    for cid, ch in channels(cfg).items():
+        channel_rows.append({"id": cid, **{k: ch.get(k) for k in
+                             ("name", "active", "format", "voice", "voice_provider", "privacy", "cadence_per_week")}})
+    videos = [_row(r) for r in db.q(
+        "SELECT id, channel, title, format, status, duration, task_id, approval_id, created_at, updated_at, youtube_id "
+        "FROM videos ORDER BY id DESC LIMIT 150")]
+    medias = [_row(r) for r in db.q(
+        "SELECT id, title, description, source, status, width, height, approval_id, created_at "
+        "FROM medias ORDER BY id DESC LIMIT 150")]
+    return {"channels": channel_rows, "videos": videos, "medias": medias}
+
+
+def maintenance(cfg, db) -> dict:
+    from .backup import list_backups
+    backups = [{k: b[k] for k in ("name", "size", "complete")} for b in list_backups(cfg)[:30]]
+    return {"engine": engine_state(cfg, db), "backups": backups,
+            "last_backup_day": db.kv_get("last_backup_day"),
+            "backup_enabled": bool(cfg.get("backup", "enabled", default=True)),
+            "stripe_error": bool(db.kv_get("sync_stripe_error")),
+            "inbox_error": bool(db.kv_get("sync_inbox_error"))}
+
+
 def page_preview(cfg, db, approval_id: int) -> bytes:
     a = db.approval(approval_id)
     if not a or a["action"] != "publish_page":
@@ -237,6 +263,7 @@ def agents(cfg, db) -> list[dict]:
         state = "running" if running else ("waiting" if pending else "idle")
         out.append({"name": r.name, "pole": r.pole, "title": r.title, "color": POLE_COLORS.get(r.name, "#94A3B8"),
                     "division": DIVISION_OF.get(r.name, ""),
+                    "mission": r.mission, "granted_tools": r.granted_tools(), "web_search": r.web_search,
                     "model": m["strong"] if r.model == "strong" else m["default"], "state": state,
                     "current": _row(running) if running else None, "pending": pending, "done": done, "failed": failed,
                     "level": 1 + done // 10,   # même barème que l'entreprise : 10 XP par tâche réussie, 100 XP par niveau
@@ -646,6 +673,7 @@ def make_handler(cfg):
                         "map": lambda: map_settings(cfg, db), "integrations": lambda: integrations(cfg, db),
                         "sales": lambda: sales(cfg, db), "inbox": lambda: inbox(cfg, db),
                         "activities": lambda: activities(cfg, db),
+                        "studio": lambda: studio(cfg, db), "maintenance": lambda: maintenance(cfg, db),
                     }
                     if parts == ["tasks"]:
                         return self._send(200, tasks(cfg, db, q("status"), q("agent"), int(q("limit", "50") or 50)))

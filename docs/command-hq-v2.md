@@ -16,3 +16,12 @@ Vérifier dans un navigateur avec une base fictive : navigation rapide, retour, 
 ## Suite
 
 Fiches agents et missions enrichies, CRM, Studio vidéo autonome, explorateur de livrables, paramètres éditables et maintenance, métriques commerciales et XP basés sur la valeur, tests navigateur. Les changements du moteur et des permissions restent hors de ce premier lot. Les notes UX de l'audit ne sont pas toutes réalisées.
+
+## Deuxième lot
+
+- Fiches agents (mission, modèle, droits du rôle, coûts, tâches, règles RH), commandes avec filtres et recherche, dossiers avec échéance et montant.
+- Studio vidéo et médiathèque en lecture seule, avec aperçus authentifiés existants et décisions humaines conservées.
+- Maintenance en lecture seule (sauvegardes et état du moteur), recherche des livrables et distinction des fichiers binaires.
+- Protection contre les réponses GET d'anciens écrans lors d'un changement de navigation.
+
+La configuration des voix, des chaînes et des budgets, le téléchargement sécurisé des fichiers binaires, la refonte XP, les véritables étapes métier et les tests navigateur restent à faire.
