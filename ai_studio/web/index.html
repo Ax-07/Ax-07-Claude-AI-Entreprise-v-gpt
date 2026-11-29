@@ -98,6 +98,8 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .v2stack{display:flex;flex-direction:column;gap:14px}.metricgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}.metricvalue{font-size:20px;overflow-wrap:anywhere}.chiplist{display:flex;gap:6px;flex-wrap:wrap;padding-top:10px}.detailrow{display:flex;justify-content:space-between;gap:12px;text-align:left}.tablewrap{overflow-x:auto}.v2stack h3{margin:6px 0 0}.v2stack>div>.box{margin:8px 0}.v2stack input{max-width:100%}
 .teamcard{padding:14px;text-align:left;color:inherit;display:flex;flex-direction:column;align-items:flex-start;gap:8px;cursor:pointer;min-width:0}.teamcard:hover{border-color:#818cf8}.teamcard span{overflow-wrap:anywhere}
+.mapissue{filter:drop-shadow(0 0 8px #f87171)}.brief-field{display:flex;flex-direction:column;gap:5px;flex:1 1 200px;min-width:0}.brief-field:has(textarea){flex-basis:100%}.prefrow{display:flex;gap:10px;align-items:center;padding:8px 0}.compact-ui .pn{padding:12px!important}.compact-ui .feedrow{padding:5px 0}.quiet-ui *, .quiet-ui *::before,.quiet-ui *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}.quiet-ui .pn,.quiet-ui .lbl{box-shadow:none!important}.quiet-ui #map .hov{filter:none!important}
+#overview>div:nth-child(2)>div:last-child{display:none!important}.maplegend{margin-top:6px}#mapsummary{padding:8px 0}.topactions input[type=text]{min-width:0;max-width:100%}.workspace{min-height:240px}.workspace input,.workspace textarea{max-width:100%}.detailrow{white-space:normal}.tablewrap{max-width:100%}
 </style>
 </head>
 <body>
@@ -113,7 +115,7 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
   <div class="box">
     <span class="lab">Niveau du HQ</span>
     <div style="display:flex;align-items:center;gap:12px"><span style="position:relative;width:44px;height:44px;display:grid;place-items:center;filter:drop-shadow(0 0 8px rgba(251,191,36,.6))"><span data-ico="HEX" data-col="#FBBF24" data-size="40"></span><span class="gro" style="position:absolute;font-size:16px;font-weight:700;color:#FDE68A" id="lvl">1</span></span>
-      <span style="display:flex;flex-direction:column"><span class="gro" style="font-size:15px;font-weight:700;color:#F4F6FF" id="lvlname">Start-up naissante</span><span class="small muted" id="xp">0 / 100 XP</span></span></div>
+      <span style="display:flex;flex-direction:column"><span class="gro" style="font-size:15px;font-weight:700;color:#F4F6FF" id="lvlname">Start-up naissante</span><span class="small muted" id="xp">0 / 100 XP</span><span class="small muted">Score des résultats actuels</span></span></div>
     <span class="bar"><i id="xpbar" style="width:0;background:linear-gradient(90deg,#6366F1,#22D3EE);box-shadow:0 0 10px #6366F1"></i></span>
     <span class="small muted">Prochain palier : <span style="color:#EEF1FF" id="nextlvl">niveau 2</span></span>
   </div>
@@ -152,7 +154,7 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px"><span class="small muted">Clique sur un bâtiment pour l’ouvrir</span>
             <div class="seg" role="group" aria-label="Type de vue"><button data-view="ville">Vue ville</button><button data-view="bureaux">Vue bureaux</button></div></div>
         </div>
-        <div class="maptools"><button class="btn" id="mapzoom" aria-pressed="false">Agrandir la carte</button><label class="small muted">Pôle <select id="polepick" aria-label="Sélectionner un pôle"></select></label></div><div style="position:relative" id="mapwrap"><div id="map"><div class="empty" style="padding:40px;text-align:center">Chargement de la carte…</div></div><div id="labels"></div></div><div class="maplegend"><span><b>●</b> Disponible</span><span style="color:#6ee7b7">● En cours</span><span style="color:#fbbf24">● En attente</span></div>
+        <div class="maptools"><button class="btn" id="mapzoom" aria-pressed="false">Agrandir la carte</button><label class="small muted">Mode <select id="mapmode" aria-label="Mode de supervision"><option value="city">Immersion</option><option value="activity">Activité</option><option value="supervision">Supervision</option></select></label><label class="small muted">Pôle <select id="polepick" aria-label="Sélectionner un pôle"></select></label></div><div style="position:relative" id="mapwrap"><div id="map"><div class="empty" style="padding:40px;text-align:center">Chargement de la carte…</div></div><div id="labels"></div></div><div id="mapsummary" class="small muted" role="status"></div><div class="maplegend"><span><b>●</b> Disponible</span><span style="color:#6ee7b7">● En cours</span><span style="color:#fbbf24">● En attente</span><span style="color:#fca5a5">● Tâches bloquées</span></div>
       </div>
       <div class="pn" id="detail" style="padding:18px 20px;display:flex;flex-wrap:wrap;gap:20px;align-items:center"></div>
     </main>
@@ -330,11 +332,11 @@ function renderStatus(s){
     kpi("CHIP","#22D3EE","Budget API", money(b.day), `/ ${money(b.day_limit)}`, `Mois : ${money(b.month)} / ${money(b.month_limit)}`, b.day < b.day_limit));
   const lvl = s.level, xpIn = s.level_progress;
   $("#lvl").textContent = lvl; $("#lvlname").textContent = LEVELS[Math.min(LEVELS.length-1, lvl-1)];
-  $("#xp").textContent = `${s.xp} XP · ${xpIn} / 100 vers le niveau ${lvl+1}`; $("#xpbar").style.width = xpIn + "%"; $("#nextlvl").textContent = LEVELS[Math.min(LEVELS.length-1, lvl)] + ` (niveau ${lvl+1})`;
+  $("#xp").textContent = `${s.xp} XP · ${xpIn} / 100 vers le niveau ${lvl+1}`; $("#xp").title=(s.xp_breakdown||[]).map(x=>x.label+" : "+x.count+" × "+x.points).join("\n"); $("#xpbar").style.width = xpIn + "%"; $("#nextlvl").textContent = LEVELS[Math.min(LEVELS.length-1, lvl)] + ` (niveau ${lvl+1})`;
   const o = s.objective, p = o ? pct(o.tasks_done, o.tasks_total) : 0;
   $("#objtext").textContent = o ? "Objectif : " + o.text : "Aucun objectif actif"; $("#ringarc").setAttribute("stroke-dasharray", `${(276.5*p/100).toFixed(1)} 276.5`); $("#ringtxt").textContent = p + "%";
-  const run = s.engine.running;
-  put($("#engine"), h("span",{class:"live",style:{width:"8px",height:"8px",borderRadius:"50%",background:run?"#34D399":"#F87171",boxShadow:`0 0 10px ${run?"#34D399":"#F87171"}`,animation:run?null:"none"}}), h("span",{style:{color:run?"#34D399":"#FCA5A5"}}, run ? "Moteur en marche" : "Moteur arrêté — lance demarrer.bat"));
+  const run = s.engine.running, limit=b.day>=b.day_limit||b.month>=b.month_limit;
+  put($("#engine"), h("span",{class:"live",style:{width:"8px",height:"8px",borderRadius:"50%",background:run?"#34D399":"#F87171",boxShadow:`0 0 10px ${run?"#34D399":"#F87171"}`,animation:run?null:"none"}}), h("span",{style:{color:run?"#34D399":"#FCA5A5"}}, !run?"Dernier cycle absent ou ancien":limit?"Cycle récent · plafond atteint":t.running?"Production en cours":"Cycle récent"));
   const ac=s.approval_counts||{}, urgent=(ac.pending||0)+(ac.uncertain||0);
   $("#belldot").style.display = urgent ? "block" : "none";$("#navcount").textContent=urgent||"";
   $("#urgenttext").textContent=`${ac.pending||0} à décider · ${ac.uncertain||0} incident(s) · ${ac.review||0} en relecture · ${s.orders_to_deliver||0} commande(s) réelle(s) à livrer`;
@@ -382,8 +384,12 @@ function applyMap(){
 document.querySelectorAll(".seg [data-view]").forEach(b => b.onclick = async () => { MAP.view = b.dataset.view; applyMap(); renderDetail(); try { MAP = await api("POST","/api/map",{view: MAP.view}); } catch(e){ toast(e.message,false); } });
 function agentsOfPole(pole){ const names = (META.agents_of_pole||{})[pole] || [META.agent_of_pole[pole]]; return AG.filter(a => names.includes(a.name)); }
 function poleOfAgent(name){ const e = Object.entries(META ? (META.agents_of_pole||{}) : {}).find(([k,v]) => v.includes(name)); return e ? e[0] : null; }
-function poleState(ags){ const running = ags.some(a => a.state==="running"), waiting = ags.some(a => a.state==="waiting");
-  return {st: running ? STATE.running : waiting ? STATE.waiting : STATE.idle, running, n: ags.reduce((s,a) => s + a.pending + (a.current ? 1 : 0), 0)}; }
+let mapMode="city";
+function poleState(ags){const running=ags.some(a=>a.state==="running"),waiting=ags.some(a=>a.state==="waiting"),blocked=ags.reduce((n,a)=>n+(a.blocked||0),0),decisions=ags.reduce((n,a)=>n+(a.decisions||0),0);
+  const st=mapMode==="supervision"&&blocked?["Bloquée","#F87171"]:mapMode==="supervision"&&decisions?["Décisions en attente","#FBBF24"]:running?STATE.running:waiting?STATE.waiting:STATE.idle;
+  return {st,running,blocked,decisions,n:ags.reduce((s,a)=>s+a.pending+(a.current?1:0),0)};
+}
+$("#mapmode").onchange=()=>{mapMode=$("#mapmode").value;renderLabels();renderDetail();};
 // aura lumineuse à la couleur du pôle autour du bâtiment survolé (carte ou étiquette)
 function applyHover(){
   const col = HOVER && (META.poles.find(p => p.id === HOVER) || {}).color;
@@ -391,23 +397,26 @@ function applyHover(){
     g.classList.toggle("hov", on); if (on) g.style.setProperty("--aura", col || "#A78BFA"); });
 }
 function renderLabels(){
-  if (!META) return;
+  if(!META)return;
   applyHover();
-  // nom de chaque quartier (et des terrains réservés aux futures divisions)
-  const divs = (META.quarters||[]).map(d => h("span",{class:"gro",style:{position:"absolute",left:d.left,top:d.top,transform:"translate(-50%,0)",pointerEvents:"none",fontSize:"10px",fontWeight:"700",letterSpacing:".18em",textTransform:"uppercase",color:d.color,opacity:d.planned?.75:1,textShadow:`0 0 10px ${d.color}AA`,whiteSpace:"nowrap",textAlign:"center",lineHeight:"1.3"}}, d.name, d.planned ? h("span",{style:{display:"block",fontSize:"9px",opacity:.8}},"bientôt") : null));
-  // un bâtiment par agent : au repos, un simple voyant d'état (et le nombre de tâches) ; le nom complet s'affiche
-  // pour le bâtiment survolé ou sélectionné, pour ne pas masquer la carte
-  put($("#labels"), divs, META.poles.map(p => { const ags = agentsOfPole(p.id), on = p.id === HOVER, sel = p.id === SEL, ps = poleState(ags), st = ps.st, n = ps.n;
-    if (!on) return h("button",{class:"lbl","aria-label":`${p.name} : ${st[0]}`,title:`${p.name} · ${st[0]}` + (n ? ` · ${n} tâche${n>1?"s":""}` : ""),onclick:()=>{ SEL=p.id; renderLabels(); renderDetail(); },onmouseenter:()=>{ HOVER=p.id; renderLabels(); },
-        style:{left:p.left,top:p.top,flexDirection:"row",alignItems:"center",gap:"4px",padding:"3px 5px",borderRadius:"999px",border:`${sel?2:1}px solid ${sel?p.color:p.color+"66"}`,boxShadow:sel?`0 0 14px ${p.color}`:"none",background:"rgba(9,13,32,.75)"}},
-      h("span",{class: ps.running?"live":null,style:{width:"8px",height:"8px",borderRadius:"50%",background:st[1],boxShadow:`0 0 6px ${st[1]}`}}),
-      n ? h("span",{style:{fontSize:"10px",fontWeight:"700",color:"#0B1029",background:p.color,borderRadius:"999px",padding:"0 5px"}}, String(n)) : null);
-    return h("button",{class:"lbl",title:st[0] + (n ? ` · ${n} tâche${n>1?"s":""}` : ""),onmouseleave:()=>{ if (HOVER===p.id){ HOVER=null; renderLabels(); } },style:{left:p.left,top:p.top,zIndex:2,flexDirection:"row",alignItems:"center",gap:"7px",padding:"5px 10px",border:`1px solid ${p.id===SEL?p.color:p.color+"66"}`,boxShadow: p.id===SEL?`0 0 22px ${p.color}AA, 0 0 0 1px ${p.color} inset`:`0 0 14px ${p.color}40`},onclick:()=>{ SEL=p.id; renderLabels(); renderDetail(); }},
-      h("span",{class: ps.running?"live":null,style:{width:"7px",height:"7px",borderRadius:"50%",background:st[1],boxShadow:`0 0 6px ${st[1]}`}}),
-      h("span",{style:{display:"flex",flexDirection:"column",alignItems:"flex-start",lineHeight:"1.25"}},
-        h("span",{class:"gro",style:{fontSize:"12px",fontWeight:"700",letterSpacing:".06em",textTransform:"uppercase",color:"#F4F6FF"}}, p.name),
-        h("span",{style:{fontSize:"10px",color:"#AEB6DA",whiteSpace:"nowrap"}}, [p.planned ? "En préparation" : null, ags.length ? "Niveau " + Math.max(...ags.map(a => a.level||1)) : null, n ? `${n} tâche${n>1?"s":""}` : p.planned ? null : "au repos"].filter(Boolean).join(" · "))),
-      n ? h("span",{style:{fontSize:"11px",fontWeight:"700",color:"#0B1029",background:p.color,borderRadius:"999px",padding:"0 6px"}}, String(n)) : null); }));
+  const focused=document.activeElement?.dataset?.pole;
+  const divs=(META.quarters||[]).map(d=>h("span",{class:"gro",style:{position:"absolute",left:d.left,top:d.top,transform:"translate(-50%,0)",pointerEvents:"none",fontSize:"10px",fontWeight:"700",letterSpacing:".12em",color:d.color,whiteSpace:"nowrap"}},d.name));
+  const buttons=META.poles.map(p=>{
+    const ags=agentsOfPole(p.id),ps=poleState(ags),sel=p.id===SEL,active=ps.n>0,issue=ps.blocked>0||ps.decisions>0;
+    const expanded=sel||p.id===HOVER||mapMode==="activity"&&active||mapMode==="supervision"&&issue;
+    const desc=[p.name,ps.st[0],ps.n+" tâche(s) active(s)",ps.blocked+" bloquée(s)",ps.decisions+" décision(s)"].join(" · ");
+    const highlight=mapMode==="supervision"&&issue;
+    return h("button",{class:"lbl","data-pole":p.id,"aria-label":desc,"aria-pressed":sel,title:desc,
+      onclick:()=>{SEL=p.id;renderLabels();renderDetail();},
+      style:{left:p.left,top:p.top,zIndex:expanded?2:1,flexDirection:"row",alignItems:"center",gap:"5px",padding:expanded?"6px 8px":"4px 6px",borderRadius:"8px",border:"1px solid "+(highlight?ps.st[1]:sel?p.color:"#566482"),background:"#10182e",boxShadow:highlight?"0 0 12px "+ps.st[1]:"none"}},
+      h("span",{style:{width:"8px",height:"8px",borderRadius:"50%",background:ps.st[1],flex:"none"}}),
+      expanded?h("span",{style:{fontSize:"11px",color:"#eef1ff"}},p.name):null,
+      mapMode==="supervision"&&issue?h("span",{style:{fontSize:"11px",color:ps.st[1]}},ps.blocked+" B / "+ps.decisions+" D"):ps.n?h("span",{style:{fontSize:"11px",color:"#eef1ff"}},String(ps.n)):null);
+  });
+  put($("#labels"),divs,buttons);
+  if(focused){const b=buttons.find(x=>x.dataset.pole===focused);if(b&&b.getClientRects().length)b.focus({preventScroll:true});}
+  $("#mapsummary").textContent=mapMode==="supervision"?"B : tâches bloquées · D : décisions ouvertes (y compris issues incertaines).":mapMode==="activity"?"Les pôles actifs sont nommés. Les compteurs représentent des tâches, pas des flux simulés.":"Sélectionne un pôle pour consulter ses agents et ses tâches.";
+  document.querySelectorAll("#map .bld,#map .office").forEach(g=>{const ps=poleState(agentsOfPole(g.dataset.pole));g.classList.toggle("mapissue",mapMode==="supervision"&&(ps.blocked>0||ps.decisions>0));});
 }
 function renderDetail(){
   if (!META) return;
@@ -437,7 +446,7 @@ function renderDetail(){
       p.id === "hq" ? h("button",{class:"btn",style:{alignSelf:"flex-start",marginTop:"6px"},onclick:openChat}, "Parler au PDG") : null),
     tasksBox,
     h("div",{style:{flex:"0 0 auto",display:"flex",flexDirection:"column",alignItems:"flex-end",gap:"4px"}}, h("span",{class:"gro",style:{fontSize:"34px",fontWeight:"700",color:p.color}}, String(active)), h("span",{class:"small muted"}, active>1?"tâches actives":"tâche active")),
-    variants);
+    variants?h("details",{style:{flex:"1 1 100%"}},h("summary",{class:"small muted"},"Personnaliser le bâtiment"),variants):null);
 }
 
 // ------------------------------------------------ validations (en haut de la colonne de droite)
@@ -557,26 +566,28 @@ async function openDecisions(){
 // ------------------------------------------------ performance (séries réelles)
 document.querySelectorAll(".seg [data-days]").forEach(b => b.onclick = () => { DAYS = +b.dataset.days; loadInsights(); });
 function renderPerf(d){
-  document.querySelectorAll(".seg [data-days]").forEach(b => b.classList.toggle("on", +b.dataset.days === DAYS));
-  const n = d.days.length, W = 300, H = 130, x = i => (25+i*(W-35)/Math.max(1,n-1)).toFixed(1);
-  const line = (vals, max) => vals.map((v,i) => v==null ? null : `${x(i)},${(118 - 100*(v/(max||1))).toFixed(1)}`).filter(Boolean).join(" ");
-  const mk = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k,v] of Object.entries(attrs)) e.setAttribute(k,v); return e; };
-  const s = mk("svg",{viewBox:`0 0 ${W} ${H}`,width:"100%",role:"img","aria-label":"Performance réelle des agents"});
-  for (const y of [18,68,118]) s.append(mk("line",{x1:0,y1:y,x2:W,y2:y,stroke:"rgba(255,255,255,.06)"}));
-  const series = [[d.done, Math.max(1,...d.done), "#34D399"]];
-  for (const [vals, max, col] of series){ const pts = line(vals, max); if (pts) s.append(mk("polyline",{points:pts,fill:"none",stroke:col,"stroke-width":2.5,"stroke-linejoin":"round",style:`filter:drop-shadow(0 0 4px ${col})`})); }
-  const tot = d.done.reduce((a,b)=>a+b,0), cost = d.cost.reduce((a,b)=>a+b,0);
-  const axis=[Math.max(1,...d.done),0];axis.forEach((v,i)=>{const a=mk("text",{x:0,y:i?118:22,fill:"#a6b2ce","font-size":10});a.textContent=v;s.append(a);});
-  const rows=h("details",{},h("summary",{},"Détail quotidien : tâches, coûts et réussite"),h("table",{},h("thead",{},h("tr",{},...["Date","Tâches","Coût","Abouties"].map(v=>h("th",{},v)))),h("tbody",{},d.days.map((day,i)=>h("tr",{},h("td",{},day),h("td",{},d.done[i]),h("td",{},money4(d.cost[i])),h("td",{},d.success_rate[i]==null?"—":d.success_rate[i]+" %"))))));
-  put($("#perf"), s, h("div",{class:"small muted",style:{marginTop:"6px"}}, `${tot} tâche(s) terminée(s) · ${money4(cost)} dépensés sur ${DAYS} jours`),rows);
+  document.querySelectorAll(".seg [data-days]").forEach(b=>{const on=+b.dataset.days===DAYS;b.classList.toggle("on",on);b.setAttribute("aria-pressed",on);});
+  const mk=(tag,attrs)=>{const e=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);return e;};
+  function plot(title,values,max,format,color){
+    const W=300,H=100,x=i=>40+i*250/Math.max(1,values.length-1),y=v=>80-65*v/(max||1);
+    const svg=mk("svg",{viewBox:"0 0 "+W+" "+H,width:"100%",role:"img","aria-label":title});
+    [max,0].forEach(v=>{svg.append(mk("line",{x1:40,y1:y(v),x2:290,y2:y(v),stroke:"#394560"}));const t=mk("text",{x:2,y:y(v)+4,fill:"#a6b2ce","font-size":10});t.textContent=format(v);svg.append(t);});
+    let prev=null;values.forEach((v,i)=>{if(v==null){prev=null;return;}if(prev!==null)svg.append(mk("line",{x1:x(prev),y1:y(values[prev]),x2:x(i),y2:y(v),stroke:color,"stroke-width":2}));const dot=mk("circle",{cx:x(i),cy:y(v),r:2.5,fill:color});const t=mk("title",{});t.textContent=d.days[i]+" : "+format(v);dot.append(t);svg.append(dot);prev=i;});
+    [0,values.length-1].forEach(i=>{const t=mk("text",{x:x(i),y:95,"text-anchor":i?"end":"start",fill:"#a6b2ce","font-size":9});t.textContent=d.days[i]?.slice(5)||"";svg.append(t);});
+    return h("div",{},h("b",{class:"small"},title),svg);
+  }
+  const tot=d.done.reduce((a,b)=>a+b,0),cost=d.cost.reduce((a,b)=>a+b,0),rates=d.verified_rate||d.days.map(()=>null);
+  const wasOpen=$("#perf details")?.open;
+  const rows=h("details",wasOpen?{open:""}:{},h("summary",{},"Données quotidiennes"),h("div",{class:"tablewrap"},h("table",{},h("thead",{},h("tr",{},...["Date","Terminées","Vérifiées","Coût","Réussite vérifiée"].map(v=>h("th",{},v)))),h("tbody",{},d.days.map((day,i)=>h("tr",{},h("td",{},day),h("td",{},d.done[i]),h("td",{},d.verified?.[i]??"—"),h("td",{},money4(d.cost[i])),h("td",{},rates[i]==null?"—":rates[i]+" %")))))));
+  put($("#perf"),plot("Tâches terminées",d.done,Math.max(1,...d.done),v=>String(v),"#34D399"),plot("Dépenses API",d.cost,Math.max(.01,...d.cost),v=>v.toFixed(2)+" $","#22D3EE"),plot("Réussite vérifiée",rates,100,v=>v+" %","#A78BFA"),h("p",{class:"small muted"},tot+" tâches terminées · "+money4(cost)+" · dates de dernière mise à jour, non historique immuable"),rows);
 }
 function renderPipe(d){
   const max = Math.max(1, ...d.pipeline.map(p=>p.value)), cols = ["#34D399","#60A5FA","#A78BFA","#F472B6"];
-  const opener = {inbox: openInbox, sales: openSales};
+  const opener = {inbox: ()=>navigate("inbox"), sales: ()=>navigate("sales")};
   put($("#pipe"), d.pipeline.map((p,i) => { const col = cols[i % cols.length], f = opener[p.open];
     return h(f ? "button" : "div",{onclick:f||null,title:f?"Voir le détail":null,style:{display:"flex",flexDirection:"column",gap:"6px",background:"none",border:"0",padding:"0",textAlign:"left",color:"inherit",cursor:f?"pointer":"default"}}, h("span",{style:{display:"flex",justifyContent:"space-between"}}, h("span",{style:{fontSize:"13px",color:"#C7CEF0"}},p.stage + (f ? " →" : "")), h("span",{class:"gro",style:{fontSize:"14px",fontWeight:"600",color:"#F4F6FF"}},String(p.value))),
       h("span",{class:"bar",style:{height:"8px",borderRadius:"4px"}}, h("i",{style:{width:Math.max(p.value?4:0, pct(p.value,max))+"%",background:col,boxShadow:`0 0 10px ${col}88`,borderRadius:"4px"}}))); }),
-    h("div",{style:{display:"flex",justifyContent:"space-between",paddingTop:"10px",borderTop:"1px solid rgba(130,150,255,.12)"}}, h("span",{style:{fontSize:"13px",color:"#C7CEF0"}},"Ventes encaissées ce mois"), h("span",{class:"gro",style:{fontWeight:"600"}}, ST.stripe ? eur(ST.revenue.month) : "— (Stripe non connecté)")));
+    h("div",{class:"small muted"},"Volumes cumulés indépendants — pas un entonnoir."), h("div",{class:"box"},h("b",{},"Cohorte de prospection · "+DAYS+" jours"),h("span",{class:"small muted"},"Premiers contacts sur la période ; réponses et achats observés depuis ce contact. Correspondance par email, sans preuve d’attribution."),...(d.commercial?[["Contactés",d.commercial.contacted],["Réponses observées",d.commercial.answered],["Acheteurs réels identifiés",d.commercial.paid]].map(([l,n])=>h("div",{class:"feedrow"},h("span",{},l),h("b",{},String(n)))):[]),h("span",{class:"small muted"},d.commercial?.contacted?"Conversion observée : "+Math.round(100*d.commercial.paid/d.commercial.contacted)+" %":"Pas de cohorte exploitable.")),h("div",{class:"small muted"},"CA réel enregistré ce mois : "+eur(ST.real_revenue_month||0)));
 }
 function renderSched(d){
   const who = {pdg:"Agent PDG",systeme:"Moteur",finance:"Agent Finance"};
@@ -755,8 +766,8 @@ async function openObjectives(){
   const [list, acts] = await Promise.all([viewApi("/api/objectives"), viewApi("/api/activities")]), LBL = {active:"Actif",paused:"En pause",done:"Atteint"};
   const sel = h("select",{"aria-label":"Activité"}, acts.map(a => h("option",{value:a.id||""}, a.id ? a.name : "Transverse")));
   const actName = id => (acts.find(a => a.id === id)||{name:"Transverse"}).name;
-  const input = h("input",{type:"text",placeholder:"Nouvel objectif pour l’équipe…",style:{flex:"1 1 300px"},"aria-label":"Nouvel objectif"});
-  const form = h("form",{style:{display:"flex",gap:"8px",flexWrap:"wrap",marginBottom:"14px"},onsubmit:async e=>{ e.preventDefault(); if(!input.value.trim()) return; try{ await api("POST","/api/objectives",{text:input.value, activity: sel.value || null}); toast("Objectif ajouté : le PDG le prendra en charge au prochain cycle"); openObjectives(); refresh(); }catch(err){ toast(err.message,false); } }}, input, sel, h("button",{class:"btn pri",type:"submit"},"Ajouter"));
+  const input = h("textarea",{rows:3,placeholder:"Décris le résultat attendu…",style:{width:"100%",resize:"vertical"},"aria-label":"Nouvel objectif"}); const deadline=h("input",{type:"date","aria-label":"Échéance souhaitée"}),budget=h("input",{type:"number",min:"0",step:"0.01","aria-label":"Budget indicatif en dollars",placeholder:"Budget indicatif ($)"}),criteria=h("textarea",{rows:2,"aria-label":"Critères de réussite",placeholder:"Livrables et critères de réussite",style:{width:"100%"}});
+  const form = h("form",{style:{display:"flex",gap:"8px",flexWrap:"wrap",marginBottom:"14px"},onsubmit:async e=>{ e.preventDefault(); if(!input.value.trim()) return; try{ await api("POST","/api/objectives",{text:[input.value.trim(),deadline.value?"Échéance souhaitée : "+deadline.value:"",budget.value?"Budget indicatif : "+budget.value+" USD (non contraignant)":"",criteria.value.trim()?"Critères de réussite : "+criteria.value.trim():""].filter(Boolean).join("\n"), activity: sel.value || null}); toast("Objectif ajouté : le PDG le prendra en charge au prochain cycle"); openObjectives(); refresh(); }catch(err){ toast(err.message,false); } }}, h("label",{class:"brief-field"},"Résultat attendu",input),h("label",{class:"brief-field"},"Activité",sel),h("label",{class:"brief-field"},"Échéance souhaitée",deadline),h("label",{class:"brief-field"},"Budget indicatif USD",budget),h("label",{class:"brief-field"},"Critères de réussite",criteria),h("p",{class:"small muted"},"L’échéance et le budget indicatif sont transmis au PDG dans la consigne. Ils ne remplacent pas les plafonds techniques."),h("button",{class:"btn pri",type:"submit"},"Créer la mission"));
   const set = async (id, status) => { try{ await api("POST",`/api/objectives/${id}`,{status}); toast("Objectif mis à jour"); openObjectives(); refresh(); }catch(e){ toast(e.message,false); } };
   modal("Objectifs", h("div",{}, form, list.length ? list.map(o => h("div",{class:"box",style:{marginBottom:"10px"}}, h("div",{style:{display:"flex",justifyContent:"space-between",gap:"8px"}}, h("b",{}, `#${o.id} · ${LBL[o.status]||o.status} · ${actName(o.activity)}`), o.status==="active" ? h("button",{class:"btn",onclick:()=>set(o.id,"paused")},"Mettre en pause") : h("button",{class:"btn",onclick:()=>set(o.id,"active")},"Réactiver")),
     h("span",{}, o.text), h("span",{class:"bar"}, h("i",{style:{width:pct(o.tasks_done,o.tasks_total)+"%",background:"linear-gradient(90deg,#6366F1,#22D3EE)"}})), h("span",{class:"small muted"}, `${o.tasks_done} / ${o.tasks_total} tâches terminées`))) : h("div",{class:"empty"},"Aucun objectif.")));
@@ -837,11 +848,14 @@ async function openIntegrations(){
   modal("Intégrations", h("div",{}, list.map(i => h("div",{class:"feedrow"}, h("span",{style:{width:"10px",height:"10px",borderRadius:"50%",background:i.ok?"#34D399":"#F87171",boxShadow:`0 0 8px ${i.ok?"#34D399":"#F87171"}`}}), h("span",{style:{flex:"1"}}, h("b",{}, i.name), h("span",{class:"small muted"}, " · " + i.detail)), h("span",{class:"small",style:{color:i.ok?"#6EE7B7":"#FCA5A5"}}, i.ok?"Connecté":"Non configuré"))),
     h("p",{class:"small muted"},"Les clés se règlent dans le fichier .env du projet (elles ne quittent jamais ton PC). Redémarre le moteur après une modification.")));
 }
+function pref(key,value){try{if(value!==undefined)localStorage.setItem("hq-"+key,value?"1":"0");return localStorage.getItem("hq-"+key)==="1";}catch(e){return !!value;}}
+function applyPrefs(){document.body.classList.toggle("compact-ui",pref("compact"));document.body.classList.toggle("quiet-ui",pref("quiet"));}
+function prefControl(label,key){const c=h("input",{type:"checkbox",checked:pref(key)});c.onchange=()=>{pref(key,c.checked);applyPrefs();};return h("label",{class:"prefrow"},c,label);}
 async function openSettings(){
   const b = ST.budget || {};
   let rules = []; try { rules = await viewApi("/api/agent-rules"); } catch(e){if(e.message==="Navigation interrompue")return;toast(e.message,false);}
   const rm = async r => { try { const x = await api("POST",`/api/agent-rules/${r.id}/remove`,{}); toast(x.message, true); openSettings(); } catch(e){ toast(e.message,false); } };
-  modal("Paramètres", h("div",{style:{display:"flex",flexDirection:"column",gap:"8px"}}, h("div",{}, h("b",{},"Fournisseur : "), `${ST.provider} (${Object.values(ST.models||{}).join(" / ")})`), h("div",{}, h("b",{},"Plafonds : "), `${money(b.day_limit)} par jour, ${money(b.month_limit)} par mois, ${b.searches_limit} recherches web par jour`),
+  modal("Paramètres", h("div",{style:{display:"flex",flexDirection:"column",gap:"8px"}},h("h3",{},"Préférences de cet appareil"),prefControl("Affichage compact","compact"),prefControl("Réduire les animations et les lueurs","quiet"),h("h3",{},"Configuration du moteur"), h("div",{}, h("b",{},"Fournisseur : "), `${ST.provider} (${Object.values(ST.models||{}).join(" / ")})`), h("div",{}, h("b",{},"Plafonds : "), `${money(b.day_limit)} par jour, ${money(b.month_limit)} par mois, ${b.searches_limit} recherches web par jour`),
     h("p",{class:"small muted"},"Ces réglages se modifient dans config.json, puis on redémarre le moteur. Les modifier depuis cette page viendra dans une prochaine version."),
     h("span",{class:"lab",style:{marginTop:"10px"}},"Consignes permanentes des agents (proposées par l’auditeur RH, validées par toi)"),
     rules.length ? h("table",{}, h("tbody",{}, rules.map(r => h("tr",{title:r.reason||""}, h("td",{}, h("span",{class:"pill",style:{color:C[r.agent]}}, r.agent)),
@@ -887,7 +901,7 @@ loadMap().catch(e => toast("Carte : " + e.message, false));
 loop();
 // ?vue=missions|analyses|prospects|agents : ouvre directement une vue (captures automatiques pour les vidéos)
 const VUE = new URLSearchParams(location.search).get("vue");
-navigate(location.hash.slice(1)||"home",false);
+applyPrefs();navigate(location.hash.slice(1)||"home",false);
 if(VUE&&ROUTES[VUE])setTimeout(()=>navigate(VUE),1500);
 </script>
 </body>

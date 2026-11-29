@@ -56,6 +56,28 @@ class ServerBase(unittest.TestCase):
 
 class ServerTest(ServerBase):
 
+    def test_v2_progress_and_cohort_exclude_tests(self):
+        from ai_studio.db import iso
+        stamp = iso()
+        t = self.db.add_task("Résultat contrôlé", "data")
+        self.db.set_task(t, status="done", outcome="verified")
+        self.db.run("INSERT INTO prospects(email,first_contact_at,replied_at,created_at,updated_at) VALUES (?,?,?,?,?)",
+                    ("demo@example.invalid",stamp,stamp,stamp,stamp))
+        self.db.run("INSERT INTO sales(id,created_at,amount,currency,customer_email,livemode,recorded_at) VALUES (?,?,?,?,?,?,?)",
+                    ("test-sale",stamp,100,"EUR","demo@example.invalid",0,stamp))
+        _, before, _ = self.req("GET", "/api/status")
+        self.assertEqual(before["xp"], 10)
+        self.assertEqual(before["real_revenue_month"], 0)
+        _, d, _ = self.req("GET", "/api/insights")
+        self.assertEqual((d["commercial"]["contacted"], d["commercial"]["answered"], d["commercial"]["paid"]), (1,1,0))
+        self.db.run("INSERT INTO sales(id,created_at,amount,currency,customer_email,livemode,recorded_at) VALUES (?,?,?,?,?,?,?)",
+                    ("real-sale",stamp,50,"EUR","demo@example.invalid",1,stamp))
+        _, after, _ = self.req("GET", "/api/status")
+        self.assertEqual(after["xp"], 110)
+        self.assertEqual(after["real_revenue_month"], 50)
+        _, d, _ = self.req("GET", "/api/insights")
+        self.assertEqual(d["commercial"]["paid"], 1)
+
     def test_v2_download_attachment(self):
         self.cfg.workspace.mkdir(parents=True, exist_ok=True)
         (self.cfg.workspace / "test.html").write_text("<script>alert(1)</script>", encoding="utf-8")
@@ -65,7 +87,7 @@ class ServerTest(ServerBase):
         self.assertIn("attachment", headers.getheader("Content-Disposition"))
         self.assertEqual(headers.getheader("Content-Type"), "application/octet-stream")
         self.assertEqual(self.req("GET", "/api/download?path=../secret")[0], 400)
-        self.assertEqual(self.req("GET", "/api/download?path=test.html", session=False)[0], 403)
+        self.assertEqual(self.req("GET", "/api/download?path=test.html", session=False)[0], 401)
 
     def test_agent_rules_list_and_remove(self):
         rid = self.db.run("INSERT INTO agent_rules(agent, rule, created_at) VALUES ('ventes', 'Consulte list_prospects avant tout email.', '2026-11-28T10:00:00+00:00')")
@@ -109,7 +131,8 @@ class ServerTest(ServerBase):
         self.assertIn("approval_counts", s)
         self.assertIn("test_mode", s)
         self.assertEqual(s["tasks"]["pending"], 1)
-        self.assertEqual(s["xp"], 10)
+        self.assertEqual(s["xp"], 0)
+        self.assertTrue(s["xp_breakdown"])
         self.assertAlmostEqual(s["budget"]["day"], 0.01)
         self.assertEqual(s["objective"]["tasks_done"], 1)
         self.assertFalse(s["engine"]["running"])
@@ -124,7 +147,7 @@ class ServerTest(ServerBase):
         self.assertEqual(by["recherche"]["done"], 1)
         self.assertEqual((by["recherche"]["level"], by["ventes"]["level"]), (1, 1))   # 10 tâches réussies par niveau
         for i in range(10):
-            self.db.set_task(self.db.add_task(f"T{i}", "recherche"), status="done", result="ok")
+            self.db.set_task(self.db.add_task(f"T{i}", "recherche"), status="done", result="ok", outcome="verified")
         st, ag, _ = self.req("GET", "/api/agents")
         self.assertEqual({a["name"]: a for a in ag}["recherche"]["level"], 2)
         self.assertEqual(by["ventes"]["state"], "waiting")
@@ -341,6 +364,9 @@ class MaquetteTest(ServerBase):
         self.assertEqual(len(d["days"]), 7)
         self.assertEqual(d["done"][-1], 1)
         self.assertEqual(d["success_rate"][-1], 50)
+        self.assertEqual(d["verified_rate"][-1], 0)
+        self.assertEqual(d["evaluated"][-1], 1)
+        self.assertEqual(d["commercial"]["contacted"], 0)
         self.assertAlmostEqual(d["cost"][-1], 0.02)
         self.assertEqual({p["stage"]: p["value"] for p in d["pipeline"]}["Emails préparés"], 1)
         self.assertTrue(any("Revue de l'objectif" in s["title"] for s in d["schedule"]))

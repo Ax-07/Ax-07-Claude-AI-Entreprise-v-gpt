@@ -70,8 +70,19 @@ def status(cfg, db) -> dict:
     real_revenue = db.one("SELECT COALESCE(SUM(amount),0) FROM sales WHERE livemode=1 AND currency=\x27EUR\x27 AND substr(created_at,1,7)=?", (now().strftime("%Y-%m"),))[0]
     due = db.one("SELECT COUNT(*) FROM sales WHERE stage=\x27a_livrer\x27 AND livemode=1")[0]
     from .config import test_recipients
-    executed = db.one("SELECT COUNT(*) FROM approvals WHERE status='executed'")[0]
-    xp = done * 10 + executed * 25
+    # Score indicatif recalculé à partir des résultats actuels, sans récompenser les envois d'emails.
+    accepted = db.one("SELECT COUNT(*) FROM objectives WHERE owner_check='ok'")[0]
+    customers = db.one("SELECT COUNT(DISTINCT lower(trim(customer_email))) FROM sales WHERE livemode=1 AND trim(COALESCE(customer_email,''))!=''")[0]
+    on_time = db.one("SELECT COUNT(*) FROM sales WHERE livemode=1 AND stage='livree' AND due_at IS NOT NULL AND delivered_at IS NOT NULL AND delivered_at<=due_at")[0]
+    satisfied = db.one("SELECT COUNT(*) FROM sales WHERE livemode=1 AND stage='livree' AND satisfied=1")[0]
+    xp_breakdown = [
+        {"label": "Résultats vérifiés", "count": verified, "points": 10},
+        {"label": "Objectifs acceptés", "count": accepted, "points": 30},
+        {"label": "Clients payants distincts (email)", "count": customers, "points": 100},
+        {"label": "Livraisons réelles dans les délais", "count": on_time, "points": 50},
+        {"label": "Commandes réelles avec avis positif", "count": satisfied, "points": 50},
+    ]
+    xp = sum(x["count"] * x["points"] for x in xp_breakdown)
     level = 1 + xp // 100
     today = now().strftime("%Y-%m-%d")
     done_today = db.one("SELECT COUNT(*) FROM tasks WHERE status='done' AND substr(updated_at,1,10)=?", (today,))[0]
@@ -101,9 +112,9 @@ def status(cfg, db) -> dict:
         "test_mode": test_recipients(cfg) is not None,
         "real_revenue_month": round(real_revenue, 2),
         "orders_to_deliver": due,
-        "xp": xp, "level": level, "level_progress": xp % 100,
+        "xp": xp, "level": level, "level_progress": xp % 100, "xp_breakdown": xp_breakdown,
         "objective": obj,
-        "achievements": achievements(db, done),
+        "achievements": achievements(db, verified),
         "stripe": bool(os.environ.get("STRIPE_SECRET_KEY")),
         "revenue": revenue(db),
     }
@@ -234,15 +245,15 @@ def deliverable_preview(cfg, db, approval_id: int, sub: str = "") -> tuple[bytes
     return p.read_bytes(), ctype
 
 
-def achievements(db, done: int) -> list[dict]:
-    over_days = db.one("SELECT COUNT(*) FROM events WHERE kind='budget' AND message LIKE 'Pause : Budget du jour%'")[0]
-    days_active = db.one("SELECT COUNT(DISTINCT day) FROM costs")[0]
-    files = db.one("SELECT COUNT(*) FROM events WHERE kind='file'")[0]
+def achievements(db, verified: int) -> list[dict]:
+    clients = db.one("SELECT COUNT(DISTINCT lower(trim(customer_email))) FROM sales WHERE livemode=1 AND trim(COALESCE(customer_email,''))!=''")[0]
+    delivered = db.one("SELECT COUNT(*) FROM sales WHERE livemode=1 AND stage='livree'")[0]
+    positive = db.one("SELECT COUNT(*) FROM sales WHERE livemode=1 AND stage='livree' AND satisfied=1")[0]
     return [
-        {"name": "Premier cycle réussi", "desc": "Une première tâche menée à bien", "value": min(done, 1), "max": 1},
-        {"name": "Équipe rodée", "desc": "100 tâches terminées", "value": min(done, 100), "max": 100},
-        {"name": "Livrables", "desc": "25 fichiers produits par les agents", "value": min(files, 25), "max": 25},
-        {"name": "Budget maîtrisé", "desc": "Jours d'activité sans dépasser le plafond", "value": max(0, days_active - over_days), "max": 30},
+        {"name": "Premier résultat vérifié", "desc": "Un résultat contrôlé par le propriétaire", "value": min(verified, 1), "max": 1},
+        {"name": "Premiers clients", "desc": "Clients payants distincts identifiés par email", "value": min(clients, 5), "max": 5},
+        {"name": "Livraisons réelles", "desc": "Commandes réelles livrées", "value": min(delivered, 10), "max": 10},
+        {"name": "Clients satisfaits", "desc": "Commandes réelles avec retour positif", "value": min(positive, 5), "max": 5},
     ]
 
 
@@ -260,13 +271,16 @@ def agents(cfg, db) -> list[dict]:
         verified, rejected, partial = oc.get("verified", 0), oc.get("rejected", 0), oc.get("partial", 0)
         last = db.one("SELECT id, title, status, updated_at FROM tasks WHERE agent=? ORDER BY updated_at DESC LIMIT 1", (r.name,))
         cost = db.one("SELECT COALESCE(SUM(usd),0) FROM costs WHERE agent=? AND month=?", (r.name, month))[0]
+        blocked = db.one("SELECT COUNT(*) FROM tasks WHERE agent=? AND status=\x27blocked\x27", (r.name,))[0]
+        decisions = db.one("SELECT COUNT(*) FROM approvals WHERE agent=? AND status IN (\x27pending\x27,\x27uncertain\x27)", (r.name,))[0]
         state = "running" if running else ("waiting" if pending else "idle")
         out.append({"name": r.name, "pole": r.pole, "title": r.title, "color": POLE_COLORS.get(r.name, "#94A3B8"),
                     "division": DIVISION_OF.get(r.name, ""),
                     "mission": r.mission, "granted_tools": r.granted_tools(), "web_search": r.web_search,
                     "model": m["strong"] if r.model == "strong" else m["default"], "state": state,
                     "current": _row(running) if running else None, "pending": pending, "done": done, "failed": failed,
-                    "level": 1 + done // 10,   # même barème que l'entreprise : 10 XP par tâche réussie, 100 XP par niveau
+                    "blocked": blocked, "decisions": decisions,
+                    "level": 1 + verified // 10,   # niveau agent fondé sur les résultats vérifiés
                     "last": _row(last) if last else None, "cost_month": round(float(cost), 4),
                     # réussite = résultats VÉRIFIÉS par le propriétaire (audit IA-02) ; « terminées » reste affiché à part
                     "verified": verified, "rejected": rejected, "partial": partial,
@@ -350,7 +364,7 @@ def costs(cfg, db) -> dict:
         row = {"kind": m["kind"], "id": m["id"], "title": m["title"], "state": m["state"], "tasks": m["total"],
                "cost_usd": m["cost_usd"], "cost_eur": round(m["cost_usd"] * rate, 4), "test": m.get("test", False)}
         s = sales.get(m["id"]) if m["kind"] == "commande" else None
-        if s and s["currency"] == "EUR":
+        if s and s["currency"] == "EUR" and s["livemode"]:
             row["revenue_eur"] = s["amount"]
             oc = cfg.get("offers", default={}) or {}       # même calcul que le bilan par offre : Stripe, cotisations, API
             fees = s["amount"] * float(oc.get("stripe_pct", 0.028)) + float(oc.get("stripe_fixed_eur", 0.25))
@@ -424,7 +438,7 @@ def insights(cfg, db, days: int = 7) -> dict:
     """Séries réelles pour le panneau Performance + pipeline commercial + prochaines échéances."""
     days = 30 if int(days) >= 30 else 7
     today = now().date()
-    labels, done, cost, rate = [], [], [], []
+    labels, done, cost, rate, verified_rate, evaluated, partial, failed, verified = [], [], [], [], [], [], [], [], []
     for i in range(days - 1, -1, -1):
         d = (today - timedelta(days=i)).isoformat()
         n_done = db.one("SELECT COUNT(*) FROM tasks WHERE status='done' AND substr(updated_at,1,10)=?", (d,))[0]
@@ -434,6 +448,11 @@ def insights(cfg, db, days: int = 7) -> dict:
         labels.append(d); done.append(n_done); cost.append(round(float(usd), 4))
         # tâches abouties : ni échec, ni résultat partiel, ni travail renvoyé par le propriétaire (audit IA-02)
         rate.append(round(100 * (n_done - n_part) / (n_done + n_fail)) if n_done + n_fail else None)
+        n_verified = db.one("SELECT COUNT(*) FROM tasks WHERE status=\x27done\x27 AND outcome=\x27verified\x27 AND substr(updated_at,1,10)=?", (d,))[0]
+        n_rejected = db.one("SELECT COUNT(*) FROM tasks WHERE status=\x27done\x27 AND outcome=\x27rejected\x27 AND substr(updated_at,1,10)=?", (d,))[0]
+        total = n_verified + n_rejected + n_fail
+        verified_rate.append(round(100 * n_verified / total) if total else None)
+        evaluated.append(total); partial.append(n_part); failed.append(n_fail); verified.append(n_verified)
     count = lambda sql: db.one(sql)[0]
     pipeline = [
         {"stage": "Pistes en mémoire", "value": count("SELECT COUNT(*) FROM memory")},
@@ -444,6 +463,12 @@ def insights(cfg, db, days: int = 7) -> dict:
         {"stage": "Liens de paiement créés", "value": count("SELECT COUNT(*) FROM approvals WHERE action='stripe_payment_link' AND status='executed'")},
         {"stage": "Ventes", "value": count("SELECT COUNT(*) FROM sales"), "open": "sales"},
     ]
+    # Cohorte de prospects contactés durant la période, réponse puis achat réel observés depuis le contact.
+    start = (today - timedelta(days=days - 1)).isoformat()
+    cohort = db.one("SELECT COUNT(*), COALESCE(SUM(CASE WHEN p.replied_at IS NOT NULL AND p.replied_at>=p.first_contact_at THEN 1 ELSE 0 END),0), "
+                    "COALESCE(SUM(CASE WHEN EXISTS (SELECT 1 FROM sales s WHERE s.livemode=1 AND lower(trim(s.customer_email))=lower(trim(p.email)) AND s.created_at>=p.first_contact_at) THEN 1 ELSE 0 END),0) "
+                    "FROM prospects p WHERE substr(p.first_contact_at,1,10)>=? AND substr(p.first_contact_at,1,10)<=?", (start, today.isoformat()))
+    commercial = {"start": start, "end": today.isoformat(), "contacted": cohort[0], "answered": cohort[1], "paid": cohort[2]}
     schedule = []
     every = timedelta(minutes=int(cfg["runtime"]["ceo_review_minutes"]))
     for o in db.active_objectives():
@@ -456,7 +481,8 @@ def insights(cfg, db, days: int = 7) -> dict:
     midnight = datetime.combine(today + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
     schedule.append({"at": midnight.isoformat(timespec="seconds"), "title": "Remise à zéro du budget du jour", "who": "finance"})
     schedule.sort(key=lambda s: s["at"])
-    return {"days": labels, "done": done, "cost": cost, "success_rate": rate, "pipeline": pipeline, "schedule": schedule[:5]}
+    return {"days": labels, "done": done, "cost": cost, "success_rate": rate, "verified_rate": verified_rate, "evaluated": evaluated,
+            "partial": partial, "failed": failed, "verified": verified, "commercial": commercial, "pipeline": pipeline, "schedule": schedule[:5]}
 
 
 MAP_POLES = {"hq", "data", "marketing", "sales", "support", "research", "atelier", "dev", "legal", "finance", "security", "video", "ecommerce", "rh", "infra", "auto"}  # un bâtiment par agent

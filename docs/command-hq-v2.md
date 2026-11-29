@@ -29,3 +29,11 @@ La configuration des voix, des chaînes et des budgets, le téléchargement séc
 ### Compléments du lot 2
 
 Équipe IA en page dédiée (cartes/tableau, recherche et état), ville accessible séparément. Téléchargements des fichiers de l’espace de travail en pièce jointe forcée (50 Mo maximum, session propriétaire obligatoire) et aperçus texte bornés. Tests API ajoutés. L'état réel du navigateur reste à vérifier.
+
+## Lot 3 — Supervision et mesures
+
+- Modes de carte immersion, activité et supervision (blocages et décisions), sans inventer de flux de travail. Personnalisation repliée et sélection au clavier.
+- Score XP recalculé sur résultats vérifiés, objectifs acceptés, clients réels identifiés, livraisons à l'heure et avis positifs. Le niveau peut baisser après correction ou suppression ; aucun impact sur les permissions. Aucun XP pour l'envoi d'emails ou la multiplication de tâches non vérifiées.
+- Trois graphiques séparés avec tableau, taux vérifié et cohorte commerciale par date de premier contact, rapprochement par email des paiements réels. La conversion observée n'est pas une attribution causale ; les réponses et les achats ne sont pas forcément séquentiels.
+- Création d'objectif guidée : délai et budget indicatifs inclus dans le texte, pas de nouveaux plafonds techniques. Préférences locales compactes et réduction des animations ; les budgets moteur restent dans config.json.
+- Correction du test de session absente (HTTP 401), exclusion des paiements test du CA par mission.
