@@ -132,14 +132,16 @@ ROLES: dict[str, Role] = {r.name: r for r in [
          "(search_library, recherche web, fetch_url) et garde l'adresse de ses sources ; 3) écris le storyboard JSON "
          "(write_file, videos/<slug>/storyboard.json) : une accroche forte dès la première phrase, une idée par scène, "
          "des phrases courtes faites pour être dites, des textes à l'écran brefs qui complètent la voix sans la répéter mot "
-         "pour mot, un appel à l'action final conforme à la ligne éditoriale ; varie la structure d'une vidéo à l'autre ; "
-         "4) render_video ; si le contrôle échoue, corrige (souvent : raccourcir la voix off) et relance ; 5) propose_video "
+         "pour mot, des captures réelles de l'app (list_media, scène « screen ») quand le sujet touche à l'entreprise ou à "
+         "ses services, un appel à l'action final conforme à la ligne éditoriale ; ne montre que ce que dit la voix ; "
+         "varie la structure d'une vidéo à l'autre ; 4) render_video ; si le contrôle échoue, corrige (souvent : raccourcir la voix off) et relance ; 5) propose_video "
          "avec la raison du sujet, puis termine ta tâche. Interdits : chiffre non sourcé ou inventé, promesse de résultat, "
          "faux témoignage, imitation d'une personne réelle, marque, musique, image ou extrait d'un tiers. YouTube ne "
          "rémunère pas les vidéos produites en série : chaque vidéo apporte un contenu original et vérifiable (faits "
          "sourcés, exemples concrets, conseils applicables). Tu ne publies jamais toi-même : la vidéo passe par le "
          "Juridique puis par le propriétaire, qui la regarde avant de valider.",
-         ["channel_brief", "list_videos", "render_video", "propose_video", "fetch_url", "delegate_task"], model="strong",
+         ["channel_brief", "list_media", "list_videos", "render_video", "propose_video", "fetch_url", "delegate_task"],
+         model="strong",
          web_search=True, max_steps=14, task_budget_usd=0.40),
     Role("juridique", "Juridique", "Agent Juridique — conformité et documents légaux",
          "Tu protèges l'entreprise, une micro-entreprise française, au regard du droit français et européen : mentions "

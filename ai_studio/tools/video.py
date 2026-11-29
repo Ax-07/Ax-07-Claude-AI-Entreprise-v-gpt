@@ -51,7 +51,7 @@ def channel_brief(ctx: ToolContext, channel: str = "") -> str:
     st = tools_status(ctx.cfg)
     pend = ctx.db.one("SELECT COUNT(*) FROM videos WHERE channel=? AND status='proposed'", (channel,))[0]
     lines = [f"Chaîne {channel} — {ch.get('name')} | langue {ch.get('language', 'fr')} | format {ch.get('format', 'short')} | "
-             f"voix {ch.get('voice', 'coral')} | cadence {ch.get('cadence_per_week', 0)}/semaine",
+             f"voix {ch.get('tts_provider', 'openai')}:{ch.get('voice') or '(à choisir)'} | cadence {ch.get('cadence_per_week', 0)}/semaine",
              f"Outils : ffmpeg {'OK' if st['ffmpeg'] else 'ABSENT'}, police {'OK' if st['font'] else 'ABSENTE'} ; "
              f"{pend} vidéo(s) en attente de validation (max {ctx.cfg.get('video', 'max_pending', default=3)}).",
              "", "LIGNE ÉDITORIALE :", ch.get("editorial") or "(aucune : catalogue/chaines/" + channel + ".md)", "",
@@ -59,6 +59,20 @@ def channel_brief(ctx: ToolContext, channel: str = "") -> str:
     rows = _rows(ctx, channel, limit=30)
     lines += [_line(r) for r in rows if r["status"] not in ("replaced",)] or ["aucune"]
     return "\n".join(lines)
+
+
+@tool("list_media",
+      "Images utilisables dans les vidéos (scène « screen ») : captures de l'app sur données fictives et captures validées "
+      "par le propriétaire. Montrer l'app en vrai rend la vidéo concrète et originale : utilise-les quand le sujet s'y "
+      "prête (présenter l'entreprise, un service, le suivi des commandes).", {})
+def list_media(ctx: ToolContext) -> str:
+    from ..medias import approved
+    rows = approved(ctx.db)
+    if not rows:
+        return ("Aucune image validée. Le propriétaire peut lancer `python -m ai_studio captures-app` (captures "
+                "automatiques) ou déposer ses captures dans data/medias/a-valider.")
+    return "\n".join(f"n°{r['id']} [{'auto, données fictives' if r['source'] == 'auto' else 'propriétaire'}] "
+                     f"« {r['title']} » {r['width']}×{r['height']} — {r['description'] or 'sans description'}" for r in rows)
 
 
 @tool("list_videos", "Vidéos produites (rendues, proposées, publiées, refusées), les plus récentes d'abord.",
@@ -119,7 +133,9 @@ def _wait_for_tools(ctx, sb: dict, slug: str, storyboard: str, missing: list, ti
       "Champs : channel, title (titre YouTube), slug, format (short|long), description, tags (liste), sources (URL https "
       "des faits cités), scenes. Chaque scène : type (title | points | stat | text | cta), narration (voix off, phrases "
       "courtes), et selon le type : title (+ subtitle) ; title + points (1 à 4) ; value (ex. « 46 % ») + label "
-      "(+ source_label) ; text ; title (+ subtitle) pour l'appel à l'action final. Le storyboard est vérifié AVANT toute "
+      "(+ source_label) ; text ; title (+ subtitle) pour l'appel à l'action final ; screen = capture de l'app : media "
+      "(numéro donné par list_media) + title, focus facultatif (center, top, bottom, left, right, top-left…) et zoom "
+      "(1.0 à 1.8, défaut 1.25) pour attirer l'œil sur la zone dont parle la voix. Le storyboard est vérifié AVANT toute "
       "dépense (longueurs, sources, ressemblance avec les vidéos déjà faites), puis la voix off est synthétisée, la vidéo "
       "montée et contrôlée (durée, son, format). Corrige les erreurs signalées et relance.",
       {"storyboard": {"type": "string", "description": "fichier JSON de l'espace de travail"}}, ["storyboard"])
@@ -139,9 +155,11 @@ def render_video(ctx: ToolContext, storyboard: str) -> str:
         return f"Refusé : {e}"
     errors, warnings = video.validate(sb, ch)
     slug = sb.get("slug") or video.slugify(str(sb.get("title", "")))
+    media_files = {}
     if not errors:
         e2, w2 = video.variety(ctx.db, sb, slug)
-        errors += e2; warnings += w2
+        e3, media_files = video.check_medias(ctx.db, sb)
+        errors += e2 + e3; warnings += w2
     if errors:
         return "Storyboard refusé (aucune dépense) :\n- " + "\n- ".join(errors) + (
             "\nAvertissements :\n- " + "\n- ".join(warnings) if warnings else "")
@@ -159,8 +177,9 @@ def render_video(ctx: ToolContext, storyboard: str) -> str:
                       video.narration_text(sb), video.sequence(sb), tid, now, now))
     out_dir = video.videos_dir(ctx.cfg) / str(vid)
     try:
-        speak = tts.speaker(ctx.cfg, ctx.db, ctx.agent, tid, ch)
-        info = video.render(ctx.cfg, sb, ch, out_dir, speak=speak)
+        speak = tts.speaker(ctx.cfg, ctx.db, ctx.agent, tid, ch,
+                            narrations=[s.get("narration", "") for s in sb["scenes"]])
+        info = video.render(ctx.cfg, sb, ch, out_dir, speak=speak, media_files=media_files)
         res = video.check(ctx.cfg, info["file"], fmt)
     except Exception as e:                       # budget, voix, ffmpeg : rien n'est proposé
         ctx.db.run("UPDATE videos SET status='failed', checks=?, updated_at=? WHERE id=?",

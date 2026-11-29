@@ -136,6 +136,22 @@ def video_preview(cfg, db, approval_id: int) -> bytes:
     return data
 
 
+def media_preview(cfg, db, approval_id: int) -> tuple[bytes, str]:
+    """L'image exacte soumise à ta validation (empreinte vérifiée)."""
+    import hashlib
+    a = db.approval(approval_id)
+    if not a or a["action"] != "media":
+        raise ApiError(404, "Aucune image à regarder")
+    p = json.loads(a["payload"])
+    f = Path(p.get("file") or "")
+    if not f.is_file():
+        raise ApiError(404, "Image introuvable")
+    data = f.read_bytes()
+    if hashlib.sha256(data).hexdigest() != p.get("sha256"):
+        raise ApiError(409, "L'image a été modifiée depuis son dépôt.")
+    return data, "image/png" if f.suffix.lower() == ".png" else "image/jpeg"
+
+
 def deliverable_preview(cfg, db, approval_id: int, sub: str = "") -> tuple[bytes, str]:
     """Aperçu du livrable joint à un email en attente : page HTML, document, ou fichier d'une archive de site."""
     import zipfile
@@ -541,7 +557,7 @@ def make_handler(cfg):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            if ctype in ("application/pdf", "video/mp4"):   # visionneuse PDF / lecteur vidéo : pas de page « sandbox »
+            if ctype in ("application/pdf", "video/mp4", "image/png", "image/jpeg"):   # visionneuses : pas de « sandbox »
                 self.send_header("Content-Disposition", "inline")
             else:
                 self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
@@ -577,7 +593,8 @@ def make_handler(cfg):
                 if not auth.valid(cfg, q("cle")):
                     return self._send(403, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
                 self.send_response(303)
-                self.send_header("Location", "/")
+                vue = q("vue")                                             # vue à ouvrir (captures automatiques)
+                self.send_header("Location", "/?vue=" + vue if vue in ("missions", "analyses", "prospects", "agents") else "/")
                 self.send_header("Set-Cookie", auth.set_cookie_header(cfg))
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Referrer-Policy", "no-referrer")
@@ -617,6 +634,8 @@ def make_handler(cfg):
                         return self._send(200, task_detail(cfg, db, int(parts[1])))
                     if len(parts) >= 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "livrable":
                         return self._preview(*deliverable_preview(cfg, db, int(parts[1]), "/".join(parts[3:])))
+                    if len(parts) == 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "media":
+                        return self._preview(*media_preview(cfg, db, int(parts[1])))
                     if len(parts) == 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "video":
                         return self._preview(video_preview(cfg, db, int(parts[1])), "video/mp4")
                     if len(parts) == 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "preview":

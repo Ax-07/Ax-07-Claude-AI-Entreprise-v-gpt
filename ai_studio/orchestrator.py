@@ -94,6 +94,11 @@ class Studio:
         à la fois par chaîne, et rien tant que trop de vidéos attendent la validation du propriétaire."""
         from .video import channels
         from .db import iso
+        from . import medias
+        try:
+            medias.scan_inbox(self.cfg, self.db)        # captures déposées par le propriétaire → file de validation
+        except OSError:
+            pass
         created = self.resume_waiting_videos()
         limit = int(self.cfg.get("video", "max_pending", default=3) or 3)
         for cid, ch in channels(self.cfg).items():
