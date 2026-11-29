@@ -90,6 +90,9 @@ def main():
                     expect(page.locator("#workbody")).not_to_contain_text("Chargement…")
                 page.locator('[data-page="studio"]').click()
                 page.get_by_role("button", name="Réglages", exact=True).click()
+                # Les chaînes versionnées coexistent avec la chaîne de test : sélectionner explicitement celle-ci.
+                page.get_by_label("Chaîne", exact=True).select_option("demo-fr")
+                expect(page.get_by_label("Chaîne", exact=True)).to_have_value("demo-fr")
                 expect(page.get_by_label("Voix", exact=True)).to_have_value("marin")
                 page.get_by_label("Voix", exact=True).select_option("cedar")
                 page.get_by_label("Vidéos par semaine", exact=True).fill("3")
