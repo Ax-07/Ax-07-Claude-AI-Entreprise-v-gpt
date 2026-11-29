@@ -15,10 +15,14 @@ from contextlib import contextmanager
 from pathlib import Path
 from . import comfy_video as comfy
 
-MODELS = {"wan22-5b": {"name": "Wan 2.2 TI2V 5B GGUF", "fps": 24}}
+MODELS = {
+    "wan22-5b-fp16": {"name": "Wan 2.2 TI2V 5B FP16 — natif", "fps": 24},
+    "wan22-5b": {"name": "Wan 2.2 TI2V 5B GGUF — expérimental", "fps": 24},
+}
 GPU_RE = re.compile(r"GPU-[0-9a-fA-F-]{36}\Z")
-DEFAULT = {"model": "wan22-5b", "gpus": [], "strategy": "auto", "width": 480, "height": 832,
-           "frames": 17, "steps": 20, "guidance": 5.0, "port": 8000}
+REFERENCE = {"model": "wan22-5b-fp16", "width": 640, "height": 352, "frames": 49, "steps": 25,
+             "guidance": 5.0, "sampler": "euler", "scheduler": "simple", "shift": 8.0, "fps": 24}
+DEFAULT = {**REFERENCE, "gpus": [], "strategy": "auto", "port": 8188}
 FIELDS = ("index", "uuid", "name", "memory.total", "memory.used", "memory.free", "utilization.gpu",
           "temperature.gpu", "power.draw", "fan.speed")
 KEYS = ("index", "uuid", "name", "total_mib", "used_mib", "free_mib", "utilization", "temperature", "power_w", "fan_pct")
@@ -109,7 +113,11 @@ def hardware():
 def profile(cfg):
     with store(cfg) as db:
         row = db.execute("SELECT value FROM settings WHERE id=1").fetchone()
-    return {**DEFAULT, **(json.loads(row[0]) if row else {})}
+    saved = json.loads(row[0]) if row else {}
+    # Preserve older GGUF profiles and their original sampler; no silent model switch.
+    if saved.get("model") == "wan22-5b" and "sampler" not in saved:
+        saved["sampler"] = "uni_pc"
+    return {**DEFAULT, **saved}
 
 
 def validate(body):
@@ -125,7 +133,7 @@ def validate(body):
     p["gpus"] = list(dict.fromkeys(p["gpus"]))
     if p["strategy"] == "single" and len(p["gpus"]) != 1:
         raise EngineError("Le mode dédié exige exactement un GPU")
-    if (p["width"], p["height"]) not in ((480, 832), (832, 480), (480, 480)):
+    if (p["width"], p["height"]) not in ((480, 832), (832, 480), (480, 480), (640, 352), (352, 640)):
         raise EngineError("Résolution non autorisée")
     for k in ("width", "height", "frames", "steps"):
         if type(p[k]) is not int:
@@ -134,6 +142,12 @@ def validate(body):
         raise EngineError("Nombre d'images ou d'étapes invalide")
     if isinstance(p["guidance"], bool) or not isinstance(p["guidance"], (int, float)) or not 1 <= p["guidance"] <= 10:
         raise EngineError("Guidance invalide")
+    if p["sampler"] not in ("euler", "uni_pc") or p["scheduler"] != "simple":
+        raise EngineError("Sampler ou scheduler non autorisé")
+    if type(p["fps"]) is not int or p["fps"] not in (16, 24):
+        raise EngineError("FPS non autorisés")
+    if isinstance(p["shift"], bool) or not isinstance(p["shift"], (int,float)) or not 1 <= p["shift"] <= 12:
+        raise EngineError("Shift invalide")
     if type(p["port"]) is not int or p["port"] not in comfy.PORTS:
         raise EngineError("Port ComfyUI non autorisé")
     return p
@@ -152,8 +166,10 @@ def save_profile(cfg, body):
 def probe(cfg):
     p = profile(cfg)
     try:
-        result = comfy.inspect(p["port"])
+        result = comfy.inspect(p["port"], p["model"])
         try:
+            if not result["ready"]:
+                raise comfy.ComfyError("Nœuds ou poids du profil sélectionné manquants")
             result["gpu"] = comfy.bound_gpu(p, hardware(), result)
             comfy.idle(p["port"])
             result["preflight"] = "OK"
@@ -188,7 +204,7 @@ def status(cfg):
     disk = next((x for x in (out, *out.parents) if x.exists()), root(cfg))
     return {"hardware": hardware(), "profile": p, "models": [{"id": k, **v} for k,v in MODELS.items()],
             "jobs": jobs(cfg), "disk_free_mib": shutil.disk_usage(disk).free // 1048576,
-            "output_dir": str(out), "max_concurrent": 1, "backend": "comfyui"}
+            "output_dir": str(out), "max_concurrent": 1, "backend": "comfyui", "reference": REFERENCE}
 
 
 def child_env():

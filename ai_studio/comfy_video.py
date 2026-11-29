@@ -13,9 +13,13 @@ from urllib.parse import urlencode
 MAX_JSON = 16 * 1024 * 1024
 MAX_VIDEO = 100 * 1024 * 1024
 WEIGHTS = {
-    "unet": ("UnetLoaderGGUF", "unet_name", "Wan2.2-TI2V-5B-Q4_K_M.gguf"),
+    "unet": ("UNETLoader", "unet_name", "wan2.2_ti2v_5B_fp16.safetensors"),
     "clip": ("CLIPLoader", "clip_name", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"),
     "vae": ("VAELoader", "vae_name", "wan2.2_vae.safetensors"),
+}
+MODEL_WEIGHTS = {
+    "wan22-5b-fp16": WEIGHTS,
+    "wan22-5b": {**WEIGHTS, "unet": ("UnetLoaderGGUF", "unet_name", "Wan2.2-TI2V-5B-Q4_K_M.gguf")},
 }
 CORE = ("CLIPTextEncode", "ModelSamplingSD3", "Wan22ImageToVideoLatent", "KSampler",
         "VAEDecode", "CreateVideo", "SaveVideo")
@@ -71,13 +75,16 @@ def safe_image(name):
     return all(p not in ("", ".", "..") and not p.endswith((" ", ".")) for p in parts) and parts[-1].lower().endswith((".png", ".jpg", ".jpeg", ".webp"))
 
 
-def inspect(port):
+def inspect(port, model="wan22-5b-fp16"):
+    if model not in MODEL_WEIGHTS:
+        raise ComfyError("Modèle non autorisé")
+    weights = MODEL_WEIGHTS[model]
     stats = request(port, "/system_stats")
     nodes = request(port, "/object_info")
     missing = [n for n in CORE if n not in nodes]
     found = {}
     components = []
-    for role, (node, field, filename) in WEIGHTS.items():
+    for role, (node, field, filename) in weights.items():
         # Only the exact known files, optionally within a registered model subdirectory.
         matches = [x for x in choices(nodes, node, field)
                    if x.replace("\\", "/").split("/")[-1].casefold() == filename.casefold()
@@ -93,11 +100,11 @@ def inspect(port):
     latent = nodes.get("Wan22ImageToVideoLatent", {}).get("input", {})
     i2v = "LoadImage" in nodes and any("start_image" in latent.get(k,{}) for k in ("required","optional"))
     images = sorted(set(x for x in choices(nodes,"LoadImage","image") if safe_image(x)))[:500] if i2v else []
-    return {"connected": True, "ready": not missing and len(found) == len(WEIGHTS),
+    return {"connected": True, "ready": not missing and len(found) == len(weights),
             "devices": [{"name": str(d.get("name", ""))[:200], "type": str(d.get("type", ""))[:30]}
                         for d in stats.get("devices", []) if isinstance(d, dict)],
             "components": components, "missing_nodes": missing,
-            "weights": found, "codec_key": codec_key, "i2v": i2v, "images": images}
+            "model": model, "weights": found, "codec_key": codec_key, "i2v": i2v, "images": images}
 
 
 def bound_gpu(profile, hw, probe):
@@ -115,8 +122,9 @@ def bound_gpu(profile, hw, probe):
     if len(matches) != 1 or matches[0]["uuid"] not in profile["gpus"]:
         raise ComfyError("GPU ComfyUI non identifié de façon unique ou non autorisé")
     g = matches[0]
-    if (g.get("free_mib") or 0) < 7500:
-        raise ComfyError("VRAM libre insuffisante (seuil expérimental : 7500 MiB)")
+    minimum = 9000 if profile.get("model") == "wan22-5b-fp16" else 7500
+    if (g.get("free_mib") or 0) < minimum:
+        raise ComfyError("VRAM libre insuffisante (seuil expérimental : %d MiB)" % minimum)
     if g.get("temperature") is None or g["temperature"] >= 82:
         raise ComfyError("Température GPU non mesurable ou trop élevée")
     if g.get("utilization") is None or g["utilization"] > 85:
@@ -130,20 +138,25 @@ def workflow(profile, weights, prompt, negative, seed, prefix, codec_key="format
     # Fixed, reviewed graph based on the official Wan 2.2 5B template.
     def node(kind, **inputs):
         return {"class_type": kind, "inputs": inputs}
+    model = profile.get("model", "wan22-5b-fp16")
+    if model not in MODEL_WEIGHTS:
+        raise ComfyError("Modèle non autorisé")
+    loader = (node("UNETLoader", unet_name=weights["unet"], weight_dtype="default") if model == "wan22-5b-fp16"
+              else node("UnetLoaderGGUF", unet_name=weights["unet"]))
     graph = {
-        "1": node("UnetLoaderGGUF", unet_name=weights["unet"]),
+        "1": loader,
         "2": node("CLIPLoader", clip_name=weights["clip"], type="wan", device="default"),
         "3": node("VAELoader", vae_name=weights["vae"]),
-        "4": node("ModelSamplingSD3", model=["1",0], shift=8.0),
+        "4": node("ModelSamplingSD3", model=["1",0], shift=profile.get("shift", 8.0)),
         "5": node("CLIPTextEncode", clip=["2",0], text=prompt),
         "6": node("CLIPTextEncode", clip=["2",0], text=negative),
         "7": node("Wan22ImageToVideoLatent", vae=["3",0], width=profile["width"],
                   height=profile["height"], length=profile["frames"], batch_size=1),
         "8": node("KSampler", model=["4",0], positive=["5",0], negative=["6",0],
                   latent_image=["7",0], seed=seed, steps=profile["steps"], cfg=profile["guidance"],
-                  sampler_name="uni_pc", scheduler="simple", denoise=1.0),
+                  sampler_name=profile.get("sampler", "euler" if model == "wan22-5b-fp16" else "uni_pc"), scheduler=profile.get("scheduler", "simple"), denoise=1.0),
         "9": node("VAEDecode", samples=["8",0], vae=["3",0]),
-        "10": node("CreateVideo", images=["9",0], fps=24.0),
+        "10": node("CreateVideo", images=["9",0], fps=float(profile.get("fps", 24))),
         "11": node("SaveVideo", video=["10",0], filename_prefix=prefix, format="mp4", **{codec_key:"h264"}),
     }
     if image is not None:

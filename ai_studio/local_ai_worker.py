@@ -21,7 +21,7 @@ def generate(cfg, job):
     jid = job["id"]
     p = job["payload"]["profile"]
     port = p["port"]
-    probe = comfy.inspect(port)
+    probe = comfy.inspect(port, p["model"])
     if not probe["ready"]:
         raise comfy.ComfyError("Nœuds ou poids Wan manquants : utilise Vérifier ComfyUI")
     hw = ai.hardware()

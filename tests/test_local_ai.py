@@ -64,6 +64,12 @@ class LocalAITest(ServerBase):
     def test_graph_and_output(self):
         prefix="commandhq_123"
         graph=comfy.workflow(ai.DEFAULT,{"unet":"x","clip":"y","vae":"z"},"prompt","negative",42,prefix)
+        self.assertEqual(graph["1"],{"class_type":"UNETLoader","inputs":{"unet_name":"x","weight_dtype":"default"}})
+        self.assertEqual(graph["7"]["inputs"]["width"],640)
+        self.assertEqual(graph["7"]["inputs"]["height"],352)
+        self.assertEqual(graph["7"]["inputs"]["length"],49)
+        self.assertEqual(graph["8"]["inputs"]["steps"],25)
+        self.assertEqual(graph["8"]["inputs"]["sampler_name"],"euler")
         self.assertEqual(graph["7"]["class_type"],"Wan22ImageToVideoLatent")
         self.assertEqual(graph["7"]["inputs"]["batch_size"],1)
         self.assertEqual(graph["8"]["inputs"]["seed"],42)
@@ -80,7 +86,7 @@ class LocalAITest(ServerBase):
             nodes[node]={"input":{"required":{field:[[name],{}]}}}
         with patch.object(comfy,"request",side_effect=[{"devices":PROBE["devices"]},nodes]):
             self.assertTrue(comfy.inspect(8000)["ready"])
-        nodes.pop("UnetLoaderGGUF")
+        nodes.pop("UNETLoader")
         with patch.object(comfy,"request",side_effect=[{"devices":PROBE["devices"]},nodes]):
             self.assertFalse(comfy.inspect(8000)["ready"])
 
@@ -142,3 +148,24 @@ class LocalAITest(ServerBase):
             worker.supervise(self.cfg)
         req.assert_not_called()
         self.assertEqual(ai.jobs(self.cfg)[0]["state"],"failed")
+
+
+    def test_gguf_remains_explicit_and_legacy_profile_preserved(self):
+        import json
+        with ai.store(self.cfg) as db:
+            db.execute("INSERT OR REPLACE INTO settings VALUES (1,?)",(json.dumps({"model":"wan22-5b","width":480,"height":832,"frames":17,"steps":4,"gpus":[GPU],"port":8188}),))
+        p=ai.profile(self.cfg)
+        self.assertEqual(p["model"],"wan22-5b")
+        self.assertEqual(p["sampler"],"uni_pc")
+        graph=comfy.workflow(p,{"unet":"u","clip":"c","vae":"v"},"p","",42,"test")
+        self.assertEqual(graph["1"]["class_type"],"UnetLoaderGGUF")
+        nodes={n:{"input":{"required":{}}} for n in comfy.CORE}
+        for node,field,name in comfy.MODEL_WEIGHTS["wan22-5b"].values():
+            nodes[node]={"input":{"required":{field:[[name],{}]}}}
+        with patch.object(comfy,"request",side_effect=[{"devices":PROBE["devices"]},nodes]):
+            self.assertTrue(comfy.inspect(8188,"wan22-5b")["ready"])
+        with patch.object(comfy,"request",side_effect=[{"devices":PROBE["devices"]},nodes]):
+            self.assertFalse(comfy.inspect(8188,"wan22-5b-fp16")["ready"])
+        for value in ({"sampler":"unknown"},{"scheduler":"unknown"},{"shift":float("nan")},{"fps":60}):
+            with self.assertRaises(ai.EngineError):
+                ai.validate(value)
