@@ -1,7 +1,7 @@
 """ComfyUI integration tests: no GPU, downloads, subprocess or network."""
 from unittest.mock import patch
 from test_server import ServerBase
-from ai_studio import local_ai as ai, comfy_video as comfy
+from ai_studio import local_ai as ai, comfy_video as comfy, local_ai_worker as worker
 
 GPU = "GPU-12345678-1234-1234-1234-123456789abc"
 GPU2 = "GPU-22345678-1234-1234-1234-123456789abc"
@@ -83,3 +83,36 @@ class LocalAITest(ServerBase):
         nodes.pop("UnetLoaderGGUF")
         with patch.object(comfy,"request",side_effect=[{"devices":PROBE["devices"]},nodes]):
             self.assertFalse(comfy.inspect(8000)["ready"])
+
+
+    def test_worker_success_and_no_resubmit_on_timeout(self):
+        with patch.object(ai,"hardware",return_value=HW):
+            ai.save_profile(self.cfg,{"gpus":[GPU]})
+        def make():
+            return ai.enqueue(self.cfg,{"kind":"generate","prompt":"Demo"},start=lambda cfg:None)["id"]
+        jid=make()
+        remote="12345678-1234-1234-1234-123456789abc"
+        probe={**PROBE,"ready":True,"weights":{"unet":"u","clip":"c","vae":"v"},"codec_key":"format.codec"}
+        calls=[]
+        def req(port,path,payload=None,**kw):
+            calls.append(path)
+            if path=="/prompt":
+                self.assertEqual(next(j for j in ai.jobs(self.cfg) if j["id"]==jid)["state"],"running")
+                return {"prompt_id":remote}
+            if path.startswith("/history/"):
+                prefix=next(j for j in ai.jobs(self.cfg) if j["id"]==jid)["prefix"]
+                return {remote:{"status":{"completed":True},"outputs":{"11":{"images":[{"filename":prefix+"_00001_.mp4","type":"output","subfolder":""}]}}}}
+            if path.startswith("/view?"):
+                return b"\x00\x00\x00\x18ftypmp42"
+            self.fail(path)
+        with patch.object(comfy,"inspect",return_value=probe),patch.object(ai,"hardware",return_value=HW),patch.object(comfy,"idle"),patch.object(comfy,"request",side_effect=req):
+            worker.supervise(self.cfg)
+        self.assertEqual(calls.count("/prompt"),1)
+        self.assertEqual(ai.output(self.cfg,jid),b"\x00\x00\x00\x18ftypmp42")
+        second=make()
+        with patch.object(comfy,"inspect",return_value=probe),patch.object(ai,"hardware",return_value=HW),patch.object(comfy,"idle"),patch.object(comfy,"request",side_effect=comfy.ComfyError("timeout")) as req:
+            worker.supervise(self.cfg)
+        self.assertEqual(req.call_count,1)
+        self.assertEqual(next(j for j in ai.jobs(self.cfg) if j["id"]==second)["state"],"unknown")
+        with self.assertRaises(ai.EngineError):
+            make()

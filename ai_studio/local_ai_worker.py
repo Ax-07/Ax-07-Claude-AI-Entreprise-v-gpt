@@ -35,8 +35,9 @@ def generate(cfg, job):
                            job["payload"]["negative"], job["payload"]["seed"], prefix, probe["codec_key"])
     ai.update(cfg, jid, gpu=gpu, prefix=prefix, message="Soumission à ComfyUI", progress=2)
     # From this point a timeout might mean the server accepted the prompt.
-    # Mark uncertain before the network write; do not resubmit even on HTTP errors.
-    ai.update(cfg, jid, state="unknown", message="Soumission en cours, ne pas relancer")
+    # The persisted prefix records submission intent. Keep the job locked as running
+    # until the worker has exited; only its exception handler may mark it unknown.
+    ai.update(cfg, jid, message="Soumission en cours, ne pas relancer")
     reply = comfy.request(port, "/prompt", {"prompt": graph, "client_id": str(uuid.uuid4())}, timeout=20)
     remote = comfy.prompt_id(reply.get("prompt_id"))
     ai.update(cfg, jid, state="running", remote_id=remote, message="ComfyUI calcule la vidéo")
