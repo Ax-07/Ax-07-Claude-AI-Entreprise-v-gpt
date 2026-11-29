@@ -408,6 +408,21 @@ class MaquetteTest(ServerBase):
         _, d30, _ = self.req("GET", "/api/insights?days=30")
         self.assertEqual(len(d30["days"]), 30)
 
+    def test_integrations_voice_default_and_no_secret(self):
+        import json
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"ELEVENLABS_API_KEY": "secret-elevenlabs-test"}, clear=True):
+            code, rows, _ = self.req("GET", "/api/integrations")
+        self.assertEqual(code, 200)
+        by = {i.get("id"): i for i in rows}
+        self.assertTrue(by["elevenlabs"]["ok"])
+        self.assertTrue(by["elevenlabs"]["default"])
+        self.assertFalse(by["openai-tts"]["ok"])
+        self.assertNotIn("secret-elevenlabs-test", json.dumps(rows))
+        with patch.dict(os.environ, {}, clear=True):
+            code, rows, _ = self.req("GET", "/api/integrations")
+        self.assertFalse(next(i for i in rows if i.get("id") == "elevenlabs")["ok"])
+
     def test_integrations(self):
         os.environ["BRAVE_API_KEY"] = "x"
         _, lst, _ = self.req("GET", "/api/integrations")

@@ -26,6 +26,8 @@ from pathlib import Path
 
 TTS_URL = "https://api.openai.com/v1/audio/speech"
 DEFAULT_MODEL = "gpt-4o-mini-tts"
+DEFAULT_PROVIDER = "elevenlabs"
+OPENAI_VOICE_IDS = frozenset(("marin", "cedar", "coral", "sage", "ash", "ballad", "verse", "alloy", "echo", "fable", "nova", "onyx", "shimmer"))
 DEFAULT_VOICE = "marin"                 # OpenAI : marin et cedar sont les voix recommandées pour la qualité
 SAFETY = 2.0                            # OpenAI : la réservation couvre deux fois la durée estimée
 
@@ -76,20 +78,30 @@ def _get(url: str, headers: dict, timeout: int = 30) -> bytes:
 
 
 def provider_of(ch: dict) -> str:
-    p = str(ch.get("tts_provider") or "openai").lower()
-    return p if p in PROVIDERS else "openai"
+    p = str(ch.get("tts_provider") or DEFAULT_PROVIDER).lower()
+    return p if p in PROVIDERS else DEFAULT_PROVIDER
+
+
+def voice_of(ch: dict) -> str:
+    """Ne jamais envoyer une ancienne voix OpenAI implicite à ElevenLabs."""
+    voice = str(ch.get("voice") or "").strip()
+    if provider_of(ch) == "openai":
+        return voice or DEFAULT_VOICE
+    if voice.lower() in OPENAI_VOICE_IDS:
+        return ""
+    return voice
 
 
 def settings(cfg, ch: dict) -> dict:
     provider = provider_of(ch)
     if provider == "elevenlabs":
-        return {"provider": provider, "voice": str(ch.get("voice") or ""),
+        return {"provider": provider, "voice": voice_of(ch),
                 "model": str(ch.get("tts_model") or cfg.get("video", "elevenlabs_model", default=EL_MODEL) or EL_MODEL),
                 "voice_settings": {**EL_SETTINGS, **(ch.get("voice_settings") or {})},
                 "language": str(ch.get("language") or "")[:2],
                 "usd_per_1k_chars": float(cfg.get("prices", "elevenlabs_usd_per_1k_chars", default=0.10) or 0.10)}
     return {"provider": provider, "model": cfg.get("video", "tts_model", default=DEFAULT_MODEL) or DEFAULT_MODEL,
-            "voice": str(ch.get("voice") or DEFAULT_VOICE),
+            "voice": voice_of(ch),
             "instructions": str(ch.get("voice_instructions") or ""),
             "usd_per_minute": float(cfg.get("prices", "tts_usd_per_minute", default=0.015) or 0.015)}
 
@@ -143,7 +155,7 @@ def speaker(cfg, db, agent: str, task_id, ch: dict, transport=None, duration=Non
         name = "ELEVENLABS_API_KEY" if st["provider"] == "elevenlabs" else "OPENAI_API_KEY"
         raise TTSError(f"voix off impossible : {name} absente de .env (voix {st['provider']} de la chaîne)")
     if st["provider"] == "elevenlabs" and not st["voice"]:
-        raise TTSError("voix ElevenLabs non choisie pour la chaîne : `python -m ai_studio voix-essai` puis `voix-choisir`")
+        raise TTSError("Voix ElevenLabs non choisie pour la chaîne : Studio vidéo > Réglages, ou `voix-liste` puis `voix-choisir`. Aucun basculement automatique vers OpenAI.")
     guard = BudgetGuard(cfg, db)
     send = transport or _post
     measure = duration or (lambda p: media_duration(cfg, p))

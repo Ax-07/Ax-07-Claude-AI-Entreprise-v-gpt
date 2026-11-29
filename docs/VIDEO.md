@@ -67,7 +67,7 @@ Segoe UI Bold (Windows). Tu peux en choisir une autre dans `config.json` : `"vid
 ### 2. Voix off (ElevenLabs recommandé)
 
 Les voix d'OpenAI sont optimisées pour l'anglais et sonnent artificielles en français. Elles restent la voix par
-défaut (voix `marin`) tant qu'aucune voix ElevenLabs n'est choisie.
+défaut uniquement si OpenAI est explicitement choisi. ElevenLabs est le fournisseur par défaut ; choisis une voix de ton compte avant la production. Aucun basculement automatique si la clé ou la voix manque.
 
 1. Crée un compte sur [ElevenLabs](https://elevenlabs.io). Un abonnement payant (Starter ou plus) est nécessaire :
    l'offre gratuite n'autorise pas l'usage commercial. Copie ta clé API dans `.env` : `ELEVENLABS_API_KEY=...`.

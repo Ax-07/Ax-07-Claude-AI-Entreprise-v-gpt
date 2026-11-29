@@ -23,7 +23,7 @@ from ai_studio.tools import ToolContext, run_tool
 
 HAS_FFMPEG = bool(shutil.which("ffmpeg") and shutil.which("ffprobe") and video.find_font(None))
 
-CHANNEL = {"name": "Studio Test", "brand": "Studio Test", "language": "fr", "format": "short", "voice": "coral",
+CHANNEL = {"name": "Studio Test", "brand": "Studio Test", "language": "fr", "format": "short", "tts_provider": "openai", "voice": "coral",
            "privacy": "private", "active": True, "cadence_per_week": 2, "description_footer": "Pied de description."}
 
 

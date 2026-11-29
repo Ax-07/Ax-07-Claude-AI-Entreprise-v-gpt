@@ -31,10 +31,10 @@ def status(cfg, db) -> dict:
     for cid, ch in video.channels(cfg).items():
         chans.append({"id": cid, "name": ch.get("name"), "language": ch.get("language"), "format": ch.get("format"),
                       "active": bool(ch.get("active")), "cadence_per_week": ch.get("cadence_per_week") or 0,
-                      "tts_provider": tts.provider_of(ch), "voice": ch.get("voice") or ""})
+                      "tts_provider": tts.provider_of(ch), "voice": tts.voice_of(ch)})
     med = {r["status"]: r["n"] for r in db.q("SELECT status, COUNT(*) n FROM medias GROUP BY status")}
     vids = {r["status"]: r["n"] for r in db.q("SELECT status, COUNT(*) n FROM videos GROUP BY status")}
-    return {"tools": {k: bool(v) for k, v in tools.items()},
+    return {"default_provider": tts.DEFAULT_PROVIDER, "tools": {k: bool(v) for k, v in tools.items()},
             "keys": {"openai": bool(os.environ.get("OPENAI_API_KEY")), "elevenlabs": bool(os.environ.get("ELEVENLABS_API_KEY")),
                      "youtube": not missing_setup("youtube_upload")},
             "channels": chans, "medias": med, "videos": vids, "openai_voices": OPENAI_VOICES}

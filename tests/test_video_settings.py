@@ -10,7 +10,7 @@ from test_server import ServerBase
 
 from ai_studio import tts, video
 
-CHANNEL = {"name": "Studio Test", "language": "fr", "format": "short", "voice": "marin", "active": False,
+CHANNEL = {"name": "Studio Test", "language": "fr", "format": "short", "tts_provider": "openai", "voice": "marin", "active": False,
            "cadence_per_week": 2, "privacy": "private"}
 
 
@@ -22,6 +22,21 @@ class VideoSettingsApiTest(ServerBase):
         (d / "test-fr.json").write_text(json.dumps(CHANNEL), encoding="utf-8")
         for k in ("ELEVENLABS_API_KEY", "YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN"):
             os.environ.pop(k, None)
+
+    def test_default_provider_and_legacy_voice(self):
+        self.assertEqual(tts.provider_of({}), "elevenlabs")
+        self.assertEqual(tts.voice_of({"voice": "marin"}), "")
+        self.assertEqual(tts.voice_of({"tts_provider": "openai", "voice": "marin"}), "marin")
+        self.assertEqual(tts.settings(self.cfg, {"voice": "marin"})["provider"], "elevenlabs")
+        self.assertEqual(tts.settings(self.cfg, {"voice": "marin"})["voice"], "")
+        code, data, _ = self.req("GET", "/api/video/settings")
+        self.assertEqual(code, 200)
+        self.assertEqual(data["default_provider"], "elevenlabs")
+        ch = next(c for c in data["channels"] if c["id"] == "promo-fr")
+        self.assertEqual((ch["tts_provider"], ch["voice"]), ("elevenlabs", ""))
+        with unittest.mock.patch.dict(os.environ, {"OPENAI_API_KEY": "test-openai"}, clear=True):
+            with self.assertRaisesRegex(tts.TTSError, "ELEVENLABS_API_KEY"):
+                tts.speaker(self.cfg, self.db, "video", None, {})
 
     def test_status_never_leaks_keys(self):
         os.environ["ELEVENLABS_API_KEY"] = "sk_secret_a_ne_pas_montrer"

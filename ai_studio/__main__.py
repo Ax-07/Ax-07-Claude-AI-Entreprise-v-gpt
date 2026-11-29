@@ -503,7 +503,8 @@ def cmd_video(cfg, db, a):
     _out(f"  ffmpeg  : {st['ffmpeg'] or 'ABSENT — lance : python -m ai_studio installer-ffmpeg'}")
     _out(f"  ffprobe : {st['ffprobe'] or 'ABSENT'}")
     _out(f"  police  : {st['font'] or 'ABSENTE — indique un .ttf dans config.json (video.font)'}")
-    _out(f"  voix off (OPENAI_API_KEY) : {'OK' if os.environ.get('OPENAI_API_KEY') else 'ABSENTE'}")
+    _out(f"  ElevenLabs (voix par défaut) : {'CLÉ PRÉSENTE' if os.environ.get('ELEVENLABS_API_KEY') else 'CLÉ ABSENTE'}")
+    _out(f"  OpenAI (voix alternative) : {'CLÉ PRÉSENTE' if os.environ.get('OPENAI_API_KEY') else 'CLÉ ABSENTE'}")
     from .approvals import missing_setup
     miss = missing_setup("youtube_upload")
     _out(f"  publication YouTube : {'OK' if not miss else 'à configurer (' + miss + ') — voir docs/VIDEO.md'}")
@@ -632,7 +633,7 @@ def cmd_voix_liste(cfg, db, a):
 def cmd_voix_essai(cfg, db, a):
     from . import tts, video
     ch = dict(video.channel(cfg, a.chaine))
-    provider = a.fournisseur or ("elevenlabs" if os.environ.get("ELEVENLABS_API_KEY") else tts.provider_of(ch))
+    provider = a.fournisseur or tts.provider_of(ch)
     voices = a.voix or []
     if not voices:
         if provider == "elevenlabs":
@@ -660,8 +661,8 @@ def cmd_voix_essai(cfg, db, a):
 
 
 def cmd_voix_choisir(cfg, db, a):
-    from . import video_settings
-    provider = a.fournisseur or ("elevenlabs" if os.environ.get("ELEVENLABS_API_KEY") else "openai")
+    from . import video_settings, tts, video
+    provider = a.fournisseur or tts.provider_of(video.channel(cfg, a.chaine))
     video_settings.save_channel(cfg, a.chaine, {"tts_provider": provider, "voice": a.voix})
     _out(f"Chaîne {a.chaine} : voix {provider} « {a.voix} » enregistrée dans config.json. Redémarre le moteur. "
          "Les prochaines vidéos l'utiliseront (les anciennes ne changent pas). Plus simple : Paramètres > Studio vidéo.")

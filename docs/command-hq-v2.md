@@ -83,3 +83,7 @@ Utiliser le lien local d'accès ouvert par le programme. Ne pas lancer `demarrer
 ## Synchronisation amont — PR Claude #91 et #92
 
 Amont : Ax-07/Claude-AI-Entreprise, commit 45ae92d4497788331dd3bded4435c0b7ae8c1478. Les sept fichiers non conflictuels ont été repris, avec durcissement local des erreurs et des réglages. Les routes vidéo et le panneau ont été fusionnés manuellement avec la V2. Le Studio dispose d’un onglet Réglages, accessible aussi depuis Paramètres et le lien historique ?vue=reglages-video. Le chargement ElevenLabs est explicite, l’écoute payante confirmée, la liste OpenAI locale ; les publications restent protégées. Les écritures sont atomiques et sérialisées dans le processus serveur ; si le moteur tourne dans un processus séparé, il faut le redémarrer pour qu'il lise le fichier. Aucun compte réel utilisé. Les tests amont et un parcours Chromium sur chaîne fictive couvrent la synchronisation. La visibilité YouTube et les jetons restent non modifiables. La campagne de tests du nouveau commit doit être vérifiée avant fusion.
+
+### Intégrations et voix par défaut
+
+ElevenLabs est le fournisseur de voix par défaut (y compris pour les chaînes sans fournisseur explicite). Les choix explicites OpenAI sont conservés. L'ancienne voix OpenAI implicite n'est pas envoyée à ElevenLabs. Le panneau Intégrations distingue présence de clé et test volontaire de lecture des voix ; il n'effectue aucun appel de synthèse. Une clé ou une voix absente bloque la production vocale, sans bascule automatique. YouTube et OpenAI voix sont également visibles.

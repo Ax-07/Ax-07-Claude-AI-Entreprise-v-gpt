@@ -174,11 +174,11 @@ def inbox(cfg, db) -> list[dict]:
 def studio(cfg, db) -> dict:
     """Vue propriétaire en lecture seule : aucun chemin local ni secret n'est retourné."""
     from .video import channels
-    from .tts import provider_of
+    from .tts import provider_of, voice_of
     channel_rows = []
     for cid, ch in channels(cfg).items():
         channel_rows.append({"id": cid, **{k: ch.get(k) for k in
-                             ("name", "active", "format", "voice", "privacy", "cadence_per_week")}, "voice_provider": provider_of(ch)})
+                             ("name", "active", "format", "voice", "privacy", "cadence_per_week")}, "voice_provider": provider_of(ch), "voice": voice_of(ch)})
     videos = [_row(r) for r in db.q(
         "SELECT id, channel, title, format, status, duration, task_id, approval_id, created_at, updated_at, youtube_id "
         "FROM videos ORDER BY id DESC LIMIT 150")]
@@ -563,8 +563,18 @@ def integrations(cfg, db=None) -> list[dict]:
     from .llm import resolve_provider
     db_err = lambda name: (db.kv_get(f"sync_{name}_error") if db is not None else "") or ""
     p = resolve_provider(cfg)
+    from . import tts, video
+    from .approvals import missing_setup
+    channels = list(video.channels(cfg).values())
+    eleven = [ch for ch in channels if tts.provider_of(ch) == "elevenlabs"]
+    missing_voices = sum(not tts.voice_of(ch) for ch in eleven)
     return [
         {"name": "Fournisseur d'IA", "ok": bool(os.environ.get("OPENAI_API_KEY") or os.environ.get("ANTHROPIC_API_KEY")), "detail": p},
+        {"name": "ElevenLabs", "id": "elevenlabs", "ok": bool(os.environ.get("ELEVENLABS_API_KEY", "").strip()),
+         "detail": "Synthèse vocale — fournisseur par défaut", "default": True, "channels": len(eleven), "missing_voices": missing_voices},
+        {"name": "OpenAI (voix)", "id": "openai-tts", "ok": bool(os.environ.get("OPENAI_API_KEY", "").strip()),
+         "detail": "Alternative vocale sur choix explicite", "channels": sum(tts.provider_of(ch) == "openai" for ch in channels)},
+        {"name": "YouTube", "id": "youtube", "ok": not missing_setup("youtube_upload"), "detail": "Publication vidéo après validation"},
         {"name": "Brave Search", "ok": bool(os.environ.get("BRAVE_API_KEY")), "detail": "recherche web"},
         {"name": "Stripe", "ok": bool(os.environ.get("STRIPE_SECRET_KEY")),
          "detail": db_err("stripe") or ("ventes lues toutes les 10 min" if os.environ.get("STRIPE_SECRET_KEY") else "paiements")},
