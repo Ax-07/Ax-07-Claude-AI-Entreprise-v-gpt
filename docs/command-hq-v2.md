@@ -25,3 +25,7 @@ Fiches agents et missions enrichies, CRM, Studio vidéo autonome, explorateur de
 - Protection contre les réponses GET d'anciens écrans lors d'un changement de navigation.
 
 La configuration des voix, des chaînes et des budgets, le téléchargement sécurisé des fichiers binaires, la refonte XP, les véritables étapes métier et les tests navigateur restent à faire.
+
+### Compléments du lot 2
+
+Équipe IA en page dédiée (cartes/tableau, recherche et état), ville accessible séparément. Téléchargements des fichiers de l’espace de travail en pièce jointe forcée (50 Mo maximum, session propriétaire obligatoire) et aperçus texte bornés. Tests API ajoutés. L'état réel du navigateur reste à vérifier.

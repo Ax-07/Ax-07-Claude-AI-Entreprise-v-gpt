@@ -97,6 +97,7 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
 @media(max-width:760px){.page{padding:10px}.wrap{display:flex;flex-direction:column;gap:12px}.side{position:static;max-height:none;width:100%;padding:12px;overflow:visible}.side>div.box,.side>div:last-child{display:none!important}.side nav{display:none!important}.side.navopen nav{display:flex!important}.side #navtoggle{display:block;margin-left:auto}.side>div:first-child{width:100%}.col{width:100%;flex:auto;gap:12px}.topbar h1{font-size:22px}.urgent{align-items:flex-start;flex-direction:column}.kpi{flex:1 1 135px;padding:12px}.kpi .ic{width:32px;height:32px}.kpi .gro{font-size:19px!important}.workspace{padding:12px}.grid2>aside{grid-template-columns:minmax(0,1fr)}.agrid{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}.modal{padding:8px}.modal>.pn{padding:14px;max-height:calc(100dvh - 16px)}#labels{display:none}.maptools .btn{min-height:44px}.navlink{min-height:44px}.topactions .btn{min-height:44px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .v2stack{display:flex;flex-direction:column;gap:14px}.metricgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}.metricvalue{font-size:20px;overflow-wrap:anywhere}.chiplist{display:flex;gap:6px;flex-wrap:wrap;padding-top:10px}.detailrow{display:flex;justify-content:space-between;gap:12px;text-align:left}.tablewrap{overflow-x:auto}.v2stack h3{margin:6px 0 0}.v2stack>div>.box{margin:8px 0}.v2stack input{max-width:100%}
+.teamcard{padding:14px;text-align:left;color:inherit;display:flex;flex-direction:column;align-items:flex-start;gap:8px;cursor:pointer;min-width:0}.teamcard:hover{border-color:#818cf8}.teamcard span{overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -169,7 +170,7 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
       <div class="pn" style="padding:18px"><div class="hd"><span class="t"><span data-ico="BELL" data-col="#60A5FA" data-size="16"></span>Fil d’activité</span></div><div id="feed" style="display:flex;flex-direction:column"></div><button class="link" style="display:block;margin:10px 0 0 auto" id="btnallev">Voir toute l’activité →</button></div>
       <div class="pn" style="padding:18px"><div class="hd"><span class="t"><span data-ico="TROPHY" data-col="#FBBF24" data-size="16"></span>Succès</span></div><div id="ach" style="display:flex;flex-direction:column"></div></div>
     </aside>
-    <section class="pn" style="padding:18px" id="agents"><div class="hd"><span class="t"><span data-ico="USERS" data-col="#818CF8" data-size="16"></span>Escouade d’agents</span><button class="link" id="btnalltasks2">Voir toutes les tâches →</button></div><div class="agrid" id="acards"></div></section>
+    <section class="pn" style="padding:18px" id="agents"><div class="hd"><span class="t"><span data-ico="USERS" data-col="#818CF8" data-size="16"></span>Escouade d’agents</span><button class="link" id="btnalltasks2">Ouvrir l’équipe →</button></div><div class="agrid" id="acards"></div></section>
   </section>
 
   <section class="row">
@@ -226,7 +227,7 @@ let PAGE="home", navEpoch=0, workStack=[], modalStack=[], opener=null, currentWo
 function focusHeading(el){el.tabIndex=-1;el.focus({preventScroll:true});}
 async function viewApi(path){const epoch=navEpoch;const value=await api("GET",path);if(epoch!==navEpoch)throw new Error("Navigation interrompue");return value;}
 function modal(title, body){
-  if(PAGE!=="home" && PAGE!=="agents"){
+  if(PAGE!=="home" && PAGE!=="city"){
     if(currentWork && currentWork!==title) workStack.push({title:currentWork,body:[...$("#workbody").childNodes]});
     currentWork=title;$("#worktitle").textContent=title;put($("#workbody"),body);$("#workback").hidden=!workStack.length;focusHeading($("#worktitle"));return;
   }
@@ -285,18 +286,18 @@ document.addEventListener("keydown", e => { if(e.key==="Escape") $("#chat").clas
 
 // ------------------------------------------------ navigation (même menu que la maquette)
 const NAV=[["PILOTAGE",[
-["home","Vue d’ensemble","HOME",()=>{}],["decisions","Centre de décisions","SHIELD",()=>openDecisions()],["missions","Missions","FLAG",()=>openMissions("open")],["objectives","Objectifs","TARGET",()=>openObjectives()],["agents","Agents et ville","USERS",()=>{}]]],
+["home","Vue d’ensemble","HOME",()=>{}],["decisions","Centre de décisions","SHIELD",()=>openDecisions()],["missions","Missions","FLAG",()=>openMissions("open")],["objectives","Objectifs","TARGET",()=>openObjectives()],["agents","Équipe IA","USERS",()=>openTeam()],["city","Ville de l’entreprise","GRID",()=>{}]]],
 ["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio()],["analyses","Finances","CHART",()=>openCosts()]]],
 ["RESSOURCES",[["files","Documents","BOOK",()=>openFiles()],["events","Journal d’activité","BELL",()=>openEvents()],["integrations","Intégrations","PLUG",()=>openIntegrations()],["maintenance","Maintenance","SHIELD",()=>openMaintenance()],["settings","Paramètres","GEAR",()=>openSettings()]]]];
 const ROUTES=Object.fromEntries(NAV.flatMap(([,rows])=>rows.map(r=>[r[0],r])));
 function navigate(key, push=true){
   if(!ROUTES[key])key="home";closeModal();navEpoch++;PAGE=key;workStack=[];currentWork="";$("#workback").hidden=true;
-  const home=key==="home"||key==="agents";$("#overview").hidden=!home;$("#workspace").hidden=home;
+  const home=key==="home"||key==="city";$("#overview").hidden=!home;$("#workspace").hidden=home;
   $("#pagetitle").textContent=key==="home"?"Centre de commandement":ROUTES[key][1];
   document.querySelectorAll("[data-page]").forEach(b=>{const on=b.dataset.page===key;b.classList.toggle("on",on);if(on)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
   if(push&&location.hash!=="#"+key)history.pushState(null,"","#"+key);
   $(".side").classList.remove("navopen");$("#navtoggle").setAttribute("aria-expanded","false");
-  if(home){if(key==="agents")$("#agents").scrollIntoView();else window.scrollTo(0,0);return;}
+  if(home){if(key==="city")$("#mapwrap").scrollIntoView({block:"center"});else window.scrollTo(0,0);return;}
   $("#worktitle").textContent=ROUTES[key][1];put($("#workbody"),h("p",{class:"muted",role:"status"},"Chargement…"));
   const epoch=navEpoch;Promise.resolve().then(()=>{if(epoch===navEpoch)return ROUTES[key][3]();}).catch(e=>{if(epoch===navEpoch&&PAGE===key)put($("#workbody"),h("p",{role:"alert"},e.message),h("button",{class:"btn",onclick:()=>navigate(key,false)},"Réessayer"));});
   window.scrollTo(0,0);
@@ -306,7 +307,7 @@ $("#navtoggle").onclick=()=>{$(".side").classList.toggle("navopen");$("#navtoggl
 $("#globalchat").onclick=openChat;$("#newmission").onclick=()=>navigate("objectives");$("#urgentgo").onclick=()=>navigate("decisions");
 window.addEventListener("popstate",()=>navigate(location.hash.slice(1)||"home",false));
 $("#btnobj").onclick = () => openObjectives(); $("#bell").onclick = () => navigate("decisions");
-$("#btnalltasks").onclick = () => openTasks(); $("#btnalltasks2").onclick = () => openTasks(); $("#btnallev").onclick = () => openEvents();
+$("#btnalltasks").onclick = () => openTasks(); $("#btnalltasks2").onclick = () => navigate("agents"); $("#btnallev").onclick = () => openEvents();
 
 // ------------------------------------------------ indicateurs (6 tuiles de la maquette, valeurs réelles)
 function kpi(icon, col, label, value, delta, sub, deltaOk=true){
@@ -609,13 +610,22 @@ function renderAgents(list){
     h("span",{class:"gro",style:{fontSize:"12px",letterSpacing:".16em",textTransform:"uppercase",color:dcol(dv),borderBottom:`1px solid ${dcol(dv)}44`,paddingBottom:"6px"}}, dv || "Autres"),
     h("div",{class:"agrid"}, list.filter(a => a.division === dv).map(card)))));
 }
+async function openTeam(){
+  const list=await viewApi("/api/agents"),query=h("input",{type:"text","aria-label":"Rechercher un agent",placeholder:"Nom, division ou rôle"}),state=h("select",{"aria-label":"État de l’agent"},h("option",{value:"all"},"Tous les états"),...Object.entries(STATE).map(([k,v])=>h("option",{value:k},v[0]))),view=h("select",{"aria-label":"Mode d’affichage"},h("option",{value:"cards"},"Cartes"),h("option",{value:"table"},"Tableau")),area=h("div",{});
+  function draw(){const term=query.value.trim().toLowerCase(),rows=list.filter(a=>(state.value==="all"||a.state===state.value)&&[a.title,a.division,a.pole].some(v=>String(v||"").toLowerCase().includes(term)));if(!rows.length)return put(area,h("p",{class:"empty"},"Aucun agent pour ces critères."));
+    if(view.value==="table")return put(area,h("div",{class:"tablewrap"},h("table",{},h("thead",{},h("tr",{},...["Agent","Division","État","Vérifiées","Coût mensuel"].map(t=>h("th",{scope:"col"},t)))),h("tbody",{},rows.map(a=>h("tr",{},h("td",{},h("button",{class:"link",onclick:()=>openAgent(a.name)},a.title)),h("td",{},a.division),h("td",{},STATE[a.state][0]),h("td",{},a.verified),h("td",{},money4(a.cost_month))))))));
+    put(area,h("div",{class:"agrid"},rows.map(a=>h("button",{class:"pn teamcard",onclick:()=>openAgent(a.name)},ico("BOT",a.color,25),h("b",{},a.title),h("span",{style:{color:STATE[a.state][1]}},STATE[a.state][0]),h("span",{class:"small muted"},a.current?.title||a.division),h("span",{class:"small muted"},a.verified+" vérifiée(s) · "+money4(a.cost_month)+" ce mois")))));
+  }
+  query.oninput=draw;state.onchange=draw;view.onchange=draw;draw();
+  modal("Équipe IA",h("div",{class:"v2stack"},metricTiles([["Agents",list.length],["En cours",list.filter(a=>a.state==="running").length],["En attente",list.filter(a=>a.state==="waiting").length],["Disponibles",list.filter(a=>a.state==="idle").length]]),h("div",{class:"topactions"},query,state,view,h("button",{class:"btn",onclick:openTeam},"Actualiser")),area));
+}
 async function openAgent(name){
   try{
     const [all,tasks,rules]=await Promise.all([viewApi("/api/agents"),viewApi("/api/tasks?limit=100&agent="+encodeURIComponent(name)),viewApi("/api/agent-rules")]);
     const a=all.find(x=>x.name===name);if(!a)return toast("Agent introuvable",false);
     const stats=[["État",STATE[a.state][0]],["Coût mensuel",money4(a.cost_month)],["Vérifiées",a.verified],["Réussite vérifiée",a.success_rate==null?"—":a.success_rate+" %"]];
     modal(a.title,h("div",{class:"v2stack"},metricTiles(stats),h("p",{},a.mission),h("p",{class:"muted"},a.division+" · Modèle "+a.model),
-      h("div",{class:"topactions"},h("button",{class:"btn",onclick:()=>openTasks(name)},"Toutes ses tâches"),h("button",{class:"btn",onclick:()=>{const p=poleOfAgent(name);if(p){closeModal();navigate("agents");SEL=p;renderLabels();renderDetail();$("#mapwrap").scrollIntoView();}}},"Localiser dans la ville")),
+      h("div",{class:"topactions"},h("button",{class:"btn",onclick:()=>openTasks(name)},"Toutes ses tâches"),h("button",{class:"btn",onclick:()=>{const p=poleOfAgent(name);if(p){closeModal();navigate("city");SEL=p;renderLabels();renderDetail();$("#mapwrap").scrollIntoView();}}},"Localiser dans la ville")),
       h("details",{class:"box"},h("summary",{},"Outils autorisés ("+a.granted_tools.length+")"),h("div",{class:"chiplist"},a.granted_tools.map(t=>h("span",{class:"pill"},t))),h("p",{class:"small muted"},"Autorisation du rôle ; certains outils peuvent rester indisponibles selon la configuration ou le contexte.")),
       h("h3",{},"Consignes permanentes"),...rules.filter(r=>r.agent===name).map(r=>h("div",{class:"box"},r.rule)),
       rules.some(r=>r.agent===name)?null:h("p",{class:"muted"},"Aucune consigne supplémentaire."),
@@ -790,8 +800,8 @@ async function openFiles(tab){
   if(tab==="lib")return openLibrary(tabs,"");
   const list=await viewApi("/api/files"),q=h("input",{type:"text",placeholder:"Rechercher un fichier ou dossier","aria-label":"Rechercher un fichier"}),body=h("tbody");
   const textual=/\.(txt|md|json|csv|html?|css|js|xml|log|py|yml|yaml)$/i;
-  function draw(){const rows=list.filter(f=>f.path.toLowerCase().includes(q.value.trim().toLowerCase()));put(body,rows.length?rows.map(f=>h("tr",{},h("td",{},f.path),h("td",{class:"muted"},(f.size/1024).toFixed(1)+" Ko"),h("td",{class:"muted"},ago(f.modified)),h("td",{},textual.test(f.path)?h("button",{class:"btn",onclick:async()=>{try{const d=await viewApi("/api/file?path="+encodeURIComponent(f.path));modal(f.path,h("div",{class:"pre",style:{maxHeight:"72vh"}},d.content));}catch(e){toast(e.message,false);}}},"Lire"):h("span",{class:"small muted"},"Via la validation du livrable")))):h("tr",{},h("td",{colspan:4,class:"empty"},"Aucun fichier correspondant.")));}
-  q.oninput=draw;draw();modal("Connaissances",h("div",{class:"v2stack"},tabs,q,h("p",{class:"small muted"},"300 derniers fichiers maximum. Les fichiers binaires ne sont pas lus comme du texte ; les aperçus protégés restent accessibles depuis les validations."),h("div",{class:"tablewrap"},h("table",{},h("thead",{},h("tr",{},...["Fichier","Taille","Modifié","Action"].map(x=>h("th",{},x)))),body))));
+  function draw(){const rows=list.filter(f=>f.path.toLowerCase().includes(q.value.trim().toLowerCase()));put(body,rows.length?rows.map(f=>h("tr",{},h("td",{},f.path),h("td",{class:"muted"},(f.size/1024).toFixed(1)+" Ko"),h("td",{class:"muted"},ago(f.modified)),h("td",{},textual.test(f.path)?h("button",{class:"btn",onclick:async()=>{try{const d=await viewApi("/api/file?path="+encodeURIComponent(f.path));modal(f.path,h("div",{class:"v2stack"},d.truncated?h("p",{class:"muted"},"Aperçu tronqué : télécharge le fichier complet."):null,h("div",{class:"pre",style:{maxHeight:"72vh"}},d.content)));}catch(e){toast(e.message,false);}}},"Lire"):h("span",{class:"small muted"},"Fichier binaire")," ",h("a",{class:"btn",href:"/api/download?path="+encodeURIComponent(f.path)},"Télécharger")))):h("tr",{},h("td",{colspan:4,class:"empty"},"Aucun fichier correspondant.")));}
+  q.oninput=draw;draw();modal("Connaissances",h("div",{class:"v2stack"},tabs,q,h("p",{class:"small muted"},"300 derniers fichiers maximum. Les fichiers binaires ne sont pas lus comme du texte. Téléchargement en pièce jointe (50 Mo maximum) ; les aperçus protégés restent accessibles depuis les validations."),h("div",{class:"tablewrap"},h("table",{},h("thead",{},h("tr",{},...["Fichier","Taille","Modifié","Action"].map(x=>h("th",{},x)))),body))));
 }
 // bibliothèque de recherches : ce que les agents ont cherché ou lu sur internet (30 jours)
 async function openLibrary(tabs, query){
@@ -829,7 +839,7 @@ async function openIntegrations(){
 }
 async function openSettings(){
   const b = ST.budget || {};
-  let rules = []; try { rules = await viewApi("/api/agent-rules"); } catch(e){}
+  let rules = []; try { rules = await viewApi("/api/agent-rules"); } catch(e){if(e.message==="Navigation interrompue")return;toast(e.message,false);}
   const rm = async r => { try { const x = await api("POST",`/api/agent-rules/${r.id}/remove`,{}); toast(x.message, true); openSettings(); } catch(e){ toast(e.message,false); } };
   modal("Paramètres", h("div",{style:{display:"flex",flexDirection:"column",gap:"8px"}}, h("div",{}, h("b",{},"Fournisseur : "), `${ST.provider} (${Object.values(ST.models||{}).join(" / ")})`), h("div",{}, h("b",{},"Plafonds : "), `${money(b.day_limit)} par jour, ${money(b.month_limit)} par mois, ${b.searches_limit} recherches web par jour`),
     h("p",{class:"small muted"},"Ces réglages se modifient dans config.json, puis on redémarre le moteur. Les modifier depuis cette page viendra dans une prochaine version."),

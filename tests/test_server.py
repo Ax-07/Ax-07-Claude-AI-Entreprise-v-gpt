@@ -56,6 +56,17 @@ class ServerBase(unittest.TestCase):
 
 class ServerTest(ServerBase):
 
+    def test_v2_download_attachment(self):
+        self.cfg.workspace.mkdir(parents=True, exist_ok=True)
+        (self.cfg.workspace / "test.html").write_text("<script>alert(1)</script>", encoding="utf-8")
+        st, content, headers = self.req("GET", "/api/download?path=test.html")
+        self.assertEqual(st, 200)
+        self.assertEqual(content, "<script>alert(1)</script>")
+        self.assertIn("attachment", headers.getheader("Content-Disposition"))
+        self.assertEqual(headers.getheader("Content-Type"), "application/octet-stream")
+        self.assertEqual(self.req("GET", "/api/download?path=../secret")[0], 400)
+        self.assertEqual(self.req("GET", "/api/download?path=test.html", session=False)[0], 403)
+
     def test_agent_rules_list_and_remove(self):
         rid = self.db.run("INSERT INTO agent_rules(agent, rule, created_at) VALUES ('ventes', 'Consulte list_prospects avant tout email.', '2026-11-28T10:00:00+00:00')")
         st, rules, _ = self.req("GET", "/api/agent-rules")

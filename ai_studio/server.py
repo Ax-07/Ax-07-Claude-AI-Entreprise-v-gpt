@@ -397,11 +397,27 @@ def files(cfg, db) -> list[dict]:
     return out[:300]
 
 
+def file_download(cfg, rel: str) -> tuple[bytes, str]:
+    p = _workspace_path(cfg, rel)
+    if not p.is_file():
+        raise ApiError(404, "Fichier introuvable")
+    limit = 50 * 1024 * 1024
+    if p.stat().st_size > limit:
+        raise ApiError(413, "Fichier trop volumineux (50 Mo maximum)")
+    with p.open("rb") as f:
+        data = f.read(limit + 1)
+    if len(data) > limit:
+        raise ApiError(413, "Fichier trop volumineux")
+    return data, p.name
+
+
 def file_content(cfg, db, rel: str) -> dict:
     p = _workspace_path(cfg, rel)
     if not p.is_file():
         raise ApiError(404, "Fichier introuvable")
-    return {"path": rel, "content": p.read_text(encoding="utf-8", errors="replace")[:300_000]}
+    with p.open("r", encoding="utf-8", errors="replace") as f:
+        content = f.read(300_001)
+    return {"path": rel, "content": content[:300_000], "truncated": len(content) > 300_000}
 
 
 def insights(cfg, db, days: int = 7) -> dict:
@@ -718,6 +734,19 @@ def make_handler(cfg):
                         return self._send(200, insights(cfg, db, int(q("days", "7") or 7)))
                     if parts == ["events"]:
                         return self._send(200, events(cfg, db, int(q("since", "0") or 0), int(q("limit", "40") or 40)))
+                    if parts == ["download"]:
+                        from urllib.parse import quote
+                        data, name = file_download(cfg, q("path"))
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/octet-stream")
+                        self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(name, safe=""))
+                        self.send_header("Cache-Control", "no-store")
+                        self.send_header("X-Content-Type-Options", "nosniff")
+                        self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
+                        self.send_header("Content-Length", str(len(data)))
+                        self.end_headers()
+                        self.wfile.write(data)
+                        return
                     if parts == ["file"]:
                         return self._send(200, file_content(cfg, db, q("path")))
                     if len(parts) == 1 and parts[0] in routes:
