@@ -1,0 +1,106 @@
+"""Test UX de Command HQ dans Chromium, uniquement avec une base fictive.
+
+Lancer depuis la racine : python -m outils.tableau.smoke_browser
+Dépendance de test uniquement : pip install playwright && python -m playwright install chromium
+"""
+from __future__ import annotations
+
+import os
+import tempfile
+import threading
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+from ai_studio.auth import login_url
+from ai_studio.config import load_config
+from ai_studio.db import DB, iso
+from ai_studio.server import make_server
+
+
+def main():
+    # Le serveur ne lance pas le moteur et aucun secret externe n'est fourni.
+    for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "STRIPE_SECRET_KEY", "BRAVE_API_KEY"):
+        os.environ.pop(k, None)
+    with tempfile.TemporaryDirectory() as tmp:
+        cfg = load_config(Path(tmp))
+        db = DB(cfg.db_path)
+        db.kv_set("last_cycle_at", iso())
+        tid = db.add_task("Diagnostic fictif", "data")
+        db.set_task(tid, status="blocked")
+        db.add_approval("pdg", None, "decision", {"question": "Lancer le projet fictif ?"}, "Test navigateur")
+        db.add_objective("Objectif fictif")
+        (cfg.workspace / "rapport-demo.txt").write_text("Données fictives uniquement.", encoding="utf-8")
+        db.conn.close()
+        server = make_server(cfg, 0)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+        out = Path("artifacts/ux-smoke")
+        out.mkdir(parents=True, exist_ok=True)
+        try:
+            with sync_playwright() as p:
+                browser = p.chromium.launch(headless=True)
+                page = browser.new_page(viewport={"width": 1440, "height": 1000}, accept_downloads=True)
+                errors = []
+                page.on("pageerror", lambda err: errors.append(str(err)))
+                # Aucune ressource ni requête réseau externe (y compris les polices).
+                page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base + "/") else route.abort())
+                page.goto(login_url(cfg, base), wait_until="domcontentloaded")
+                expect(page.locator("#urgenttext")).to_contain_text("1 à décider", timeout=20000)
+                expect(page.locator("#map svg")).to_be_visible(timeout=20000)
+                page.locator("#mapmode").select_option("supervision")
+                expect(page.locator("#mapsummary")).to_contain_text("tâches bloquées")
+                expect(page.locator("#labels button").first).to_be_visible()
+                page.screenshot(path=str(out / "cockpit-1440.png"), animations="disabled")
+                page.locator('[data-page="agents"]').click()
+                expect(page.locator("#worktitle")).to_have_text("Équipe IA")
+                page.get_by_role("textbox", name="Rechercher un agent").fill("Direction")
+                expect(page.locator(".teamcard").first).to_be_visible()
+                page.get_by_label("Mode d’affichage").select_option("table")
+                expect(page.locator("#workbody table")).to_be_visible()
+                page.locator("#workbody table button").first.click()
+                expect(page.locator("#workbody")).to_contain_text("Outils autorisés")
+                page.locator("#workback").click()
+                expect(page.locator("#worktitle")).to_have_text("Équipe IA")
+                page.locator('[data-page="decisions"]').click()
+                expect(page.locator("#worktitle")).to_have_text("Centre de décisions")
+                page.get_by_role("button", name="Examiner et décider").first.click()
+                page.get_by_role("textbox", name="Note", exact=True).fill("Oui, test fictif.")
+                page.get_by_role("button", name="Répondre", exact=True).click()
+                expect(page.locator("#worktitle")).to_have_text("Centre de décisions")
+                expect(page.locator("#workbody")).to_contain_text("0 à décider")
+                page.locator('[data-page="files"]').click()
+                expect(page.locator("#workbody")).to_contain_text("rapport-demo.txt")
+                with page.expect_download() as download:
+                    page.get_by_role("link", name="Télécharger", exact=True).first.click()
+                assert download.value.suggested_filename == "rapport-demo.txt"
+                for key, title in (("sales", "Clients et commandes"), ("studio", "Studio vidéo"),
+                                   ("maintenance", "Maintenance"), ("settings", "Paramètres"),
+                                   ("objectives", "Objectifs")):
+                    page.locator(f'[data-page="{key}"]').click()
+                    expect(page.locator("#worktitle")).to_have_text(title)
+                    expect(page.locator("#workbody")).not_to_contain_text("Chargement…")
+                page.get_by_label("Nouvel objectif").fill("Créer un document de démonstration")
+                page.get_by_label("Critères de réussite", exact=True).fill("Un texte sans donnée réelle.")
+                page.get_by_role("button", name="Créer la mission").click()
+                expect(page.locator("#workbody")).to_contain_text("Créer un document de démonstration")
+                for width in (768, 375):
+                    page.set_viewport_size({"width": width, "height": 900})
+                    page.goto(base + "/#home", wait_until="domcontentloaded")
+                    expect(page.locator("#urgenttext")).to_contain_text("à décider", timeout=20000)
+                    if width < 760:
+                        page.locator("#navtoggle").click()
+                        expect(page.locator('[data-page="missions"]')).to_be_visible()
+                        page.locator("#navtoggle").click()
+                    page.screenshot(path=str(out / f"cockpit-{width}.png"), animations="disabled")
+                assert not errors, f"Exceptions JavaScript : {errors}"
+                browser.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+
+if __name__ == "__main__":
+    main()

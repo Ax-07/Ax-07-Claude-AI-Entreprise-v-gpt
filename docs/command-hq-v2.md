@@ -37,3 +37,7 @@ La configuration des voix, des chaînes et des budgets, le téléchargement séc
 - Trois graphiques séparés avec tableau, taux vérifié et cohorte commerciale par date de premier contact, rapprochement par email des paiements réels. La conversion observée n'est pas une attribution causale ; les réponses et les achats ne sont pas forcément séquentiels.
 - Création d'objectif guidée : délai et budget indicatifs inclus dans le texte, pas de nouveaux plafonds techniques. Préférences locales compactes et réduction des animations ; les budgets moteur restent dans config.json.
 - Correction du test de session absente (HTTP 401), exclusion des paiements test du CA par mission.
+
+### Tests navigateur automatisés
+
+Le job Chromium ouvre le vrai serveur local avec une base temporaire fictive, vérifie la carte, l'équipe IA, le retour contextuel, une décision sans action externe, le téléchargement, les écrans métier et la création d'objectif. Captures 1440/768/375 px enregistrées comme artefacts GitHub Actions. Il ne lance pas le moteur, bloque les requêtes externes et n'utilise aucune donnée réelle. Playwright est une dépendance de test seulement. Les budgets techniques restent modifiables uniquement dans la configuration locale, après redémarrage.
