@@ -116,3 +116,29 @@ class LocalAITest(ServerBase):
         self.assertEqual(next(j for j in ai.jobs(self.cfg) if j["id"]==second)["state"],"unknown")
         with self.assertRaises(ai.EngineError):
             make()
+
+
+    def test_i2v_allowlist(self):
+        nodes={n:{"input":{"required":{}}} for n in comfy.CORE}
+        for node,field,name in comfy.WEIGHTS.values():
+            nodes[node]={"input":{"required":{field:[[name],{}]}}}
+        nodes["Wan22ImageToVideoLatent"]["input"]["optional"]={"start_image":["IMAGE"]}
+        nodes["LoadImage"]={"input":{"required":{"image":[["test.png","folder/test.jpg","../bad.png","C:\\bad.png","test.mp4"],{}]}}}
+        with patch.object(comfy,"request",side_effect=[{"devices":PROBE["devices"]},nodes]):
+            probe=comfy.inspect(8000)
+        self.assertTrue(probe["i2v"])
+        self.assertEqual(probe["images"],["folder/test.jpg","test.png"])
+        graph=comfy.workflow(ai.DEFAULT,probe["weights"],"p","",42,"commandhq_test",image="test.png")
+        self.assertEqual(graph["12"]["inputs"]["image"],"test.png")
+        self.assertEqual(graph["7"]["inputs"]["start_image"],["12",0])
+        with self.assertRaises(comfy.ComfyError):
+            comfy.workflow(ai.DEFAULT,probe["weights"],"p","",42,"commandhq_test",image="../test.png")
+
+    def test_worker_refuses_unlisted_image(self):
+        with patch.object(ai,"hardware",return_value=HW):
+            ai.save_profile(self.cfg,{"gpus":[GPU]})
+        jid=ai.enqueue(self.cfg,{"kind":"generate","prompt":"p","image":"test.png"},start=lambda cfg:None)["id"]
+        with patch.object(comfy,"inspect",return_value={**PROBE,"ready":True,"i2v":True,"images":["other.png"]}),patch.object(ai,"hardware",return_value=HW),patch.object(comfy,"request") as req:
+            worker.supervise(self.cfg)
+        req.assert_not_called()
+        self.assertEqual(ai.jobs(self.cfg)[0]["state"],"failed")

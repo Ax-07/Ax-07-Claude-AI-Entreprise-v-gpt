@@ -46,6 +46,12 @@ def store(cfg):
             payload TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,
             progress INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '',
             gpu TEXT, worker_pid INTEGER, remote_id TEXT, prefix TEXT)""")
+        # Migration additive pour les files créées avec la première candidate.
+        try:
+            conn.execute("ALTER TABLE jobs ADD COLUMN metrics TEXT NOT NULL DEFAULT '{}'")
+        except sqlite3.OperationalError as exc:
+            if "duplicate column" not in str(exc).lower():
+                raise
         conn.commit()
         yield conn
         conn.commit()
@@ -173,7 +179,7 @@ def output_dir(cfg):
 def jobs(cfg):
     with store(cfg) as db:
         rows = db.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT 30").fetchall()
-    return [{**dict(r), "payload": json.loads(r["payload"])} for r in rows]
+    return [{**dict(r), "payload": json.loads(r["payload"]), "metrics": json.loads(r["metrics"])} for r in rows]
 
 
 def status(cfg):
@@ -213,6 +219,9 @@ def enqueue(cfg, body, *, start=launch):
     prompt = body.get("prompt")
     negative = body.get("negative", "")
     seed = body.get("seed", 42)
+    image = body.get("image")
+    if image is not None and not comfy.safe_image(image):
+        raise EngineError("Image de départ invalide")
     if not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 2000 or not isinstance(negative, str) or len(negative) > 2000:
         raise EngineError("Prompt invalide (2000 caractères maximum)")
     if type(seed) is not int or not 0 <= seed <= 2**32-1:
@@ -224,7 +233,7 @@ def enqueue(cfg, body, *, start=launch):
         if db.execute("SELECT 1 FROM jobs WHERE state IN ('queued','running','unknown')").fetchone():
             raise EngineError("Une génération est en cours, en attente ou à vérifier")
         now = time.time()
-        payload = {"profile": p, "prompt": prompt.strip(), "negative": negative, "seed": seed}
+        payload = {"profile": p, "prompt": prompt.strip(), "negative": negative, "seed": seed, "image": image}
         jid = db.execute("INSERT INTO jobs(kind,state,payload,created,updated) VALUES ('generate','queued',?,?,?)", (json.dumps(payload),now,now)).lastrowid
     try:
         start(cfg)
@@ -246,9 +255,11 @@ def claim(cfg):
 
 
 def update(cfg, jid, **values):
-    allowed = {"state", "progress", "message", "gpu", "remote_id", "prefix"}
+    allowed = {"state", "progress", "message", "gpu", "remote_id", "prefix", "metrics"}
     if set(values) - allowed:
         raise ValueError("Champ interne inconnu")
+    if "metrics" in values:
+        values["metrics"] = json.dumps(values["metrics"])
     values["updated"] = time.time()
     with store(cfg) as db:
         db.execute("UPDATE jobs SET " + ",".join(k+"=?" for k in values) + " WHERE id=?", (*values.values(), jid))

@@ -24,7 +24,11 @@ def generate(cfg, job):
     probe = comfy.inspect(port)
     if not probe["ready"]:
         raise comfy.ComfyError("Nœuds ou poids Wan manquants : utilise Vérifier ComfyUI")
-    gpu = comfy.bound_gpu(p, ai.hardware(), probe)
+    hw = ai.hardware()
+    gpu = comfy.bound_gpu(p, hw, probe)
+    image = job["payload"].get("image")
+    if image is not None and (not probe.get("i2v") or image not in probe.get("images", [])):
+        raise comfy.ComfyError("Image non disponible dans les entrées ComfyUI ; relance la vérification")
     comfy.idle(port)
     out = ai.output_dir(cfg)
     out.mkdir(parents=True, exist_ok=True)
@@ -32,7 +36,7 @@ def generate(cfg, job):
         raise comfy.ComfyError("Espace disque insuffisant (1 Gio minimum)")
     prefix = "commandhq_" + uuid.uuid4().hex
     graph = comfy.workflow(p, probe["weights"], job["payload"]["prompt"],
-                           job["payload"]["negative"], job["payload"]["seed"], prefix, probe["codec_key"])
+                           job["payload"]["negative"], job["payload"]["seed"], prefix, probe["codec_key"], image=image)
     ai.update(cfg, jid, gpu=gpu, prefix=prefix, message="Soumission à ComfyUI", progress=2)
     # From this point a timeout might mean the server accepted the prompt.
     # The persisted prefix records submission intent. Keep the job locked as running
@@ -41,8 +45,19 @@ def generate(cfg, job):
     reply = comfy.request(port, "/prompt", {"prompt": graph, "client_id": str(uuid.uuid4())}, timeout=20)
     remote = comfy.prompt_id(reply.get("prompt_id"))
     ai.update(cfg, jid, state="running", remote_id=remote, message="ComfyUI calcule la vidéo")
-    deadline = time.monotonic() + 7200
+    started = time.monotonic()
+    deadline = started + 7200
+    metrics = {"samples":0, "elapsed_s":0, "peak_vram_mib":None, "peak_temp_c":None, "min_ram_mib":None}
     while time.monotonic() < deadline:
+        hw = ai.hardware()
+        g = next((x for x in hw["gpus"] if x["uuid"] == gpu), {})
+        for key, value, reducer in (("peak_vram_mib",g.get("used_mib"),max), ("peak_temp_c",g.get("temperature"),max),
+                                    ("min_ram_mib",hw["ram"].get("available_mib"),min)):
+            if value is not None:
+                metrics[key] = value if metrics[key] is None else reducer(metrics[key],value)
+        metrics["samples"] += 1
+        metrics["elapsed_s"] = round(time.monotonic()-started,1)
+        ai.update(cfg,jid,metrics=metrics)
         entry = comfy.request(port, "/history/" + remote).get(remote)
         if entry:
             status = entry.get("status", {})
@@ -58,12 +73,12 @@ def generate(cfg, job):
                 tmp = out/("%d.tmp.mp4" % jid)
                 tmp.write_bytes(data)
                 os.replace(tmp, out/("%d.mp4" % jid))
-                ai.update(cfg, jid, state="done", progress=100, message="Vidéo disponible")
+                metrics["elapsed_s"] = round(time.monotonic()-started,1)
+                metrics["size_bytes"] = len(data)
+                ai.update(cfg, jid, state="done", progress=100, message="Vidéo disponible", metrics=metrics)
                 return
         # No global /interrupt: the owner's existing ComfyUI can receive other jobs.
         # Display actual monitoring alerts, without promising that the GPU can be stopped safely.
-        hw = ai.hardware()
-        g = next((x for x in hw["gpus"] if x["uuid"] == gpu), {})
         warning = (g.get("temperature") or 0) >= 82 or (hw["ram"].get("available_mib") is not None and hw["ram"]["available_mib"] < 4096)
         ai.update(cfg, jid, message="ALERTE ressources : vérifie ComfyUI et arrête manuellement si nécessaire" if warning else "Calcul ComfyUI en cours (progression exacte indisponible)")
         time.sleep(5)

@@ -64,6 +64,13 @@ def choices(nodes, node, key):
     return []
 
 
+def safe_image(name):
+    if not isinstance(name, str) or not 1 <= len(name) <= 240 or ":" in name or "\x00" in name or name.startswith(("/", "\\")):
+        return False
+    parts = name.replace("\\", "/").split("/")
+    return all(p not in ("", ".", "..") and not p.endswith((" ", ".")) for p in parts) and parts[-1].lower().endswith((".png", ".jpg", ".jpeg", ".webp"))
+
+
 def inspect(port):
     stats = request(port, "/system_stats")
     nodes = request(port, "/object_info")
@@ -83,11 +90,14 @@ def inspect(port):
     # SaveVideo uses a dynamic combo in recent versions; older versions expose codec directly.
     schema = nodes.get("SaveVideo", {}).get("input", {}).get("required", {})
     codec_key = "format.codec" if "codec" not in schema else "codec"
+    latent = nodes.get("Wan22ImageToVideoLatent", {}).get("input", {})
+    i2v = "LoadImage" in nodes and any("start_image" in latent.get(k,{}) for k in ("required","optional"))
+    images = sorted(set(x for x in choices(nodes,"LoadImage","image") if safe_image(x)))[:500] if i2v else []
     return {"connected": True, "ready": not missing and len(found) == len(WEIGHTS),
             "devices": [{"name": str(d.get("name", ""))[:200], "type": str(d.get("type", ""))[:30]}
                         for d in stats.get("devices", []) if isinstance(d, dict)],
             "components": components, "missing_nodes": missing,
-            "weights": found, "codec_key": codec_key}
+            "weights": found, "codec_key": codec_key, "i2v": i2v, "images": images}
 
 
 def bound_gpu(profile, hw, probe):
@@ -116,11 +126,11 @@ def bound_gpu(profile, hw, probe):
     return g["uuid"]
 
 
-def workflow(profile, weights, prompt, negative, seed, prefix, codec_key="format.codec"):
+def workflow(profile, weights, prompt, negative, seed, prefix, codec_key="format.codec", image=None):
     # Fixed, reviewed graph based on the official Wan 2.2 5B template.
     def node(kind, **inputs):
         return {"class_type": kind, "inputs": inputs}
-    return {
+    graph = {
         "1": node("UnetLoaderGGUF", unet_name=weights["unet"]),
         "2": node("CLIPLoader", clip_name=weights["clip"], type="wan", device="default"),
         "3": node("VAELoader", vae_name=weights["vae"]),
@@ -136,6 +146,12 @@ def workflow(profile, weights, prompt, negative, seed, prefix, codec_key="format
         "10": node("CreateVideo", images=["9",0], fps=24.0),
         "11": node("SaveVideo", video=["10",0], filename_prefix=prefix, format="mp4", **{codec_key:"h264"}),
     }
+    if image is not None:
+        if not safe_image(image):
+            raise ComfyError("Image de départ invalide")
+        graph["12"] = node("LoadImage", image=image)
+        graph["7"]["inputs"]["start_image"] = ["12", 0]
+    return graph
 
 
 def idle(port):
