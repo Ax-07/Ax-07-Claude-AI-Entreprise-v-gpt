@@ -503,7 +503,7 @@ async function openAutomationDirectory(workflowId="",version=1){
         textField("Nom équipe "+t.id,t.name,v=>t.name=v,{maxlength:100}),...restrictions(t,t.id),
         checks("Membres "+t.id,doc.profiles.map(p=>[p.agent_id,p.agent_id]),t.members,v=>{t.members=v;
           doc.assignments=doc.assignments.filter(a=>a.team_id!==t.id||v.includes(a.agent_id));
-          for(const a of doc.assignments.filter(a=>a.team_id===t.id))a.delegates_to=a.delegates_to.filter(id=>v.includes(id));}),
+          for(const a of doc.assignments.filter(a=>a.team_id===t.id))a.delegates_to=a.delegates_to.filter(id=>v.includes(id));render();}),
         removeButton("Retirer l'équipe",()=>{doc.teams=doc.teams.filter(x=>x!==t);doc.assignments=doc.assignments.filter(a=>a.team_id!==t.id);}))));
     const activity=h("input",{"aria-label":"Nouvelle activité","data-dir-edit":"1",maxlength:64});activity.value="demo";
     const teamPick=selectField("Équipe d'affectation",doc.teams.map(t=>[t.id,t.name]),doc.teams[0]?.id||"",()=>updateAgents(),false);
