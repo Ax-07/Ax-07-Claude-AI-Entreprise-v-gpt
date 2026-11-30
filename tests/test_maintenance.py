@@ -11,6 +11,7 @@ from pathlib import Path
 from ai_studio import backup, notify
 from ai_studio.config import load_config
 from ai_studio.db import DB
+from legal_fixtures import review_ok
 
 
 class Base(unittest.TestCase):
@@ -39,7 +40,9 @@ class NotifyTest(Base):
         self.assertEqual(sent, ["Validation demandée : Envoi d'email"])
         self.assertIn("Relance client", self.toasts[0])
         self.assertEqual(notify.check(self.cfg, self.db, {}), [])      # pas de doublon au cycle suivant
-        self.approval("stripe_payment_link"); self.approval("decision", "pdg")
+        aid = self.approval("stripe_payment_link")
+        review_ok(self.cfg, self.db, aid)
+        self.approval("decision", "pdg")
         sent = notify.check(self.cfg, self.db, {})
         self.assertEqual(sent, ["2 nouvelles validations demandées"])
         self.assertIn("3 en attente au total", self.toasts[-1])

@@ -15,6 +15,7 @@ from datetime import timedelta
 from ai_studio import approvals, commerce, notify
 from ai_studio.db import iso, now
 from test_commerce import Base
+from legal_fixtures import review_ok
 
 
 class FakeSMTP:
@@ -185,6 +186,7 @@ class OperationsTest(Base):
         oid = self.db.one("SELECT id FROM offers WHERE name='Diagnostic SEO local'")[0]
         aid = self.db.add_approval("ventes", None, "stripe_payment_link",
                                    {"amount_eur": 89, "product_name": "Diagnostic SEO local", "offer_id": oid}, "vendre")
+        review_ok(self.cfg, self.db, aid)
         keys = []
         def down(method, path, params, idempotency_key=None):
             keys.append(idempotency_key)
@@ -206,11 +208,13 @@ class OperationsTest(Base):
     def test_stripe_refusal_is_certain_and_retries_are_capped(self):
         os.environ["STRIPE_SECRET_KEY"] = "rk_test"
         aid = self.db.add_approval("ventes", None, "stripe_payment_link", {"amount_eur": 89, "product_name": "X"}, "r")
+        review_ok(self.cfg, self.db, aid)
         refused = urllib.error.HTTPError("u", 400, "Bad Request", {}, None)
         with unittest.mock.patch.object(approvals, "stripe_request", unittest.mock.Mock(side_effect=refused)):
             approvals.decide(self.cfg, self.db, aid, True)
         self.assertEqual(self.db.approval(aid)["status"], "error")
         aid = self.db.add_approval("ventes", None, "stripe_payment_link", {"amount_eur": 89, "product_name": "X"}, "r")
+        review_ok(self.cfg, self.db, aid)
         down = unittest.mock.Mock(side_effect=urllib.error.URLError("down"))
         with unittest.mock.patch.object(approvals, "stripe_request", down):
             approvals.decide(self.cfg, self.db, aid, True)

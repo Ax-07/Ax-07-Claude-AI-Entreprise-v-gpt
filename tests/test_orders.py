@@ -10,6 +10,7 @@ from ai_studio import approvals, commerce
 from ai_studio.db import DB, iso, now
 from ai_studio.tools import ToolContext, run_tool
 from test_commerce import Base, session
+from legal_fixtures import review_ok
 
 
 class OrdersTest(Base):
@@ -63,6 +64,7 @@ class OrdersTest(Base):
         out = run_tool("propose_payment_link", self.ctx("ventes"), {"offer": "diagnostic seo local", "reason": "vendre"})
         self.assertIn("créé automatiquement", out)
         aid = self.db.pending_approvals()[0]["id"]
+        review_ok(self.cfg, self.db, aid)
         calls = iter([{"id": "price_1"}, {"id": "plink_9", "url": "https://buy.stripe.com/test_9"}])
         with unittest.mock.patch.object(approvals, "stripe_request", lambda *a, **k: next(calls)):
             approvals.decide(self.cfg, self.db, aid, True)
@@ -124,9 +126,14 @@ class OrdersTest(Base):
 
     def test_delegation_keeps_order_and_watchdog_relaunches(self):
         n = self.sell()
-        pdg = self.db.one("SELECT * FROM tasks WHERE order_ref=?", (n,))
-        ctx = ToolContext(self.cfg, self.db, "pdg", pdg, ["pdg", "recherche", "support"])
-        run_tool("delegate_task", ctx, {"agent": "recherche", "title": "Produire le rapport", "description": "…"})
+        pm = self.db.one("SELECT * FROM tasks WHERE order_ref=? AND agent='chef_projet'", (n,))
+        self.assertIsNotNone(pm)
+        args = {"agent": "recherche", "title": "Produire le rapport", "description": "…"}
+        forged = ToolContext(self.cfg, self.db, "pdg", pm, ["pdg", "recherche", "support"])
+        self.assertIn("Refusé", run_tool("delegate_task", forged, args))
+        self.assertIsNone(self.db.one("SELECT * FROM tasks WHERE agent='recherche'"))
+        ctx = ToolContext(self.cfg, self.db, pm["agent"], pm, ["chef_projet", "recherche", "support"])
+        self.assertIn("créée", run_tool("delegate_task", ctx, args))
         child = self.db.one("SELECT * FROM tasks WHERE agent='recherche'")
         self.assertEqual(child["order_ref"], n)
         self.assertEqual(commerce.follow_orders(self.cfg, self.db)["nudged"], [])    # du travail en cours

@@ -382,11 +382,15 @@ def approvals(cfg, db) -> list[dict]:
         d["payload"] = {k: v for k, v in json.loads(a["payload"]).items() if k != "html"}
         d["in_review"] = True
         out.append(d)
+    from .legal import ready_for_owner
     for a in db.pending_approvals():
         d = _row(a)
         d.pop("owner_authorization", None)
         d["payload"] = json.loads(a["payload"])
-        if d.get("review_task") and not d.get("review"):
+        if not ready_for_owner(cfg, a):
+            d["in_review"] = True
+            d["review_pending"] = True
+        if not d.get("in_review") and d.get("review_task") and not d.get("review"):
             t = db.task(d["review_task"])
             d["review_pending"] = bool(t and t["status"] in ("pending", "running"))
         if "html" in d["payload"]:                     # la page complète est servie à part (aperçu)

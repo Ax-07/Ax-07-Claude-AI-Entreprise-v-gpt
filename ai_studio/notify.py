@@ -76,10 +76,12 @@ def check(cfg, db, stats: dict) -> list[str]:
     n = cfg["notifications"]
 
     if n.get("approvals", True):
-        new = [a for a in db.pending_approvals() if not a["notified"]]     # y compris celles sorties de relecture juridique
+        from .legal import ready_for_owner
+        eligible = [a for a in db.pending_approvals() if ready_for_owner(cfg, a)]
+        new = [a for a in eligible if not a["notified"]]
         if new:
             db.run(f"UPDATE approvals SET notified=1 WHERE id IN ({','.join('?' * len(new))})", tuple(a["id"] for a in new))
-            total = len(db.pending_approvals())
+            total = len(eligible)
             if len(new) == 1:
                 a = new[0]
                 title = f"Validation demandée : {ACTIONS.get(a['action'], a['action'])}"

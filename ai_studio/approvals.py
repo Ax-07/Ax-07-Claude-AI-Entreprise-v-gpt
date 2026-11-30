@@ -250,9 +250,10 @@ def _execute(cfg, db, approval_id: int, action: str, payload: dict) -> tuple[str
 
     La clé d'exécution et le Message-ID sont enregistrés AVANT l'appel externe : après une coupure, on sait quoi
     vérifier (email dans « Messages envoyés ») ou on relance sans doublon (Stripe et GitHub, même clé)."""
+    from .legal import ready_for_owner
     row = db.approval(approval_id)
     if (not row or action not in EXTERNAL_ACTIONS or action not in EXECUTORS
-            or row["action"] != action or not _authorized(row, payload)):
+            or row["action"] != action or not _authorized(row, payload) or not ready_for_owner(cfg, row)):
         raise AuthorizationDenied("Exécution refusée : autorisation humaine absente ou demande modifiée.")
     retry = row["status"] == "uncertain"
     if retry:
@@ -347,8 +348,9 @@ def _reconcile(cfg, db, sent_lookup) -> dict:
         tries = int(a["exec_attempts"] or 0)
         # Les opérations historiques sans reçu ne sont jamais renvoyées.
         # Une vérification en lecture seule du dossier Envoyés reste possible.
+        from .legal import ready_for_owner
         authorized = _authorized(a, payload)
-        if a["owner_authorization"] and not authorized:
+        if a["owner_authorization"] and (not authorized or not ready_for_owner(cfg, a)):
             out["waiting"] += 1
             continue
         if a["action"] in SAFE_RETRY and authorized and tries < MAX_RECONCILE and not missing_setup(a["action"]):
@@ -431,14 +433,21 @@ def _decide(cfg, db, approval_id, approve, note, edits, override_legal):
         raise AuthorizationDenied("Action inconnue : validation refusée par défaut.")
     if approve and a["action"] in EXTERNAL_ACTIONS and a["action"] not in EXECUTORS:
         raise AuthorizationDenied("Exécuteur non autorisé.")
+    from .legal import ready_for_owner, review_required, queue_reviews
+    if approve and not ready_for_owner(cfg, a):
+        queue_reviews(cfg, db)
+        raise LegalBlocked("Relecture juridique du contenu courant requise avant la décision humaine.")
     if approve and a["legal_block"]:
         if not override_legal:
             raise LegalBlocked("Demande bloquée : pas d'avis juridique favorable. Pour la valider quand même, coche la "
                                "dérogation (elle est enregistrée), ou demande une modification.")
-        db.log("proprietaire", "derogation", f"Demande #{approval_id} ({a['action']}) validée par DÉROGATION, sans avis "
-               "juridique favorable. Avis conservé dans la demande.", a["task_id"])
     payload = json.loads(a["payload"])
     changed = apply_edits(a["action"], payload, edits, cfg) if approve else []
+    if changed and review_required(cfg, a):
+        db.set_approval(approval_id, payload=json.dumps(payload, ensure_ascii=False),
+                        legal_digest=None, legal_verdict=None, review=None, legal_block=1, notified=0)
+        queue_reviews(cfg, db)
+        raise LegalBlocked("Contenu modifié : nouvelle relecture juridique et nouvelle décision humaine nécessaires.")
     key, receipt = None, None
     if approve and a["action"] in EXTERNAL_ACTIONS:
         missing = missing_setup(a["action"])
@@ -461,6 +470,9 @@ def _decide(cfg, db, approval_id, approve, note, edits, override_legal):
     db.conn.commit()
     if cur.rowcount != 1:
         return "Déjà en cours de traitement ou demande modifiée."
+    if approve and a["legal_block"]:
+        db.log("proprietaire", "derogation", f"Demande #{approval_id} ({a['action']}) validée par DÉROGATION, sans avis "
+               "juridique favorable. Avis conservé dans la demande.", a["task_id"])
     if changed:
         db.log("proprietaire", "decision", f"Demande #{approval_id} modifiée avant validation : {', '.join(changed)}")
     order = payload.get("order")

@@ -18,3 +18,5 @@ R04 validé sur da76967 (7/7, 416 tests/suite). R05 engagé : registre et récon
 R05 : quota et protection des réservations historiques implémentés, CI à valider avant R07. P0 logiciel reste clos.
 
 R05 clôturé logiciel sur f59b278 (CI 7/7, 437 tests par suite). R07 engagé : autorisations structurelles, reçu de décision, reprise contrôlée et tests ; validation CI nécessaire. R08/R09 non engagés.
+
+R07 : CI 0308bbd rouge sur une fixture d'identité incohérente (445/446 dans six suites), corrigée sans relâcher les droits ; circuit juridique durci et huit nouveaux tests. Attendre la nouvelle CI complète avant clôture R07 et engagement R08. R05 et P0 restent clos logiciellement.

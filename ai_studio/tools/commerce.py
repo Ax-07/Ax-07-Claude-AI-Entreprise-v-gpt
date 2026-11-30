@@ -417,6 +417,9 @@ def deliver_order(ctx: ToolContext, order: int, attachment: str, subject: str, b
       ["approval_id", "verdict", "notes"])
 def legal_review(ctx: ToolContext, approval_id: int, verdict: str, notes: str) -> str:
     from ..legal import VERDICTS
+    from . import allowed_tools
+    if ctx.agent != "juridique" or ctx.task is None or "legal_review" not in allowed_tools(ctx):
+        return "Refusé : avis réservé au Juridique dans sa tâche attribuée."
     verdict = verdict.strip().lower()
     if verdict not in VERDICTS:
         return "Verdict possible : ok, corrections ou risque."
@@ -426,8 +429,10 @@ def legal_review(ctx: ToolContext, approval_id: int, verdict: str, notes: str) -
     if a["status"] not in ("pending", "review"):
         return f"Le propriétaire a déjà décidé ({a['status']}) : avis inutile, termine la tâche."
     from ..legal import apply_verdict
-    ctx.db.log(ctx.agent, "juridique", f"Avis sur la demande #{approval_id} : {VERDICTS[verdict]}")
-    return apply_verdict(ctx.cfg, ctx.db, a, verdict, notes)
+    result = apply_verdict(ctx.cfg, ctx.db, a, verdict, notes, review_task_id=ctx.task["id"])
+    if not result.startswith("Refusé"):
+        ctx.db.log(ctx.agent, "juridique", f"Avis sur la demande #{approval_id} : {VERDICTS[verdict]}")
+    return result
 
 
 @tool("list_activities", "Activités de l'entreprise (services, vidéo, e-commerce…) avec leurs coûts d'API, revenus et tâches.", {})

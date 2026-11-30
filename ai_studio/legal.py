@@ -13,7 +13,9 @@ journalisée (approvals.decide, override_legal).
 """
 from __future__ import annotations
 
+import hashlib
 import json
+from .db import iso
 from .process_lock import approval_gate, MaintenanceBusy
 
 ALWAYS = {"youtube_upload"}      # publication de vidéo : toujours relue (droits, mentions, promesses), même si config.json
@@ -23,14 +25,46 @@ VERDICTS = {"ok": "✅ Conforme", "corrections": "⚠️ À corriger", "risque":
 
 def needs_review(cfg, a) -> bool:
     c = cfg["legal_review"]
-    if not c.get("enabled", True) or a["agent"] == "juridique":
+    if a["action"] in ALWAYS:
+        return True
+    if not c.get("enabled", True):
         return False
-    if a["action"] in c.get("actions", []) or a["action"] in ALWAYS:
+    if a["action"] in c.get("actions", []):
         return True
     if a["action"] == "send_email" and c.get("prospection_emails", False):
         p = json.loads(a["payload"])
         return not p.get("in_reply_to") and not p.get("order")       # premier contact = prospection
     return False
+
+
+def review_required(cfg, a) -> bool:
+    # Une relecture déjà engagée ne peut pas être contournée par un changement de configuration.
+    return needs_review(cfg, a) or bool(a["review_task"] or a["legal_digest"])
+
+
+def review_digest(a) -> str:
+    payload = json.loads(a["payload"])
+    for key in ("message_id", "_exec_key", "_result"):
+        payload.pop(key, None)
+    value = [a["id"], a["agent"], a["task_id"], a["action"], a["reason"], payload]
+    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def review_matches(a) -> bool:
+    try:
+        return bool(a["legal_digest"] and a["legal_digest"] == review_digest(a))
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
+def ready_for_owner(cfg, a) -> bool:
+    if not review_required(cfg, a):
+        return True
+    verdict = a["legal_verdict"]
+    return bool(a["review_task"] and review_matches(a) and a["review"]
+                and ((verdict == "ok" and a["legal_block"] == 0)
+                     or (verdict in ("blocked", "unavailable") and a["legal_block"] == 1)))
 
 
 def queue_reviews(cfg, db) -> list[int]:
@@ -43,9 +77,14 @@ def queue_reviews(cfg, db) -> list[int]:
 
 def _queue_reviews(cfg, db) -> list[int]:
     created = []
-    for a in db.q("SELECT * FROM approvals WHERE status='pending' AND review_task IS NULL AND COALESCE(notified,0)=0 ORDER BY id"):
-        if not needs_review(cfg, a):
-            db.run("UPDATE approvals SET review_task=0 WHERE id=?", (a["id"],))      # 0 = pas de relecture
+    for a in db.q("SELECT * FROM approvals WHERE status IN ('pending','review') ORDER BY id"):
+        if not review_required(cfg, a):
+            if a["review_task"] is None:
+                db.run("UPDATE approvals SET review_task=0 WHERE id=?", (a["id"],))
+            continue
+        if a["status"] == "pending" and ready_for_owner(cfg, a):
+            continue
+        if a["status"] == "review" and a["review_task"] and review_matches(a):
             continue
         p = json.loads(a["payload"])
         if a["action"] == "publish_page":
@@ -74,15 +113,18 @@ def _queue_reviews(cfg, db) -> list[int]:
                           "ton avis en quelques secondes. « corrections » renvoie la demande à l'agent pour qu'il la corrige "
                           "avant qu'elle n'arrive au propriétaire : ne l'utilise que pour ce qui doit vraiment changer, avec "
                           "le texte exact à ajouter ou retirer.", priority=1, created_by="systeme")
-        db.run("UPDATE approvals SET review_task=?, status='review' WHERE id=?", (tid, a["id"]))
+        db.set_approval(a["id"], review_task=tid, status="review", legal_digest=review_digest(a),
+                        legal_started_at=iso(), legal_verdict=None, review=None, legal_block=1, notified=0)
+        db.run("DELETE FROM kv WHERE k=?", (f"legal_retry_{a['id']}",))
         db.log("juridique", "juridique", f"Demande #{a['id']} ({a['action']}) en relecture juridique avant ta décision (tâche #{tid})", tid)
         created.append(tid)
     release_stale(cfg, db)
     return created
 
 
-def release(db, a, note: str, blocked: bool = False) -> None:
-    db.set_approval(a["id"], status="pending", review=note, legal_block=1 if blocked else 0)
+def release(db, a, note: str, blocked: bool = False, *, unavailable=False) -> None:
+    db.set_approval(a["id"], status="pending", review=note, legal_block=1 if blocked else 0,
+                    legal_verdict="unavailable" if unavailable else ("blocked" if blocked else "ok"))
 
 
 def release_stale(cfg, db) -> list[int]:
@@ -100,8 +142,10 @@ def _release_stale(cfg, db) -> list[int]:
     hours = float(cfg.get("legal_review", "max_wait_hours", default=3))
     out = []
     for a in db.q("SELECT * FROM approvals WHERE status='review'"):
+        if not review_matches(a):
+            continue
         t = db.task(a["review_task"]) if a["review_task"] else None
-        late = now() - datetime.fromisoformat(a["created_at"]) > timedelta(hours=hours)
+        late = now() - datetime.fromisoformat(a["legal_started_at"] or a["created_at"]) > timedelta(hours=hours)
         if t is None or t["status"] in ("failed", "blocked", "cancelled", "done") or late:
             why = ("tâche de relecture en échec" if t is not None and t["status"] in ("failed", "blocked", "cancelled")
                    else "relecture terminée sans avis" if t is not None and t["status"] == "done"
@@ -117,7 +161,7 @@ def _release_stale(cfg, db) -> list[int]:
                 db.log("juridique", "juridique", f"Demande #{a['id']} : relecture relancée ({why}), tâche #{tid}", tid)
                 continue
             release(db, a, f"⛔ Relecture juridique non faite ({why}). Demande BLOQUÉE : tu ne peux la valider qu'avec "
-                           "une dérogation explicite (enregistrée), ou demander une modification.", blocked=True)
+                           "une dérogation explicite (enregistrée), ou demander une modification.", blocked=True, unavailable=True)
             db.log("juridique", "juridique", f"Demande #{a['id']} transmise BLOQUÉE, sans avis juridique ({why})", a["review_task"])
             out.append(a["id"])
     return out
@@ -128,12 +172,19 @@ def correction_round(db, a) -> int:
     return int(db.kv_get(f"legal_round_task_{a['task_id']}", "0") or 0) if a["task_id"] else 0
 
 
-def apply_verdict(cfg, db, a, verdict: str, notes: str) -> str:
+def apply_verdict(cfg, db, a, verdict: str, notes: str, *, review_task_id=None) -> str:
     try:
         with approval_gate(cfg.db_path):
             current = db.approval(a["id"])
             if not current or current["status"] not in ("pending", "review"):
                 return "Refusé : la demande n'est plus en relecture ou en attente."
+            task = db.task(review_task_id) if type(review_task_id) is int and review_task_id > 0 else None
+            if (not task or task["agent"] != "juridique" or task["created_by"] != "systeme"
+                    or task["status"] not in ("pending", "running")
+                    or current["review_task"] != review_task_id or not review_matches(current)
+                    or verdict not in VERDICTS
+                    or (current["status"] == "pending" and current["legal_verdict"] != "unavailable")):
+                return "Refusé : avis réservé à la tâche juridique attribuée au contenu courant."
             return _apply_verdict(cfg, db, current, verdict, notes)
     except MaintenanceBusy:
         return "Refusé : une décision ou une reprise est en cours."
@@ -143,7 +194,7 @@ def _apply_verdict(cfg, db, a, verdict: str, notes: str) -> str:
     """Avis du Juridique sur une demande en relecture : vers le propriétaire, ou retour à l'agent pour correction."""
     text = f"{VERDICTS[verdict]} — {notes.strip()[:1200]}"
     if a["status"] == "pending":                    # déjà transmise (relecture trop tardive) : l'avis s'ajoute à la carte
-        db.set_approval(a["id"], review=text, legal_block=0 if verdict == "ok" else 1)
+        release(db, a, text, blocked=verdict != "ok")
         return "Avis enregistré : il s'affiche sur la demande de validation."
     rounds = correction_round(db, a)
     maxr = int(cfg.get("legal_review", "max_rounds", default=2))

@@ -14,6 +14,7 @@ import urllib.error
 from pathlib import Path
 
 from test_core import Base
+from legal_fixtures import review_ok
 
 from ai_studio import approvals, legal, tts, video, youtube
 from ai_studio.agents import ROLES
@@ -250,6 +251,7 @@ class RenderAndPublishTest(VideoBase):
         ctx, _ = self.render()
         run_tool("propose_video", ctx, {"video_id": 1, "reason": "x"})
         aid = self.db.pending_approvals()[0]["id"]
+        review_ok(self.cfg, self.db, aid)
         for k in youtube.ENV_KEYS:
             os.environ.pop(k, None)
         with self.assertRaises(approvals.NotReady):                    # connexion YouTube pas encore faite
@@ -271,6 +273,7 @@ class RenderAndPublishTest(VideoBase):
         ctx, _ = self.render()
         run_tool("propose_video", ctx, {"video_id": 1, "reason": "x"})
         aid = self.db.pending_approvals()[0]["id"]
+        review_ok(self.cfg, self.db, aid)
         for k in youtube.ENV_KEYS:
             os.environ[k] = "x"
         fake = FakeYouTube(fail_put=True)

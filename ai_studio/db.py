@@ -316,6 +316,9 @@ class DB:
         # résultat réel d'une tâche « done » (audit IA-02) : completed (complete_task), answered (réponse texte seule),
         # partial (plafond ou limite d'étapes), verified (mission confirmée par le propriétaire), rejected (renvoyée)
         ("tasks", "outcome", "TEXT"),          # 1 = pas d'avis juridique favorable : dérogation explicite exigée                 # non-distribution détectée à la réception (adresses, motif)
+        ("approvals", "legal_digest", "TEXT"),             # contenu exact soumis au juridique
+        ("approvals", "legal_verdict", "TEXT"),            # ok | blocked | unavailable
+        ("approvals", "legal_started_at", "TEXT"),         # début de la relecture du contenu courant
         ("approvals", "owner_authorization", "TEXT"),       # reçu local lié à l'action et au contenu approuvés
         ("approvals", "exec_key", "TEXT"),                # clé unique de l'exécution (idempotence Stripe, Message-ID de l'email)
         ("approvals", "started_at", "TEXT"),              # début de l'exécution externe (détection d'une exécution interrompue)

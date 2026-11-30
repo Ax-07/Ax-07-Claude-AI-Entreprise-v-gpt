@@ -11,6 +11,7 @@ from ai_studio.db import DB, iso, now
 from ai_studio.tools import REGISTRY, SENSITIVE_PROPOSALS, ToolContext, allowed_tools, run_tool
 from ai_studio.tools.business import send_email as propose_email
 from test_core import Base
+from legal_fixtures import review_ok
 
 
 class ApprovalAuthorizationTest(Base):
@@ -82,6 +83,7 @@ class ApprovalAuthorizationTest(Base):
 
     def test_tampered_payload_and_action_cannot_retry(self):
         aid, payload = self.stripe()
+        review_ok(self.cfg, self.db, aid)
         calls = []
         def transport(cfg, run):
             calls.append(run)
