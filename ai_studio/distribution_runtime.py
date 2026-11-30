@@ -4,6 +4,10 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import hmac
+import secrets
+import stat
+import time
 import os
 import platform
 import shutil
@@ -14,7 +18,8 @@ import webbrowser
 from contextlib import contextmanager
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
+from http.cookies import SimpleCookie, CookieError
 
 MARKER = ".commandhq-development-v1"
 MARKER_DATA = b"commandhq-distribution-development-v1\n"
@@ -35,12 +40,11 @@ def default_home():
 
 
 def _linked(p):
-    if p.is_symlink():
-        return True
     try:
-        return bool(getattr(p.lstat(), "st_file_attributes", 0) & 0x400)
+        s = p.lstat()
     except FileNotFoundError:
         return False
+    return stat.S_ISLNK(s.st_mode) or bool(getattr(s, "st_file_attributes", 0) & 0x400)
 
 
 def _check_path(p):
@@ -49,10 +53,28 @@ def _check_path(p):
             raise ValueError("Linked data path refused")
 
 
+def _regular(p):
+    s = p.lstat()
+    if _linked(p) or not stat.S_ISREG(s.st_mode) or s.st_nlink != 1:
+        raise ValueError("Non-private regular file refused")
+
+
+def _scan(root):
+    def fail(err):
+        raise err
+    for folder, dirs, files in os.walk(root, topdown=True, followlinks=False, onerror=fail):
+        for name in dirs + files:
+            p = Path(folder) / name
+            if _linked(p):
+                raise ValueError("Linked data entry refused")
+            if name in files:
+                _regular(p)
+
+
 def prepare_home(home, program=None):
     raw = Path(home)
-    if not raw.is_absolute():
-        raise ValueError("Absolute data path required")
+    if not raw.is_absolute() or ".." in raw.parts:
+        raise ValueError("Absolute normalized data path required")
     _check_path(raw)
     root = raw.resolve()
     program = Path(program or resource_root()).resolve()
@@ -61,6 +83,9 @@ def prepare_home(home, program=None):
         if root == protected or root in protected.parents or protected in root.parents:
             raise ValueError("Program and data must not overlap")
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _check_path(root)
+    if os.name != "nt" and (root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077):
+        raise ValueError("Private data directory required")
     marker = root / MARKER
     if not marker.exists():
         if any(root.iterdir()):
@@ -69,11 +94,10 @@ def prepare_home(home, program=None):
             f.write(MARKER_DATA)
             f.flush()
             os.fsync(f.fileno())
-    if _linked(marker) or not marker.is_file() or marker.read_bytes() != MARKER_DATA:
+    _regular(marker)
+    if marker.read_bytes() != MARKER_DATA:
         raise ValueError("Unknown data directory")
-    for p in root.rglob("*"):
-        if _linked(p):
-            raise ValueError("Linked data entry refused")
+    _scan(root)
     return root
 
 
@@ -82,11 +106,17 @@ def instance_lock(root):
     path = root / "instance.lock"
     if _linked(path):
         raise ValueError("Linked lock refused")
-    with path.open("a+b") as f:
-        f.seek(0, 2)
-        if f.tell() == 0:
-            f.write(b"\0")
-            f.flush()
+    if path.exists():
+        _regular(path)
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags, 0o600)
+    with os.fdopen(fd, "r+b", buffering=0) as f:
+        _regular(path)
+        s = os.fstat(f.fileno())
+        if s.st_nlink != 1 or not stat.S_ISREG(s.st_mode):
+            raise ValueError("Invalid lock")
+        # Lock a byte even beyond EOF; both platforms support this. No
+        # writes before acquisition, no unlink/replace of the lock inode.
         f.seek(0)
         if os.name == "nt":
             import msvcrt
@@ -95,6 +125,8 @@ def instance_lock(root):
             import fcntl
             fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
+            if s.st_size == 0:
+                f.write(b"\0")
             yield
         finally:
             f.seek(0)
@@ -104,11 +136,59 @@ def instance_lock(root):
                 fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 
+# Only OS/runtime/desktop discovery variables; no API keys, proxy settings,
+# provider configuration, Python path overrides or custom browser command.
+# Called only by the dedicated entry point, never by the legacy CLI.
+ENV_ALLOW = frozenset({
+    "PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC",
+    "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+    "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA", "NUMBER_OF_PROCESSORS",
+    "LANG", "LC_ALL", "LC_CTYPE", "DISPLAY", "WAYLAND_DISPLAY",
+    "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "XDG_CURRENT_DESKTOP",
+    "DBUS_SESSION_BUS_ADDRESS", "DESKTOP_SESSION", "SESSIONNAME",
+})
+
+
+def isolated_environment(source):
+    return {k: v for k, v in source.items() if k.upper() in ENV_ALLOW}
+
+
+def isolate_process_environment():
+    clean = isolated_environment(os.environ)
+    os.environ.clear()
+    os.environ.update(clean)
+
+
+def memory_bytes():
+    try:
+        if os.name == "nt":
+            import ctypes
+            class Memory(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+                    (k, ctypes.c_ulonglong) for k in ("total", "available", "page_total",
+                    "page_available", "virtual_total", "virtual_available", "extended")]
+            m = Memory()
+            m.length = ctypes.sizeof(m)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+                return {"total": int(m.total), "available": int(m.available)}
+        elif sys.platform.startswith("linux"):
+            values = {}
+            with open("/proc/meminfo", encoding="ascii") as f:
+                for line in f:
+                    key, _, val = line.partition(":")
+                    if key in {"MemTotal", "MemAvailable"}:
+                        values[key] = int(val.split()[0]) * 1024
+            return {"total": values.get("MemTotal"), "available": values.get("MemAvailable")}
+    except (OSError, ValueError, AttributeError):
+        pass
+    return {"total": None, "available": None}
+
+
 def diagnostics(root):
-    """Presence only; no executable runs, network, GPU probes or secret values."""
+    """No executable runs, network, GPU probes, paths or secret values."""
     return {
         "os": platform.system(), "architecture": platform.machine(),
-        "cpu_count": os.cpu_count(),
+        "cpu_count": os.cpu_count(), "memory_bytes": memory_bytes(),
         "disk_free_bytes": shutil.disk_usage(root).free,
         "ffmpeg_present": bool(shutil.which("ffmpeg")),
         "ffprobe_present": bool(shutil.which("ffprobe")),
@@ -117,36 +197,76 @@ def diagnostics(root):
     }
 
 
-# Deliberately finite read-only surface. No previews, arbitrary paths or
-# provider diagnostics. Legacy GET endpoints may perform external effects.
+# No direct delegation to legacy HTTP dispatch: only audited read functions.
 READ_ROUTES = frozenset({
     "/api/status", "/api/agents", "/api/objectives", "/api/costs",
-    "/api/queue", "/api/tasks", "/api/map", "/api/studio",
+    "/api/queue", "/api/tasks", "/api/map", "/api/distribution/diagnostic",
 })
-STATIC_ROUTES = frozenset({"/", "/index.html", "/carte.json", "/carte.svg"})
+STATIC_ROUTES = frozenset({"/", "/carte.json", "/carte.svg"})
+BOOT_PAGE = b"""<!doctype html><html lang="fr"><meta charset="utf-8">
+<title>Command HQ - connexion locale</title><p id="message">Connexion locale...</p>
+<script>
+(async () => {
+ const key = location.hash.slice(1);
+ history.replaceState(null, "", "/");
+ if (!key) { document.querySelector("#message").textContent = "Rouvrez Command HQ depuis son lanceur."; return; }
+ try {
+ const r = await fetch("/session", {method:"POST", headers:{"Content-Type":"application/json","X-CommandHQ-Bootstrap":"1"}, body:JSON.stringify({token:key})});
+ if (r.ok) location.replace("/");
+ else document.querySelector("#message").textContent="Session refusee ou expiree.";
+ } catch (_) { document.querySelector("#message").textContent="Connexion locale impossible."; }
+})();
+</script></html>"""
+
+
+class Session:
+    def __init__(self):
+        self.bootstrap = secrets.token_urlsafe(32)
+        self.token = secrets.token_urlsafe(32)
+        self.started = time.monotonic()
+        self.expiry = None
+        self.lock = threading.Lock()
+
+    def exchange(self, candidate):
+        with self.lock:
+            if (self.bootstrap is None or time.monotonic() - self.started > 120
+                    or not isinstance(candidate, str) or not candidate.isascii()
+                    or not hmac.compare_digest(self.bootstrap, candidate)):
+                return False
+            self.bootstrap = None
+            self.expiry = time.monotonic() + 8 * 3600
+            return True
+
+    def valid(self, candidate):
+        with self.lock:
+            return (self.expiry is not None and time.monotonic() < self.expiry
+                    and isinstance(candidate, str) and candidate.isascii()
+                    and hmac.compare_digest(self.token, candidate))
 
 
 def create_server(root, port=0):
     from .config import Config, DEFAULTS
     from .db import DB
-    from .server import make_handler
+    from . import server as legacy
 
-    # Never load .env or user config, never start Studio or worker.
     data = copy.deepcopy(DEFAULTS)
     data["company"]["name"] = "Command HQ — développement"
-    data["provider"] = "anthropic"  # legacy read-only status expects a known model family
+    data["provider"] = "anthropic"
     data["budget"].update(daily_usd=0, monthly_usd=0, per_task_usd=0)
     data["server_tools"]["web_search"]["enabled"] = False
     data["server_tools"]["web_fetch"]["enabled"] = False
     data["notifications"]["windows"] = False
     cfg = Config(data, root)
     cfg.ensure_dirs()
-    db = DB(cfg.db_path)
-    db.conn.close()
-
-    base = make_handler(cfg)
+    DB(cfg.db_path).conn.close()
+    session = Session()
+    base = legacy.make_handler(cfg)
 
     class Handler(base):
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(10)
+
         def send_header(self, keyword, value):
             if keyword.lower() == "content-security-policy":
                 value = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
@@ -155,49 +275,134 @@ def create_server(root, port=0):
                          "object-src 'none'; base-uri 'none'; form-action 'none'")
             super().send_header(keyword, value)
 
+        def _session_valid(self):
+            try:
+                cookies = SimpleCookie(self.headers.get("Cookie", ""))
+                item = cookies.get(self.server.cookie_name)
+                return session.valid(item.value if item else None)
+            except CookieError:
+                return False
+
+        def _bootstrap(self):
+            if (self.headers.get("Origin") != self.server.origin
+                    or self.headers.get("X-CommandHQ-Bootstrap") != "1"
+                    or self.headers.get("Content-Type") != "application/json"
+                    or self.headers.get("Transfer-Encoding") is not None
+                    or len(self.headers.get_all("Content-Length", [])) != 1):
+                return self._send(403, {"error": "Bootstrap refused"})
+            try:
+                n = int(self.headers["Content-Length"])
+                if not 1 <= n <= 256:
+                    raise ValueError()
+                payload = json.loads(self.rfile.read(n))
+                if not isinstance(payload, dict) or set(payload) != {"token"}:
+                    raise ValueError()
+            except (ValueError, UnicodeError):
+                return self._send(400, {"error": "Invalid bootstrap"})
+            if not session.exchange(payload["token"]):
+                return self._send(403, {"error": "Bootstrap refused"})
+            self.send_response(204)
+            self.send_header("Set-Cookie", self.server.cookie_name + "=" + session.token +
+                             "; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
         def _dispatch(self, method):
-            if not self._host_ok():
+            if self.headers.get_all("Host") != [self.server.host_header]:
                 return self._send(403, {"error": "Host refused"})
-            path = urlsplit(self.path).path
+            try:
+                url = urlsplit(self.path)
+            except ValueError:
+                return self._send(400, {"error": "Invalid URL"})
+            if url.scheme or url.netloc or not self.path.startswith("/") or self.path.startswith("//"):
+                return self._send(403, {"error": "Invalid target"})
+            path = url.path
+            if method == "POST" and path == "/session" and not url.query:
+                return self._bootstrap()
             if method != "GET" or path not in READ_ROUTES | STATIC_ROUTES:
                 return self._send(403, {"error": "Development build: operation disabled"})
-            if path == "/index.html":
-                return self._send(403, {"error": "Use authenticated dashboard"})
-            return super()._dispatch(method)
+            if not self._session_valid():
+                if path == "/" and not url.query:
+                    return self._send(200, BOOT_PAGE, "text/html; charset=utf-8")
+                return self._send(401, {"error": "Local session required"})
+            if path in STATIC_ROUTES:
+                return self._static(path)
+            if path == "/api/distribution/diagnostic":
+                return self._send(200, diagnostics(root))
+            funcs = {"/api/status": legacy.status, "/api/agents": legacy.agents,
+                     "/api/objectives": legacy.objectives, "/api/costs": legacy.costs,
+                     "/api/queue": legacy.queue, "/api/map": legacy.map_settings}
+            db = DB(cfg.db_path)
+            try:
+                if path == "/api/tasks":
+                    q = parse_qs(url.query, max_num_fields=8)
+                    result = legacy.tasks(cfg, db, q.get("status", [""])[0],
+                                          q.get("agent", [""])[0], int(q.get("limit", ["50"])[0]))
+                else:
+                    result = funcs[path](cfg, db)
+                if path == "/api/status":
+                    result["provider"] = "disabled"
+                    result["web_search"] = None
+                    result["models"] = {"default": "disabled", "strong": "disabled"}
+                elif path == "/api/agents":
+                    for agent in result:
+                        agent["model"] = "disabled"
+                return self._send(200, result)
+            except (ValueError, TypeError):
+                return self._send(400, {"error": "Invalid request"})
+            finally:
+                db.conn.close()
 
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler), cfg
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv.host_header = "127.0.0.1:%d" % srv.server_port
+    srv.origin = "http://" + srv.host_header
+    srv.bootstrap_url = srv.origin + "/#" + session.bootstrap
+    return srv, cfg
 
 
 def smoke(root):
-    from .auth import login_url
     from urllib.error import HTTPError
     from http.cookiejar import CookieJar
     srv, cfg = create_server(root)
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
-    base = "http://127.0.0.1:%d" % srv.server_port
+    base = srv.origin
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}),
         urllib.request.HTTPCookieProcessor(CookieJar()))
     try:
-        def refused(path, status, data=None):
+        def refused(path, status, data=None, headers=None):
             try:
-                client.open(base + path, data=data, timeout=10)
+                client.open(urllib.request.Request(base + path, data=data,
+                            headers=headers or {}), timeout=10)
             except HTTPError as exc:
                 if exc.code == status:
                     return
-                raise
+                raise RuntimeError("Unexpected refusal code") from None
             raise RuntimeError("Unexpected allowed request")
         refused("/api/status", 401)
-        with client.open(login_url(cfg, base), timeout=10) as response:
-            if b"<html" not in response.read().lower():
-                raise RuntimeError("Missing dashboard")
+        refused("/carte.svg", 401)
+        payload = json.dumps({"token": srv.bootstrap_url.split("#")[1]}).encode()
+        hdr = {"Origin": base, "X-CommandHQ-Bootstrap": "1", "Content-Type": "application/json"}
+        refused("/session", 403, payload, {**hdr, "Origin": "http://example.invalid"})
+        with client.open(urllib.request.Request(base + "/session", data=payload, headers=hdr), timeout=10) as response:
+            if response.status != 204 or "HttpOnly" not in response.headers["Set-Cookie"]:
+                raise RuntimeError("Session bootstrap failed")
+        refused("/session", 403, payload, hdr)
+        with client.open(base + "/", timeout=10) as response:
+            if b"<html" not in response.read().lower() or "https:" in response.headers["Content-Security-Policy"]:
+                raise RuntimeError("Missing or nonlocal dashboard")
         with client.open(base + "/api/status", timeout=10) as response:
             result = json.load(response)
-            if result["budget"]["day_limit"] != 0:
-                raise RuntimeError("Nonzero budget")
+            if result["budget"]["day_limit"] != 0 or result["provider"] != "disabled":
+                raise RuntimeError("Unsafe status")
         refused("/api/chat", 403, b"{}")
         refused("/api/local-ai", 403)
         refused("/api/integrations", 403)
+        refused("/index.html", 403)
+        if (root / "data/cle-tableau-de-bord.txt").exists():
+            raise RuntimeError("Persistent legacy key created")
         print("COMMANDHQ DEVELOPMENT SMOKE OK")
     finally:
         srv.shutdown()
@@ -211,22 +416,32 @@ def main(argv=None):
     p.add_argument("--diagnostic", action="store_true")
     p.add_argument("--self-test", action="store_true")
     p.add_argument("--no-browser", action="store_true")
+    p.add_argument("--ci-browser-pipe", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
+    if args.ci_browser_pipe and (not args.data_dir or not args.no_browser or sys.stdout.isatty()
+                                or args.self_test or args.diagnostic):
+        p.error("CI pipe requires explicit data directory and redirected stdout")
+    isolate_process_environment()
     try:
         root = prepare_home(args.data_dir or default_home())
         with instance_lock(root):
+            _scan(root)
             if args.diagnostic:
                 print(json.dumps(diagnostics(root), ensure_ascii=True))
                 return 0
             if args.self_test:
                 smoke(root)
                 return 0
-            from .auth import login_url
-            srv, cfg = create_server(root)
+            srv, _ = create_server(root)
             try:
-                if not args.no_browser:
-                    webbrowser.open(login_url(cfg, "http://127.0.0.1:%d" % srv.server_port))
-                print("Command HQ development dashboard: read-only; Ctrl+C to stop.")
+                if args.ci_browser_pipe:
+                    # Explicit test-only IPC, consumed by private subprocess pipe.
+                    # Never log or persist the bootstrap URL.
+                    print(srv.bootstrap_url, flush=True)
+                elif not args.no_browser:
+                    webbrowser.open(srv.bootstrap_url)
+                if not args.ci_browser_pipe:
+                    print("Command HQ development dashboard: read-only; Ctrl+C to stop.")
                 srv.serve_forever()
             except KeyboardInterrupt:
                 pass
