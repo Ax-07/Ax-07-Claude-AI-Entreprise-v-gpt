@@ -35,7 +35,9 @@ def inspect(number,version,data):
     return quality.check_document("devis.html",document(number,version,data))
 
 def render(number,version,data,cfg=None):
-    html=document(number,version,data)
+    return render_html(document(number,version,data),cfg)
+
+def render_html(html,cfg=None):
     result=quality.check_document("devis.html",html)
     if result["errors"]: raise ValueError("Contrôle qualité du devis refusé")
     with TemporaryDirectory(prefix="hq-quote-demo-") as tmp:

@@ -43,6 +43,29 @@ def dispatch(path, method, query, body, cfg=None):
             return {"mode":"demo","contacts":entries(False),"archived_contacts":entries(True),
                     "organizations":crm.organizations(),"limit":200}
         action=body.get("action")
+        if isinstance(action,str) and action.startswith("billing_"):
+            from .billing import Billing
+            from . import billing_pdf
+            operations={"billing_board","billing_plan","billing_revise","billing_issue","billing_credit","billing_propose_payment",
+                        "billing_decide_payment","billing_event_fixture","billing_event_apply","billing_versions","billing_pdf","billing_quality"}
+            if action not in operations: raise ValueError("Unknown billing action")
+            service=Billing(db,crm)
+            if action=="billing_board": return service.board()
+            if action=="billing_plan": return {"documents":service.plan(body.get("id"),body.get("digest"),body.get("deposit_bps"),body.get("due_on"),body.get("balance_due_on"),body.get("terms"))}
+            if action=="billing_revise": return service.revise(body.get("id"),body.get("revision"),body.get("digest"),body.get("due_on"),body.get("terms"))
+            if action=="billing_issue": return service.issue(body.get("id"),body.get("revision"),body.get("digest"),body.get("confirm"))
+            if action=="billing_credit": return service.credit(body.get("id"),body.get("digest"),body.get("amount_cents"),body.get("reason"))
+            if action=="billing_propose_payment": return service.propose_payment(body.get("id"),body.get("digest"),body.get("amount_cents"),body.get("request_key"))
+            if action=="billing_decide_payment": return service.decide_payment(body.get("id"),body.get("revision"),body.get("digest"),body.get("decision"),body.get("confirm"))
+            if action=="billing_event_fixture": return service.fixture_event(body.get("id"),body.get("kind"))
+            if action=="billing_event_apply": return service.apply_event(body.get("id"),body.get("event"),body.get("confirm"))
+            if action=="billing_versions": return {"versions":service.versions(body.get("id"))}
+            if action in ("billing_pdf","billing_quality"):
+                doc,v=service.document_version(body.get("id"),body.get("version_id"))
+                if action=="billing_quality": return billing_pdf.inspect(doc,v)
+                raw=billing_pdf.render(doc,v,cfg)
+                name=doc["number"] if doc["state"]=="issued" and doc["version"]["id"]==v["id"] else "BROUILLON-DEMO-"+str(doc["id"])
+                return {"data":base64.b64encode(raw).decode("ascii"),"filename":name+"-v"+str(v["seq"])+".pdf"}
         if isinstance(action,str) and action.startswith("commercial_"):
             from .commercial import Commercial
             from . import quote_pdf, deliverable_review

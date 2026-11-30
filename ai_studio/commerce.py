@@ -113,6 +113,25 @@ def _record_paid(db, s: dict, first: bool) -> bool:
     return True
 
 
+def record_demo_receipt(db, *, receipt_id, amount_cents, email, name, product):
+    """Existing sales store, used ONLY inside an isolated demo transaction.
+    No commit, no transport, no task, no log, no call to the Stripe sync path.
+    Exact cents are authoritative in the demo; amount is a legacy display projection.
+    """
+    if (not db.conn.in_transaction or db.kv_get("crm_demo_initialized")!="1"
+            or not isinstance(receipt_id,str) or not re.fullmatch(r"hq-demo-payment-[1-9][0-9]*",receipt_id)
+            or type(amount_cents) is not int or not 1<=amount_cents<=6_100_000_000_000
+            or not isinstance(email,str) or not email.endswith(".invalid")):
+        raise ValueError("Reçu fictif isolé obligatoire")
+    if db.conn.execute("SELECT 1 FROM sales WHERE livemode<>0 OR id NOT LIKE 'hq-demo-payment-%'").fetchone():
+        raise ValueError("Ventes non fictives présentes")
+    stamp=iso()
+    db.conn.execute("INSERT INTO sales(id,created_at,amount,currency,customer_email,customer_name,product,payment_link,livemode,task_id,recorded_at,stage,amount_cents) "
+                    "VALUES (?,?,?,'EUR',?,?,?,NULL,0,NULL,?,'historique',?)",
+                    (receipt_id,stamp,amount_cents/100,email,name,product,stamp,amount_cents))
+    return receipt_id
+
+
 def open_pending_orders(cfg, db) -> list[int]:
     """Ouvre les commandes des ventes enregistrées mais pas encore prises en charge (nouvelles, ou interrompues avant la
     création de la tâche du chef de projet). Sans risque de doublon : open_order est reprenable."""
