@@ -26,3 +26,5 @@ R07 : CI 2223423 verte 7/7 (454 tests/suite). Défaut bloquant de correspondance
 R07 : CI 1d17b03 rouge sur deux fixtures historiques ; corrections et trois contournements de transmission traités, deux tests ajoutés. Attendre la nouvelle CI complète avant clôture et R08. P0/R05 maintenus clos.
 
 R07 : correction ciblée du test moteur sur c1b09e1, sans modification de code de production. Clôture R07 et engagement R08 conditionnés à CI verte de la tête suivante. P0/R05 restent clos logiciellement.
+
+R07 clôturé logiciel sur 1f25126 (CI 7/7, 462 tests/suite). R08 engagé : acquisition, déduplication, récupération sans replay, contrôles et dix tests fictifs ; attendre CI de la nouvelle tête avant clôture R08. P0/R05 restent clos ; R09 non engagé.

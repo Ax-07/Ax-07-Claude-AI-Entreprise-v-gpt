@@ -403,13 +403,16 @@ class FullBackupTest(Base):
     def test_local_queue_and_outputs_round_trip(self):
         from ai_studio import local_ai
         jid = local_ai.enqueue(self.cfg, {"kind": "install"}, start=lambda cfg: None)["id"]
-        local_ai.update(self.cfg, jid, state="done")
         root = local_ai.root(self.cfg)
         with local_ai.store(self.cfg) as conn:
             conn.execute("UPDATE jobs SET kind='generate' WHERE id=?", (jid,))
+        job = local_ai.claim(self.cfg)
+        self.assertEqual(job["id"], jid)
+        self.assertIsNotNone(local_ai.begin_child(self.cfg, jid, job["claim_token"]))
         outputs = root / "outputs"
         outputs.mkdir()
         (outputs / f"{jid}.mp4").write_bytes(b"video fictive initiale")
+        local_ai.update(self.cfg, jid, job["claim_token"], state="done")
         (root / "models").mkdir()
         (root / "models" / "modele.bin").write_bytes(b"exclu")
         d = backup.make_backup(self.cfg, self.db, "sauv")
@@ -417,7 +420,9 @@ class FullBackupTest(Base):
         self.assertTrue((d / "engine.sqlite").exists())
         with zipfile.ZipFile(d / "local_ai_outputs.zip") as z:
             self.assertEqual(z.namelist(), [f"{jid}.mp4"])
-        local_ai.update(self.cfg, jid, state="failed")
+        # Simuler un état de test différent de celui de l'archive, sans worker réel.
+        with local_ai.store(self.cfg) as conn:
+            conn.execute("UPDATE jobs SET state='failed' WHERE id=?", (jid,))
         (outputs / f"{jid}.mp4").write_bytes(b"video recente")
         self.db.conn.close()
         try:
@@ -508,7 +513,8 @@ class FullBackupTest(Base):
         video = outputs / f"{jid}.mp4"
         video.write_bytes(b"ancienne video")
         backup.make_backup(self.cfg, self.db, "sauv")
-        local_ai.update(self.cfg, jid, message="etat recent")
+        with local_ai.store(self.cfg) as conn:
+            conn.execute("UPDATE jobs SET message='etat recent' WHERE id=?", (jid,))
         video.write_bytes(b"video recente")
         self.db.conn.close()
         crashed = self._crash_child("restore", "engine.sqlite.restauration")

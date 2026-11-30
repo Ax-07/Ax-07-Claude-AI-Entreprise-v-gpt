@@ -47,6 +47,10 @@ def _queue_integrity(db_path, outputs):
             raise BackupError("File IA locale corrompue.")
         if con.execute("SELECT 1 FROM jobs WHERE state='running'").fetchone():
             raise BackupError("File IA locale active ou interrompue : résoudre les tâches en cours avant sauvegarde.")
+        columns = {row[1] for row in con.execute("PRAGMA table_info(jobs)")}
+        if "acknowledged_at" in columns and con.execute(
+                "SELECT 1 FROM jobs WHERE state='interrupted' AND acknowledged_at IS NULL").fetchone():
+            raise BackupError("File IA locale interrompue : vérification propriétaire requise avant sauvegarde.")
         for (jid,) in con.execute("SELECT id FROM jobs WHERE kind='generate' AND state='done'"):
             if str(jid) + ".mp4" not in outputs or outputs[str(jid) + ".mp4"] == hashlib.sha256(b"").hexdigest():
                 raise BackupError("Production IA locale terminée absente ou vide.")

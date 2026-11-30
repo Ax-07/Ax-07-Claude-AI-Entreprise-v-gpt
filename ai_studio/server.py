@@ -881,6 +881,10 @@ def make_handler(cfg):
                                 return self._send(200, la.save_profile(cfg, body))
                             if parts == ["local-ai", "jobs"]:
                                 return self._send(200, la.enqueue(cfg, body))
+                            if parts == ["local-ai", "recover"]:
+                                return self._send(200, la.recover(cfg))
+                            if parts == ["local-ai", "resume"]:
+                                return self._send(200, la.resume(cfg, body))
                             if len(parts) == 4 and parts[1] == "jobs" and parts[2].isdigit() and parts[3] == "cancel":
                                 return self._send(200, la.cancel(cfg, int(parts[2])))
                         except la.EngineError as e:
