@@ -7,6 +7,7 @@ from .repository import asset_license,license_document,stamp
 SHA=re.compile(r"[0-9a-f]{64}\Z")
 LIMIT=5000
 MAX_VERSIONS=100
+REVOKED_REFERENCE="studio:source-revoked:v1"
 KEYS=("version","kind","id","sha256","updated_at")
 
 
@@ -82,6 +83,8 @@ def advance(conn,aid,value,current,expected_version=None):
     head=record["versions"][-1]["version"]
     if expected_version is not None and (type(expected_version) is not int or expected_version!=head):
         raise Conflict("Version de licence obsolète")
+    if any(v["license"]["reference"]==REVOKED_REFERENCE for v in record["versions"]):
+        require(value["status"] in ("unknown","restricted"),"Source révoquée : nouvelle provenance propriétaire requise")
     if value==current:
         return
     require(head<MAX_VERSIONS,"Limite des versions de licence atteinte")

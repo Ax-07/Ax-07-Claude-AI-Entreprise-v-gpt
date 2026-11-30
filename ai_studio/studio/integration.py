@@ -88,8 +88,10 @@ def request_review(registry,cfg,store,ctx,pid,aid):
     _same_store(cfg,store)
     if ctx.cfg is not cfg or Path(ctx.db.path).resolve()!=Path(cfg.db_path).resolve():
         raise ModuleContractError("Contexte de socle incohérent")
+    from .mission import require_scope
     current_task(ctx)
     with module_access(cfg):
+        require_scope(ctx,pid)
         ref=review_reference(store,pid,aid)
         token=_REVIEW_CALL.set((registry,cfg,store,dict(ref)))
         try:
@@ -201,3 +203,35 @@ def inspect_offline(cfg):
     """Nouveau précontrôle du socle ; ne donne aucun droit de restauration."""
     from ..module_coordination import inspect_profile
     return inspect_profile(cfg)
+
+
+def reconcile_source(cfg,store,db,aid,*,expected_version,confirmed):
+    """Réconciliation propriétaire explicite, restrictive uniquement.
+    Aucun transport, aucune attribution de licence, aucune réparation automatique.
+    """
+    from .provenance import history,REVOKED_REFERENCE
+    from .repository import asset_license
+    from .models import ident,integer,Conflict
+    from ..module_maintenance import module_access
+    require(confirmed is True,"Confirmation propriétaire requise")
+    _same_store(cfg,store)
+    require(Path(db.path).resolve()==Path(cfg.db_path).resolve(),"Base commune différente")
+    aid=ident(aid);integer(expected_version,1,100)
+    with module_access(cfg),store.access():
+        with store.transaction() as conn:
+            record=history(conn,aid)
+            require(record is not None,"Provenance absente")
+            old=asset_license(conn,aid)
+            if record["versions"][-1]["version"]!=expected_version:
+                raise Conflict("Version de licence obsolète")
+        # Erreur de validation = preuve source non satisfaite ; les erreurs de
+        # disponibilité SQLite remontent, sans transformer une panne en décision.
+        require(not db.conn.in_transaction,"Transaction hôte déjà ouverte")
+        try:
+            with _approved_source(cfg,db,record["source"],transfer=True):
+                return {"status":"source_exact","version":expected_version}
+        except StudioError:
+            restricted={"status":"restricted","holder":"","reference":REVOKED_REFERENCE,
+                        "notes":"Référence source révoquée ou différente ; aucune réactivation automatique."}
+            store.set_license(aid,restricted,old,expected_version=expected_version)
+            return {"status":"restricted","version":expected_version+(old!=restricted)}
