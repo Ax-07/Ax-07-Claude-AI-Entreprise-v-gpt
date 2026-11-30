@@ -47,3 +47,6 @@ Les deux jobs Chromium réussissent (artefacts 15379913754 et 15378759934). Les 
 
 ## Validation F1 et tests G1
 8895475 : 14/14 jobs verts (46436256918, 46436272582), 402 tests push/407 PR par environnement, annulation et nettoyage 12/12, descendants Windows 6/6, blocage 12/12, Chromium 2/2. F1 clôturée logiciel. G1 : test_studio_templates.py, test_studio_templates_api.py et smoke_studio_templates.py (vrai export, médias synthétiques). CI du SHA final à vérifier, voir PHASE_G.md.
+
+## Validation G1 et recette G2
+73e8736 : 14/14 jobs verts, 409 tests push/414 PR, rendu réel, concurrence, droits et Chromium confirmés. G2 : test_studio_template_archives.py (restauration toutes versions et historique, portabilité/déduplication, licences locales, faux manifeste rehashé, corruption, verrou, v1, rendu FFmpeg après import/restauration). Suite G2 à vérifier avant clôture G.

@@ -36,3 +36,6 @@ Voir PHASE_F.md. Documents v1/v2, pas de réécriture de l'historique ni de migr
 
 ## Phase G1
 Sous-package templates et catalogue dans l'écran projets. Deux tables additives dans la base studio dédiée, versions immuables et contrôle CAS, création de projets dans une transaction atomique après vérification des médias/droits. Pas de changement du format projet, de tables communes ou de socle. Le catalogue n'est pas inclus dans les ZIP B ; voir PHASE_G.md.
+
+## G2 — sauvegardes et portabilité
+Le ZIP de sauvegarde inclut désormais le catalogue lorsqu'il existe (manifeste v2), avec capture transactionnelle des projets et versions. Import portable de toutes les versions d'un template via CLI, remappage et droits locaux préservés. Les anciennes archives v1 restent lisibles ; file/résultats E1 non inclus. Voir PHASE_G.md (G2 remplace la limitation G1).
