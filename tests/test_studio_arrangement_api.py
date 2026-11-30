@@ -35,6 +35,9 @@ class ArrangementApiTest(ServerBase):
         self.assertEqual(self.post(path+"/apply",decision)[1]["project"]["revision"],2)
         self.assertEqual(self.post(path+"/apply",decision)[0],409)
         self.assertEqual(self.req("GET",path)[1]["status"],"applied")
+        self.assertEqual(self.req("GET",url+"/audit",session=False)[0],401)
+        self.assertEqual(self.req("GET",url+"/audit")[1][0]["status"],"applied")
+        self.assertEqual(self.post(url,{**data,"mode":"network"})[0],400)
         from ai_studio.auth import COOKIE, get_key
         connection=http.client.HTTPConnection("127.0.0.1",self.port,timeout=10)
         try:

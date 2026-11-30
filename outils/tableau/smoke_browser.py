@@ -142,6 +142,8 @@ def main():
                 check_templates(page, cfg, out, base)
                 from outils.tableau.smoke_studio_arrangement import check_arrangement
                 check_arrangement(page, cfg, out, base)
+                from outils.tableau.smoke_studio_arrangement_h2 import check_h2
+                check_h2(page,cfg,out,base)
                 page.goto(base + "/#home", wait_until="domcontentloaded")
                 expect(page.locator("#urgenttext")).to_contain_text("à décider", timeout=20000)
                 page.locator('[data-page="objectives"]').click()

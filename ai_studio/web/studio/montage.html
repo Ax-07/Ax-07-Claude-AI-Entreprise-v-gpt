@@ -35,7 +35,7 @@
 <p class="hint">Aucun GPT réel ni appel réseau. Les médias choisis sont analysés localement. La proposition ajoute des clips ou réorganise des clips sélectionnés sur les pistes non verrouillées ; elle n'est jamais appliquée automatiquement.</p>
 <form id="arrangement-form"><label for="arrangement-mode">Mode d’arrangement</label><select id="arrangement-mode"><option value="append">Ajouter des clips (H1)</option><option value="reorganize">Analyser et réorganiser (H2)</option></select><label for="arrangement-brief">Objectif du montage</label><input id="arrangement-brief" maxlength="1000" required>
 <label for="arrangement-duration">Durée maximale ajoutée (s)</label><input id="arrangement-duration" type="number" min="1" max="600" step="1" value="10" required>
-<label for="arrangement-media">Médias à analyser (1 à 12)</label><select id="arrangement-media" multiple size="5" required></select>
+<label for="arrangement-media">Médias à analyser (H1 : 1–12, H2 : 1–4)</label><select id="arrangement-media" multiple size="5" required></select>
 <button id="arrangement-generate">Proposer un arrangement</button></form>
 <div class="toolbar"><button id="arrangement-refresh" type="button">Actualiser les propositions</button><label for="arrangement-list">Historique des propositions</label><select id="arrangement-list"><option value="">Sélectionner</option></select></div>
 <p id="arrangement-status" role="status" aria-live="polite"></p><details><summary>Audit historique (lecture seule)</summary><button id="arrangement-audit-refresh" type="button">Actualiser l’audit</button><ul id="arrangement-audit"></ul></details>
