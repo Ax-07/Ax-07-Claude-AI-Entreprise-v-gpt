@@ -38,6 +38,9 @@ def handle(handler, cfg, db, method, parts, q):
     try:
         store = Store(cfg)
         if method == "GET":
+            if parts and parts[0]=="templates":
+                from .templates.api import get
+                return get(handler,store,parts,q)
             if parts == ["exports"] or (len(parts) == 2 and parts[0] == "exports"):
                 from .render.jobs import Queue
                 queue = Queue(store)
@@ -60,6 +63,9 @@ def handle(handler, cfg, db, method, parts, q):
                 length = content_length(handler, MAX_BYTES)
                 return handler._send(200, import_stream(cfg, store, handler.rfile, q("name"), length))
             data = body(handler)
+            if parts and parts[0]=="templates":
+                from .templates.api import post
+                return post(handler,store,parts,data)
             if parts == ["exports"]:
                 from .render.jobs import Queue
                 fields(data,("project_id","expected_revision","profile"))
