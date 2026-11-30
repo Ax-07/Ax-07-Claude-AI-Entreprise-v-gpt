@@ -77,7 +77,7 @@ async function openAutomation(){
     for(const el of content.querySelectorAll("[data-auto-edit]"))el.disabled=!canEdit();
   }
   choice.onchange=updateButtons;runSelect.onchange=updateButtons;
-  bar.append(newBtn,choice,loadBtn,prev,next,validateBtn,saveBtn,duplicateBtn,latestBtn,btn("Centre de supervision",()=>{if(!busy&&discard())openAutomationSupervision();},"auto-supervision"),btn("Planificateur fictif",()=>{if(!busy&&discard())openAutomationScheduler(current?.workflow_id,current?.version);},"auto-scheduler"),btn("Agents et équipes fictifs",()=>{if(!busy&&discard())openAutomationDirectory(current?.workflow_id,current?.version);},"auto-directory"));
+  bar.append(newBtn,choice,loadBtn,prev,next,validateBtn,saveBtn,duplicateBtn,latestBtn,btn("Centre de supervision",()=>{if(!busy&&discard())openAutomationSupervision();},"auto-supervision"),btn("Planificateur fictif",()=>{if(!busy&&discard())openAutomationScheduler(current?.workflow_id,current?.version);},"auto-scheduler"),btn("Agents et équipes fictifs",()=>{if(!busy&&discard())openAutomationDirectory(current?.workflow_id,current?.version);},"auto-directory"),btn("Échanges métier fictifs",()=>{if(!busy&&discard())openAutomationExchanges();},"auto-exchanges"));
   const exchange=h("div",{class:"auto-bar"},file,importBtn,exportBtn,h("span",{class:"muted"},initial.exchange_enabled?"Échange JSON activé localement":"Import/export désactivé par configuration locale"));
   bar.after(exchange);
   function accept(saved){armedPort=null;current=saved;doc=copy(saved.document);dirty=false;selected=doc.nodes[0].id;run=null;requestKey=null;}
@@ -536,4 +536,83 @@ async function openAutomationDirectory(workflowId="",version=1){
       result.next_offset!==null?btn("Suivantes",async()=>{reviewOffset=result.next_offset;await refreshReviews();}):null);
   }
   render();await act(async()=>{await refreshHistory();await refreshReviews();});
+}
+
+/* Read-only references and explicit fictional receipts, no real dispatch. */
+async function openAutomationExchanges(){
+  const base="/api/automation",path=base+"/business-exchanges",root=h("div",{class:"automation-editor",id:"auto-exchanges-view"});
+  const errors=h("p",{class:"auto-error",role:"alert"}),status=h("p",{role:"status",id:"auto-exchange-status"});
+  const picker=h("select",{"aria-label":"Simulation terminée",id:"auto-exchange-run"});
+  const nodePick=h("select",{"aria-label":"Étape réussie",id:"auto-exchange-node"});
+  const actionPick=h("select",{"aria-label":"Contrat fictif",id:"auto-exchange-action"});
+  const sourcePick=h("select",{"aria-label":"Reçu média source",id:"auto-exchange-source"});
+  const records=h("div",{class:"auto-panel",id:"auto-exchange-records"});
+  const detail=h("pre",{class:"auto-log",id:"auto-exchange-detail"});
+  let actions=[],runs=[],run=null,revision=null,items=[],offset=0,nextOffset=null,runOffset=0,nextRunOffset=null,busy=false;
+  const btn=(name,fn,id)=>h("button",{class:"btn",type:"button",id,onclick:()=>act(fn)},name);
+  const label=(s,e)=>h("label",{},s,e);
+  function options(select,values){put(select,...values.map(([id,text])=>h("option",{value:id},text)));}
+  function controls(){
+    for(const e of root.querySelectorAll("button,input,select"))e.disabled=busy;
+    submit.disabled=busy||!run||!nodePick.value||!actionPick.value||(actionPick.value==="studio.media_reference"&&!sourcePick.value);
+    sourcePick.disabled=busy||actionPick.value!=="studio.media_reference";
+    prev.disabled=busy||offset===0;next.disabled=busy||nextOffset===null;
+    prevRun.disabled=busy||runOffset===0;nextRun.disabled=busy||nextRunOffset===null;
+  }
+  async function act(fn){
+    if(busy)return;busy=true;errors.textContent="";controls();
+    try{await fn();}catch(e){if(root.isConnected)errors.textContent=e.message||String(e);}
+    finally{busy=false;if(root.isConnected)controls();}
+  }
+  async function loadRuns(){
+    const data=await api("GET",base+"/supervision?state=succeeded&offset="+runOffset);
+    runs=data.items;nextRunOffset=data.next_offset;
+    options(picker,runs.map(r=>[r.id,r.name+" · v"+r.version+" · "+r.id.slice(0,8)]));
+    await loadRun();
+  }
+  async function loadRun(){
+    run=null;revision=null;items=[];offset=0;detail.textContent="";
+    if(picker.value){
+      run=await api("GET",base+"/runs/"+picker.value);
+      revision=await api("GET",base+"/workflows/"+run.workflow_id+"/versions/"+run.version);
+    }
+    options(nodePick,(revision?.document.nodes||[]).filter(n=>run.steps.some(s=>s.node_id===n.id&&s.state==="succeeded")&&actions.some(a=>a.block===n.type)).map(n=>[n.id,n.id+" · "+n.type]));
+    await loadRecords();chooseAction();
+  }
+  function chooseAction(){
+    const node=revision?.document.nodes.find(n=>n.id===nodePick.value);
+    options(actionPick,actions.filter(a=>a.block===node?.type).map(a=>[a.action,a.action]));
+    chooseSource();
+  }
+  function chooseSource(){
+    // Source is a server-derived receipt from the same run and node, not a path.
+    options(sourcePick,items.filter(x=>x.action==="cloud.generate"&&x.node_id===nodePick.value).map(x=>[x.id,x.reference.id]));
+    controls();
+  }
+  picker.onchange=()=>act(loadRun);nodePick.onchange=chooseAction;actionPick.onchange=chooseSource;
+  async function loadRecords(){
+    const data=run?await api("GET",path+"?"+new URLSearchParams({run:run.id,offset:String(offset)})):{items:[],next_offset:null};
+    items=data.items;nextOffset=data.next_offset;
+    put(records,h("h3",{},"Reçus persistants"),...items.map(x=>h("div",{class:"auto-panel","data-exchange-receipt":x.id},
+      h("strong",{},x.action+" · "+x.state),h("small",{},x.reference.id+" · "+x.created_at),
+      btn("Examiner le reçu",async()=>{const result=await api("GET",path+"/"+x.id);detail.textContent=JSON.stringify(result,null,2);})) ),
+      !items.length?h("p",{},"Aucun reçu fictif sur cette page."):null);
+    chooseSource();
+  }
+  const submit=btn("Simuler l'échange",async()=>{
+    const result=await api("POST",path,{schema_version:1,mode:"simulation",run_id:run.id,node_id:nodePick.value,
+      action:actionPick.value,source_id:actionPick.value==="studio.media_reference"?sourcePick.value:null});
+    status.textContent="Reçu fictif · "+result.action+" · aucune autorisation";
+    detail.textContent=JSON.stringify(result,null,2);offset=0;await loadRecords();
+  },"auto-exchange-submit");
+  const prev=btn("Reçus précédents",async()=>{offset=Math.max(0,offset-50);await loadRecords();});
+  const next=btn("Reçus suivants",async()=>{if(nextOffset!==null){offset=nextOffset;await loadRecords();}});
+  const prevRun=btn("Simulations précédentes",async()=>{runOffset=Math.max(0,runOffset-50);await loadRuns();});
+  const nextRun=btn("Simulations suivantes",async()=>{if(nextRunOffset!==null){runOffset=nextRunOffset;await loadRuns();}});
+  root.append(h("p",{class:"muted"},"Échanges de contrat exclusivement fictifs. Aucun service réel, média physique, paiement, contact ou autorisation. Le Studio exige fixture_project ; le cloud fixture_video."),
+    errors,status,label("Simulation terminée",picker),h("div",{class:"auto-bar"},prevRun,nextRun),
+    label("Étape réussie",nodePick),label("Contrat fictif",actionPick),label("Reçu média source (si nécessaire)",sourcePick),submit,
+    records,h("div",{class:"auto-bar"},prev,next),detail);
+  modal("Échanges métier fictifs",root);
+  await act(async()=>{actions=(await api("GET",path+"/catalogue")).actions;await loadRuns();});
 }

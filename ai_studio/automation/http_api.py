@@ -9,6 +9,7 @@ from .engine import Engine
 from .supervision import overview, timeline, compare
 from .scheduler import Scheduler
 from .directory import Directory, catalogue as agent_catalogue
+from .business_exchange import BusinessExchange, contract_catalogue
 from .governance_rules import CAPABILITIES
 
 MAX_REQUEST = 100512
@@ -139,6 +140,15 @@ def one_filter(qs,key):
 def dispatch(cfg,method,parts,qs,body):
     repo=Repository(storage(cfg),exchange_enabled=exchange_enabled(cfg))
     if method=="GET":
+        if parts==["business-exchanges","catalogue"]:
+            require(not qs,"unknown exchange parameter")
+            return {"actions":contract_catalogue(),"mode":"simulation","authorization":False}
+        if parts==["business-exchanges"]:
+            require(set(qs)<= {"run","offset"},"unknown exchange filter")
+            return BusinessExchange(storage(cfg)).list(one_filter(qs,"run"),page_number(qs,"offset",0))
+        if len(parts)==2 and parts[0]=="business-exchanges":
+            require(not qs,"unknown exchange parameter")
+            return BusinessExchange(storage(cfg)).get(parts[1])
         if parts==["directory"]:
             require(not qs,"unknown directory parameter")
             return {"snapshot":Directory(storage(cfg)).get(),"agents":agent_catalogue(),
@@ -194,6 +204,9 @@ def dispatch(cfg,method,parts,qs,body):
         if len(parts)==2 and parts[0]=="runs" and identifier(parts[1]):
             return pure_run(Engine(storage(cfg)),parts[1])
     if method=="POST":
+        if parts==["business-exchanges"]:
+            require(not qs,"unknown exchange parameter")
+            return BusinessExchange(storage(cfg)).submit(body)
         if parts==["directory","save"]:
             require(not qs,"unknown directory parameter")
             fields(body,"document expected_revision mode")
