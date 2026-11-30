@@ -24,7 +24,7 @@ def exchange_enabled(cfg):
     options=cfg.data.get("automation",{})
     return type(options) is dict and options.get("exchange_enabled") is True
 
-def read_body(handler):
+def read_body(handler, maximum=MAX_REQUEST):
     headers=handler.headers
     if headers.get("Transfer-Encoding") is not None:
         fail(400,"Transfert non accepté")
@@ -32,7 +32,7 @@ def read_body(handler):
     if len(lengths)!=1 or not lengths[0].isascii() or not lengths[0].isdigit() or len(lengths[0])>9:
         fail(400,"Longueur invalide")
     length=int(lengths[0])
-    if not 0<length<=MAX_REQUEST:
+    if not 0<length<=maximum:
         fail(413,"Requête trop grande ou vide")
     types=headers.get_all("Content-Type") or []
     if len(types)!=1 or types[0].split(";")[0].strip().lower()!="application/json":
@@ -40,7 +40,7 @@ def read_body(handler):
     raw=handler.rfile.read(length)
     if len(raw)!=length:
         fail(400,"Requête incomplète")
-    return parse(raw,max_bytes=MAX_REQUEST)
+    return parse(raw,max_bytes=maximum)
 
 def catalogue():
     return [{"type":kind,"type_version":version,"inputs":dict(spec.inputs),
@@ -166,7 +166,7 @@ def handle(cfg,handler,method,path,qs):
         if method=="POST":
             if origin!=[expected] or handler.headers.get_all("X-AI-Studio")!=["1"]:
                 fail(403,"Origine et protection CSRF requises")
-            body=read_body(handler)
+            body=read_body(handler, MAX_EXCHANGE_BYTES if path == '/api/automation/import' else MAX_REQUEST)
         elif method!="GET":
             fail(405,"Méthode refusée")
         parts=path.split("/")[3:]

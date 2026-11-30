@@ -14,3 +14,6 @@ Le moteur Engine ne raccorde aucun de ces ports. Il appelle exclusivement simula
 
 ## Phase D
 SharedGovernancePort (governance_contracts.py) est une frontière provisoire, sans implémentation réelle. Identité/autorisation/approbation/ledger réels appartiennent exclusivement au socle commun. Réservation autorisée et consommation de l'approbation exactes doivent être atomiques avec les plafonds partagés ; claim persiste la frontière d'effet et revérifie les droits. Incertitude durable sans libération TTL ; rapprochement explicite et idempotent. DisabledSharedGovernance refuse toutes les méthodes. MockGovernance ne produit que des enregistrements de test, aucune comptabilité réelle, aucun dispatch. Voir PHASE_D.md.
+
+## Phase E
+Route /api/automation : adaptateur propriétaire loopback via session du serveur existant ; origine explicite identique à Host et X-AI-Studio: 1 obligatoires sur POST, refus intersite, JSON strict borné. Aucun endpoint d'autorisation/réservation mock, aucune activation, aucun accès réel aux ports du socle. Le navigateur n'exécute que la simulation pure C. Le fichier privé data/automation.db reste distinct du ledger réel ; intégration sauvegarde et maintenance requise avant tout usage réel. Voir PHASE_E.md.

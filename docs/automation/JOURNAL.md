@@ -20,3 +20,6 @@ Migration additive v4, contexte de run immuable et passerelle de gouvernance int
 
 ## Clôture D — 2026-11-30
 CI 46436461598 sur b56e1ddbdaf1f546927766d021e5b488fe5e168f : 7/7 jobs success, six suites de 406 tests dont 51 automation et 17 gouvernance, Chromium success. Journaux des sept jobs consultés. Relecture ciblée des intersections, empreintes, échéances, révisions, réservations, transitions et réconciliation sans défaut bloquant dans le périmètre fictif. D clôturée logiciellement. Ni identité de production ni autorisation d'effet réel. E : interface propriétaire locale, simulation pure uniquement ; aucune exposition des rôles et réservations fictifs comme vrais droits.
+
+## Phase E — constructeur visuel propriétaire
+5e67823 : API HTTP locale, session existante, origine explicite et protection CSRF, JSON strict, CAS, échange désactivé par défaut, historique et simulations pures uniquement. df619bf : Automation Center intégré au menu, graphe SVG, blocs déplaçables clavier/pointeur, inspecteur, connexions typées et validation serveur, sauvegarde/duplication/historique, supervision pas à pas. d909af7 : huit tests HTTP et parcours Chromium réel de l'éditeur. Aucun moteur de gouvernance fictif ou effet réel exposé. PHASE_E.md détaille la frontière de sécurité. Clôture E conditionnée à la CI de tête.

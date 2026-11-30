@@ -14,3 +14,8 @@ python -m unittest discover -s tests -p 'test_automation*.py' -v : fondations et
 CI 46433392411 / 206a7eb : 7/7 jobs, 389 tests par suite Python (34 automation), Chromium réussi ; sept journaux vérifiés. C clôturée.
 ## Phase D
 17 tests supplémentaires dans test_automation_governance.py : intersection des portées et cible agent, défaut/refus réel, validation exacte et séparée, anti-rejeu, expiration, révocation, migration v3, budgets globaux et workflow/run, concurrence threads/processus, changement jour/mois UTC, annulation et arrêt brutal après claim, réconciliation, immuabilité des enregistrements, intégration control.approval. 51 tests automation attendus au total, 406 tests par suite Python si tous découverts. Commande python -m unittest discover -s tests -p 'test_automation*.py' -v. Fixtures uniquement ; CI de tête requise.
+
+## Validation D
+CI 46436461598 / b56e1dd : 7/7 jobs, 406 tests par suite Python (51 automation dont 17 gouvernance), Chromium réussi. Sept journaux vérifiés. D clôturée.
+## Phase E
+8 tests HTTP réels sur port loopback dans test_automation_http.py : session/origine/CSRF, taille et JSON stricts, CAS concurrent, catalogue et historique, échange opt-in, simulations versionnées, refus des modes réels et des runs gouvernés, pagination. 59 tests automation attendus, 414 tests par suite Python si tous découverts. Chromium existant étendu : navigation Automation, création, ajout, erreur de graphe, connexion, déplacement pointeur/clavier, sauvegarde et version immuable, pause/reprise et sortie fictive, duplication ; capture automation-1440.png. La syntaxe du JS dédié a été vérifiée dans V8, sans exécution DOM locale. CI de tête obligatoire. Aucun appel fournisseur.
