@@ -169,7 +169,7 @@ class CommercialTest(unittest.TestCase):
         path=self.path.with_suffix(".pdf");path.write_bytes(raw)
         self.assertGreaterEqual(pdf.page_count(path),1)
         if shutil.which("pdftotext"):
-            txt=subprocess.check_output(["pdftotext",str(path),"-"],timeout=30).decode("utf-8")
+            txt=subprocess.check_output(["pdftotext","-enc","UTF-8",str(path),"-"],timeout=30).decode("utf-8")
             self.assertIn("DEV-DEMO-000001",txt)
             self.assertIn("3,58 EUR",txt)
             self.assertIn("DEMONSTRATION FICTIVE",txt)

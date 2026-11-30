@@ -11,8 +11,12 @@ def document(number,version,data):
     e=lambda v: escape(str(v),quote=True)
     lines=[]
     for r in data["lines"]:
+        label=r["name"]
+        if r.get("variant"): label+=" · "+r["variant"]["name"]
+        if r.get("options"): label+=" · "+", ".join(o["name"] for o in r["options"])
+        if r.get("promotion"): label+=" · Promotion "+r["promotion"]["code"]
         lines.append("<tr>"+"".join("<td>"+e(v)+"</td>" for v in (
-            r["name"],r["quantity"],money(r["unit_cents"]),f'{r["discount_bps"]//100},{r["discount_bps"]%100:02d} %',f'{r["tax_bps"]//100},{r["tax_bps"]%100:02d} %',
+            label,r["quantity"],money(r["unit_cents"]),f'{r["discount_bps"]//100},{r["discount_bps"]%100:02d} %',f'{r["tax_bps"]//100},{r["tax_bps"]%100:02d} %',
             money(r["net_cents"]),money(r["total_cents"])))+"</tr>")
     return ("<!doctype html><html lang='fr'><head><meta charset='utf-8'><title>Devis fictif "+e(number)+"</title>"
             "<style>body{font:12pt Arial,sans-serif;color:#17233a}h1{font-size:22pt}h2{font-size:14pt}"

@@ -47,11 +47,12 @@ def dispatch(path, method, query, body, cfg=None):
             from .commercial import Commercial
             from . import quote_pdf
             operations={"commercial_board","commercial_offer","commercial_offer_decide","commercial_quote","commercial_quote_decide",
-                        "commercial_convert","commercial_pdf","commercial_quality","commercial_mission","commercial_history","commercial_versions"}
+                        "commercial_convert","commercial_pdf","commercial_quality","commercial_mission","commercial_history","commercial_versions","commercial_duplicate"}
             if action not in operations: raise ValueError("Unknown commercial action")
             c=Commercial(db,crm)
             if action=="commercial_board": return c.board()
             if action=="commercial_offer": return c.propose_offer(body.get("reference"),body.get("fields"),body.get("id"),body.get("revision"),body.get("legacy_id"))
+            if action=="commercial_duplicate": return c.duplicate_offer(body.get("id"),body.get("revision"),body.get("digest"),body.get("reference"),body.get("confirm"))
             if action=="commercial_offer_decide": return c.decide_offer(body.get("id"),body.get("revision"),body.get("digest"),body.get("decision"),body.get("confirm"))
             if action=="commercial_quote": return c.save_quote(body.get("contact_id"),body.get("contact_revision"),body.get("fields"),body.get("id"),body.get("revision"))
             if action=="commercial_quote_decide": return c.decide_quote(body.get("id"),body.get("revision"),body.get("digest"),body.get("decision"),body.get("confirm"))

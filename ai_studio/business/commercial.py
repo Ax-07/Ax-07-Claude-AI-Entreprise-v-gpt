@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from datetime import date
 from .crm.store import clean, Conflict
 from .pipeline import integer, day
-from . import quote_pdf
+from . import quote_pdf, pricing
 from ..agents import ROLES
 from ..db import iso
 from .. import missions
@@ -61,12 +61,13 @@ def legacy_cents(value):
         raise ValueError("Tarif historique invalide") from exc
 
 def offer_fields(data):
-    if not isinstance(data,dict) or set(data)!={"name","kind","description","price_cents","tax_bps","agent","delay_hours"}:
+    required={"name","kind","description","price_cents","tax_bps","agent","delay_hours"}
+    if not isinstance(data,dict) or not required<=set(data) or set(data)-required-{"cost_cents","variants","options","promotions"}:
         raise ValueError("Champs offre invalides")
-    if data["kind"] not in KINDS or data["agent"] not in ROLES: raise ValueError("Type ou rôle inconnu")
+    if not isinstance(data["kind"],str) or not isinstance(data["agent"],str) or data["kind"] not in KINDS or data["agent"] not in ROLES: raise ValueError("Type ou rôle inconnu")
     return {"name":clean(data["name"],120,True),"kind":data["kind"],"description":clean(data["description"],1000),
             "price_cents":cents(data["price_cents"]),"tax_bps":bps(data["tax_bps"]),"agent":data["agent"],
-            "delay_hours":integer(data["delay_hours"],1,87600),"currency":"EUR"}
+            "delay_hours":integer(data["delay_hours"],1,87600),"currency":"EUR",**pricing.extras(data)}
 
 class Commercial:
     def __init__(self,db,crm):
@@ -125,36 +126,50 @@ class Commercial:
     def propose_offer(self,reference,data,oid=None,revision=None,legacy_id=None):
         data=offer_fields(data) if legacy_id is None else None
         with self.crm.transaction():
-            if oid is None:
-                if self.conn.execute("SELECT count(*) FROM crm_catalog_items").fetchone()[0]>=200: raise Conflict("Limite catalogue")
-                if legacy_id is not None:
-                    old=self.get("offers","id",legacy_id)
-                    if old["status"]!="active": raise Conflict("Offre historique non active")
-                    if self.conn.execute("SELECT 1 FROM crm_catalog_items WHERE offer_id=?",(legacy_id,)).fetchone(): raise Conflict("Offre déjà référencée")
-                    oid=legacy_id;reference=f"LEGACY-{oid}"
-                    data=offer_fields({"name":old["name"],"kind":"service","description":old["summary"],
-                        "price_cents":legacy_cents(old["price_eur"]),"tax_bps":0,"agent":old["producer"],"delay_hours":old["delay_hours"]})
-                else:
-                    reference=clean(reference,40,True)
-                    if not re.fullmatch(r"[A-Z0-9][A-Z0-9_-]{0,39}",reference): raise ValueError("Référence ASCII majuscule invalide")
-                    if self.conn.execute("SELECT 1 FROM crm_catalog_items WHERE reference=?",(reference,)).fetchone(): raise Conflict("Référence existante")
-                    # Reuse the legacy offer identity. Never activate or project an approved price into legacy commerce.
-                    stamp=iso()
-                    name="DEMO-"+reference
-                    if self.conn.execute("SELECT 1 FROM offers WHERE name=? COLLATE NOCASE",(name,)).fetchone(): raise Conflict("Identité offre existante")
-                    oid=self.conn.execute("INSERT INTO offers(name,price_eur,summary,status,created_by,created_at,updated_at) VALUES (?,0,'Identité catalogue démo','draft','owner-demo',?,?)",(name,stamp,stamp)).lastrowid
-                if self.conn.execute("SELECT 1 FROM crm_catalog_items WHERE reference=?",(reference,)).fetchone(): raise Conflict("Référence existante")
-                self.conn.execute("INSERT INTO crm_catalog_items(offer_id,reference,revision) VALUES (?,?,1)",(oid,reference))
-                rev=1
+            return self._propose_offer(reference,data,oid,revision,legacy_id)
+
+    def duplicate_offer(self,oid,revision,digest,reference,confirm):
+        confirmed(confirm)
+        with self.crm.transaction():
+            item=self.item(oid);v=item["current_version"]
+            if item["archived"] or not v or item["revision"]!=integer(revision): raise Conflict("Offre source indisponible")
+            check_digest(digest,v["digest"])
+            data=dict(v["data"]);data.pop("currency")
+            new=self._propose_offer(reference,offer_fields(data),None,None,None)
+            self.event("offer",new["offer_id"],new["revision"],"duplicated_from_"+str(oid),v["digest"])
+            return new
+
+    def _propose_offer(self,reference,data,oid,revision,legacy_id):
+        if oid is None:
+            if self.conn.execute("SELECT count(*) FROM crm_catalog_items").fetchone()[0]>=200: raise Conflict("Limite catalogue")
+            if legacy_id is not None:
+                old=self.get("offers","id",legacy_id)
+                if old["status"]!="active": raise Conflict("Offre historique non active")
+                if self.conn.execute("SELECT 1 FROM crm_catalog_items WHERE offer_id=?",(legacy_id,)).fetchone(): raise Conflict("Offre déjà référencée")
+                oid=legacy_id;reference=f"LEGACY-{oid}"
+                data=offer_fields({"name":old["name"],"kind":"service","description":old["summary"],
+                    "price_cents":legacy_cents(old["price_eur"]),"tax_bps":0,"agent":old["producer"],"delay_hours":old["delay_hours"]})
             else:
-                if legacy_id is not None: raise ValueError("Adoption et modification distinctes")
-                item=self.item(oid)
-                if item["archived"] or item["pending_version"] or item["revision"]!=integer(revision): raise Conflict("Offre archivée, en attente ou périmée")
-                rev=revision+1
-            vid,digest=self.version("crm_catalog_versions","offer_id",oid,data)
-            self.conn.execute("UPDATE crm_catalog_items SET pending_version=?,revision=? WHERE offer_id=?",(vid,rev,oid))
-            self.event("offer",oid,rev,"proposed",digest)
-            return self.item(oid)
+                reference=clean(reference,40,True)
+                if not re.fullmatch(r"[A-Z0-9][A-Z0-9_-]{0,39}",reference): raise ValueError("Référence ASCII majuscule invalide")
+                if self.conn.execute("SELECT 1 FROM crm_catalog_items WHERE reference=?",(reference,)).fetchone(): raise Conflict("Référence existante")
+                # Reuse the legacy offer identity. Never activate or project an approved price into legacy commerce.
+                stamp=iso()
+                name="DEMO-"+reference
+                if self.conn.execute("SELECT 1 FROM offers WHERE name=? COLLATE NOCASE",(name,)).fetchone(): raise Conflict("Identité offre existante")
+                oid=self.conn.execute("INSERT INTO offers(name,price_eur,summary,status,created_by,created_at,updated_at) VALUES (?,0,'Identité catalogue démo','draft','owner-demo',?,?)",(name,stamp,stamp)).lastrowid
+            if self.conn.execute("SELECT 1 FROM crm_catalog_items WHERE reference=?",(reference,)).fetchone(): raise Conflict("Référence existante")
+            self.conn.execute("INSERT INTO crm_catalog_items(offer_id,reference,revision) VALUES (?,?,1)",(oid,reference))
+            rev=1
+        else:
+            if legacy_id is not None: raise ValueError("Adoption et modification distinctes")
+            item=self.item(oid)
+            if item["archived"] or item["pending_version"] or item["revision"]!=integer(revision): raise Conflict("Offre archivée, en attente ou périmée")
+            rev=revision+1
+        vid,digest=self.version("crm_catalog_versions","offer_id",oid,data)
+        self.conn.execute("UPDATE crm_catalog_items SET pending_version=?,revision=? WHERE offer_id=?",(vid,rev,oid))
+        self.event("offer",oid,rev,"proposed",digest)
+        return self.item(oid)
 
     def decide_offer(self,oid,revision,digest,decision,confirm):
         confirmed(confirm)
@@ -183,7 +198,8 @@ class Commercial:
         return r
 
     def snapshot_quote(self,cid,contact_revision,data):
-        if not isinstance(data,dict) or set(data)!={"lines","valid_until","terms","delivery","fee_cents","fee_tax_bps"}: raise ValueError("Champs devis invalides")
+        required={"lines","valid_until","terms","delivery","fee_cents","fee_tax_bps"}
+        if not isinstance(data,dict) or not required<=set(data) or set(data)-required-{"opportunity","fee_cost_cents"}: raise ValueError("Champs devis invalides")
         c=self.crm._active(integer(cid),integer(contact_revision))
         if not c["email"].endswith(".invalid"): raise ValueError("Client fictif requis")
         org=self.crm._org_snapshot(c["organization_id"])["name"] if c["organization_id"] else ""
@@ -192,22 +208,38 @@ class Commercial:
         if valid<today: raise ValueError("Validité dépassée")
         raw=data["lines"]
         if not isinstance(raw,list) or not 1<=len(raw)<=30: raise ValueError("Nombre de lignes invalide")
+        opportunity=self.opportunity_reference(cid,data.get("opportunity"))
         lines=[]
         for line in raw:
-            if not isinstance(line,dict) or set(line)!={"offer_id","version_id","quantity","discount_bps"}: raise ValueError("Ligne invalide")
+            if not isinstance(line,dict) or not {"offer_id","version_id","quantity","discount_bps"}<=set(line) or set(line)-{"offer_id","version_id","quantity","discount_bps","variant","options","promotion"}: raise ValueError("Ligne invalide")
             item=self.item(line["offer_id"]);v=item["current_version"]
             if item["archived"] or not v or v["id"]!=integer(line["version_id"]): raise Conflict("Tarif non approuvé, archivé ou périmé")
-            qty=integer(line["quantity"],1,1000);discount=bps(line["discount_bps"])
-            unit=v["data"]["price_cents"];tax_rate=v["data"]["tax_bps"];gross=unit*qty
+            qty=integer(line["quantity"],1,1000)
+            unit,cost,discount,selection=pricing.line_selection(v["data"],line,today)
+            tax_rate=v["data"]["tax_bps"];gross=unit*qty
             rebate=rounded(gross,discount);net=gross-rebate;tax=rounded(net,tax_rate)
             lines.append({"offer_id":item["offer_id"],"version_id":v["id"],"version_digest":v["digest"],"reference":item["reference"],
                 "name":v["data"]["name"],"quantity":qty,"unit_cents":unit,"discount_bps":discount,"tax_bps":tax_rate,
-                "discount_cents":rebate,"net_cents":net,"tax_cents":tax,"total_cents":net+tax})
+                "discount_cents":rebate,"net_cents":net,"tax_cents":tax,"total_cents":net+tax,**selection,
+                **pricing.estimate(net,None if cost is None else cost*qty)})
         fee=cents(data["fee_cents"]);fee_rate=bps(data["fee_tax_bps"]);fee_tax=rounded(fee,fee_rate)
         net=sum(x["net_cents"] for x in lines)+fee;tax=sum(x["tax_cents"] for x in lines)+fee_tax
-        return {"customer":{"id":cid,"name":c["name"],"email":c["email"],"organization":org},"currency":"EUR","issued_on":today,
+        fee_cost=pricing.optional_cost(data.get("fee_cost_cents",0 if not fee else None))
+        costs=[r["estimated_cost_cents"] for r in lines]+[fee_cost]
+        return {"opportunity":opportunity,"fee_cost_cents":fee_cost,**pricing.estimate(net,None if None in costs else sum(costs)),
+                "customer":{"id":cid,"name":c["name"],"email":c["email"],"organization":org},"currency":"EUR","issued_on":today,
                 "valid_until":valid,"terms":clean(data["terms"],1000),"delivery":clean(data["delivery"],300),
                 "lines":lines,"fee_cents":fee,"fee_tax_bps":fee_rate,"fee_tax_cents":fee_tax,"net_cents":net,"tax_cents":tax,"total_cents":net+tax}
+
+    def opportunity_reference(self,cid,reference):
+        if reference is None: return None
+        if not isinstance(reference,dict) or set(reference)!={"id","revision"}: raise ValueError("Référence opportunité invalide")
+        oid=integer(reference["id"]);rev=integer(reference["revision"])
+        if not self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='crm_opportunities'").fetchone(): raise Conflict("Pipeline absent")
+        o=self.conn.execute("SELECT o.*,s.kind FROM crm_opportunities o JOIN crm_pipeline_stages s ON s.id=o.stage_id WHERE o.id=?",(oid,)).fetchone()
+        from .crm.evidence import group_ids
+        if not o or o["revision"]!=rev or o["kind"]!="open" or o["contact_id"] not in group_ids(self.crm,cid): raise Conflict("Opportunité étrangère, clôturée ou périmée")
+        return {"id":oid,"revision":rev,"title":o["title"],"contact_id":o["contact_id"]}
 
     def save_quote(self,cid,contact_revision,data,qid=None,revision=None):
         with self.crm.transaction():
@@ -267,7 +299,7 @@ class Commercial:
         if v["quote_id"]!=r["quote_id"]: raise Conflict("Version commande étrangère")
         check_digest(r["digest"],v["digest"])
         mission=self.get("objectives","id",r["objective_id"])
-        return {**r,"number":f"CMD-DEMO-{oid:06d}","state":"awaiting_payment_demo","paid":False,
+        return {**r,"opportunity":v["data"].get("opportunity"),"number":f"CMD-DEMO-{oid:06d}","state":"awaiting_payment_demo","paid":False,
                 "total_cents":v["data"]["total_cents"],"mission":{"id":mission["id"],"kind":"objectif","status":mission["status"]}}
 
     def mission(self,oid):
@@ -295,6 +327,7 @@ class Commercial:
     def board(self):
         with self.crm.transaction():
             return {"mode":"demo","authorization":False,"currency":"EUR","kinds":list(KINDS),"agents":sorted(ROLES),
+                "opportunities":[dict(r) for r in self.conn.execute("SELECT o.id,o.revision,o.title,o.contact_id FROM crm_opportunities o JOIN crm_pipeline_stages s ON s.id=o.stage_id WHERE s.kind='open' ORDER BY o.id")] if self.conn.execute("SELECT 1 FROM sqlite_master WHERE name='crm_opportunities' AND type='table'").fetchone() else [],
                 "catalog":[self.item(r[0]) for r in self.conn.execute("SELECT offer_id FROM crm_catalog_items ORDER BY offer_id")],
                 "legacy":[dict(r) for r in self.conn.execute("SELECT id,name FROM offers WHERE status='active' AND id NOT IN (SELECT offer_id FROM crm_catalog_items) ORDER BY id LIMIT 200")],
                 "quotes":[self.quote(r[0]) for r in self.conn.execute("SELECT id FROM crm_quotes ORDER BY id")],
