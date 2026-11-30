@@ -58,6 +58,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Payload extraction failed' }
           python distribution/packaging/verify_inventory.py dist $env:PAYLOAD_COMMIT
           if ($LASTEXITCODE -ne 0) { throw 'Extracted payload verification failed' }
+      - name: Validate PowerShell script syntax before execution
+        run: |
+          Get-ChildItem -LiteralPath 'distribution/installer' -Filter '*.ps1' -File | ForEach-Object {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
+            if ($errors.Count -ne 0) { throw ("PowerShell syntax error in " + $_.Name + ": " + ($errors.Message -join '; ')) }
+          }
       - name: Build development installer from verified unchanged payload
         run: ./distribution/installer/build_installer.ps1 -Commit $env:PAYLOAD_COMMIT -RecipeCommit $env:GITHUB_SHA -InputArchiveSha256 $env:PAYLOAD_SHA256
       - name: Real installation under standard Windows user
