@@ -87,3 +87,9 @@ class B3Test(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.run("UPDATE crm_contacts SET email='other@example.invalid' WHERE id=?",(cid,))
         self.db.conn.rollback()
+
+    def test_send_gate_also_checks_original_prospect(self):
+        self.crm.suppress("original@example.invalid")
+        with self.assertRaises(ValueError):
+            with send_gate(self.path,"edited@example.invalid","original@example.invalid"):
+                self.fail("admitted")

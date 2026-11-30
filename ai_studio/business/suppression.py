@@ -109,15 +109,16 @@ def check_path(path, email):
 
 
 @contextmanager
-def send_gate(path, email):
+def send_gate(path, email, prospect=None):
     """Serialize final DATA admission with committed STOP and merge writes.
     No retry of an uncertain transport; the caller owns existing reconciliation.
     """
     email = recipient_key(email)
+    original = recipient_key(prospect) if prospect else None
     conn = sqlite3.connect(Path(path).resolve().as_uri()+"?mode=rw", uri=True, timeout=30)
     try:
         conn.execute("BEGIN IMMEDIATE")
-        if blocked(conn,email):
+        if blocked(conn,email) or (original is not None and blocked(conn,original)):
             raise ValueError("Opposition commerciale : envoi bloqué")
         yield
     finally:

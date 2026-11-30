@@ -28,6 +28,8 @@ def send_email(cfg, payload: dict) -> str:
     from .outgoing import check_recipient, frozen_path
     from .business.suppression import check_path, send_gate
     check_path(cfg.db_path, payload.get("to"))
+    if payload.get("prospect"):
+        check_path(cfg.db_path, payload["prospect"])
     check_recipient(cfg, payload.get("to"))              # mode test : contrôle final, quel que soit le chemin suivi
     attached = frozen_path(cfg, payload) if payload.get("attachment") else None   # empreinte vérifiée AVANT toute connexion
     host = os.environ.get("SMTP_HOST"); user = os.environ.get("SMTP_USER"); pwd = os.environ.get("SMTP_PASSWORD")
@@ -60,7 +62,7 @@ def send_email(cfg, payload: dict) -> str:
             s.starttls()
         s.login(user, pwd)
         try:
-            with send_gate(cfg.db_path, payload.get("to")):
+            with send_gate(cfg.db_path, payload.get("to"), payload.get("prospect")):
                 s.send_message(msg)
         except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused, smtplib.SMTPDataError,
                 smtplib.SMTPNotSupportedError, smtplib.SMTPHeloError):
