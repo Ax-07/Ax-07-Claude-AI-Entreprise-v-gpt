@@ -13,8 +13,8 @@
 <form id="upload"><label for="file">Importer un média local</label><input id="file" type="file" required accept=".mp4,.mov,.mkv,.webm,.wav,.mp3,.flac,.png,.jpg,.jpeg"><button>Importer</button></form>
 <p class="hint">Glisser un média sur une piste compatible ou utiliser Ajouter.</p><div id="media-list"></div></section>
 <section class="monitor" aria-labelledby="monitor-title"><h2 id="monitor-title">Moniteur de montage</h2><div class="screen" id="monitor"><span>Aucun clip à cette position</span></div>
-<p class="hint">Repérage des clips uniquement — pas de décodage ni lecture audio/vidéo dans cette phase.</p>
-<div class="transport"><button id="backward" aria-label="Image précédente">−1 image</button><button id="forward" aria-label="Image suivante">+1 image</button><label for="time">Position (s)</label><input id="time" type="number" min="0" max="21600" step="any" value="0"><output id="timecode">00:00:00.000</output></div></section>
+<p class="hint">Aperçu natif du navigateur : une piste visuelle prioritaire et jusqu’à six pistes audio. Pas de compositing ni rendu final.</p>
+<p id="preview-status" class="hint" role="status" aria-live="polite"></p><div class="transport"><button id="play" type="button">Lire</button><button id="backward" aria-label="Image précédente">−1 image</button><button id="forward" aria-label="Image suivante">+1 image</button><label for="time">Position (s)</label><input id="time" type="number" min="0" max="21600" step="any" value="0"><output id="timecode">00:00:00.000</output></div></section>
 <section class="inspector" aria-labelledby="inspector-title"><h2 id="inspector-title">Inspecteur</h2><p id="selection">Sélectionner un clip</p>
 <form id="properties" hidden><label for="clip-start">Position du clip (s)</label><input type="number" id="clip-start" min="0" step="any" required>
 <label for="clip-in">Entrée source (s)</label><input type="number" id="clip-in" min="0" step="any" required>
