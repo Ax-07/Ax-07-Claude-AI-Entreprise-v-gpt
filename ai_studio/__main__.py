@@ -782,9 +782,9 @@ def main(argv=None):
                     _out(f"#{row['reservation_id']} — {row['state']} — {row['model']} — réservé {row['reserved_usd']:.6f} USD"
                          f" — recherches : {row['reserved_searches'] if row['reserved_searches'] is not None else 'inconnu'}")
             else:
-                if not a.confirmer:
-                    raise ValueError("Vérifier la facture fournisseur puis indiquer --confirmer.")
-                _out(f"Réconciliation enregistrée : {guard.reconcile(a.id, a.usd, searches=a.recherches):.6f} USD")
+                from .module_finance import reconcile_owner
+                amount = reconcile_owner(cfg, db, a.id, a.usd, confirmed=a.confirmer, searches=a.recherches)
+                _out(f"Réconciliation enregistrée : {amount:.6f} USD")
         except Exception as e:
             _out(f"Erreur : {e}")
             sys.exit(1)

@@ -6,3 +6,7 @@ Expérimental : local_ai/local_ai_worker ; ComfyUI hors branche de consolidation
 
 ## P2 — contrat initial
 Socle : `provider_registry`, `module_contracts`, versionnement `config_version`. Module fictif `modules.demo` : manifeste demo_readonly v1, lecture list_tasks/budget_status avec ToolContext réel, sans base ni fournisseur propre. Aucun module métier existant déplacé ou importé dynamiquement. Intégration progressive des branches métier à coordonner.
+
+Extension P2 : module demo_write v2, non chargé automatiquement ; module_finance réservé à l'hôte, aucune méthode financière dans la façade agent. Revue en lecture seule : Automation 9debb13 (TaskPort/ApprovalPort/BudgetPort provisoires, simulation), CRM 9643a0a (R03/R05/R07/R09 et références Studio/Cloud), Cloud 6e2614b (FinanceAdapter et clé creative:r05, non-réutilisation globale à coordonner, aucun remplacement de ce namespace), Studio c985093 (base dédiée, CAS, session propriétaire, sauvegardes à coordonner). Aucune validation croisée d'exécution ni fusion. Distribution et ComfyUI restent à examiner.
+
+Complément lecture seule : distribution 9dba46a (AUDIT_RUNTIME, runtime et droits de redistribution, recette client séparée), ComfyUI 671a4a7 (comfy_video, HTTP loopback strict, modèles/ports autorisés, pas de workflow/URL arbitraire). Aucun raccordement de ces branches, aucun changement de leurs fichiers. Pas de certification de compatibilité interbranches par exécution.

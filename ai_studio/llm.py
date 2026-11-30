@@ -377,10 +377,24 @@ class BudgetGuard:
             raise
         return conn
 
-    def _insert_reservation(self, conn, handle, agent, task_id, model, micros, operation_key=None, searches=0):
+    def _insert_reservation(self, conn, handle, agent, task_id, model, micros, operation_key=None, searches=0,
+                            expected_attempts=None):
         from .db import iso, now
         from datetime import timedelta
         cutoff = iso(now() - timedelta(minutes=RESERVATION_TTL_MIN))
+        # Namespace P2 : clé non réutilisable même après règlement/libération.
+        # Contrôle dans la transaction R05, pas dans un registre financier parallèle.
+        if isinstance(operation_key, str) and operation_key.startswith("module:p2:"):
+            if type(expected_attempts) is not int or task_id is None:
+                raise ValueError("Acquisition de tâche P2 requise.")
+            task = self.db.task(task_id)
+            if (task is None or task["agent"] != agent or task["status"] != "running"
+                    or task["attempts"] != expected_attempts):
+                raise ValueError("Acquisition de tâche P2 périmée.")
+            if conn.execute("SELECT 1 FROM budget_operations WHERE operation_key=?", (operation_key,)).fetchone():
+                raise BudgetExceeded("Clé d'opération P2 déjà consommée : relire le reçu.")
+        elif expected_attempts is not None:
+            raise ValueError("Clé d'opération P2 requise.")
         # Une dépense incertaine (ou ancienne réservation active) ne doit pas être rejouée
         # implicitement pour la même tâche ou le même canal de discussion.
         scope = "task_id=?" if task_id is not None else "task_id IS NULL AND agent=? AND model=?"
@@ -444,7 +458,8 @@ class BudgetGuard:
                 allowed = lo
             return self._insert_reservation(conn, handle, agent, task_id, model, cost(allowed), operation_key, searches), allowed
 
-    def reserve_fixed(self, agent: str, task_id, model: str, usd: float, *, operation_key=None, searches=None) -> int:
+    def reserve_fixed(self, agent: str, task_id, model: str, usd: float, *, operation_key=None, searches=None,
+                      expected_attempts=None) -> int:
         """Réservation à coût fixe sous les mêmes quatre plafonds."""
         amount = _micros(usd)
         searches = int(model == "brave-search") if searches is None else searches
@@ -455,7 +470,8 @@ class BudgetGuard:
             left, reason = min(self._limits(task_id), key=lambda item: item[0])
             if left < amount:
                 raise BudgetExceeded(reason)
-            return self._insert_reservation(conn, handle, agent, task_id, model, amount, operation_key, searches)
+            return self._insert_reservation(conn, handle, agent, task_id, model, amount, operation_key, searches,
+                                            expected_attempts=expected_attempts)
 
     def _operation(self, rid):
         return self.db.one("SELECT * FROM budget_operations WHERE reservation_id=?", (rid,))

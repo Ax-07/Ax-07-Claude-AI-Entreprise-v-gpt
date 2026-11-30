@@ -133,7 +133,7 @@ class ModuleIntegrationTest(Base):
         invalid = (
             ModuleManifest("../x", "1.0.0", 1, ("list_tasks",)),
             ModuleManifest("x", "1", 1, ("list_tasks",)),
-            ModuleManifest("x", "1.0.0", 2, ("list_tasks",)),
+            ModuleManifest("x", "1.0.0", 99, ("list_tasks",)),
             ModuleManifest("x", "1.0.0", True, ("list_tasks",)),
             ModuleManifest("x", "1.0.0", 1, ("list_tasks", "list_tasks")),
             ModuleManifest("x", "1.0.0", 1, ("send_email",)),

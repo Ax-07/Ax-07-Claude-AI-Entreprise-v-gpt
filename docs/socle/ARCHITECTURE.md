@@ -5,3 +5,5 @@ Cible approuvée le 30/11/2026 : monolithe modulaire, SQLite conservé, services
 
 ## P2 — premier socle modulaire
 `config.py` normalise les configurations versionnées en mémoire. `provider_registry.py` catalogue les adaptateurs existants ; `llm.make_llm` construit les clients historiques par ce catalogue, `tts` partage l'identité et la clé de fournisseur. `module_contracts.py` fournit le contrat de composition explicite en lecture et réutilise `ToolContext` / `run_tool` sans moteur de droits parallèle. `modules/demo.py` est une recette indépendante non enregistrée en production. Pas de modification des routes, du runner, des schémas SQLite ni du BudgetGuard.
+
+P2 v2 : services de lecture/écriture/proposition par le même registre d'outils ; module demo_write explicitement composé uniquement en recette. module_finance est un port réservé au code hôte, sans transport ; le ledger R05 conserve la réservation et le reçu, contrôle la tâche et l'unicité durable sous BEGIN IMMEDIATE. Réconciliation via CLI existante. Pas de nouveau schéma ni de mécanisme d'approbation autonome.
