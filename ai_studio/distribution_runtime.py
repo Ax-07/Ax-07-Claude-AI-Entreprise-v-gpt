@@ -358,6 +358,7 @@ def create_server(root, port=0):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     srv.host_header = "127.0.0.1:%d" % srv.server_port
     srv.origin = "http://" + srv.host_header
+    srv.cookie_name = "commandhq_dev_%d" % srv.server_port
     srv.bootstrap_url = srv.origin + "/#" + session.bootstrap
     return srv, cfg
 
