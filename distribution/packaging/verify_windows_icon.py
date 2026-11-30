@@ -63,7 +63,7 @@ def check(exe, expected):
     try:
         assert enum(module, 14, visit, 0)
         assert not errors, "Malformed icon resource"
-        assert any({16, 32, 48} <= matched for matched in matches), "HQ icon missing from PE"
+        assert any(set(expected) == matched for matched in matches), "HQ icon sizes missing from PE"
     finally:
         assert free(module)
     print("COMMANDHQ PE HQ ICON VERIFIED", exe.name)

@@ -65,6 +65,92 @@ def native_post(hwnd, message, wp, lp):
     assert post(hwnd, message, wp, lp)
 
 
+def native_menu_select(hwnd, pid, last=False):
+    """Open the actual Win32 popup and choose an item with keyboard input.
+
+    The initial notification callback is synthetic, but TrackPopupMenu and
+    its selection are real. No WM_COMMAND, direct handler call, or fallback
+    to HTTP. Never send input unless the menu belongs to our child process.
+    """
+    import ctypes as c
+    from ctypes import wintypes as w
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise RuntimeError("Interactive input requires the dedicated CI runner")
+    user = c.WinDLL("user32", use_last_error=True)
+    pointer = c.c_size_t
+
+    class GUIINFO(c.Structure):
+        _fields_ = [("size", w.DWORD), ("flags", w.DWORD),
+                    ("active", w.HWND), ("focus", w.HWND), ("capture", w.HWND),
+                    ("menu_owner", w.HWND), ("move_size", w.HWND),
+                    ("caret", w.HWND), ("caret_rect", w.RECT)]
+
+    class KEYBOARD(c.Structure):
+        _fields_ = [("vk", w.WORD), ("scan", w.WORD), ("flags", w.DWORD),
+                    ("time", w.DWORD), ("extra", pointer)]
+
+    class MOUSE(c.Structure):
+        _fields_ = [("dx", w.LONG), ("dy", w.LONG), ("data", w.DWORD),
+                    ("flags", w.DWORD), ("time", w.DWORD), ("extra", pointer)]
+
+    class HARDWARE(c.Structure):
+        _fields_ = [("message", w.DWORD), ("param_l", w.WORD), ("param_h", w.WORD)]
+
+    class INPUTDATA(c.Union):
+        _fields_ = [("keyboard", KEYBOARD), ("mouse", MOUSE), ("hardware", HARDWARE)]
+
+    class INPUT(c.Structure):
+        _fields_ = [("kind", w.DWORD), ("data", INPUTDATA)]
+
+    def api(name, args, restype):
+        f = getattr(user, name)
+        f.argtypes, f.restype = args, restype
+        return f
+
+    owner = api("GetWindowThreadProcessId", [w.HWND, c.POINTER(w.DWORD)], w.DWORD)
+    gui = api("GetGUIThreadInfo", [w.DWORD, c.POINTER(GUIINFO)], w.BOOL)
+    foreground = api("GetForegroundWindow", [], w.HWND)
+    send = api("SendInput", [w.UINT, c.POINTER(INPUT), c.c_int], w.UINT)
+    actual_pid = w.DWORD()
+    thread_id = owner(hwnd, c.byref(actual_pid))
+    assert thread_id and actual_pid.value == pid, "Wrong native window owner"
+
+    def menu_active():
+        info = GUIINFO()
+        info.size = c.sizeof(info)
+        foreground_hwnd = foreground()
+        foreground_pid = w.DWORD()
+        foreground_thread = owner(foreground_hwnd, c.byref(foreground_pid)) if foreground_hwnd else 0
+        return (gui(thread_id, c.byref(info)) and (info.flags & 0x14) and
+                info.menu_owner == hwnd and foreground_thread == thread_id and
+                foreground_pid.value == pid)
+
+    def press(vk):
+        assert menu_active(), "Refusing input outside the packaged native popup"
+        events = (INPUT * 2)()
+        for i, flags in enumerate((0, 2)):
+            events[i].kind = 1  # INPUT_KEYBOARD
+            events[i].data.keyboard = KEYBOARD(vk, 0, flags, 0, 0)
+        assert send(2, events, c.sizeof(INPUT)) == 2, "Native keyboard input refused"
+
+    native_post(hwnd, 0x8001, 1, 0x205)  # tray right-button notification
+    deadline = time.monotonic() + 10
+    try:
+        while not menu_active():
+            if time.monotonic() >= deadline:
+                raise AssertionError("Native popup never entered foreground menu mode")
+            time.sleep(0.05)
+        # First/last of the actual two fixed menu items; verify the action
+        # through the external lifecycle or browser, not through an internal flag.
+        press(0x23 if last else 0x24)  # End / Home
+        time.sleep(0.15)
+        press(0x0D)  # Return
+    except Exception:
+        # Cancel only the tested window's own menu; no global escape key.
+        native_post(hwnd, 0x001F, 0, 0)
+        raise
+
+
 def pipe_line(proc, timeout=15):
     lines = queue.Queue()
     threading.Thread(target=lambda: lines.put(proc.stdout.readline()), daemon=True).start()
@@ -168,6 +254,27 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                         stale.close()
                     assert proc.poll() is None
                     print("COMMANDHQ PACKAGED NATIVE TRAY REOPEN OK")
+                    stage = "native-menu-open"
+                    previous_cookie = ctx.cookies(origin)
+                    assert previous_cookie
+                    page.close()
+                    native_menu_select(hwnd, proc.pid)
+                    menu_url = pipe_line(proc)
+                    menu_parts = urlsplit(menu_url)
+                    assert menu_parts.scheme == "http" and menu_parts.netloc == parsed.netloc
+                    assert menu_parts.path == "/connect" and menu_parts.fragment != native_parts.fragment
+                    page = ctx.new_page()
+                    page.goto(menu_url, wait_until="domcontentloaded")
+                    page.wait_for_url(origin + "/desktop", wait_until="domcontentloaded", timeout=15000)
+                    assert page.evaluate("async () => (await fetch('/api/status')).status") == 200
+                    stale = browser.new_context()
+                    try:
+                        stale.add_cookies(previous_cookie)
+                        assert stale.request.get(origin + "/api/status").status == 401
+                    finally:
+                        stale.close()
+                    assert proc.poll() is None
+                    print("COMMANDHQ PACKAGED NATIVE MENU OPEN OK")
             except Exception as exc:
                 # Log only fixed stage and exception class; never the URL, token or body.
                 raise RuntimeError("Packaged Chromium security smoke failed at " + stage + " (" + safe_error(exc) + ")") from None
@@ -262,6 +369,25 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 if session_end.poll() is None:
                     session_end.kill()
                 session_end.communicate(timeout=15)
+            menu_stop = subprocess.Popen(cmd + ci_args, stdout=subprocess.PIPE,
+                                         stderr=subprocess.PIPE, text=True, encoding="utf-8")
+            try:
+                assert urlsplit(pipe_line(menu_stop, 30)).hostname == "127.0.0.1"
+                hwnd = native_window(menu_stop.pid)
+                native_menu_select(hwnd, menu_stop.pid, last=True)
+                assert menu_stop.wait(timeout=20) == 0
+                evidence = menu_stop.stderr.read()
+                assert "COMMANDHQ PACKAGED NATIVE TRAY READY" in evidence
+                assert "COMMANDHQ PACKAGED NATIVE TRAY REMOVED" in evidence
+                assert json.loads(state.read_bytes())["state"] == "stopped"
+                assert before == [hashlib.sha256(f.read_bytes()).hexdigest() for f in db_files]
+                print("COMMANDHQ PACKAGED NATIVE MENU STOP OK")
+            except Exception as exc:
+                raise RuntimeError("Packaged native menu stop failed (" + safe_error(exc) + ")") from None
+            finally:
+                if menu_stop.poll() is None:
+                    menu_stop.kill()
+                menu_stop.communicate(timeout=15)
     finally:
         if restarted.poll() is None:
             restarted.kill()
