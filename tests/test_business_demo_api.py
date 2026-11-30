@@ -46,3 +46,15 @@ class DemoApiTest(ServerBase):
         self.assertEqual(len(self.post(path,{"action":"organization_history","id":oid})[1]["history"]),3)
         self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_organizations'"))
         self.assertEqual(self.db.one("SELECT count(*) FROM approvals")[0],0)
+
+    def test_paged_and_versioned_routes_are_isolated(self):
+        import base64
+        path="/api/business/demo"
+        self.assertEqual(self.post(path,{"action":"page","options":{"size":1}})[1]["total"],1)
+        self.assertEqual(self.post(path,{"action":"page","options":{"size":1000}})[0],400)
+        r=self.post(path,{"action":"export_csv_v2"})[1]
+        self.assertIn(b"payload_json",base64.b64decode(r["data"]))
+        self.assertEqual(self.post(path,{"action":"import_csv_v2","data":r["data"]})[0],400)
+        self.assertEqual(self.post(path,{"action":"references","id":1})[1]["messages"],[])
+        self.assertEqual(self.post(path,{"action":"legal_review_queue"})[1]["reviews"],[])
+        self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_legal_evidence'"))

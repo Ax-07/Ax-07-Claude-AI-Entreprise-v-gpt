@@ -24,3 +24,5 @@ Tests entreprises, déduplication, révision, rattachement/archivage concurrent,
 - R07/R09, restauration multi-dossiers offline et compatibilité multi-entreprises : intégration commune non certifiée. Aucune activation réelle.
 
 Décision : phase B ouverte jusqu'à preuve des critères restants et CI B4 complète. Ne pas engager C tant que ces conditions ne sont pas satisfaites.
+
+CI 46441210826 / 76c3385 : 7/7 réussis ; 402 tests par matrice, Chromium cycle entreprise sur ordinateur et rendu 768/375 sans débordement ; 10 captures/fichiers artefact 15389591496. B4 validé. Voir PHASE_B5.md pour les limites restantes.

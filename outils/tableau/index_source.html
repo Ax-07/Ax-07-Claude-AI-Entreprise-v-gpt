@@ -745,7 +745,7 @@ async function openCRM(){
     refill(orgFilter,[["","Toutes les entreprises"],["none","Sans entreprise"],...orgs.map(o=>[String(o.id),o.name+(o.archived?" (archivée)":"")])]);
   }
   const company=c=>orgs.find(o=>o.id===c.organization_id);
-  async function reload(){const r=await api("GET","/api/business/demo");if(alive()){contacts=r.contacts;archived=r.archived_contacts||[];orgs=r.organizations||[];refreshOrgs();drawOrganizations();draw();}}
+  async function reload(){const r=await api("GET","/api/business/demo");if(alive()){contacts=r.contacts;archived=r.archived_contacts||[];orgs=r.organizations||[];refreshOrgs();refreshProofContacts();drawOrganizations();draw();}}
   async function action(payload,after){
     if(busy||!alive())return;busy=true;status.textContent="Opération en cours…";
     try{const r=await api("POST","/api/business/demo",payload);if(!alive())return;if(after)await after(r);else await reload();status.textContent="Opération enregistrée (démo).";}
@@ -796,17 +796,54 @@ async function openCRM(){
   }
   query.oninput=draw;orgQuery.oninput=drawOrganizations;orgState.onchange=drawOrganizations;
   [filterKind,filterOpp,filterStatus,filterArchived,sort,orgFilter].forEach(el=>el.onchange=draw);
-  refreshOrgs();drawOrganizations();draw();
+  // Server-paged directory: global search/filter independent of the legacy editing window.
+  const pageQuery=h("input",{"aria-label":"Recherche globale CRM",placeholder:"Recherche serveur…",maxlength:200});
+  const pageEntity=select("Entité pagination",[["contact","Contacts"],["organization","Entreprises"]],"contact");
+  const pageArchive=select("État pagination",[["","Tous"],["active","Actifs"],["archived","Archivés"]],"");
+  const pageSort=select("Tri global CRM",[["id","Création"],["name","Nom"],["revision","Révision"]],"id");
+  const pageRows=h("tbody"), pageLabel=h("p",{role:"status","aria-label":"Pagination CRM"},"Recherche non lancée");
+  let currentPage=1, canNext=false;
+  async function loadPage(n){
+    await action({action:"page",options:{entity:pageEntity.value,page:n,size:25,query:pageQuery.value,archived:pageArchive.value===""?null:pageArchive.value==="archived",sort:pageSort.value}},r=>{
+      currentPage=r.page;canNext=r.has_next;
+      pageLabel.textContent="Page "+r.page+" · "+r.total+" résultat(s)";
+      put(pageRows,r.rows.map(c=>h("tr",{},h("td",{},c.name),h("td",{},c.email||c.kind),h("td",{},c.archived?"Archivé":"Actif"),
+        h("td",{},h("button",{class:"btn",onclick:()=>showHistory({action:pageEntity.value==="contact"?"history":"organization_history",id:c.id})},"Historique"),
+          pageEntity.value==="contact"?h("button",{class:"btn",onclick:()=>showReferences(c.id)},"Références"):null))));
+    });
+  }
+  function showReferences(id){return action({action:"references",id},r=>{history.textContent=JSON.stringify(r,null,2);});}
+  const proofPurpose=h("input",{"aria-label":"Finalité fictive",maxlength:120,placeholder:"Finalité fictive"});
+  const proofRef=h("input",{"aria-label":"Référence de preuve fictive",maxlength:300,placeholder:"Référence déclarative"});
+  const proofDate=h("input",{type:"date","aria-label":"Date de revue"});
+  const proofBasis=select("Base légale déclarée",opts(["consent","legitimate_interest","contract","legal_obligation"]),"consent");
+  const proofChannel=select("Canal déclaré",opts(["email","telephone","contract"]),"email");
+  const proofContact=select("Contact pour la preuve",[["","Choisir un contact"]],"");
+  const proofId=h("input",{type:"number",min:1,"aria-label":"Identifiant de preuve à retirer"});
+  function proofTarget(){return contacts.find(c=>String(c.id)===proofContact.value);}
+  const proofPanel=h("div",{class:"topactions"},proofContact,proofPurpose,proofBasis,proofChannel,proofRef,proofDate,
+    h("button",{class:"btn",onclick:()=>{const c=proofTarget();if(c)action({action:"legal_record",id:c.id,revision:c.revision,purpose:proofPurpose.value,channel:proofChannel.value,basis:proofBasis.value,evidence_ref:proofRef.value,review_on:proofDate.value});}},"Enregistrer preuve fictive"),
+    h("button",{class:"btn",onclick:()=>{const c=proofTarget();if(c)action({action:"legal_list",id:c.id},r=>{history.textContent=JSON.stringify(r,null,2);});}},"Voir preuves"),
+    proofId,h("button",{class:"btn",onclick:()=>{const c=proofTarget();if(c&&confirm("Retirer cette preuve fictive et enregistrer une opposition ?"))action({action:"legal_withdraw",id:c.id,revision:c.revision,evidence_id:Number(proofId.value)});}},"Retirer preuve"),
+    h("button",{class:"btn",onclick:()=>action({action:"legal_review_queue"},r=>{history.textContent=JSON.stringify(r,null,2);})},"Revues échues"));
+  function refreshProofContacts(){refill(proofContact,[["","Choisir un contact"],...contacts.map(c=>[String(c.id),c.email])]);}
+  const pagingPanel=h("div",{class:"v2stack"},h("h3",{},"Annuaire global paginé (consultation)"),
+    h("div",{class:"topactions"},pageEntity,pageQuery,pageArchive,pageSort,h("button",{class:"btn",onclick:()=>loadPage(1)},"Rechercher globalement"),
+      h("button",{class:"btn",onclick:()=>{if(currentPage>1)loadPage(currentPage-1);}},"Page précédente"),
+      h("button",{class:"btn",onclick:()=>{if(canNext)loadPage(currentPage+1);}},"Page suivante")),pageLabel,
+    h("div",{class:"tablewrap"},h("table",{},h("thead",{},h("tr",{},["Nom","Identité","État","Actions"].map(x=>h("th",{},x)))),pageRows)));
+  const exchangeVersion=select("Version des échanges",[["1","v1 · quatre colonnes"],["2","v2 · profils, tags, entreprises"]],"1");
+  refreshOrgs();refreshProofContacts();drawOrganizations();draw();
   const orgForm=h("form",{class:"topactions",onsubmit:e=>{e.preventDefault();action({action:"organization_create",name:orgName.value,profile:{kind:orgCreateKind.value,sector:orgCreateSector.value,website:orgCreateSite.value,professional_address:orgCreateAddress.value}},async()=>{orgName.value="";orgCreateSector.value="";orgCreateSite.value="";orgCreateAddress.value="";await reload();});}},orgName,orgCreateKind,orgCreateSector,orgCreateSite,orgCreateAddress,h("button",{class:"btn pri",type:"submit"},"Créer entreprise"));
   const form=h("form",{class:"topactions",onsubmit:e=>{e.preventDefault();action({action:"create",email:email.value,name:name.value,organization_id:createOrg.value?Number(createOrg.value):null},async()=>{email.value="";name.value="";await reload();});}},email,name,createOrg,h("button",{class:"btn pri",type:"submit"},"Créer un contact"));
-  async function upload(){const f=file.files[0];if(!f||f.size>60000){status.textContent="Choisir un fichier de 60 ko maximum.";return;}const bytes=new Uint8Array(await f.arrayBuffer());if(!alive())return;const data=btoa(Array.from(bytes,x=>String.fromCharCode(x)).join(""));action({action:f.name.toLowerCase().endsWith(".xlsx")?"import_xlsx":"import_csv",data});}
-  function download(ext){action({action:"export_"+ext},r=>{const bytes=Uint8Array.from(atob(r.data),c=>c.charCodeAt(0)),url=URL.createObjectURL(new Blob([bytes]));const a=h("a",{href:url,download:"contacts-demo."+ext});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});}
+  async function upload(){const f=file.files[0];if(!f||f.size>60000){status.textContent="Choisir un fichier de 60 ko maximum.";return;}const bytes=new Uint8Array(await f.arrayBuffer());if(!alive())return;const data=btoa(Array.from(bytes,x=>String.fromCharCode(x)).join(""));action({action:(f.name.toLowerCase().endsWith(".xlsx")?"import_xlsx":"import_csv")+(exchangeVersion.value==="2"?"_v2":""),data});}
+  function download(ext){action({action:"export_"+ext+(exchangeVersion.value==="2"?"_v2":"")},r=>{const bytes=Uint8Array.from(atob(r.data),c=>c.charCodeAt(0)),url=URL.createObjectURL(new Blob([bytes]));const a=h("a",{href:url,download:(exchangeVersion.value==="2"?"crm-demo-v2.":"contacts-demo.")+ext});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});}
   put(root,h("p",{class:"box"},"Sales Center — démonstration isolée. Contacts et entreprises fictifs uniquement. Aucune connexion commerciale réelle."),
     h("h3",{},"Entreprises"),orgForm,h("div",{class:"topactions"},orgQuery,orgState),h("div",{class:"tablewrap"},h("table",{},h("thead",{},h("tr",{},["Nom","Profil","Rattachements","Actions"].map(x=>h("th",{scope:"col"},x)))),orgTable)),
     h("h3",{},"Contacts"),form,h("div",{class:"topactions"},query,filterKind,filterStatus,filterOpp,orgFilter,filterArchived,sort),
-    h("p",{class:"small muted"},"Vue limitée aux 200 premières fiches de chaque état et aux 200 premières entreprises. L’export concerne les champs d’échange historiques."),
+    h("p",{class:"small muted"},"Édition limitée aux 200 premières fiches par état et entreprises ; annuaire global paginé ci-dessous. Échanges v1 ou v2, hors sauvegarde exhaustive."),
     h("div",{class:"tablewrap"},h("table",{},h("thead",{},h("tr",{},["Email","Fiche / entreprise","Tags","Opposition","Actions"].map(x=>h("th",{scope:"col"},x)))),table)),
-    h("div",{class:"topactions"},file,h("button",{class:"btn",onclick:upload},"Importer"),h("button",{class:"btn",onclick:()=>download("csv")},"Exporter CSV"),h("button",{class:"btn",onclick:()=>download("xlsx")},"Exporter Excel")),status,h("h3",{},"Historique détaillé"),history);
+    h("div",{class:"topactions"},exchangeVersion,file,h("button",{class:"btn",onclick:upload},"Importer"),h("button",{class:"btn",onclick:()=>download("csv")},"Exporter CSV"),h("button",{class:"btn",onclick:()=>download("xlsx")},"Exporter Excel")),pagingPanel,h("h3",{},"Preuves déclaratives et revue de conservation"),h("p",{class:"small muted"},"Aucune preuve déclarée ne donne un droit d’envoi. Aucune suppression automatique."),proofPanel,status,h("h3",{},"Historique détaillé"),history);
   modal("Sales Center · CRM démo",root);
 }
 

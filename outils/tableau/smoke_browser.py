@@ -163,6 +163,24 @@ def main():
                 try:
                     assert live.one("SELECT 1 FROM sqlite_master WHERE name='crm_organizations'") is None
                 finally: live.conn.close()
+                page.get_by_label("Recherche globale CRM").fill("chromium@example.invalid")
+                page.get_by_role("button",name="Rechercher globalement").click()
+                expect(page.get_by_label("Pagination CRM")).to_contain_text("1 résultat(s)")
+                expect(page.get_by_role("button",name="Références",exact=True)).to_have_count(1)
+                page.get_by_role("button",name="Références",exact=True).click()
+                expect(page.get_by_label("Historique CRM")).to_contain_text("documents")
+                expect(page.get_by_role("status").filter(has_text="Opération enregistrée")).to_be_visible()
+                page.get_by_label("Version des échanges").select_option("2")
+                with page.expect_download() as downloaded_v2:
+                    page.get_by_role("button",name="Exporter Excel").click()
+                assert downloaded_v2.value.suggested_filename=="crm-demo-v2.xlsx"
+                with downloaded_v2.value.path().open("rb") as stream:
+                    book=load_workbook(stream,read_only=True)
+                    try:
+                        rows=list(book.active.values)
+                        assert rows[0]==("version","record","payload_json")
+                        assert any(r[1]=="contact" and json.loads(r[2])["email"]=="chromium@example.invalid" and json.loads(r[2])["opposed"] for r in rows[1:])
+                    finally: book.close()
                 page.screenshot(path=str(out / "crm-demo-1440.png"), animations="disabled")
                 page.locator('[data-page="home"]').click()
                 page.locator('[data-page="crm"]').click()
