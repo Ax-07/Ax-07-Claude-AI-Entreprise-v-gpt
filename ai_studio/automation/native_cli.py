@@ -1,4 +1,4 @@
-"""Trusted local owner fixture CLI: status or one CAS-controlled pure step.
+"""Trusted local owner fixture CLI: status, one step or a bounded CAS cycle.
 
 No .env loading, no creation of profiles, no arbitrary command execution,
 no scheduling or provider access. The caller must supply an existing profile.
