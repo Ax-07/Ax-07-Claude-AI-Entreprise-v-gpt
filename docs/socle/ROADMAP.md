@@ -16,3 +16,5 @@ R03 validé sur 1984a4c (7/7 CI, 407 tests par suite). R04 engagé : soldes tran
 R04 validé sur da76967 (7/7, 416 tests/suite). R05 engagé : registre et réconciliation, tests en attente ; quota et preuves de facturation externe à compléter. R07/R08/R09 non engagés.
 
 R05 : quota et protection des réservations historiques implémentés, CI à valider avant R07. P0 logiciel reste clos.
+
+R05 clôturé logiciel sur f59b278 (CI 7/7, 437 tests par suite). R07 engagé : autorisations structurelles, reçu de décision, reprise contrôlée et tests ; validation CI nécessaire. R08/R09 non engagés.

@@ -14,6 +14,7 @@ journalisée (approvals.decide, override_legal).
 from __future__ import annotations
 
 import json
+from .process_lock import approval_gate, MaintenanceBusy
 
 ALWAYS = {"youtube_upload"}      # publication de vidéo : toujours relue (droits, mentions, promesses), même si config.json
                                  # fixe une liste d'actions plus ancienne
@@ -33,6 +34,14 @@ def needs_review(cfg, a) -> bool:
 
 
 def queue_reviews(cfg, db) -> list[int]:
+    try:
+        with approval_gate(cfg.db_path):
+            return _queue_reviews(cfg, db)
+    except MaintenanceBusy:
+        return []
+
+
+def _queue_reviews(cfg, db) -> list[int]:
     created = []
     for a in db.q("SELECT * FROM approvals WHERE status='pending' AND review_task IS NULL AND COALESCE(notified,0)=0 ORDER BY id"):
         if not needs_review(cfg, a):
@@ -77,6 +86,14 @@ def release(db, a, note: str, blocked: bool = False) -> None:
 
 
 def release_stale(cfg, db) -> list[int]:
+    try:
+        with approval_gate(cfg.db_path):
+            return _release_stale(cfg, db)
+    except MaintenanceBusy:
+        return []
+
+
+def _release_stale(cfg, db) -> list[int]:
     """Relecture impossible (tâche en échec) ou trop longue : la demande arrive au propriétaire avec cette mention."""
     from datetime import datetime, timedelta
     from .db import now
@@ -112,6 +129,17 @@ def correction_round(db, a) -> int:
 
 
 def apply_verdict(cfg, db, a, verdict: str, notes: str) -> str:
+    try:
+        with approval_gate(cfg.db_path):
+            current = db.approval(a["id"])
+            if not current or current["status"] not in ("pending", "review"):
+                return "Refusé : la demande n'est plus en relecture ou en attente."
+            return _apply_verdict(cfg, db, current, verdict, notes)
+    except MaintenanceBusy:
+        return "Refusé : une décision ou une reprise est en cours."
+
+
+def _apply_verdict(cfg, db, a, verdict: str, notes: str) -> str:
     """Avis du Juridique sur une demande en relecture : vers le propriétaire, ou retour à l'agent pour correction."""
     text = f"{VERDICTS[verdict]} — {notes.strip()[:1200]}"
     if a["status"] == "pending":                    # déjà transmise (relecture trop tardive) : l'avis s'ajoute à la carte

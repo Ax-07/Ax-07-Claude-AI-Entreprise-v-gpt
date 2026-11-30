@@ -12,7 +12,7 @@ import re
 import urllib.parse
 import urllib.request
 
-from . import tool, ToolContext
+from . import tool, ToolContext, submit_approval
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -154,7 +154,7 @@ def send_email(ctx: ToolContext, to: str, reason: str, subject: str = "", body: 
     today = ctx.db.one("SELECT COUNT(*) FROM approvals WHERE action='send_email' AND substr(created_at,1,10)=substr(datetime('now'),1,10)")[0]
     if today >= int(ctx.cfg.get("email", "daily_limit", default=20)):
         return "Refusé : limite quotidienne de brouillons d'emails atteinte."
-    aid = ctx.db.add_approval(ctx.agent, ctx.task["id"] if ctx.task is not None else None, "send_email",
+    aid = submit_approval(ctx, "send_email",
                               {"to": to.strip(), "subject": subject, "body": body, **extra,
                                **({"template": used["id"]} if used else {}), **({"prospect": to.strip().lower()} if prospect else {})},
                               reason)
@@ -233,7 +233,7 @@ def propose_payment_link(ctx: ToolContext, reason: str, offer: str = "", recurri
     offer_id, product_name, amount_eur = o["id"], o["name"], o["price_eur"]
     if not 1 <= float(amount_eur) <= 5000:
         return "Montant hors limites (1 à 5000 €)."
-    aid = ctx.db.add_approval(ctx.agent, ctx.task["id"] if ctx.task is not None else None, "stripe_payment_link",
+    aid = submit_approval(ctx, "propose_payment_link",
                               {"product_name": product_name, "amount_eur": float(amount_eur), "recurring": recurring,
                                "offer_id": offer_id}, reason)
     note = ""

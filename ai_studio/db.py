@@ -96,7 +96,8 @@ CREATE TABLE IF NOT EXISTS approvals (
     status TEXT NOT NULL DEFAULT 'pending',          -- pending | review | processing | uncertain | approved | rejected | executed | error
     result TEXT,
     created_at TEXT NOT NULL,
-    decided_at TEXT
+    decided_at TEXT,
+    owner_authorization TEXT
 );
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -315,6 +316,7 @@ class DB:
         # résultat réel d'une tâche « done » (audit IA-02) : completed (complete_task), answered (réponse texte seule),
         # partial (plafond ou limite d'étapes), verified (mission confirmée par le propriétaire), rejected (renvoyée)
         ("tasks", "outcome", "TEXT"),          # 1 = pas d'avis juridique favorable : dérogation explicite exigée                 # non-distribution détectée à la réception (adresses, motif)
+        ("approvals", "owner_authorization", "TEXT"),       # reçu local lié à l'action et au contenu approuvés
         ("approvals", "exec_key", "TEXT"),                # clé unique de l'exécution (idempotence Stripe, Message-ID de l'email)
         ("approvals", "started_at", "TEXT"),              # début de l'exécution externe (détection d'une exécution interrompue)
         ("approvals", "exec_attempts", "INTEGER"),        # essais de réconciliation d'une opération incertaine

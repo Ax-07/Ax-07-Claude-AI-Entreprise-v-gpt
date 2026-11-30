@@ -1,5 +1,7 @@
 """Barrière de maintenance coopérative, sans dépendance ni verrou orphelin."""
 import os
+import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -61,3 +63,24 @@ def scheduler_gate(db_path):
 def finance_gate(db_path, *, exclusive=False):
     """Appels facturables partagés, réconciliation manuelle exclusive."""
     return acquire(db_path, exclusive=exclusive, lock_name="studio.finance.lock")
+
+
+_approval_state = threading.local()
+
+
+@contextmanager
+def approval_gate(db_path):
+    """Sérialise décisions, exécution et relecture/reprise (réentrant dans le même thread)."""
+    path = Path(db_path).resolve()
+    held = getattr(_approval_state, "paths", None)
+    if held is None:
+        held = _approval_state.paths = set()
+    if path in held:
+        yield
+        return
+    with acquire(path, exclusive=True, lock_name="studio.approvals.lock"):
+        held.add(path)
+        try:
+            yield
+        finally:
+            held.remove(path)

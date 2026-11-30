@@ -1,7 +1,7 @@
 """Outils des agents pour la boucle commerciale : ventes, emails reçus, pages publiques."""
 from __future__ import annotations
 
-from . import tool, ToolContext
+from . import tool, ToolContext, submit_approval
 from .core import _safe_path
 
 
@@ -77,7 +77,7 @@ def propose_page(ctx: ToolContext, file: str, page_path: str, title: str, reason
     url = f"{base}/{page_path}"
     note = (f" (MODE TEST : mentions légales incomplètes — {', '.join(missing)} — à compléter avant toute vraie page.)"
             if missing else "")
-    aid = ctx.db.add_approval(ctx.agent, ctx.task["id"] if ctx.task is not None else None, "publish_page",
+    aid = submit_approval(ctx, "propose_page",
                               {"path": page_path, "url": url, "title": title, "file": file, "html": html},
                               reason + note)
     ctx.db.log(ctx.agent, "approval", f"Page en attente de validation (#{aid})")
@@ -97,7 +97,7 @@ def propose_page(ctx: ToolContext, file: str, page_path: str, title: str, reason
        "producer": {"type": "string", "description": "agent qui produit le livrable : atelier (par défaut : rapports, audits, contenus) ou developpement (sites web, applications)"},
        "activity": {"type": "string", "description": "activité de l'offre (services, video, ecommerce) ; par défaut celle de ta tâche"},
        "next_offer": {"type": "string", "description": "nom d'une offre du catalogue à proposer ensuite au client satisfait (facultatif)"}},
-      ["name", "price_eur", "summary", "deliverable", "delay_hours"])
+      ["name", "price_eur", "summary", "deliverable", "delay_hours"], sensitive=True)
 def save_offer(ctx: ToolContext, name: str, price_eur: float, summary: str, deliverable: str, delay_hours: int,
                producer: str = "atelier", required_info: str = "", activity: str = "", next_offer: str = "") -> str:
     from ..activities import exists
@@ -400,7 +400,7 @@ def deliver_order(ctx: ToolContext, order: int, attachment: str, subject: str, b
         frozen = freeze(ctx.cfg, sent)                  # ce qui sera validé puis envoyé, octet pour octet
     except OutgoingError as e:
         return f"Livraison impossible : {e}"
-    aid = ctx.db.add_approval(ctx.agent, ctx.task["id"] if ctx.task is not None else None, "send_email",
+    aid = submit_approval(ctx, "deliver_order",
                               {"to": s["customer_email"], "subject": subject, "body": body, **frozen,
                                "order": int(order), "qa": summary(qa), "review": s["content_review"], **extra}, f"Livraison de la commande n°{order} ({s['product'] or 'commande'})")
     ctx.db.log(ctx.agent, "approval", f"Livraison de la commande n°{order} en attente de validation (#{aid})")

@@ -8,7 +8,7 @@ import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
 
-from . import tool, ToolContext
+from . import tool, ToolContext, submit_approval
 from ..db import iso
 
 
@@ -380,7 +380,7 @@ def agent_audit(ctx: ToolContext, days: int = 7) -> str:
       "Une phrase courte, précise, vérifiable, appuyée sur une preuve chiffrée du dossier.",
       {"agent": {"type": "string"}, "rule": {"type": "string", "description": "la consigne, à l'impératif, 300 caractères au plus"},
        "evidence": {"type": "string", "description": "la preuve : chiffres du dossier, numéros de tâches"}},
-      ["agent", "rule", "evidence"])
+      ["agent", "rule", "evidence"], sensitive=True)
 def propose_agent_rule(ctx: ToolContext, agent: str, rule: str, evidence: str) -> str:
     agent, rule, evidence = agent.strip().lower(), " ".join(rule.split()), evidence.strip()
     if agent not in ctx.agent_names:
@@ -400,7 +400,7 @@ def propose_agent_rule(ctx: ToolContext, agent: str, rule: str, evidence: str) -
     if ctx.db.one("SELECT 1 FROM approvals WHERE action='agent_rule' AND status='pending' AND json_extract(payload,'$.agent')=? "
                   "AND json_extract(payload,'$.rule')=?", (agent, rule)):
         return "Cette consigne attend déjà la décision du propriétaire."
-    aid = ctx.db.add_approval(ctx.agent, ctx.task["id"] if ctx.task is not None else None, "agent_rule",
+    aid = submit_approval(ctx, "propose_agent_rule",
                               {"agent": agent, "rule": rule, "evidence": evidence[:800], "current": cur},
                               f"Consigne permanente proposée pour {agent}")
     ctx.db.log(ctx.agent, "rh", f"Consigne proposée pour {agent} (#{aid})")
@@ -517,10 +517,9 @@ def search_library(ctx: ToolContext, query: str, limit: int = 8) -> str:
       "Jamais pour faire valider un email, une page ou un lien de paiement (send_email, propose_page et "
       "propose_payment_link s'en chargent), ni pour demander au propriétaire de faire une action à ta place.",
       {"question": {"type": "string"}, "context": {"type": "string"}},
-      ["question"])
+      ["question"], sensitive=True)
 def request_owner_decision(ctx: ToolContext, question: str, context: str = "") -> str:
-    aid = ctx.db.add_approval(ctx.agent, ctx.task["id"] if ctx.task is not None else None,
-                              "decision", {"question": question, "context": context}, question)
+    aid = submit_approval(ctx, "request_owner_decision", {"question": question, "context": context}, question)
     ctx.db.log(ctx.agent, "approval", f"Décision demandée (#{aid})")
     return f"Demande #{aid} envoyée au propriétaire. Tu seras recontacté via une nouvelle tâche quand il aura répondu."
 
