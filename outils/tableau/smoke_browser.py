@@ -519,6 +519,25 @@ def main():
                 for key,value in (("ordered","358"),("issued","358"),("credits","58"),("gross","351"),("refunds","51"),("net","300"),("due","0"),("refund_due","0"),("reconciled","true")):
                     expect(page.locator('[data-indicator="'+key+'"]')).to_have_attribute("data-value",value)
                 page.screenshot(path=str(out / "business-indicators-demo-1440.png"), animations="disabled")
+                from datetime import date
+                today=date.today().isoformat()
+                page.get_by_label("Début période indicateurs",exact=True).fill(today)
+                page.get_by_label("Fin période indicateurs",exact=True).fill(today)
+                page.get_by_role("button",name="Actualiser les indicateurs commerciaux",exact=True).click()
+                expect(page.locator('[data-period-metric="net_received_cents"]')).to_have_attribute("data-value","300")
+                for fmt in ("CSV","JSON"):
+                    with page.expect_download() as exported:
+                        page.get_by_role("button",name="Exporter indicateurs "+fmt,exact=True).click()
+                    target=out / ("indicateurs-commerciaux-demo."+fmt.lower())
+                    exported.value.save_as(target)
+                    if fmt=="JSON":
+                        data=json.loads(target.read_text(encoding="utf-8"))
+                        assert data["periods"]["current"]["flow"]["net_received_cents"]==300
+                        assert data["periods"]["current"]["start"]==today
+                    else:
+                        assert "periods.current.flow.net_received_cents,300" in target.read_text(encoding="utf-8-sig")
+                    expect(page.get_by_label("État facturation")).to_contain_text("Opération fictive enregistrée")
+                page.screenshot(path=str(out / "business-indicators-period-demo-1440.png"), animations="disabled")
                 live=DB(cfg.db_path)
                 try:
                     assert live.one("SELECT 1 FROM sqlite_master WHERE name='crm_billing_documents'") is None

@@ -58,3 +58,75 @@ class IndicatorsTest(unittest.TestCase):
         before=list(self.db.conn.iterdump())
         with self.assertRaises(Conflict): summarize(self.db)
         self.assertEqual(list(self.db.conn.iterdump()),before)
+
+    def test_period_boundaries_and_negative_delta(self):
+        from datetime import date,timedelta
+        from unittest.mock import patch
+        today=date.today()
+        earlier=(today-timedelta(days=2)).isoformat()+"T12:00:00+00:00"
+        with patch("ai_studio.business.commercial.iso",return_value=earlier):
+            b,o=self.prepare()
+        d=self.issue(b,self.plan(b,o,0)[0])
+        i=self.pay(b,d,358,"period-paid")
+        with patch("ai_studio.commerce.iso",return_value=earlier):
+            b.apply_event(i["id"],b.fixture_event(i["id"],"succeeded"),True)
+        v=d["version"]["digest"]
+        credit=self.issue(b,b.credit(d["id"],v,120,"Avoir fictif",True))
+        r=b.propose_refund(d["id"],v,i["id"],credit["id"],120,"period-refund")
+        r=b.decide_payment(r["id"],r["revision"],r["digest"],"approve",True)
+        b.apply_event(r["id"],b.fixture_event(r["id"],"succeeded"),True)
+        result=summarize(self.db,(today-timedelta(days=1)).isoformat(),today.isoformat())
+        p=result["periods"]
+        self.assertEqual(p["current"]["flow"]["net_received_cents"],-120)
+        self.assertEqual(p["previous"]["flow"]["net_received_cents"],358)
+        self.assertEqual(p["delta"]["net_received_cents"],-478)
+        self.assertEqual(p["current"]["flow"]["orders"],0)
+        self.assertEqual(p["previous"]["flow"]["orders"],1)
+        self.assertEqual(result["finance"]["net_received_cents"],238)
+        self.assertEqual(result["quote_cohorts"][0]["converted"],1)
+        self.assertEqual(result["offers"],[])
+        for a,z in ((today.isoformat(),"bad"),("2000-01-01",today.isoformat()),(today.isoformat(),(today+timedelta(days=1)).isoformat()),(None,today.isoformat())):
+            with self.assertRaises(ValueError): summarize(self.db,a,z)
+
+    def test_offer_estimates_and_unknown_costs(self):
+        import test_business_commercial as commercial
+        from ai_studio.business.billing import Billing
+        c,cid=commercial.CommercialTest.prepare(self)
+        item=commercial.CommercialTest.approved(self,c,cost_cents=20)
+        line={"offer_id":item["offer_id"],"version_id":item["current_version"]["id"],"quantity":3,"discount_bps":1000}
+        fields=commercial.quote(line["offer_id"],line["version_id"],lines=[line,line],fee_cost_cents=10)
+        q=c.save_quote(cid,1,fields)
+        q=commercial.CommercialTest.accept(self,c,q)
+        o=c.convert(q["id"],q["revision"],q["version"]["digest"],True)
+        report=summarize(self.db)
+        self.assertEqual(sum(x["total_cents"] for x in report["offers"]),o["total_cents"])
+        row=report["offers"][0]
+        self.assertEqual((row["orders"],row["quantity"],row["estimated_cost_cents"]),(1,6,120))
+        self.assertEqual(report["profitability"]["estimated_cost_cents"],130)
+        self.assertIsNone(report["profitability"]["realized_cost_eur_cents"])
+        fields.pop("fee_cost_cents")
+        q=c.save_quote(cid,1,fields)
+        q=commercial.CommercialTest.accept(self,c,q)
+        c.convert(q["id"],q["revision"],q["version"]["digest"],True)
+        report=summarize(self.db)
+        self.assertIsNone(report["profitability"]["estimated_margin_cents"])
+        self.assertEqual(report["profitability"]["unknown_components"],1)
+
+    def test_aggregate_exports(self):
+        import base64,csv,io,json
+        from ai_studio.business.indicator_export import export_report
+        b,o=self.prepare()
+        report=summarize(self.db)
+        for fmt in ("csv","json"):
+            raw=base64.b64decode(export_report(report,fmt)["data"])
+            self.assertNotIn(b"demo@example.invalid",raw)
+            if fmt=="json": self.assertEqual(json.loads(raw),report)
+            else:
+                rows={x["metric"]:x["value"] for x in csv.DictReader(io.StringIO(raw.decode("utf-8-sig")))}
+                self.assertEqual(rows["commercial.ordered_cents"],"358")
+                self.assertEqual(rows["periods.current.flow.ordered_cents"],"358")
+                self.assertEqual(rows["profitability.realized_cost_eur_cents"],"")
+        raw=base64.b64decode(export_report({**report,"fixture":"=1+1","negative":-3},"csv")["data"]).decode("utf-8-sig")
+        self.assertIn("fixture,'=1+1",raw)
+        self.assertIn("negative,-3",raw)
+        with self.assertRaises(ValueError): export_report(report,"xlsx")

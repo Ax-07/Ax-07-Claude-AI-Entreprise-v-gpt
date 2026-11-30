@@ -13,7 +13,7 @@ DOC_FIELDS={"issued_cents":"total_cents","credit_cents":"credit_cents",
             "net_received_cents":"net_received_cents","due_cents":"due_cents",
             "refund_due_cents":"refund_due_cents"}
 
-def summarize(db):
+def summarize(db,start=None,end=None):
     if db.conn.in_transaction or db.kv_get("crm_demo_initialized")!="1":
         raise ValueError("Base de démonstration inactive ou transaction ouverte")
     copy=DB(":memory:")
@@ -58,7 +58,9 @@ def summarize(db):
                 for s in pipeline["stages"]]
         contacts=copy.conn.execute("SELECT COUNT(*) FROM crm_contacts WHERE archived=0").fetchone()[0]
         organizations=copy.conn.execute("SELECT COUNT(*) FROM crm_organizations WHERE archived=0").fetchone()[0]
-        return {"schema_version":1,"mode":"demo","authorization":False,"currency":"EUR",
+        from .indicator_periods import periods
+        extended=periods(copy.conn,commercial,board,pipeline,totals,start,end)
+        return {"schema_version":2,"mode":"demo","authorization":False,"currency":"EUR",
                 "as_of":pipeline["today"],"scope":"all_demo_history","reconciled":True,
                 "crm":{"active_contacts":contacts,"active_organizations":organizations},
                 "pipeline":{"stats":p,"stages":stages,"horizons":pipeline["analytics"]["horizons"],
@@ -66,6 +68,6 @@ def summarize(db):
                 "commercial":{"quotes":quotes,"accepted_rate_bps":rate(quotes["accepted"]+quotes["converted"],closed),
                               "orders":len(orders),"ordered_cents":sum(o["total_cents"] for o in orders),
                               "unbilled_orders":sum(o["plan_id"] is None for o in orders)},
-                "finance":totals,"receipt_months":[months[k] for k in sorted(months)]}
+                "finance":totals,"receipt_months":[months[k] for k in sorted(months)],**extended}
     finally:
         copy.conn.close()

@@ -246,6 +246,27 @@ class DemoApiTest(ServerBase):
         for table in ("sales","tasks","costs","approvals","objectives"):
             self.assertEqual(self.db.one("SELECT count(*) FROM "+table)[0],0)
 
+    def test_indicator_period_export_permissions(self):
+        import base64,json
+        from datetime import date
+        path="/api/business/demo"
+        day=date.today().isoformat()
+        query={"action":"billing_indicators","start":day,"end":day}
+        st,report,_=self.post(path,query)
+        self.assertEqual(st,200)
+        self.assertEqual(report["periods"]["current"]["start"],day)
+        exp={**query,"action":"billing_indicators_export","format":"json"}
+        self.assertEqual(self.req("POST",path,exp,session=False)[0],401)
+        self.assertEqual(self.req("POST",path,exp)[0],403)
+        self.assertEqual(self.req("POST",path,exp,{"X-AI-Studio":"1","Origin":"https://foreign.invalid"})[0],403)
+        st,result,_=self.post(path,exp)
+        self.assertEqual(st,200)
+        self.assertEqual(json.loads(base64.b64decode(result["data"])),report)
+        self.assertEqual(self.post(path,{**exp,"format":"xlsx"})[0],400)
+        self.assertEqual(self.post(path,{**query,"end":None})[0],400)
+        self.assertEqual(self.post(path,{**query,"start":"2000-01-01"})[0],400)
+        self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_billing_documents'"))
+
     def test_billing_owner_origin_exports_and_closed_actions(self):
         path="/api/business/demo"
         request={"action":"billing_history","kind":"events","size":1}

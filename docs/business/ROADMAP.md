@@ -15,3 +15,5 @@ D clôturée logiciel local : CI 46457247851 / 7c8d514, 7/7, 446 tests par matri
 E1 validé sur CI 46461618653 / eac4156 (7/7, 455 tests par matrice, PDF indépendamment contrôlés). E compléments remboursements, avoirs après paiement, historique/export et permissions développés ; recette E2 requise. F non engagée.
 
 E clôturée logiciel fictif local : CI 46464408563 (459 x6, 7/7) et qualification native du commit exact par CI socle 46468569586 (539 x6, 7/7). F engagé : indicateurs transversaux sur copie mémoire, rapprochement exact, API/UI et recettes, voir PHASE_F.md. F non clôturée.
+
+F compléments : périodes comparables, cohortes, ventilation offres, estimations et couverture, coûts réalisés non disponibles, exports agrégés CSV/JSON et UI. Nouvelle CI requise, F ouverte.

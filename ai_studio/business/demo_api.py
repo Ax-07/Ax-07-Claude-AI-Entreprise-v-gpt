@@ -43,10 +43,15 @@ def dispatch(path, method, query, body, cfg=None):
             return {"mode":"demo","contacts":entries(False),"archived_contacts":entries(True),
                     "organizations":crm.organizations(),"limit":200}
         action=body.get("action")
-        if action=="billing_indicators":
+        if action in ("billing_indicators","billing_indicators_export"):
             from .indicators import summarize
-            if set(body)!={"action"}: raise ValueError("Paramètres indicateurs inconnus")
-            return summarize(db)
+            from .indicator_export import export_report
+            allowed={"action","start","end"} | ({"format"} if action=="billing_indicators_export" else set())
+            if set(body)-allowed or ("start" in body)!=("end" in body): raise ValueError("Paramètres indicateurs inconnus")
+            if "start" in body and (not isinstance(body["start"],str) or not isinstance(body["end"],str)): raise ValueError("Dates requises")
+            if action=="billing_indicators_export" and body.get("format") not in ("csv","json"): raise ValueError("Format indicateurs inconnu")
+            result=summarize(db,body.get("start"),body.get("end"))
+            return export_report(result,body["format"]) if action=="billing_indicators_export" else result
         if isinstance(action,str) and action.startswith("billing_"):
             from .billing import Billing
             from . import billing_pdf
