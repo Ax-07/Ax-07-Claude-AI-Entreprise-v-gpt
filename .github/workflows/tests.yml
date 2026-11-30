@@ -98,7 +98,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 1f2512645ff2e3b1ca947ed784af8c01b60ca7ba
+          ref: a8151a09d65e75699863cf8e48b4ec08544b8f5f
           path: socle
           persist-credentials: false
       - uses: actions/setup-python@v5

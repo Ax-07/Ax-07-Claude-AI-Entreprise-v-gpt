@@ -62,3 +62,33 @@ Aucune clé, fournisseur, requête métier payante ou données utilisateur.
 La CI E1 reste à valider. Avant clôture E : revue contrat et intégration à la
 frontière propriétaire, tests interprocessus supplémentaires, coordination avec
 le socle et réévaluation de la protection commune contre rejeu terminal.
+
+## E2 — autorisation propriétaire et protections transactionnelles (30 novembre 2026)
+E1 validée : eaf4896 / 46440252804, neuf jobs verts, 436 tests par configuration
+Python, 10 tests contractuels sur chaque OS, Chromium H.264. Aucun correctif E1.
+Socle revérifié et épinglé à a8151a09d65e75699863cf8e48b4ec08544b8f5f. Le contrat R05 seul ne bloque toujours pas
+une clé terminale. E2 installe dans la base commune, uniquement après contrôle R05,
+un index unique partiel du namespace creative:r05 et des triggers additifs :
+insertion liée au consentement consommé et au rattachement courant, identité du
+reçu conservée, changement de rattachement ou suppression de tâche avec reçu Creative
+refusés (même après règlement pour conserver l'attribution historique). Aucune
+nouvelle table comptable, aucune suppression ou correction des données historiques.
+Si des doublons préexistent, installation refusée. Le verrou cloud couvre les deux
+transactions ; le trigger vérifie le rattachement dans la transaction R05 elle-même.
+DB doit conserver son verrou de maintenance commun ; réconciliation utilise le
+finance_gate exclusif du socle. Tests de concurrence et d'arrêt brutal os._exit
+avant/après réserve, réouverture et réconciliation, mutation intertransactionnelle.
+Autorisation et réconciliation exigent la session propriétaire réelle (auth.valid),
+confirmation explicite et empreinte ; preuve HMAC du devis liée à la clé locale,
+clé jamais persistée dans le devis. Rotation invalide le consentement non consommé.
+Révocation définitive possible avant consommation. Routes POST /api/creative/finance/
+<job>/prepare|authorize|revoke|status|reconcile derrière cookie, Host, CSRF et Origin
+exact obligatoire. Pas de route reserve ni transport ; branche actuelle refuse R05
+avant toute écriture. Les tests de la route sur branche historique vérifient les refus.
+Les tests contractuels utilisent le vrai socle, sur bases temporaires. Pas de connexion
+fournisseur. L'installation des guards n'est pas une migration du socle publiée sur
+sa branche ; aucune écriture autre branche. Limites : pas d'écran financier, pas de
+recette positive HTTP sur serveur intégré R05, pas de garde contre administrateur SQL/
+Python, pas de protection globale pour les clés des autres modules, suppression de
+mission non encore protégée, sauvegarde/restauration cloud complète non intégrée.
+La CI E2 et les limites de maintenance/restauration restent à vérifier avant clôture.

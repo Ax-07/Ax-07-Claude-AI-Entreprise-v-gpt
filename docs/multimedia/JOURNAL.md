@@ -66,3 +66,9 @@ E1 : adaptateur R04/R05 dormant, refus du contrat historique, devis/consentement
 immuables et consommation unique dans KV commun ; montants et reçus exclusivement
 R05. Recette réelle du socle épinglé 1f2512645ff2e3b1ca947ed784af8c01b60ca7ba en CI sur bases temporaires,
 Linux/Windows. Pas de fusion, transport, paiement ni registre parallèle. CI à vérifier.
+
+E1 validée : 46440252804 / eaf4896, 9/9, 436 tests par environnement, 10 contrats
+R05 sur chacun des deux OS. E2 : session propriétaire, HMAC, révocation, index
+unique et triggers ciblés dans registre commun, verrou cloud et garde maintenance,
+routes propriétaire sans réservation, processus indépendants et os._exit.
+Socle épinglé a8151a09d65e75699863cf8e48b4ec08544b8f5f ; aucune fusion, aucun appel payant. CI E2 à vérifier.

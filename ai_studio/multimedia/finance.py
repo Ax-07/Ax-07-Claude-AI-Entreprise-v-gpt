@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from decimal import Decimal
 import hashlib
+import hmac
 import inspect
 import json
 from pathlib import Path
@@ -15,6 +16,7 @@ import re
 
 from .contracts import Conflict, InvalidRequest, PaidDisabled, Request
 from .runway import estimate_runway
+from .finance_schema import install_guards
 
 PREFIX = "creative:r05:"
 ID = re.compile(r"[0-9a-f]{32}\Z")
@@ -83,6 +85,9 @@ def _common_guard(cfg, db):
             raise ValueError()
         if Path(db.path).resolve() != Path(cfg.db_path).resolve() or db.path == ":memory:":
             raise ValueError()
+        maintenance = getattr(db.conn, "_maintenance_handle", None)
+        if maintenance is None or maintenance.closed:
+            raise ValueError()
         for table, required in (
             ("budget_operations", {"reservation_id","operation_key","state","reserved_usd","actual_usd","cost_id","agent","task_id","model"}),
             ("budget_reservations", {"id","usd","task_id"}),
@@ -107,6 +112,8 @@ class FinanceAdapter:
         self.guard = _common_guard(cfg, db)
         self.db = db
         self.repo = repository
+        self.cfg = cfg
+        install_guards(db.conn)
 
     @contextmanager
     def _transaction(self):
@@ -120,6 +127,24 @@ class FinanceAdapter:
         except BaseException:
             conn.rollback()
             raise
+
+    def _owner(self, session):
+        from ai_studio import auth
+        if type(session) is not str or not auth.valid(self.cfg,session):
+            raise Conflict("owner_session_required")
+
+    @staticmethod
+    def _proof(session, fingerprint):
+        return hmac.new(session.encode("utf-8"),("creative-finance-v2:"+fingerprint).encode("ascii"),
+                        hashlib.sha256).hexdigest()
+
+    def _current_proof(self, quote, record):
+        from ai_studio import auth
+        try:
+            proof = record.get("owner_proof")
+            return type(proof) is str and hmac.compare_digest(proof,self._proof(auth.get_key(self.cfg),quote.fingerprint))
+        except (OSError,ValueError,TypeError):
+            return False
 
     def _snapshot(self, job_id, task_id):
         _job_id(job_id)
@@ -139,6 +164,11 @@ class FinanceAdapter:
         task = self.db.task(task_id)
         if task is None:
             raise InvalidRequest("invalid_task")
+        if task["order_ref"] is not None:
+            if self.db.one("SELECT 1 FROM sales WHERE rowid=?", (task["order_ref"],)) is None:
+                raise InvalidRequest("invalid_mission")
+        elif task["objective_id"] is not None and self.db.one("SELECT 1 FROM objectives WHERE id=?", (task["objective_id"],)) is None:
+            raise InvalidRequest("invalid_mission")
         _usd(estimate.microusd, positive=True)
         return FinanceQuote(job_id,task_id,task["agent"],task["objective_id"],task["order_ref"],
                             row["request_hash"],request.provider,request.model,
@@ -151,7 +181,7 @@ class FinanceAdapter:
         try:
             record = json.loads(row[0])
             quote = FinanceQuote(**record["quote"])
-            if quote.job_id != job_id or quote.fingerprint != record["fingerprint"] or record["stage"] not in ("prepared","authorized","consumed"):
+            if quote.job_id != job_id or quote.fingerprint != record["fingerprint"] or record["stage"] not in ("prepared","authorized","consumed","revoked"):
                 raise ValueError()
         except (ValueError,TypeError,KeyError):
             raise Conflict("quote_integrity") from None
@@ -168,35 +198,53 @@ class FinanceAdapter:
 
     def prepare(self, job_id, task_id):
         # A simulation approval is neither a financial quote nor a financial consent.
-        quote = self._snapshot(job_id,task_id)
-        with self._transaction() as conn:
+        with self.repo.operation_lock(), self._transaction() as conn:
+            quote = self._snapshot(job_id,task_id)
             if self._used(conn,quote.operation_key):
                 raise Conflict("operation_already_used")
             existing = conn.execute("SELECT 1 FROM kv WHERE k=?", (quote.operation_key,)).fetchone()
             if existing:
                 record,old = self._read(conn,job_id)
-                if old != quote or record["stage"] == "consumed":
+                if old != quote or record["stage"] in ("consumed","revoked"):
                     raise Conflict("immutable_quote")
                 return old
             record = {"quote":asdict(quote),"fingerprint":quote.fingerprint,"stage":"prepared"}
             conn.execute("INSERT INTO kv(k,v) VALUES (?,?)", (quote.operation_key,_canonical(record)))
         return quote
 
-    def authorize(self, job_id, fingerprint, *, confirmed=False):
-        """Explicit distinct consent; call only from an authenticated owner boundary."""
+    def authorize(self, job_id, fingerprint, *, confirmed=False, session=None):
+        """Explicit distinct consent, checked against the actual owner session."""
+        self._owner(session)
         if confirmed is not True:
             raise Conflict("financial_confirmation_required")
-        with self._transaction() as conn:
+        with self.repo.operation_lock(), self._transaction() as conn:
             record,quote = self._check(conn,job_id,fingerprint)
             if record["stage"] != "prepared" or self._used(conn,quote.operation_key):
                 raise Conflict("operation_already_used")
             if self._snapshot(job_id,quote.task_id) != quote:
                 raise Conflict("stale_quote")
             record["stage"] = "authorized"
+            record["owner_proof"] = self._proof(session,quote.fingerprint)
             conn.execute("UPDATE kv SET v=? WHERE k=?", (_canonical(record),quote.operation_key))
         return quote
 
+    def revoke(self, job_id, fingerprint, *, confirmed=False, session=None):
+        self._owner(session)
+        if confirmed is not True:
+            raise Conflict("financial_confirmation_required")
+        with self.repo.operation_lock(), self._transaction() as conn:
+            record,quote = self._check(conn,job_id,fingerprint)
+            if record["stage"] not in ("prepared","authorized") or self._used(conn,quote.operation_key):
+                raise Conflict("operation_already_used")
+            record["stage"] = "revoked"
+            record.pop("owner_proof",None)
+            conn.execute("UPDATE kv SET v=? WHERE k=?", (_canonical(record),quote.operation_key))
+
     def reserve(self, job_id, fingerprint):
+        with self.repo.operation_lock():
+            return self._reserve_locked(job_id,fingerprint)
+
+    def _reserve_locked(self, job_id, fingerprint):
         """Consume consent before R05 reservation; ambiguous crash never replays.
 
         Two commits deliberately fail closed: if the process dies between consuming
@@ -205,7 +253,7 @@ class FinanceAdapter:
         """
         with self._transaction() as conn:
             record,quote = self._check(conn,job_id,fingerprint)
-            if record["stage"] != "authorized" or self._used(conn,quote.operation_key):
+            if record["stage"] != "authorized" or not self._current_proof(quote,record) or self._used(conn,quote.operation_key):
                 raise Conflict("financial_authorization_unavailable")
             if self._snapshot(job_id,quote.task_id) != quote:
                 raise Conflict("stale_quote")
@@ -259,7 +307,8 @@ class FinanceAdapter:
         row,_ = self._receipt(job_id,fingerprint)
         self.guard.release(row["reservation_id"])
 
-    def reconcile(self, job_id, fingerprint, actual_microusd, *, invoice_checked=False):
+    def reconcile(self, job_id, fingerprint, actual_microusd, *, invoice_checked=False, session=None):
+        self._owner(session)
         if invoice_checked is not True:
             raise Conflict("invoice_confirmation_required")
         amount = _usd(actual_microusd)

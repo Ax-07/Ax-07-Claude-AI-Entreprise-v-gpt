@@ -25,3 +25,22 @@ class FinanceLegacyTests(unittest.TestCase):
                 self.assertEqual(db.one("SELECT COUNT(*) FROM costs")[0],0)
             finally:
                 db.conn.close()
+
+
+from test_server import ServerBase
+
+
+class FinanceOwnerRouteTests(ServerBase):
+    def test_owner_origin_and_legacy_refusal(self):
+        path="/api/creative/finance/"+"0"*32+"/prepare"
+        body={"task_id":1}
+        headers={"X-AI-Studio":"1","Origin":f"http://127.0.0.1:{self.port}"}
+        self.assertEqual(self.req("POST",path,body,headers,session=False)[0],401)
+        self.assertEqual(self.req("POST",path,body,{"X-AI-Studio":"1"})[0],403)
+        self.assertEqual(self.req("POST",path,body,{**headers,"Origin":"http://evil.invalid"})[0],403)
+        status,result,_=self.req("POST",path,body,headers)
+        self.assertEqual(status,403)
+        self.assertEqual(result["error"],"r05_required")
+        self.assertEqual(self.req("POST",path.replace("/prepare","/reserve"),{},headers)[0],400)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM costs")[0],0)

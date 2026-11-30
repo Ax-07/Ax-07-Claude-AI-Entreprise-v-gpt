@@ -1027,6 +1027,12 @@ def make_handler(cfg):
                             return self._send(200,creative.history(parts[2]))
                 elif method == "POST":
                     body = self._creative_body()
+                    if len(parts)==4 and parts[:2]==["creative","finance"]:
+                        if self.headers.get("Origin") != f"http://{self.headers.get(\"Host\")}":
+                            return self._send(403,{"error":"finance_origin_required"})
+                        from . import auth
+                        from .multimedia.finance_owner import dispatch
+                        return self._send(200,dispatch(cfg,db,auth.cookie_value(self.headers),parts[2],parts[3],body))
                     if parts == ["creative","settings"]:
                         return self._send(200,creative.settings(body))
                     if parts == ["creative","estimate"]:

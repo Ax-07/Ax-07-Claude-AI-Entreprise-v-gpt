@@ -5,6 +5,10 @@ from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 import tempfile
 import threading
+import sqlite3
+import subprocess
+import sys
+import os
 import unittest
 from unittest.mock import patch
 
@@ -27,6 +31,8 @@ class RealContractTests(unittest.TestCase):
         self.addCleanup(self.db.conn.close)
         self.repo=Repository(Path(self.temp.name)/"cloud.sqlite")
         self.adapter=FinanceAdapter(self.cfg,self.db,self.repo)
+        from ai_studio.auth import get_key
+        self.session=get_key(self.cfg)
         self.oid=self.db.add_objective("Fictional mission")
         self.task=self.db.add_task("Fictional task","creative",objective_id=self.oid)
 
@@ -35,7 +41,7 @@ class RealContractTests(unittest.TestCase):
         return self.adapter.prepare(row["id"],task or self.task)
 
     def authorize(self,q):
-        self.adapter.authorize(q.job_id,q.fingerprint,confirmed=True)
+        self.adapter.authorize(q.job_id,q.fingerprint,confirmed=True,session=self.session)
         return q
 
     def reserve(self,q):
@@ -54,9 +60,9 @@ class RealContractTests(unittest.TestCase):
         with self.assertRaises(Conflict):
             self.reserve(q)
         with self.assertRaises(Conflict):
-            self.adapter.authorize(q.job_id,q.fingerprint,confirmed=False)
+            self.adapter.authorize(q.job_id,q.fingerprint,confirmed=False,session=self.session)
         with self.assertRaises(Conflict):
-            self.adapter.authorize(q.job_id,"stale",confirmed=True)
+            self.adapter.authorize(q.job_id,"stale",confirmed=True,session=self.session)
         other=self.db.add_task("Other","creative")
         with self.assertRaises(Conflict):
             self.adapter.prepare(q.job_id,other)
@@ -130,10 +136,10 @@ class RealContractTests(unittest.TestCase):
             self.adapter.reconcile(q.job_id,q.fingerprint,120000)
         with self.assertRaises(ValueError):
             self.adapter.release(q.job_id,q.fingerprint,confirmed_refusal=True)
-        self.assertEqual(self.adapter.reconcile(q.job_id,q.fingerprint,120000,invoice_checked=True),.12)
-        self.assertEqual(self.adapter.reconcile(q.job_id,q.fingerprint,120000,invoice_checked=True),.12)
+        self.assertEqual(self.adapter.reconcile(q.job_id,q.fingerprint,120000,invoice_checked=True,session=self.session),.12)
+        self.assertEqual(self.adapter.reconcile(q.job_id,q.fingerprint,120000,invoice_checked=True,session=self.session),.12)
         with self.assertRaises(ValueError):
-            self.adapter.reconcile(q.job_id,q.fingerprint,130000,invoice_checked=True)
+            self.adapter.reconcile(q.job_id,q.fingerprint,130000,invoice_checked=True,session=self.session)
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM costs")[0],1)
         self.assertEqual(self.state(q),"settled")
         with self.assertRaises(Conflict):
@@ -186,10 +192,138 @@ class RealContractTests(unittest.TestCase):
             result=list(pool.map(worker,range(2)))
         self.assertEqual(sum(result),1)
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations WHERE operation_key=?",(q.operation_key,))[0],1)
-        self.adapter.reconcile(q.job_id,q.fingerprint,0,invoice_checked=True)
+        self.adapter.reconcile(q.job_id,q.fingerprint,0,invoice_checked=True,session=self.session)
         self.assertEqual(self.state(q),"released")
         with self.assertRaises(Conflict):
             self.reserve(q)
+
+    def test_owner_consent_revocation_and_rotation(self):
+        q=self.quote()
+        with self.assertRaisesRegex(Conflict,"owner_session_required"):
+            self.adapter.authorize(q.job_id,q.fingerprint,confirmed=True)
+        with self.assertRaisesRegex(Conflict,"owner_session_required"):
+            self.adapter.authorize(q.job_id,q.fingerprint,confirmed=True,session="invalid")
+        self.authorize(q)
+        self.adapter.revoke(q.job_id,q.fingerprint,confirmed=True,session=self.session)
+        with self.assertRaises(Conflict):
+            self.reserve(q)
+        with self.assertRaises(Conflict):
+            self.authorize(q)
+        second=self.authorize(self.quote("rotation"))
+        from ai_studio import auth
+        with patch.object(auth,"get_key",return_value="x"*43):
+            with self.assertRaises(Conflict):
+                self.reserve(second)
+
+    def test_direct_terminal_replay_and_scope_lock(self):
+        q=self.authorize(self.quote())
+        rid=self.reserve(q)
+        self.adapter.release(q.job_id,q.fingerprint,confirmed_refusal=True)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.adapter.guard.reserve_fixed("creative",q.task_id,"runway/gen4.5",.24,
+                                             operation_key=q.operation_key,searches=0)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.set_task(self.task,objective_id=self.db.add_objective("Moved"))
+        self.db.conn.rollback()
+        self.assertEqual(self.db.task(self.task)["objective_id"],self.oid)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations")[0],1)
+
+    def test_scope_change_between_commits_rolls_back_reservation(self):
+        q=self.authorize(self.quote())
+        real=self.adapter.guard.reserve_fixed
+        def move_then_reserve(*args,**kwargs):
+            other=DB(self.cfg.db_path)
+            try:
+                other.set_task(self.task,objective_id=other.add_objective("Moved between commits"))
+            finally:
+                other.conn.close()
+            return real(*args,**kwargs)
+        with patch.object(self.adapter.guard,"reserve_fixed",side_effect=move_then_reserve):
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.reserve(q)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)
+        with self.assertRaises(Conflict):
+            self.reserve(q)
+
+    def test_common_maintenance_exclusive_refused(self):
+        from ai_studio.process_lock import acquire, MaintenanceBusy
+        with self.assertRaises(MaintenanceBusy):
+            acquire(self.cfg.db_path,exclusive=True)
+        self.db.conn.close()
+        with acquire(self.cfg.db_path,exclusive=True):
+            with self.assertRaises(MaintenanceBusy):
+                DB(self.cfg.db_path)
+
+    def child(self,q,mode):
+        script = """
+import os,sys
+from pathlib import Path
+from ai_studio.config import load_config
+from ai_studio.db import DB
+from ai_studio.multimedia.finance import FinanceAdapter
+from ai_studio.multimedia.repository import Repository
+from ai_studio.multimedia.contracts import Conflict
+cfg=load_config(Path(sys.argv[1]))
+cfg.data["budget"].update(daily_usd=5,monthly_usd=5,per_task_usd=5)
+cfg.data["missions"]["max_usd_per_mission"]=5
+db=DB(cfg.db_path)
+a=FinanceAdapter(cfg,db,Repository(Path(sys.argv[1])/"cloud.sqlite"))
+try:
+    if sys.argv[4]=="before":
+        a.guard.reserve_fixed=lambda *args,**kwargs: os._exit(73)
+    a.reserve(sys.argv[2],sys.argv[3])
+    if sys.argv[4]=="after":
+        os._exit(74)
+    a.mark_uncertain(sys.argv[2],sys.argv[3])
+except Conflict:
+    sys.exit(7)
+finally:
+    db.conn.close()
+"""
+        return subprocess.Popen([sys.executable,"-c",script,self.temp.name,q.job_id,q.fingerprint,mode],
+                                stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+
+    def finish_child(self,p):
+        try:
+            _,err=p.communicate(timeout=30)
+            return p.returncode
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.communicate()
+
+    def test_real_process_race_one_winner(self):
+        q=self.authorize(self.quote())
+        a=self.child(q,"race")
+        b=self.child(q,"race")
+        try:
+            result=sorted((self.finish_child(a),self.finish_child(b)))
+            self.assertEqual(result,[0,7])
+        finally:
+            for p in (a,b):
+                if p.poll() is None:
+                    p.kill();p.communicate()
+        self.assertEqual(self.state(q),"uncertain")
+        self.adapter.reconcile(q.job_id,q.fingerprint,0,invoice_checked=True,session=self.session)
+        with self.assertRaises(Conflict):
+            self.reserve(q)
+
+    def test_abrupt_exit_before_and_after_reservation(self):
+        q=self.authorize(self.quote("before"))
+        self.assertEqual(self.finish_child(self.child(q,"before")),73)
+        self.assertIsNone(self.state(q))
+        with self.assertRaises(Conflict):
+            self.reserve(q)
+        z=self.authorize(self.quote("after"))
+        self.assertEqual(self.finish_child(self.child(z,"after")),74)
+        self.assertEqual(self.state(z),"active")
+        with self.assertRaises(Conflict):
+            self.reserve(z)
+        with self.assertRaisesRegex(Conflict,"owner_session_required"):
+            self.adapter.reconcile(z.job_id,z.fingerprint,0,invoice_checked=True)
+        self.adapter.reconcile(z.job_id,z.fingerprint,0,invoice_checked=True,session=self.session)
+        self.assertEqual(self.state(z),"released")
 
     def test_foreign_handle_cannot_settle_active(self):
         q=self.authorize(self.quote())
@@ -205,7 +339,7 @@ class RealContractTests(unittest.TestCase):
         finally:
             other.conn.close()
         self.adapter.mark_uncertain(q.job_id,q.fingerprint)
-        self.adapter.reconcile(q.job_id,q.fingerprint,0,invoice_checked=True)
+        self.adapter.reconcile(q.job_id,q.fingerprint,0,invoice_checked=True,session=self.session)
 
 
 if __name__=="__main__":
