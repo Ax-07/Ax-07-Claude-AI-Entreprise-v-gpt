@@ -60,7 +60,9 @@ def summarize(db,start=None,end=None):
         organizations=copy.conn.execute("SELECT COUNT(*) FROM crm_organizations WHERE archived=0").fetchone()[0]
         from .indicator_periods import periods
         extended=periods(copy.conn,commercial,board,pipeline,totals,start,end)
-        return {"schema_version":2,"mode":"demo","authorization":False,"currency":"EUR",
+        from .indicator_current import current
+        extra=current(billing,commercial,board,totals,pipeline["today"])
+        return {"schema_version":3,"mode":"demo","authorization":False,"currency":"EUR",
                 "as_of":pipeline["today"],"scope":"all_demo_history","reconciled":True,
                 "crm":{"active_contacts":contacts,"active_organizations":organizations},
                 "pipeline":{"stats":p,"stages":stages,"horizons":pipeline["analytics"]["horizons"],
@@ -68,6 +70,6 @@ def summarize(db,start=None,end=None):
                 "commercial":{"quotes":quotes,"accepted_rate_bps":rate(quotes["accepted"]+quotes["converted"],closed),
                               "orders":len(orders),"ordered_cents":sum(o["total_cents"] for o in orders),
                               "unbilled_orders":sum(o["plan_id"] is None for o in orders)},
-                "finance":totals,"receipt_months":[months[k] for k in sorted(months)],**extended}
+                "finance":totals,"receipt_months":[months[k] for k in sorted(months)],**extended,**extra}
     finally:
         copy.conn.close()

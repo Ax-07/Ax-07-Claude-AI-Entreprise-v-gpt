@@ -538,6 +538,15 @@ def main():
                         assert "periods.current.flow.net_received_cents,300" in target.read_text(encoding="utf-8-sig")
                     expect(page.get_by_label("État facturation")).to_contain_text("Opération fictive enregistrée")
                 page.screenshot(path=str(out / "business-indicators-period-demo-1440.png"), animations="disabled")
+                expect(page.locator("[data-order-cohort-count]")).to_have_attribute("data-order-cohort-count","1")
+                expect(page.locator('[data-ageing="future"]')).to_have_attribute("data-value","0")
+                page.get_by_label("Indicateurs commerciaux",exact=True).screenshot(path=str(out / "business-indicators-complet-1440.png"),animations="disabled")
+                page.get_by_label("Début période indicateurs",exact=True).fill("2000-01-01")
+                expect(page.locator("[data-indicators-stale]")).to_be_visible()
+                expect(page.locator('[data-indicator="net"]')).to_have_count(0)
+                page.get_by_label("Début période indicateurs",exact=True).fill(today)
+                page.get_by_role("button",name="Actualiser les indicateurs commerciaux",exact=True).click()
+                expect(page.locator('[data-indicator="net"]')).to_have_attribute("data-value","300")
                 live=DB(cfg.db_path)
                 try:
                     assert live.one("SELECT 1 FROM sqlite_master WHERE name='crm_billing_documents'") is None
@@ -603,6 +612,14 @@ def main():
                     expect(page.locator('[data-pipeline-opportunity="1"]')).to_have_count(1)
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Débordement pipeline"
                     page.screenshot(path=str(out / f"pipeline-demo-{width}.png"), animations="disabled")
+                    page.locator("#navtoggle").click()
+                    page.locator('[data-page="billing"]').click()
+                    expect(page.get_by_label("État facturation")).to_contain_text("Données fictives")
+                    page.get_by_role("button",name="Actualiser les indicateurs commerciaux",exact=True).click()
+                    expect(page.locator('[data-indicator="net"]')).to_have_attribute("data-value","300")
+                    expect(page.locator("[data-order-cohort-count]")).to_have_attribute("data-order-cohort-count","1")
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Débordement indicateurs"
+                    page.get_by_label("Indicateurs commerciaux",exact=True).screenshot(path=str(out / f"business-indicators-complet-{width}.png"),animations="disabled")
                     page.locator("#navtoggle").click()
                     page.locator('[data-page="home"]').click()
                     expect(page.locator("#toast")).not_to_be_visible()

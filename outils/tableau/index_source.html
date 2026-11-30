@@ -717,7 +717,7 @@ async function openBilling(){
   const dateDefault=()=>new Date(Date.now()+30*86400000).toISOString().slice(0,10);
   const labels={invoice:"Facture",deposit:"Acompte",balance:"Solde",credit:"Avoir"};
   const report=r=>{detail.textContent=JSON.stringify(r,null,2);put(versions);};
-  async function reload(){const r=await call({action:"billing_board"});if(alive()){board=r;draw();}}
+  async function reload(){const r=await call({action:"billing_board"});if(alive()){board=r;draw();invalidateIndicators();}}
   async function run(payload,after){
     if(busy||!alive())return;busy=true;status.textContent="Opération en cours…";
     try{const r=await call(payload);if(!alive())return;if(after)await after(r);else await reload();if(alive())status.textContent="Opération fictive enregistrée.";}
@@ -783,6 +783,14 @@ async function openBilling(){
   const indicators=h("div",{class:"v2stack","aria-label":"Indicateurs commerciaux"});
   const indicatorStart=input("Début période indicateurs","",{type:"date"}),indicatorEnd=input("Fin période indicateurs","",{type:"date"});
   const periodArgs=()=>indicatorStart.value||indicatorEnd.value?{start:indicatorStart.value,end:indicatorEnd.value}:{};
+  const invalidateIndicators=()=>put(indicators,h("p",{class:"small muted","data-indicators-stale":"true"},"Actualiser pour obtenir un nouvel instantané."));
+  indicatorStart.oninput=invalidateIndicators;indicatorEnd.oninput=invalidateIndicators;
+  function refreshIndicators(){
+    if(busy||!alive())return;
+    const args=periodArgs(),key=JSON.stringify(args);
+    invalidateIndicators();
+    run({action:"billing_indicators",...args},r=>{if(JSON.stringify(periodArgs())===key)showIndicators(r);});
+  }
   const exportIndicators=fmt=>run({action:"billing_indicators_export",...periodArgs(),format:fmt},r=>{
     const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.data),c=>c.charCodeAt(0))],{type:fmt==="csv"?"text/csv":"application/json"}));
     const a=h("a",{href:url,download:r.filename});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -806,7 +814,14 @@ async function openBilling(){
       h("h3",{},"Cohortes d’opportunités — état actuel"),dossierTable(["Mois","Créées","Ouvertes","Gagnées","Perdues"],r.pipeline_cohorts.map(x=>h("tr",{},h("td",{},x.month),h("td",{},x.created),h("td",{},x.open),h("td",{},x.won),h("td",{},x.lost)))),
       h("h3",{},"Offres commandées sur la période"),dossierTable(["Offre","Commandes","Quantité","HT","TTC","Coût estimé","Marge estimée"],r.offers.map(x=>h("tr",{},h("td",{},x.reference),h("td",{},x.orders),h("td",{},x.quantity),h("td",{},money(x.net_cents)),h("td",{},money(x.total_cents)),h("td",{},fmt(x.estimated_cost_cents,"_cents")),h("td",{},fmt(x.estimated_margin_cents,"_cents"))))),
       metricTiles([["Coût estimé total",fmt(profit.estimated_cost_cents,"_cents")],["Marge estimée totale",fmt(profit.estimated_margin_cents,"_cents")],["Composantes sans coût",profit.unknown_components],["Coût / marge réalisés","Non disponibles"]]),
-      h("p",{class:"small muted"},"Estimations HT issues des versions figées, non des dépenses API en USD. Une composante inconnue rend l’estimation totale indisponible. Export recalculé sur un instantané au moment du téléchargement."));
+      h("p",{class:"small muted"},"Estimations HT issues des versions figées, non des dépenses API en USD. Une composante inconnue rend l’estimation totale indisponible. Export recalculé sur un instantané au moment du téléchargement."),
+      h("h3",{},"Cohortes de commandes — mois de création, soldes actuels"),
+      dossierTable(["Mois","Commandes","Commandé TTC","Net encaissé","Créance","À restituer","Sans plan","Qualité approuvée"],r.order_cohorts.map(x=>h("tr",{},h("td",{},x.month),h("td",{"data-order-cohort-count":x.orders},x.orders),h("td",{},money(x.ordered_cents)),h("td",{},money(x.net_received_cents)),h("td",{},money(x.due_cents)),h("td",{},money(x.refund_due_cents)),h("td",{},x.unbilled),h("td",{},x.quality_approved)))),
+      h("h3",{},"Échéancier des créances actuelles"),
+      dossierTable(["Échéance","Documents","Créance"],r.receivable_ageing.map(x=>h("tr",{},h("td",{},x.label),h("td",{},x.count),h("td",{"data-ageing":x.key,"data-value":x.due_cents},money(x.due_cents))))),
+      h("h3",{},"Qualité des livrables — dernière version"),
+      metricTiles([["Approuvés",r.quality.approved],["Refusés",r.quality.rejected],["En attente",r.quality.pending],["Sans revue",r.quality.without_review],["Coût d’acquisition","Non disponible"],["Satisfaction client","Non disponible"]]),
+      h("p",{class:"small muted"},"Une revue qualité interne ne constitue pas un avis client. Aucun coût d’acquisition ni satisfaction sans source qualifiée."));
   }
   function history(after=0,until=null){run({action:"billing_history",kind:scope.value,after,until,size:20},r=>{report(r);historyPage=r;});}
   function exportHistory(fmt){if(!historyPage||historyPage.kind!==scope.value){status.textContent="Consulter d’abord une page d’historique.";return;}run({action:"billing_export",kind:historyPage.kind,after:historyPage.after,until:historyPage.until,size:20,format:fmt},r=>{const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.data),c=>c.charCodeAt(0))],{type:fmt==="csv"?"text/csv":"application/json"}));const a=h("a",{href:url,download:r.filename});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});}
@@ -816,7 +831,7 @@ async function openBilling(){
     put(content,h("h3",{},"Commandes et réconciliation"),btn("Vérifier réconciliation",()=>run({action:"billing_reconcile"},report)),...orders,h("h3",{},"Documents de facturation"),...board.documents.map(doc),
       h("h3",{},"Événements webhook fictifs"),dossierTable(["Événement","Intention","Résultat"],board.events.map(e=>h("tr",{},h("td",{},e.event_key),h("td",{},e.intent_id),h("td",{},JSON.parse(e.result).status)))));
   }
-  put(root,h("p",{class:"box"},"Finance Center — démonstration non fiscale. Aucun paiement, remboursement, transport Stripe, envoi ou lancement de mission réel."),status,h("div",{class:"topactions"},indicatorStart,indicatorEnd,btn("Actualiser les indicateurs commerciaux",()=>{put(indicators);run({action:"billing_indicators",...periodArgs()},showIndicators);}),btn("Exporter indicateurs CSV",()=>exportIndicators("csv")),btn("Exporter indicateurs JSON",()=>exportIndicators("json"))),indicators,content,h("h3",{},"Prévisualisation et historique"),h("div",{class:"topactions"},scope,btn("Historique facturation",()=>history()),btn("Page historique suivante",()=>{if(historyPage?.next_after!=null&&historyPage.kind===scope.value)history(historyPage.next_after,historyPage.until);}),btn("Exporter historique CSV",()=>exportHistory("csv")),btn("Exporter historique JSON",()=>exportHistory("json"))),detail,versions);
+  put(root,h("p",{class:"box"},"Finance Center — démonstration non fiscale. Aucun paiement, remboursement, transport Stripe, envoi ou lancement de mission réel."),status,h("div",{class:"topactions"},indicatorStart,indicatorEnd,btn("Actualiser les indicateurs commerciaux",refreshIndicators),btn("Exporter indicateurs CSV",()=>exportIndicators("csv")),btn("Exporter indicateurs JSON",()=>exportIndicators("json"))),indicators,content,h("h3",{},"Prévisualisation et historique"),h("div",{class:"topactions"},scope,btn("Historique facturation",()=>history()),btn("Page historique suivante",()=>{if(historyPage?.next_after!=null&&historyPage.kind===scope.value)history(historyPage.next_after,historyPage.until);}),btn("Exporter historique CSV",()=>exportHistory("csv")),btn("Exporter historique JSON",()=>exportHistory("json"))),detail,versions);
   modal("Finance Center · Facturation démo",root);await reload();if(alive())status.textContent="Données fictives uniquement.";
 }
 

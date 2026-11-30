@@ -130,3 +130,37 @@ class IndicatorsTest(unittest.TestCase):
         self.assertIn("fixture,'=1+1",raw)
         self.assertIn("negative,-3",raw)
         with self.assertRaises(ValueError): export_report(report,"xlsx")
+
+    def test_order_cohort_receivables_and_quality_current(self):
+        from ai_studio.business import deliverable_review
+        b,o=self.prepare()
+        d=self.issue(b,self.plan(b,o,0)[0])
+        i=self.pay(b,d,100,"cohort-paid")
+        b.apply_event(i["id"],b.fixture_event(i["id"],"succeeded"),True)
+        report=summarize(self.db)
+        self.assertEqual(len(report["order_cohorts"]),1)
+        c=report["order_cohorts"][0]
+        self.assertEqual((c["orders"],c["ordered_cents"],c["net_received_cents"],c["due_cents"]),(1,358,100,258))
+        self.assertEqual(report["receivable_ageing"][0]["due_cents"],258)
+        self.assertEqual(report["quality"]["without_review"],1)
+        draft=deliverable_review.submit(b.c,o["id"],0,"Fixture","Un document fictif.")
+        report=summarize(self.db)
+        self.assertEqual(report["quality"]["pending"],1)
+        deliverable_review.decide(b.c,o["id"],draft["id"],draft["digest"],"reject","À revoir",True)
+        report=summarize(self.db)
+        self.assertEqual(report["quality"]["rejected"],1)
+        self.assertIsNone(report["availability"]["customer_satisfaction_bps"])
+        self.assertIsNone(report["availability"]["acquisition_cost_eur_cents"])
+
+    def test_ageing_disjoint_boundaries(self):
+        from datetime import date,timedelta
+        from ai_studio.business.indicator_current import ageing
+        today=date(2026,6,30)
+        docs=[]
+        for i,days in enumerate((-1,0,1,30,31,60,61,90,91),1):
+            docs.append({"balance":{"due_cents":i},"version":{"data":{"due_on":(today-timedelta(days=days)).isoformat()}}})
+        docs.append({"balance":None})
+        rows=ageing(docs,today.isoformat(),45)
+        self.assertEqual([x["due_cents"] for x in rows],[1,2,7,11,15,9])
+        self.assertEqual([x["count"] for x in rows],[1,1,2,2,2,1])
+        with self.assertRaises(Conflict): ageing(docs,today.isoformat(),44)
