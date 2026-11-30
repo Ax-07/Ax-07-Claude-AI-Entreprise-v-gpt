@@ -52,3 +52,6 @@ Les deux jobs Chromium réussissent (artefacts 15379913754 et 15378759934). Les 
 73e8736 : 14/14 jobs verts, 409 tests push/414 PR, rendu réel, concurrence, droits et Chromium confirmés. G2 : test_studio_template_archives.py (restauration toutes versions et historique, portabilité/déduplication, licences locales, faux manifeste rehashé, corruption, verrou, v1, rendu FFmpeg après import/restauration). Suite G2 à vérifier avant clôture G.
 
 G2 : ajout de cas de clés JSON dupliquées (manifeste et payload) et de portabilité d'un template valide de 48 clips avec libellés Unicode longs.
+
+## Diagnostic G2 f427769
+46442373495 et 46442383807 : Chromium 2/2 ; Python 0/12 avec deux erreurs de fixtures identiques (416 tests push, 421 PR par environnement). Restauration réelle G2 refusée avant encodage car destination imbriquée dans data_dir ; import Unicode refusé car simulacre de sonde incohérent vidéo/audio. Cinq autres tests G2 et sept tests G1 réussis 12/12, anciennes restaurations réelles réussies. Correctif limité aux fixtures et assertions négatives/positives ; protections inchangées. Voir PHASE_G.md.

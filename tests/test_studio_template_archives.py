@@ -205,9 +205,21 @@ class TemplateArchiveTest(unittest.TestCase):
         self.assertGreater(len(m["templates"][0]["versions"][0]["payload"]),160000)
         path=self.root/"unicode.zip"
         archive.export(self.store,path,template_id=model["template_id"])
+        # Le simulateur audio du setUp est volontairement incompatible avec
+        # la vidéo source : le contrôle de métadonnées doit refuser cet import.
+        bad_cfg=self.config("unicode-incompatible")
+        bad_store=Store(bad_cfg)
+        with self.assertRaisesRegex(StudioError,"Métadonnées techniques incompatibles"):
+            archive.import_template(bad_cfg,bad_store,path)
+        self.assertEqual(bad_store.media_list(),[])
+        self.assertEqual(Catalog(bad_store).list(),[])
+        self.assertEqual(bad_store.list(),[])
+        # Reproduire les métadonnées vidéo lors de la re-sonde d'un média fictif.
         cfg=self.config("unicode")
         store=Store(cfg)
-        result=archive.import_template(cfg,store,path)
+        with patch.object(media,"probe",return_value=("video",3*TICKS,64,64,"h264")) as probe:
+            result=archive.import_template(cfg,store,path)
+            self.assertEqual(probe.call_count,1)
         restored=Catalog(store).get(result["template_id"],1)
         self.assertEqual(len(restored["parameters"]),len(model["parameters"]))
         self.assertEqual(restored["document"]["tracks"][0]["name"],"🎬"*120)
@@ -241,14 +253,35 @@ class TemplateArchiveRealTest(base.RealRenderTest):
         portable=self.root/"portable.zip"
         archive.export(self.store,backup)
         archive.export(self.store,portable,template_id=t["template_id"])
-        restored_path=self.root/"restored"
-        archive.restore_backup(self.cfg,backup,restored_path)
+        # RealRenderTest utilise self.root comme data_dir actif.
+        # Vérifier le refus d'une restauration imbriquée sans créer de dossier.
+        forbidden=self.root/"restored"
+        with self.assertRaisesRegex(StudioError,"Destination dans les données actives"):
+            archive.restore_backup(self.cfg,backup,forbidden)
+        self.assertFalse(forbidden.exists())
+        isolated=tempfile.TemporaryDirectory()
+        self.addCleanup(isolated.cleanup)
+        target_root=Path(isolated.name)
+        restored_path=target_root/"restored"
+        self.assertEqual(archive.restore_backup(self.cfg,backup,restored_path),
+                         {"projects":1,"assets":1,"templates":1,"template_versions":1})
         restored_cfg=SimpleNamespace(data_dir=restored_path,get=self.cfg.get)
         restored=Store(restored_cfg)
-        imported_cfg=SimpleNamespace(data_dir=self.root/"imported",get=self.cfg.get)
+        self.assertEqual(Catalog(restored).get(t["template_id"],1),t)
+        self.assertEqual(restored.get(p["id"]),p)
+        self.assertEqual(restored.media_list(),self.store.media_list())
+        imported_cfg=SimpleNamespace(data_dir=target_root/"imported",get=self.cfg.get)
         imported=Store(imported_cfg)
         info=archive.import_template(imported_cfg,imported,portable)
-        grant(imported,imported.media_list()[0])
+        self.assertEqual(info["versions"],1)
+        self.assertEqual(len(info["license_review"]),1)
+        imported_asset=imported.media_list()[0]
+        self.assertEqual(imported_asset["sha256"],a["sha256"])
+        self.assertEqual(imported_asset["license"],EMPTY_LICENSE)
+        with self.assertRaises(StudioError):
+            Catalog(imported).create_project(info["template_id"],1,"Sans droits",{})
+        self.assertEqual(imported.list(),[])
+        grant(imported,imported_asset)
         for cfg,store,tid in ((restored_cfg,restored,t["template_id"]),
                               (imported_cfg,imported,info["template_id"])):
             project=Catalog(store).create_project(tid,1,"Rendu",{})

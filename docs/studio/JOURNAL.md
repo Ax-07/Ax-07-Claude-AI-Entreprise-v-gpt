@@ -27,3 +27,5 @@
 2026-11-30 — F1 validée : 8895475, 14/14 jobs, annulation/nettoyage confirmés. G1 engagé : catalogue versionné, duplication, paramètres typés, création indépendante vérifiée, concurrence, tests API, rendu réel et Chromium. Pas de fusion ni modification du socle ; sauvegarde catalogue séparée des ZIP B. CI G1 à vérifier.
 
 2026-11-30 — G1 validée : 73e8736, 14/14 jobs. G2 : archives du catalogue et portabilité complète d'un template, droits locaux non élevés, validation reconstruite et publication ZIP exclusive. Recettes ajoutées ; H conditionnée à la CI G2 verte.
+
+2026-11-30 — G2 f427769 : 2/14 jobs verts ; deux erreurs de fixtures identiques dans les douze jobs Python, protections de destination et métadonnées correctement déclenchées. Correction des répertoires isolés et de la sonde vidéo fictive, tests négatifs conservés/renforcés. G2 et H conditionnées à la CI verte.
