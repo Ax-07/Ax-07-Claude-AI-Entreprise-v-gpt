@@ -79,3 +79,34 @@ jobs:
           name: command-hq-ux-smoke
           path: artifacts/ux-smoke/
           if-no-files-found: ignore
+
+  finance-contract:
+    name: R04/R05 Creative · ${{ matrix.os }} (socle épinglé, données fictives)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: cloud
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 1f2512645ff2e3b1ca947ed784af8c01b60ca7ba
+          path: socle
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Contrat commun exact sur bases temporaires
+        shell: bash
+        run: |
+          python -c "import shutil; shutil.copytree('cloud/ai_studio/multimedia','socle/ai_studio/multimedia'); shutil.copy2('cloud/tests/contracts_finance_r05.py','socle/tests/contracts_finance_r05.py')"
+          cd socle
+          python -m unittest discover -s tests -p contracts_finance_r05.py -v

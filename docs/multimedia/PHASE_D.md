@@ -70,3 +70,9 @@ inchangé ; cinq tests ajoutés (barrière de threads, processus distincts, cons
 clé endommagée, refus en cas d'échec de publication). CI corrective à vérifier.
 Signaler au chantier socle : même get_key historique constaté sur 1f251264, aucune écriture
 sur cette branche. D non clôturée tant que la CI corrective n'est pas entièrement verte.
+
+## Clôture logicielle D — 30 novembre 2026
+35ce0e1 / 46438155354 : sept jobs verts, 435 tests par configuration Python.
+Les six journaux confirment les cinq tests de publication de session et le test
+HTTP concurrent original. Chromium confirme le décodage et la lecture H.264.
+D1 et D2 clôturées en simulation ; E peut être développée. Pas d'activation réelle.

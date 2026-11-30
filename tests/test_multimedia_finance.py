@@ -1,0 +1,27 @@
+"""Cloud branch itself still has the legacy guard; it must refuse without writing."""
+from pathlib import Path
+import tempfile
+import unittest
+
+from ai_studio.config import load_config
+from ai_studio.db import DB
+from ai_studio.multimedia.contracts import PaidDisabled
+from ai_studio.multimedia.finance import FinanceAdapter
+from ai_studio.multimedia.repository import Repository
+
+
+class FinanceLegacyTests(unittest.TestCase):
+    def test_legacy_guard_refused_without_any_financial_write(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = load_config(Path(d))
+            db = DB(cfg.db_path)
+            try:
+                repo = Repository(Path(d)/"cloud.sqlite")
+                before = db.one("SELECT COUNT(*) FROM kv")[0]
+                with self.assertRaisesRegex(PaidDisabled,"r05_required"):
+                    FinanceAdapter(cfg,db,repo)
+                self.assertEqual(db.one("SELECT COUNT(*) FROM kv")[0],before)
+                self.assertEqual(db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)
+                self.assertEqual(db.one("SELECT COUNT(*) FROM costs")[0],0)
+            finally:
+                db.conn.close()

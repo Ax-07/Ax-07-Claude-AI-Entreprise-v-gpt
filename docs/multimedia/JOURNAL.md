@@ -59,3 +59,10 @@ Correction ciblée auth.get_key : publication atomique sans remplacement et test
 thread/processus, préservation de la clé, échec fermé. Aucun test supprimé.
 Contrat R04/R05 relu sur socle 1f2512645ff2e3b1ca947ed784af8c01b60ca7ba ;
 E reste conditionnée à la CI D2 corrective. Aucun appel payant.
+
+D clôturée logiciellement : 35ce0e1 / 46438155354, 7/7, 435 tests par configuration,
+concurrence HTTP et cinq tests session réussis, lecture H.264 Chromium confirmée.
+E1 : adaptateur R04/R05 dormant, refus du contrat historique, devis/consentement
+immuables et consommation unique dans KV commun ; montants et reçus exclusivement
+R05. Recette réelle du socle épinglé 1f2512645ff2e3b1ca947ed784af8c01b60ca7ba en CI sur bases temporaires,
+Linux/Windows. Pas de fusion, transport, paiement ni registre parallèle. CI à vérifier.
