@@ -229,6 +229,23 @@ class DemoApiTest(ServerBase):
         for table in ("sales","tasks","costs","approvals","objectives"):
             self.assertEqual(self.db.one("SELECT count(*) FROM "+table)[0],0)
 
+    def test_business_indicators_permissions_and_isolation(self):
+        path="/api/business/demo"
+        request={"action":"billing_indicators"}
+        self.assertEqual(self.req("POST",path,request,session=False)[0],401)
+        self.assertEqual(self.req("POST",path,request)[0],403)
+        self.assertEqual(self.req("POST",path,request,{"X-AI-Studio":"1","Origin":"https://foreign.invalid"})[0],403)
+        st,report,_=self.post(path,request)
+        self.assertEqual(st,200)
+        self.assertIs(report["authorization"],False)
+        self.assertIs(report["reconciled"],True)
+        self.assertEqual(report["finance"]["net_received_cents"],0)
+        self.assertEqual(self.post(path,request)[1],report)
+        self.assertEqual(self.post(path,{**request,"mode":"live"})[0],400)
+        self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_billing_documents'"))
+        for table in ("sales","tasks","costs","approvals","objectives"):
+            self.assertEqual(self.db.one("SELECT count(*) FROM "+table)[0],0)
+
     def test_billing_owner_origin_exports_and_closed_actions(self):
         path="/api/business/demo"
         request={"action":"billing_history","kind":"events","size":1}

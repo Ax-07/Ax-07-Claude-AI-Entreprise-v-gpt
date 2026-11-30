@@ -780,6 +780,17 @@ async function openBilling(){
         b.refund_available_cents>0?refundForm(d):null,
         ...d.intents.map(intention)):null);
   }
+  const indicators=h("div",{class:"v2stack","aria-label":"Indicateurs commerciaux"});
+  function showIndicators(r){
+    const f=r.finance,p=r.pipeline.stats,c=r.commercial;
+    const percent=n=>n==null?"—":(n/100).toLocaleString("fr-FR")+" %";
+    const tile=(key,label,value,display)=>h("div",{class:"box","data-indicator":key,"data-value":value==null?"":String(value)},h("span",{class:"small muted"},label),h("strong",{class:"gro metricvalue"},display));
+    put(indicators,h("h3",{},"Indicateurs commerciaux — données fictives"),h("p",{class:"small muted"},"Historique intégral à la date "+r.as_of+" ; prévisions, commandes et encaissements ne s’additionnent pas. Aucun chiffre d’affaires réel."),
+      h("div",{class:"metricgrid"},tile("contacts","Contacts actifs",r.crm.active_contacts,r.crm.active_contacts),tile("open","Opportunités ouvertes",p.open,p.open),tile("weighted","Prévision pondérée",p.weighted_cents,money(p.weighted_cents)),tile("win_rate","Taux gagné sur clôturées",r.pipeline.closed_win_rate_bps,percent(r.pipeline.closed_win_rate_bps)),tile("orders","Commandes fictives",c.orders,c.orders),tile("ordered","Commandé TTC",c.ordered_cents,money(c.ordered_cents)),tile("quote_rate","Devis acceptés sur décidés",c.accepted_rate_bps,percent(c.accepted_rate_bps)),tile("issued","Facturé TTC brut",f.issued_cents,money(f.issued_cents)),tile("credits","Avoirs émis",f.credit_cents,money(f.credit_cents)),tile("gross","Encaissements bruts",f.received_cents,money(f.received_cents)),tile("refunds","Remboursements",f.refunded_cents,money(f.refunded_cents)),tile("net","Encaissements nets",f.net_received_cents,money(f.net_received_cents)),tile("due","Créances",f.due_cents,money(f.due_cents)),tile("refund_due","À restituer",f.refund_due_cents,money(f.refund_due_cents))),
+      h("p",{"data-indicator":"reconciled","data-value":String(r.reconciled)},"Rapprochement documents, commandes et reçus : vérifié."),
+      h("h3",{},"Prévisions par horizon"),dossierTable(["Horizon","Nombre","Montant","Pondéré"],r.pipeline.horizons.map(x=>h("tr",{},h("td",{},x.label),h("td",{},x.count),h("td",{},money(x.amount_cents)),h("td",{},money(x.weighted_cents))))),
+      h("h3",{},"Encaissements par mois d’enregistrement"),dossierTable(["Mois","Brut","Remboursé","Net"],r.receipt_months.map(x=>h("tr",{},h("td",{},x.month),h("td",{},money(x.received_cents)),h("td",{},money(x.refunded_cents)),h("td",{},money(x.net_received_cents))))));
+  }
   function history(after=0,until=null){run({action:"billing_history",kind:scope.value,after,until,size:20},r=>{report(r);historyPage=r;});}
   function exportHistory(fmt){if(!historyPage||historyPage.kind!==scope.value){status.textContent="Consulter d’abord une page d’historique.";return;}run({action:"billing_export",kind:historyPage.kind,after:historyPage.after,until:historyPage.until,size:20,format:fmt},r=>{const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.data),c=>c.charCodeAt(0))],{type:fmt==="csv"?"text/csv":"application/json"}));const a=h("a",{href:url,download:r.filename});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});}
   function draw(){
@@ -788,7 +799,7 @@ async function openBilling(){
     put(content,h("h3",{},"Commandes et réconciliation"),btn("Vérifier réconciliation",()=>run({action:"billing_reconcile"},report)),...orders,h("h3",{},"Documents de facturation"),...board.documents.map(doc),
       h("h3",{},"Événements webhook fictifs"),dossierTable(["Événement","Intention","Résultat"],board.events.map(e=>h("tr",{},h("td",{},e.event_key),h("td",{},e.intent_id),h("td",{},JSON.parse(e.result).status)))));
   }
-  put(root,h("p",{class:"box"},"Finance Center — démonstration non fiscale. Aucun paiement, remboursement, transport Stripe, envoi ou lancement de mission réel."),status,content,h("h3",{},"Prévisualisation et historique"),h("div",{class:"topactions"},scope,btn("Historique facturation",()=>history()),btn("Page historique suivante",()=>{if(historyPage?.next_after!=null&&historyPage.kind===scope.value)history(historyPage.next_after,historyPage.until);}),btn("Exporter historique CSV",()=>exportHistory("csv")),btn("Exporter historique JSON",()=>exportHistory("json"))),detail,versions);
+  put(root,h("p",{class:"box"},"Finance Center — démonstration non fiscale. Aucun paiement, remboursement, transport Stripe, envoi ou lancement de mission réel."),status,btn("Actualiser les indicateurs commerciaux",()=>{put(indicators);run({action:"billing_indicators"},showIndicators);}),indicators,content,h("h3",{},"Prévisualisation et historique"),h("div",{class:"topactions"},scope,btn("Historique facturation",()=>history()),btn("Page historique suivante",()=>{if(historyPage?.next_after!=null&&historyPage.kind===scope.value)history(historyPage.next_after,historyPage.until);}),btn("Exporter historique CSV",()=>exportHistory("csv")),btn("Exporter historique JSON",()=>exportHistory("json"))),detail,versions);
   modal("Finance Center · Facturation démo",root);await reload();if(alive())status.textContent="Données fictives uniquement.";
 }
 

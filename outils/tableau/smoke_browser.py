@@ -515,6 +515,10 @@ def main():
                     assert "evt-demo-3-succeeded" in path.read_text(encoding="utf-8-sig")
                     expect(page.get_by_label("État facturation")).to_contain_text("Opération fictive enregistrée")
                 page.screenshot(path=str(out / "billing-demo-1440.png"), animations="disabled")
+                page.get_by_role("button",name="Actualiser les indicateurs commerciaux",exact=True).click()
+                for key,value in (("ordered","358"),("issued","358"),("credits","58"),("gross","351"),("refunds","51"),("net","300"),("due","0"),("refund_due","0"),("reconciled","true")):
+                    expect(page.locator('[data-indicator="'+key+'"]')).to_have_attribute("data-value",value)
+                page.screenshot(path=str(out / "business-indicators-demo-1440.png"), animations="disabled")
                 live=DB(cfg.db_path)
                 try:
                     assert live.one("SELECT 1 FROM sqlite_master WHERE name='crm_billing_documents'") is None

@@ -43,6 +43,10 @@ def dispatch(path, method, query, body, cfg=None):
             return {"mode":"demo","contacts":entries(False),"archived_contacts":entries(True),
                     "organizations":crm.organizations(),"limit":200}
         action=body.get("action")
+        if action=="billing_indicators":
+            from .indicators import summarize
+            if set(body)!={"action"}: raise ValueError("Paramètres indicateurs inconnus")
+            return summarize(db)
         if isinstance(action,str) and action.startswith("billing_"):
             from .billing import Billing
             from . import billing_pdf

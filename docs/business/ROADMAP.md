@@ -13,3 +13,5 @@ D : D1 recette partielle 4/7 (PDF Chromium réel et 440 tests Linux ; défaut en
 D clôturée logiciel local : CI 46457247851 / 7c8d514, 7/7, 446 tests par matrice, 2 PDF indépendamment vérifiés. E engagé : factures/acomptes/avoirs versionnés, règlements fictifs ancrés dans sales démo, événements fermés et réconciliation, voir PHASE_E.md. CI E à valider, F non engagée.
 
 E1 validé sur CI 46461618653 / eac4156 (7/7, 455 tests par matrice, PDF indépendamment contrôlés). E compléments remboursements, avoirs après paiement, historique/export et permissions développés ; recette E2 requise. F non engagée.
+
+E clôturée logiciel fictif local : CI 46464408563 (459 x6, 7/7) et qualification native du commit exact par CI socle 46468569586 (539 x6, 7/7). F engagé : indicateurs transversaux sur copie mémoire, rapprochement exact, API/UI et recettes, voir PHASE_F.md. F non clôturée.
