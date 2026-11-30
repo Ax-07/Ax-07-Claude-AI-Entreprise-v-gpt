@@ -35,6 +35,15 @@ def main():
     # Aucun chargement de .env ni création du socle métier.
     binaries = {("video","ffprobe"):args.ffprobe, ("video","ffmpeg"):args.ffmpeg, ("video","font"):args.font}
     cfg = SimpleNamespace(data_dir=args.data_dir, get=lambda *keys, default=None: str(binaries[keys]) if binaries.get(keys) else default)
+    from .cooperation import access
+    try:
+        with access(cfg):
+            return execute(cfg,args,parser)
+    except (StudioError, OSError) as e:
+        parser.exit(1, "Studio : " + str(e) + "\n")
+
+
+def execute(cfg,args,parser):
     try:
         if args.command == "restore":
             result = restore_backup(cfg, args.archive, args.destination)

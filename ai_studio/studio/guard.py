@@ -11,20 +11,20 @@ STAGING = re.compile(r"upload-[a-zA-Z0-9_]+\.(mp4|mov|mkv|webm|wav|mp3|flac|png|
 
 @contextmanager
 def import_gate(store):
-    checked(store.root, "dir")
-    lock = checked(store.root / "imports.sqlite3", "file")
-    checked(lock.with_name(lock.name + "-journal"), "file")
-    conn = sqlite3.connect(lock, timeout=0, isolation_level=None)
-    try:
+    with store.access():
+        checked(store.root, "dir")
+        lock = checked(store.root / "imports.sqlite3", "file")
+        checked(lock.with_name(lock.name + "-journal"), "file")
+        conn = sqlite3.connect(lock, timeout=0, isolation_level=None)
         try:
-            conn.execute("BEGIN EXCLUSIVE")
-        except sqlite3.OperationalError:
-            raise Conflict("Import ou sauvegarde déjà en cours") from None
-        recover_staging(store)
-        yield
-    finally:
-        conn.close()
-
+            try:
+                conn.execute("BEGIN EXCLUSIVE")
+            except sqlite3.OperationalError:
+                raise Conflict("Import ou sauvegarde déjà en cours") from None
+            recover_staging(store)
+            yield
+        finally:
+            conn.close()
 
 def recover_staging(store):
     # Sous verrou : seuls les temporaires connus d'un processus interrompu sont déplacés.

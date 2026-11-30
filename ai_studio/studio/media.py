@@ -126,6 +126,11 @@ def import_locked(cfg, store, stream, name, length, expected_sha=None, conn=None
 
 
 def import_approved(cfg, store, db, mid):
+    with store.access():
+        return _import_approved(cfg,store,db,mid)
+
+
+def _import_approved(cfg, store, db, mid):
     require(type(mid) is int and mid > 0, "Identifiant historique invalide")
     row = db.one("SELECT * FROM medias WHERE id=? AND status='approved'", (mid,))
     if row is None:

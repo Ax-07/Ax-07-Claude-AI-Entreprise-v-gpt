@@ -8,6 +8,7 @@ import uuid
 
 from .models import Conflict, Missing, StudioError, ident, integer, new_document, label, validate
 from .security import checked, directory
+from .cooperation import access
 
 SCHEMA = (
     "CREATE TABLE studio_projects(id TEXT PRIMARY KEY, head INTEGER NOT NULL, cursor INTEGER NOT NULL, redo TEXT NOT NULL, updated TEXT NOT NULL)",
@@ -26,6 +27,14 @@ def uid():
 
 class Store:
     def __init__(self, cfg):
+        self.cfg=cfg
+        with self.access():
+            self._initialize(cfg)
+
+    def access(self):
+        return access(self.cfg)
+
+    def _initialize(self, cfg):
         # Le répertoire data est déjà créé par Config. Aucun chemin issu d'une requête.
         base = checked(Path(cfg.data_dir), "dir")
         base.mkdir(mode=0o700, exist_ok=True)
@@ -36,37 +45,38 @@ class Store:
 
     @contextmanager
     def transaction(self, write=False):
-        checked(self.root, "dir")
-        for p in (self.path, self.path.with_name(self.path.name + "-journal"),
-                  self.path.with_name(self.path.name + "-wal"), self.path.with_name(self.path.name + "-shm")):
-            checked(p, "file")
-        conn = sqlite3.connect(self.path, timeout=10, isolation_level=None)
-        conn.row_factory = sqlite3.Row
-        try:
-            conn.execute("PRAGMA foreign_keys=ON")
-            conn.execute("PRAGMA synchronous=FULL")
-            # Migration sous verrou d'écriture : pas de course au premier accès.
-            conn.execute("BEGIN IMMEDIATE")
-            version = conn.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0:
-                for sql in SCHEMA:
-                    conn.execute(sql)
-                conn.execute("PRAGMA user_version=1")
-            elif version not in (1, 2):
-                raise StudioError("Version de stockage non prise en charge")
-            if version < 2:
-                conn.execute("CREATE TABLE studio_licenses(asset_id TEXT PRIMARY KEY REFERENCES studio_assets(id), document TEXT NOT NULL)")
-                conn.execute("PRAGMA user_version=2")
-            if not write:
+        with self.access():
+            checked(self.root, "dir")
+            for p in (self.path, self.path.with_name(self.path.name + "-journal"),
+                      self.path.with_name(self.path.name + "-wal"), self.path.with_name(self.path.name + "-shm")):
+                checked(p, "file")
+            conn = sqlite3.connect(self.path, timeout=10, isolation_level=None)
+            conn.row_factory = sqlite3.Row
+            try:
+                conn.execute("PRAGMA foreign_keys=ON")
+                conn.execute("PRAGMA synchronous=FULL")
+                # Migration sous verrou d'écriture : pas de course au premier accès.
+                conn.execute("BEGIN IMMEDIATE")
+                version = conn.execute("PRAGMA user_version").fetchone()[0]
+                if version == 0:
+                    for sql in SCHEMA:
+                        conn.execute(sql)
+                    conn.execute("PRAGMA user_version=1")
+                elif version not in (1, 2):
+                    raise StudioError("Version de stockage non prise en charge")
+                if version < 2:
+                    conn.execute("CREATE TABLE studio_licenses(asset_id TEXT PRIMARY KEY REFERENCES studio_assets(id), document TEXT NOT NULL)")
+                    conn.execute("PRAGMA user_version=2")
+                if not write:
+                    conn.commit()
+                    conn.execute("BEGIN")
+                yield conn
                 conn.commit()
-                conn.execute("BEGIN")
-            yield conn
-            conn.commit()
-        except BaseException:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+            except BaseException:
+                conn.rollback()
+                raise
+            finally:
+                conn.close()
 
     @staticmethod
     def assets(conn):

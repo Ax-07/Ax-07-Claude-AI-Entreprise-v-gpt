@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import zipfile
 
 from .guard import import_gate
+from .cooperation import cfg_operation
 from .media import FORMATS, MAX_BYTES, MAX_TOTAL, filename, import_locked
 from .models import StudioError, fields, ident, integer, label, require, validate
 from .repository import Store, asset_with_license, asset_license, license_document
@@ -266,6 +267,7 @@ def import_project(cfg, store, path):
         return {"project": project, "license_conflicts": conflicts}
 
 
+@cfg_operation
 def restore_backup(cfg, path, destination):
     """Restaurer vers un NOUVEAU data_dir. Aucun fichier actif écrasé."""
     dest = Path(destination)

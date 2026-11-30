@@ -7,6 +7,7 @@ from ..models import Conflict, Missing, StudioError, ident, require
 from ..repository import stamp, uid
 from ..security import checked, directory
 from .planner import snapshot
+from ..cooperation import store_operation
 
 TERMINAL={"succeeded","failed","cancelled","interrupted"}
 
@@ -14,36 +15,38 @@ TERMINAL={"succeeded","failed","cancelled","interrupted"}
 class Queue:
     def __init__(self,store):
         self.store=store
-        self.root=directory(store.root/"exports")
+        with store.access():
+            self.root=directory(store.root/"exports")
         self.path=store.root/"exports.sqlite3"
         self.lock=store.root/"export-worker.sqlite3"
 
     @contextmanager
     def transaction(self):
-        for p in (self.path,self.path.with_name(self.path.name+"-journal"),
-                  self.path.with_name(self.path.name+"-wal"),self.path.with_name(self.path.name+"-shm")):
-            checked(p,"file")
-        conn=sqlite3.connect(self.path,timeout=10,isolation_level=None)
-        conn.row_factory=sqlite3.Row
-        try:
-            conn.execute("PRAGMA synchronous=FULL")
-            conn.execute("BEGIN IMMEDIATE")
-            version=conn.execute("PRAGMA user_version").fetchone()[0]
-            if version==0:
-                conn.execute("""CREATE TABLE export_jobs(id TEXT PRIMARY KEY, project_id TEXT NOT NULL,
-                    revision INTEGER NOT NULL, profile TEXT NOT NULL, plan TEXT NOT NULL, status TEXT NOT NULL,
-                    progress INTEGER NOT NULL, created TEXT NOT NULL, started TEXT, finished TEXT,
-                    error TEXT, result TEXT)""")
-                conn.execute("PRAGMA user_version=1")
-            elif version!=1:
-                raise StudioError("Version de file d'export incompatible")
-            yield conn
-            conn.commit()
-        except BaseException:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+        with self.store.access():
+            for p in (self.path,self.path.with_name(self.path.name+"-journal"),
+                      self.path.with_name(self.path.name+"-wal"),self.path.with_name(self.path.name+"-shm")):
+                checked(p,"file")
+            conn=sqlite3.connect(self.path,timeout=10,isolation_level=None)
+            conn.row_factory=sqlite3.Row
+            try:
+                conn.execute("PRAGMA synchronous=FULL")
+                conn.execute("BEGIN IMMEDIATE")
+                version=conn.execute("PRAGMA user_version").fetchone()[0]
+                if version==0:
+                    conn.execute("""CREATE TABLE export_jobs(id TEXT PRIMARY KEY, project_id TEXT NOT NULL,
+                        revision INTEGER NOT NULL, profile TEXT NOT NULL, plan TEXT NOT NULL, status TEXT NOT NULL,
+                        progress INTEGER NOT NULL, created TEXT NOT NULL, started TEXT, finished TEXT,
+                        error TEXT, result TEXT)""")
+                    conn.execute("PRAGMA user_version=1")
+                elif version!=1:
+                    raise StudioError("Version de file d'export incompatible")
+                yield conn
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+            finally:
+                conn.close()
 
     @staticmethod
     def row(conn,jid):
@@ -59,6 +62,7 @@ class Queue:
     def public(value):
         return {k:v for k,v in value.items() if k!="plan"}
 
+    @store_operation
     def enqueue(self,pid,expected,profile):
         data=snapshot(self.store,pid,expected,profile)
         with self.transaction() as conn:
@@ -83,17 +87,18 @@ class Queue:
 
     @contextmanager
     def worker_gate(self):
-        checked(self.lock,"file")
-        checked(self.lock.with_name(self.lock.name+"-journal"),"file")
-        conn=sqlite3.connect(self.lock,timeout=0,isolation_level=None)
-        try:
+        with self.store.access():
+            checked(self.lock,"file")
+            checked(self.lock.with_name(self.lock.name+"-journal"),"file")
+            conn=sqlite3.connect(self.lock,timeout=0,isolation_level=None)
             try:
-                conn.execute("BEGIN EXCLUSIVE")
-            except sqlite3.OperationalError:
-                raise Conflict("Un worker d'export est déjà actif") from None
-            yield
-        finally:
-            conn.close()
+                try:
+                    conn.execute("BEGIN EXCLUSIVE")
+                except sqlite3.OperationalError:
+                    raise Conflict("Un worker d'export est déjà actif") from None
+                yield
+            finally:
+                conn.close()
 
     def claim(self):
         with self.transaction() as conn:

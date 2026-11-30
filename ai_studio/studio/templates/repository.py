@@ -1,4 +1,5 @@
 """Catalogue et projets dans une même transaction SQLite ; versions append-only."""
+from ..cooperation import store_operation
 from contextlib import ExitStack, contextmanager
 import json
 import threading
@@ -99,6 +100,7 @@ class Catalog:
         doc=self.store.current(conn,pid)["document"]
         return freeze(doc,self.store.assets(conn))
 
+    @store_operation
     def capture(self,pid,expected,name,group,tid=None,head=None):
         with self.transaction() as conn:
             payload=self._source(conn,pid,expected)
@@ -114,6 +116,7 @@ class Catalog:
                 conn.execute("UPDATE studio_templates SET head=? WHERE id=?",(version,tid))
             return self._insert(conn,tid,version,name,group,pid,expected,payload)
 
+    @store_operation
     def duplicate(self,tid,version,name):
         with self.transaction() as conn:
             src=self._version(conn,tid,version)
@@ -126,6 +129,7 @@ class Catalog:
             require(asset_license(conn,aid)["status"] in ALLOWED_LICENSES,
                     "Droits déclarés insuffisants pour un média du template")
 
+    @store_operation
     def create_project(self,tid,version,name,values):
         # Aucune écriture de projet avant validation complète. Les vérifications
         # de fichiers coûteuses sont hors transaction d'écriture.

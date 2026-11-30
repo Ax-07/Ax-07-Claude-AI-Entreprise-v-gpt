@@ -39,6 +39,15 @@ def body(handler,strict=False):
 
 
 def handle(handler, cfg, db, method, parts, q):
+    from .cooperation import access
+    try:
+        with access(cfg):
+            return _handle(handler,cfg,db,method,parts,q)
+    except StudioError as e:
+        return handler._send(e.status,{"error":str(e)})
+
+
+def _handle(handler, cfg, db, method, parts, q):
     try:
         store = Store(cfg)
         if method == "GET":

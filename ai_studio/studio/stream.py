@@ -37,39 +37,39 @@ def byte_range(value, size):
 
 @contextmanager
 def verified_blob(store, aid):
-    with store.transaction() as conn:
-        row = conn.execute("SELECT * FROM studio_assets WHERE id=?", (ident(aid),)).fetchone()
-        if row is None:
-            raise Missing("Média introuvable")
-        asset = dict(row)
-    sha, suffix, size = asset["sha256"], asset["suffix"], asset["size"]
-    require(isinstance(sha, str) and re.fullmatch(r"[a-f0-9]{64}",sha)
-            and suffix in MIME and type(size) is int and 0 < size <= MAX_BYTES, "Catalogue invalide")
-    checked(store.root,"dir")
-    checked(store.blobs,"dir")
-    path = checked(store.blobs / (sha+suffix),"file")
-    try:
-        fd = os.open(path, OPEN_FLAGS)
-    except OSError:
-        raise Missing("Média indisponible") from None
-    with os.fdopen(fd,"rb") as stream:
-        identity = descriptor_identity(stream.fileno())
-        require(identity[2] == size, "Média altéré")
-        verify_path(path, identity)
-        h = hashlib.sha256()
-        remaining = size
-        while remaining:
-            data = stream.read(min(CHUNK,remaining))
-            require(bool(data), "Média tronqué")
-            h.update(data)
-            remaining -= len(data)
-        require(not stream.read(1), "Média agrandi")
-        require(h.hexdigest() == sha and identity == descriptor_identity(stream.fileno()),
-                "Média altéré")
-        verify_path(path, identity)
-        stream.seek(0)
-        yield stream, asset, identity
-
+    with store.access():
+        with store.transaction() as conn:
+            row = conn.execute("SELECT * FROM studio_assets WHERE id=?", (ident(aid),)).fetchone()
+            if row is None:
+                raise Missing("Média introuvable")
+            asset = dict(row)
+        sha, suffix, size = asset["sha256"], asset["suffix"], asset["size"]
+        require(isinstance(sha, str) and re.fullmatch(r"[a-f0-9]{64}",sha)
+                and suffix in MIME and type(size) is int and 0 < size <= MAX_BYTES, "Catalogue invalide")
+        checked(store.root,"dir")
+        checked(store.blobs,"dir")
+        path = checked(store.blobs / (sha+suffix),"file")
+        try:
+            fd = os.open(path, OPEN_FLAGS)
+        except OSError:
+            raise Missing("Média indisponible") from None
+        with os.fdopen(fd,"rb") as stream:
+            identity = descriptor_identity(stream.fileno())
+            require(identity[2] == size, "Média altéré")
+            verify_path(path, identity)
+            h = hashlib.sha256()
+            remaining = size
+            while remaining:
+                data = stream.read(min(CHUNK,remaining))
+                require(bool(data), "Média tronqué")
+                h.update(data)
+                remaining -= len(data)
+            require(not stream.read(1), "Média agrandi")
+            require(h.hexdigest() == sha and identity == descriptor_identity(stream.fileno()),
+                    "Média altéré")
+            verify_path(path, identity)
+            stream.seek(0)
+            yield stream, asset, identity
 
 def serve(handler, store, aid):
     if (handler.headers.get("Sec-Fetch-Site") or "same-origin") not in ("same-origin","none"):

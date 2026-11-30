@@ -1,4 +1,5 @@
 """Propositions et approbations persistantes ; application dans SQLite Studio."""
+from ..cooperation import store_operation
 from contextlib import contextmanager, ExitStack
 import copy
 import json
@@ -100,9 +101,11 @@ class Arrangement:
             verify_path(self.store.blobs/(asset["sha256"]+asset["suffix"]),identity)
         return assets
 
+    @store_operation
     def propose(self,pid,revision,brief,duration,ids,mode="append"):
         return self._propose(pid,revision,brief,duration,ids,mode)
 
+    @store_operation
     def revise(self,pid,aid,revision,token,plan):
         """Remplace une proposition H2 par une nouvelle, jamais déjà approuvée."""
         with self.transaction() as conn:
@@ -213,6 +216,7 @@ class Arrangement:
             conn.execute("UPDATE studio_arrangements SET status='rejected',rejected=? WHERE id=?",(stamp(),aid))
             return self._public(self._row(conn,pid,aid))
 
+    @store_operation
     def apply(self,pid,aid,revision,token):
         with self.transaction() as conn:
             row,payload=self._decision(conn,pid,aid,revision,token,("approved",))
