@@ -301,7 +301,7 @@ document.addEventListener("keydown", e => { if(e.key==="Escape") $("#chat").clas
 // ------------------------------------------------ navigation (même menu que la maquette)
 const NAV=[["PILOTAGE",[
 ["home","Vue d’ensemble","HOME",()=>{}],["decisions","Centre de décisions","SHIELD",()=>openDecisions()],["missions","Missions","FLAG",()=>openMissions("open")],["objectives","Objectifs","TARGET",()=>openObjectives()],["agents","Équipe IA","USERS",()=>openTeam()],["city","Ville de l’entreprise","GRID",()=>{}]]],
-["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["crm","Sales Center · CRM démo","USERS",()=>openCRM()],["pipeline","Pipeline commercial démo","TARGET",()=>openPipeline()],["commercial","Catalogue et devis démo","COIN",()=>openCommercial()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["analyses","Finances","CHART",()=>openCosts()]]],
+["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["crm","Sales Center · CRM démo","USERS",()=>openCRM()],["pipeline","Pipeline commercial démo","TARGET",()=>openPipeline()],["commercial","Catalogue et devis démo","COIN",()=>openCommercial()],["billing","Facturation démo","COIN",()=>openBilling()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["analyses","Finances","CHART",()=>openCosts()]]],
 ["RESSOURCES",[["files","Documents","BOOK",()=>openFiles()],["events","Journal d’activité","BELL",()=>openEvents()],["integrations","Intégrations","PLUG",()=>openIntegrations()],["local-ai","IA locales","CHIP",()=>openLocalAI()],["maintenance","Maintenance","SHIELD",()=>openMaintenance()],["settings","Paramètres","GEAR",()=>openSettings()]]]];
 let studioStart="videos";
 const ROUTES=Object.fromEntries(NAV.flatMap(([,rows])=>rows.map(r=>[r[0],r])));
@@ -704,6 +704,78 @@ function openProspect(p){const source=/^https?:\/\//i.test(p.source||"")?h("a",{
 
 
 // ------------------------------------------------ Sales Center : démonstration isolée
+async function openBilling(){
+  const epoch=navEpoch,alive=()=>PAGE==="billing"&&epoch===navEpoch;
+  const root=h("div",{class:"v2stack"}),status=h("p",{role:"status","aria-label":"État facturation"},"Chargement…"),content=h("div",{class:"v2stack"}),detail=h("pre",{class:"pre","aria-label":"Détails facturation"}),versions=h("div",{class:"topactions"});
+  let board=null,busy=false;
+  const path="/api/business/demo",call=p=>api("POST",path,p);
+  const money=n=>new Intl.NumberFormat("fr-FR",{style:"currency",currency:"EUR"}).format(n/100);
+  const input=(label,value="",attrs={})=>h("input",{"aria-label":label,value,...attrs});
+  const btn=(label,fn)=>h("button",{class:"btn",type:"button",onclick:fn},label);
+  const num=e=>e.value.trim()===""?null:Number(e.value);
+  const dateDefault=()=>new Date(Date.now()+30*86400000).toISOString().slice(0,10);
+  const labels={invoice:"Facture",deposit:"Acompte",balance:"Solde",credit:"Avoir"};
+  const report=r=>{detail.textContent=JSON.stringify(r,null,2);put(versions);};
+  async function reload(){const r=await call({action:"billing_board"});if(alive()){board=r;draw();}}
+  async function run(payload,after){
+    if(busy||!alive())return;busy=true;status.textContent="Opération en cours…";
+    try{const r=await call(payload);if(!alive())return;if(after)await after(r);else await reload();if(alive())status.textContent="Opération fictive enregistrée.";}
+    catch(e){if(alive())status.textContent=e.message;}finally{busy=false;}
+  }
+  function decision(payload){if(confirm("Confirmer cette décision fictive exacte ? Aucun paiement réel."))run({...payload,confirm:true});}
+  function download(d,v=d.version){run({action:"billing_pdf",id:d.id,version_id:v.id},r=>{
+    const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.data),c=>c.charCodeAt(0))],{type:"application/pdf"}));
+    const a=h("a",{href:url,download:r.filename});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  });}
+  function plan(o){
+    const percent=input("Acompte points de base "+o.id,3000,{type:"number",min:0,max:9999,step:1});
+    const due=input("Échéance initiale "+o.id,dateDefault(),{type:"date"});
+    const balance=input("Échéance solde "+o.id,dateDefault(),{type:"date"});
+    const terms=input("Conditions facturation "+o.id,"Conditions fictives sans demande de paiement.",{maxlength:1000});
+    return h("div",{class:"topactions"},percent,due,balance,terms,btn("Préparer facturation "+o.id,()=>run({action:"billing_plan",id:o.id,digest:o.digest,deposit_bps:num(percent),due_on:due.value,balance_due_on:balance.value,terms:terms.value})));
+  }
+  function eventButtons(i){
+    const buttons=["processing","succeeded","failed"].map(kind=>btn("Préparer événement "+kind+" "+i.id,()=>run({action:"billing_event_fixture",id:i.id,kind},event=>{
+      report(event);put(versions,btn("Appliquer événement "+kind+" "+i.id,()=>{if(confirm("Appliquer uniquement cet événement simulé ?"))run({action:"billing_event_apply",id:i.id,event,confirm:true},async r=>{report(r);await reload();});}));
+    })));
+    return h("div",{class:"topactions"},...buttons);
+  }
+  function intention(i){
+    const p={action:"billing_decide_payment",id:i.id,revision:i.revision,digest:i.digest};
+    return h("div",{class:"box","data-billing-intent":i.id,"data-intent-state":i.state},
+      h("p",{},"Intention "+i.id+" · "+i.state+" · "+money(i.data.amount_cents)),h("p",{class:"small"},i.digest),
+      i.state==="proposed"?btn("Autoriser règlement "+i.id,()=>decision({...p,decision:"approve"})):null,
+      ["proposed","authorized"].includes(i.state)?btn("Refuser règlement "+i.id,()=>decision({...p,decision:"reject"})):null,
+      ["authorized","succeeded","failed"].includes(i.state)?eventButtons(i):null);
+  }
+  function doc(d){
+    const v=d.version,x=v.data,b=d.balance,p="Document "+d.id;
+    const due=input(p+" échéance",x.due_on,{type:"date"}),terms=input(p+" conditions",x.terms,{maxlength:1000});
+    const pay=input("Règlement centimes "+d.id,b?.available_cents??0,{type:"number",min:1,step:1});
+    const credit=input("Avoir centimes "+d.id,b?.available_cents??0,{type:"number",min:1,step:1}),reason=input("Motif avoir "+d.id,"",{maxlength:1000});
+    const key=crypto.randomUUID();
+    return h("article",{class:"box","data-billing-document":d.id,"data-billing-kind":d.kind,"data-billing-state":d.state,"data-billing-total":x.total_cents},
+      h("h3",{},labels[d.kind]+" · "+(d.number||"Brouillon")+" · v"+v.seq),h("p",{},x.order_number+" · "+x.customer.email+" · "+d.state),
+      h("p",{},"HT "+money(x.net_cents)+" · Taxes "+money(x.tax_cents)+" · TTC "+money(x.total_cents)),
+      x.original_number?h("p",{},"Avoir lié à "+x.original_number):null,h("p",{class:"small"},v.digest),
+      d.state==="draft"?h("div",{class:"topactions"},due,terms,btn("Enregistrer version facture "+d.id,()=>run({action:"billing_revise",id:d.id,revision:d.revision,digest:v.digest,due_on:due.value,terms:terms.value})),btn("Émettre document "+d.id,()=>decision({action:"billing_issue",id:d.id,revision:d.revision,digest:v.digest}))):null,
+      h("div",{class:"topactions"},btn("PDF facture "+d.id,()=>download(d)),btn("Qualité facture "+d.id,()=>run({action:"billing_quality",id:d.id,version_id:v.id},report)),
+      btn("Versions facture "+d.id,()=>run({action:"billing_versions",id:d.id},r=>{report(r);put(versions,...r.versions.map(v=>btn("PDF facture version "+v.seq,()=>download(d,v))));}))),
+      b?h("div",{"data-billing-due":b.due_cents,"data-billing-received":b.received_cents,"data-billing-credit":b.credit_cents,"data-billing-reserved":b.reserved_cents},
+        h("p",{},"Règlements fictifs : "+money(b.received_cents)+" · Avoirs : "+money(b.credit_cents)+" · Reste : "+money(b.due_cents)+" · Réservé : "+money(b.reserved_cents)),
+        b.available_cents>0?h("div",{class:"topactions"},pay,btn("Proposer règlement "+d.id,()=>run({action:"billing_propose_payment",id:d.id,digest:v.digest,amount_cents:num(pay),request_key:key})),credit,reason,btn("Préparer avoir "+d.id,()=>run({action:"billing_credit",id:d.id,digest:v.digest,amount_cents:num(credit),reason:reason.value}))):null,
+        ...d.intents.map(intention)):null);
+  }
+  function draw(){
+    const orders=board.orders.map(o=>h("div",{class:"box","data-billing-order":o.id},h("h3",{},o.number+" · "+money(o.total_cents)),h("p",{},"Mission "+o.mission.status+" · aucune exécution"),
+      o.plan_id? h("p",{"data-order-due":o.billing_summary.due_cents},"Émis "+money(o.billing_summary.issued_cents)+" · Règlements fictifs "+money(o.billing_summary.received_cents)+" · Reste "+money(o.billing_summary.due_cents)+" · Brouillon "+money(o.billing_summary.draft_cents)):plan(o)));
+    put(content,h("h3",{},"Commandes et réconciliation"),...orders,h("h3",{},"Documents de facturation"),...board.documents.map(doc),
+      h("h3",{},"Événements webhook fictifs"),dossierTable(["Événement","Intention","Résultat"],board.events.map(e=>h("tr",{},h("td",{},e.event_key),h("td",{},e.intent_id),h("td",{},JSON.parse(e.result).status)))));
+  }
+  put(root,h("p",{class:"box"},"Finance Center — démonstration non fiscale. Aucun paiement, remboursement, transport Stripe, envoi ou lancement de mission réel."),status,content,h("h3",{},"Prévisualisation et historique"),detail,versions);
+  modal("Finance Center · Facturation démo",root);await reload();if(alive())status.textContent="Données fictives uniquement.";
+}
+
 async function openCommercial(){
   const epoch=navEpoch, alive=()=>PAGE==="commercial"&&epoch===navEpoch;
   const root=h("div",{class:"v2stack"}), status=h("p",{role:"status","aria-label":"État devis"},"Chargement…"), content=h("div",{class:"v2stack"}), detail=h("pre",{class:"pre","aria-label":"Détails commerciaux"}), versions=h("div",{class:"topactions"});

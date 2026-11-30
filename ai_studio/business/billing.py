@@ -110,7 +110,7 @@ class Billing:
     def plan(self,oid,digest,deposit_bps,due_on,balance_due_on,terms):
         deposit_bps=integer(deposit_bps,0,9999);due_on=day(due_on);balance_due_on=day(balance_due_on)
         terms=clean(terms,1000,True)
-        if due_on<date.today().isoformat() or balance_due_on<due_on: raise ValueError("Échéances invalides")
+        if balance_due_on<due_on: raise ValueError("Échéances invalides")
         with self.crm.transaction():
             o=self.c.order(oid);check_digest(digest,o["digest"])
             request=fingerprint({"order_id":oid,"digest":digest,"deposit_bps":deposit_bps,"due_on":due_on,"balance_due_on":balance_due_on,"terms":terms})
@@ -118,6 +118,7 @@ class Billing:
             if old:
                 check_digest(request,old["request_digest"])
                 return self.plan_docs(old["id"])
+            if due_on<date.today().isoformat(): raise ValueError("Échéance passée")
             v=self.c.read_version("crm_quote_versions",o["quote_version_id"]);q=v["data"]
             lines=invoice_lines(q);weights=components(lines)
             total=q["total_cents"];deposit=(total*deposit_bps+5000)//10000
@@ -201,12 +202,32 @@ class Billing:
     def intents(self,did):
         return [self.intent(r[0]) for r in self.conn.execute("SELECT id FROM crm_billing_intents WHERE document_id=? ORDER BY id",(did,))]
 
+    def validate_events(self,i):
+        terminal=[]
+        for row in self.conn.execute("SELECT event_key,payload,digest,result FROM crm_billing_events WHERE intent_id=? ORDER BY id",(i["id"],)):
+            event=json.loads(row["payload"]);result=json.loads(row["result"])
+            check_digest(row["digest"],fingerprint(event))
+            expected=self.fixture_event(i["id"],event.get("type"))
+            if canonical(event)!=canonical(expected) or row["event_key"]!=expected["event_key"] or result.get("intent_id")!=i["id"]:
+                raise Conflict("Journal webhook fictif divergent")
+            kind=event["type"]
+            if kind in ("succeeded","failed"):
+                if result!={"status":kind,"intent_id":i["id"],"receipt_id":"hq-demo-payment-"+str(i["id"]) if kind=="succeeded" else None}:
+                    raise Conflict("Résultat terminal divergent")
+                terminal.append(kind)
+            else:
+                status="ignored_terminal" if terminal else "processing"
+                if result!={"status":status,"intent_id":i["id"],"receipt_id":None}: raise Conflict("Résultat processing divergent")
+        if terminal!=([i["state"]] if i["state"] in ("succeeded","failed") else []):
+            raise Conflict("Preuve terminale absente ou divergente")
+
     def balance(self,did):
         d=self.doc(did)
         if d["kind"]=="credit" or d["state"]!="issued": raise Conflict("Facture émise requise")
         total=d["version"]["data"]["total_cents"];credit=sum(x["version"]["data"]["total_cents"] for x in self.credits(did))
         received=reserved=0
         for i in self.intents(did):
+            self.validate_events(i)
             data=i["data"]
             check_digest(data["document_digest"],d["version"]["digest"])
             sale=self.conn.execute("SELECT * FROM sales WHERE id=?",("hq-demo-payment-"+str(i["id"]),)).fetchone()
@@ -218,6 +239,7 @@ class Billing:
                 received+=sale["amount_cents"]
             elif sale is not None: raise Conflict("Reçu sans règlement confirmé")
             if i["state"]=="authorized": reserved+=data["amount_cents"]
+        self.remaining_components(d)
         due=total-credit-received
         if due<0 or reserved>due: raise Conflict("Rapprochement incohérent")
         return {"total_cents":total,"credit_cents":credit,"received_cents":received,"due_cents":due,"reserved_cents":reserved,
@@ -316,7 +338,14 @@ class Billing:
                 plan=self.conn.execute("SELECT id FROM crm_billing_plans WHERE order_id=?",(o["id"],)).fetchone()
                 o["plan_id"]=plan["id"] if plan else None
                 related=[d for d in docs if d["version"]["data"]["order_id"]==o["id"] and d["kind"]!="credit"]
-                if plan and sum(d["version"]["data"]["total_cents"] for d in related)!=o["total_cents"]: raise Conflict("Plan non réconcilié avec commande")
+                if plan:
+                    q=self.c.read_version("crm_quote_versions",o["quote_version_id"])["data"]
+                    expected=components(invoice_lines(q));actual=[0]*len(expected)
+                    for d in related:
+                        data=d["version"]["data"];values=components(data["lines"])
+                        if d["plan_id"]!=plan["id"] or len(values)!=len(expected) or data["order_digest"]!=o["digest"]: raise Conflict("Document hors plan")
+                        actual=[a+b for a,b in zip(actual,values)]
+                    if actual!=expected: raise Conflict("Plan non réconcilié avec commande")
                 o["billing_summary"]={"issued_cents":sum(d["balance"]["total_cents"] for d in related if d["balance"]),
                     "received_cents":sum(d["balance"]["received_cents"] for d in related if d["balance"]),
                     "credit_cents":sum(d["balance"]["credit_cents"] for d in related if d["balance"]),
