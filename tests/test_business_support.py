@@ -122,3 +122,33 @@ class SupportTest(unittest.TestCase):
             self.db.conn.execute("DELETE FROM crm_support_revisions")
         self.db.conn.rollback()
         self.assertEqual(s.board()["orders"][0]["current"]["revision"],1)
+
+    def test_concurrent_amendment_compare_and_swap(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from ai_studio.db import DB
+        from ai_studio.business.crm import CRM
+        s,o,r=self.ready()
+        d=s.deliver(o["id"],o["digest"],r["id"],r["digest"],True)
+        feedback=s.feedback(d["id"],d["digest"],True,"Retour initial",True)
+        barrier=Barrier(2)
+        def attempt(note):
+            db=DB(self.path)
+            try:
+                worker=Support(db,CRM(db))
+                barrier.wait(timeout=20)
+                try:
+                    worker.revise(o["id"],0,feedback["digest"],"feedback",{"satisfied":False,"note":note,"reason":"Rectification concurrente"},True)
+                    return "accepted"
+                except Conflict:
+                    return "stale"
+            finally: db.conn.close()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes=list(pool.map(attempt,("A","B")))
+        self.assertCountEqual(outcomes,["accepted","stale"])
+        current=s.board()["orders"][0]
+        self.assertEqual(current["current"]["revision"],1)
+        self.assertEqual(len(current["tickets"]),1)
+        self.assertEqual(self.db.one("SELECT count(*) FROM crm_support_revisions")[0],1)
+        self.assertEqual(self.db.one("SELECT count(*) FROM crm_support_feedback")[0],1)
+        self.assertEqual(self.db.one("SELECT count(*) FROM sales")[0],1)

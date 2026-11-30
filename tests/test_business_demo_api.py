@@ -294,6 +294,12 @@ class DemoApiTest(ServerBase):
         self.assertEqual(self.post(path,{**request,"limit":26})[0],400)
         self.assertEqual(self.post(path,{**request,"mode":"live"})[0],400)
         self.assertEqual(self.post(path,{"action":"support_send_real"})[0],400)
+        revise={"action":"support_revise","order_id":1,"revision":0,"digest":"bad","kind":"feedback","data":{"satisfied":True,"note":"Fictif","reason":"Correction"},"confirm":True}
+        self.assertEqual(self.req("POST",path,revise,session=False)[0],401)
+        self.assertEqual(self.req("POST",path,revise)[0],403)
+        self.assertEqual(self.req("POST",path,revise,{"X-AI-Studio":"1","Origin":"https://foreign.invalid"})[0],403)
+        self.assertEqual(self.post(path,{**revise,"mode":"live"})[0],400)
+        self.assertEqual(self.post(path,{**revise,"confirm":False})[0],400)
         self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_support_deliveries'"))
         for table in ("sales","tasks","costs","approvals","objectives"):
             self.assertEqual(self.db.one("SELECT count(*) FROM "+table)[0],0)

@@ -54,7 +54,7 @@ jobs:
         run: python -m pip install openpyxl==3.1.5 defusedxml==0.7.1
       - name: Compilation
         run: python -m compileall -q ai_studio tests
-      - name: Tests (475 sans exclusion)
+      - name: Tests (476 sans exclusion)
         run: python -m outils.ci_business_tests
       - name: Socle natif P2 épinglé (lecture seule)
         uses: actions/checkout@v4

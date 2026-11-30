@@ -115,6 +115,10 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
 
 /* F: retain real table semantics; use labelled rows instead of narrow
    columns on small screens. Scoped to indicators, not other modules. */
+.support-field{display:flex;flex-direction:column;gap:4px;flex:1 1 190px;min-width:0;max-width:100%;color:var(--muted);font-size:13px}
+.support-field input{width:100%;min-height:40px;padding:8px;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}
+.support-field input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.support-form{align-items:flex-end}
 .indicator-table .indicator-cell-label{display:none}
 .indicator-table td{overflow-wrap:normal;word-break:normal;font-variant-numeric:tabular-nums}
 .indicator-table th{overflow-wrap:normal;word-break:normal}
@@ -727,7 +731,8 @@ async function openSupport(){
   const root=h("div",{class:"v2stack"}),status=h("p",{role:"status","aria-label":"État support"},"Chargement…"),content=h("div",{class:"v2stack"});
   const call=p=>api("POST","/api/business/demo",p);
   const btn=(label,fn)=>h("button",{class:"btn",type:"button",onclick:fn},label);
-  const input=(label)=>h("input",{"aria-label":label,maxlength:500});
+  const input=(label,max=500)=>h("input",{type:"text","aria-label":label,maxlength:max});
+  const field=(control)=>h("label",{class:"support-field"},h("span",{},control.getAttribute("aria-label")),control);
   let busy=false,board=null;
   async function load(after=0){const r=await call({action:"support_board",after});if(alive()){board=r;draw();}}
   async function run(payload){
@@ -741,12 +746,12 @@ async function openSupport(){
   function ticket(t){
     const reason=input("Motif ticket "+t.id);
     return h("div",{class:"box","data-support-ticket":t.id,"data-ticket-state":t.state},h("strong",{},"Ticket "+t.id+" · "+t.title),
-      h("p",{},labels[t.state]+" · révision "+t.revision),h("div",{class:"topactions"},reason,...transitions[t.state].map(s=>btn(labels[s]+" ticket "+t.id,()=>run({action:"support_transition",id:t.id,revision:t.revision,digest:t.current_digest,state:s,reason:reason.value})))),
+      h("p",{},labels[t.state]+" · révision "+t.revision),h("div",{class:"topactions support-form"},field(reason),...transitions[t.state].map(s=>btn(labels[s]+" ticket "+t.id,()=>run({action:"support_transition",id:t.id,revision:t.revision,digest:t.current_digest,state:s,reason:reason.value})))),
       h("details",{},h("summary",{},"Historique ticket "+t.id),...t.history.map(e=>h("p",{class:"small"},labels[e.state]+" · "+e.reason+" · "+e.created_at))));
   }
   function draw(){
     const rows=board.orders.map(o=>{
-      const note=input("Retour client fictif "+o.id),title=input("Titre ticket "+o.id);
+      const note=input("Retour client fictif "+o.id,800),title=input("Titre ticket "+o.id,160);
       const manualKey="manual-"+crypto.randomUUID();
       const current=o.current,delivery=current.delivery,feedback=current.feedback;
       const reason=input("Motif révision support "+o.id);
@@ -757,11 +762,11 @@ async function openSupport(){
       return h("div",{class:"box","data-support-order":o.id},h("h3",{},o.number),
         delivery?h("p",{"data-support-delivered":"true","data-deliverable-id":delivery.deliverable_id},"Livraison fictive enregistrée · livrable "+delivery.deliverable_id):o.candidate?btn("Simuler livraison "+o.id,()=>run({action:"support_deliver",order_id:o.id,order_digest:o.digest,deliverable_id:o.candidate.id,deliverable_digest:o.candidate.digest})):h("p",{},"Dernier livrable approuvé requis."),
         feedback?h("p",{"data-support-feedback":String(Number(feedback.satisfied))},"Retour fictif : "+(feedback.satisfied?"Satisfait":"Insatisfait")+" · "+feedback.note):null,
-        delivery?h("div",{class:"topactions"},note,reason,amendment,
+        delivery?h("div",{class:"topactions support-form"},field(note),(current.revision>0||feedback||amendment)?field(reason):null,amendment,
           current.revision===0&&!feedback?btn("Satisfait "+o.id,()=>run({action:"support_feedback",delivery_id:o.delivery.id,digest:o.delivery.digest,satisfied:true,note:note.value})):feedbackButtons(feedback?"Rectifier satisfait":"Satisfait",true),
           current.revision===0&&!feedback?btn("Insatisfait "+o.id,()=>run({action:"support_feedback",delivery_id:o.delivery.id,digest:o.delivery.digest,satisfied:false,note:note.value})):feedbackButtons(feedback?"Rectifier insatisfait":"Insatisfait",false)):null,
         current.history.length?h("details",{},h("summary",{},"Historique des révisions support"),...current.history.map(e=>h("p",{class:"small"},e.revision+" · "+e.kind+" · "+e.payload.reason))):null,
-        h("div",{class:"topactions"},title,btn("Créer ticket "+o.id,()=>run({action:"support_ticket",order_id:o.id,order_digest:o.digest,request_key:manualKey,title:title.value}))),
+        h("div",{class:"topactions support-form"},field(title),btn("Créer ticket "+o.id,()=>run({action:"support_ticket",order_id:o.id,order_digest:o.digest,request_key:manualKey,title:title.value}))),
         ...o.tickets.map(ticket));
     });
     put(content,rows.length?rows:h("p",{},"Aucune commande fictive sur cette page."),h("div",{class:"topactions"},btn("Première page support",()=>load()),board.next_after==null?null:btn("Page support suivante",()=>load(board.next_after))));
