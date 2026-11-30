@@ -615,3 +615,19 @@ class FullBackupTest(Base):
             with self.assertRaisesRegex(backup.BackupError, "Fichiers modifiés"):
                 backup.make_backup(self.cfg, self.db, "sauv")
         self.assertEqual(backup.verify_dir(d), [])
+
+    def test_config_change_during_capture_preserves_previous(self):
+        from unittest.mock import patch
+        d = backup.make_backup(self.cfg, self.db, "sauv")
+        original_config = (d / "config.json").read_bytes()
+        archive = shutil.make_archive
+        def changed(*args, **kwargs):
+            result = archive(*args, **kwargs)
+            if Path(args[0]).name == "livrables":
+                (self.cfg.root / "config.json").write_text('{"fiction": true}', encoding="utf-8")
+            return result
+        with patch.object(backup.shutil, "make_archive", side_effect=changed):
+            with self.assertRaisesRegex(backup.BackupError, "Configuration modifiée"):
+                backup.make_backup(self.cfg, self.db, "sauv")
+        self.assertEqual(backup.verify_dir(d), [])
+        self.assertEqual((d / "config.json").read_bytes(), original_config)

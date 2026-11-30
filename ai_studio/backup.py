@@ -77,6 +77,18 @@ def _file_inventory(root):
     return result
 
 
+def _config_fingerprint(path):
+    if path is None:
+        return None
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+        raise BackupError("Configuration non ordinaire : sauvegarde refusée.")
+    return _sha256(path)
+
+
 def _zip_inventory(path):
     result = {}
     with zipfile.ZipFile(path) as z:
@@ -215,6 +227,8 @@ def _make_backup(cfg, db, label: str, *, offline=False) -> Path:
         sources["local_ai_outputs"] = outputs
     elif _file_inventory(outputs):
         raise BackupError("Productions IA locale sans file associée : sauvegarde refusée.")
+    conf = Path(cfg.root) / "config.json" if hasattr(cfg, "root") else None
+    config_digest = _config_fingerprint(conf)
     version = db.conn.execute("PRAGMA data_version").fetchone()[0]
     inventories = {name: _file_inventory(src) for name, src in sources.items()}
     target = sqlite3.connect(str(tmp / "studio.db"))
@@ -246,9 +260,12 @@ def _make_backup(cfg, db, label: str, *, offline=False) -> Path:
     if (db.conn.in_transaction or db.conn.total_changes != changes or
             db.conn.execute("PRAGMA data_version").fetchone()[0] != version):
         raise BackupError("Base modifiée pendant la sauvegarde : réessayer.")
-    conf = Path(cfg.root) / "config.json" if hasattr(cfg, "root") else None
-    if conf and conf.is_file():
+    if config_digest is not None:
         shutil.copy2(conf, tmp / "config.json")
+        if _sha256(tmp / "config.json") != config_digest:
+            raise BackupError("Configuration modifiée pendant la sauvegarde : réessayer.")
+    if _config_fingerprint(conf) != config_digest:
+        raise BackupError("Configuration modifiée pendant la sauvegarde : réessayer.")
     manifest = {"version": 3, "capture": "offline" if offline else "optimistic",
                 "local_ai_included": queue.exists(), "created_at": datetime.now().isoformat(timespec="seconds"), "files": {
         f.name: {"sha256": _sha256(f), "size": f.stat().st_size} for f in sorted(tmp.iterdir()) if f.is_file()}}
@@ -263,6 +280,8 @@ def _make_backup(cfg, db, label: str, *, offline=False) -> Path:
         raise BackupError("Base modifiée pendant la sauvegarde : réessayer.")
     if any(_file_inventory(src) != inventories[name] for name, src in sources.items()):
         raise BackupError("Fichiers modifiés pendant la sauvegarde : réessayer.")
+    if _config_fingerprint(conf) != config_digest:
+        raise BackupError("Configuration modifiée pendant la sauvegarde : réessayer.")
     _publish_verified(tmp, dest)
     prune(cfg)
     return dest

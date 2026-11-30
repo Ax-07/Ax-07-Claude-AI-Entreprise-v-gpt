@@ -35,3 +35,5 @@ R01 : tests d'arrêt réel de processus (os._exit), reprise via CLI et blocage s
 
 ### Revue P0 — capture exclusive et événements
 R06 : option hors ligne exclusive pour processus coopératifs ; capture normale reste optimiste, contrôles total_changes et après vérification, refus des liens/jonctions/fichiers spéciaux. Pas de promesse de snapshot physique ni de protection des accès externes. R02 : minimisation des titres, notes et chemins dans événements ciblés ; historiques et alertes métier restant à examiner. R01 : CI Linux de 9a453fc réussie, validation Windows et nouvelle tête requises. P0 reste ouvert, P1 conditionné.
+
+Complément : empreinte du fichier de configuration contrôlée pendant la capture, liens/configuration non ordinaire refusés, tests dédiés confidentialité titre/objectif. 9a453fc : cinq suites Python 387/387, Chromium vert, Windows 3.11 annulé ; aucune prétention de CI intégralement verte. Dernière tête à tester.
