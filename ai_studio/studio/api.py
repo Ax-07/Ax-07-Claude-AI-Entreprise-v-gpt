@@ -1,0 +1,83 @@
+"""API propriétaire isolée : appelée exclusivement après les contrôles communs."""
+import json
+import re
+import sqlite3
+
+from .models import StudioError, fields, require
+from .repository import Store
+from .media import import_stream, import_approved, MAX_BYTES
+
+
+def content_length(handler, limit):
+    require(not handler.headers.get("Transfer-Encoding"), "Encodage de requête non autorisé")
+    values = handler.headers.get_all("Content-Length") or []
+    require(len(values) == 1 and re.fullmatch(r"[0-9]{1,10}", values[0]), "Taille de requête invalide")
+    n = int(values[0])
+    if n > limit:
+        error = StudioError("Requête trop volumineuse")
+        error.status = 413
+        raise error
+    require(n > 0, "Requête vide")
+    return n
+
+
+def body(handler):
+    require(handler.headers.get_content_type() == "application/json", "JSON attendu")
+    n = content_length(handler, 100_000)
+    raw = handler.rfile.read(n)
+    require(len(raw) == n, "Requête interrompue")
+    try:
+        result = json.loads(raw)
+    except (ValueError, RecursionError):
+        raise StudioError("JSON invalide") from None
+    require(isinstance(result, dict), "Objet JSON attendu")
+    return result
+
+
+def handle(handler, cfg, db, method, parts, q):
+    try:
+        store = Store(cfg)
+        if method == "GET":
+            if parts == ["projects"]:
+                return handler._send(200, store.list())
+            if parts == ["assets"]:
+                return handler._send(200, store.media_list())
+            if len(parts) == 2 and parts[0] == "projects":
+                return handler._send(200, store.get(parts[1]))
+            if len(parts) == 3 and parts[0] == "projects" and parts[2] == "history":
+                return handler._send(200, store.history(parts[1]))
+        if method == "POST":
+            handler.connection.settimeout(30)
+            if parts == ["assets", "upload"]:
+                require(handler.headers.get_content_type() == "application/octet-stream", "Fichier binaire attendu")
+                length = content_length(handler, MAX_BYTES)
+                return handler._send(200, import_stream(cfg, store, handler.rfile, q("name"), length))
+            data = body(handler)
+            if parts == ["assets", "legacy"]:
+                fields(data, ("id",))
+                return handler._send(200, import_approved(cfg, store, db, data["id"]))
+            if parts == ["projects"]:
+                fields(data, ("name", "preset"))
+                return handler._send(201, store.create(data["name"], data["preset"]))
+            if len(parts) == 3 and parts[0] == "projects":
+                pid, op = parts[1:]
+                if op == "duplicate":
+                    fields(data, ("expected_revision", "name"))
+                    return handler._send(201, store.duplicate(pid, data["name"], data["expected_revision"]))
+                if op in ("save", "restore"):
+                    fields(data, ("expected_revision", "document") if op == "save" else ("expected_revision", "revision"))
+                    return handler._send(200, store.change(pid, data["expected_revision"], op,
+                                                           data["document"] if op == "save" else data["revision"]))
+                if op in ("undo", "redo"):
+                    fields(data, ("expected_revision",))
+                    return handler._send(200, store.change(pid, data["expected_revision"], op))
+        return handler._send(404, {"error": "Route studio inconnue"})
+    except StudioError as e:
+        return handler._send(e.status, {"error": str(e)})
+    except TimeoutError:
+        return handler._send(408, {"error": "Requête interrompue ou trop lente"})
+    except sqlite3.OperationalError:
+        return handler._send(503, {"error": "Stockage temporairement indisponible ; réessayer"})
+    except Exception:
+        # Ni chemins, ni commandes, ni données du média dans les réponses.
+        return handler._send(500, {"error": "Erreur interne du studio"})

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Command HQ — Projets de montage</title><link rel="stylesheet" href="/studio/studio.css">
+<script src="/studio/studio.js" defer></script></head>
+<body><header><a href="/#studio">← Command HQ</a><h1>Studio · Projets</h1><span>Montage local · Phase B</span></header>
+<main>
+<section><h2>Projets</h2><form id="new"><label for="new-name">Nouveau projet</label><input id="new-name" required maxlength="120" placeholder="Nom du projet">
+<label for="preset">Format</label><select id="preset"><option>16:9</option><option>9:16</option><option>1:1</option></select><button>Créer le projet</button></form>
+<ul id="projects"></ul></section>
+<section><h2>Projet ouvert</h2><p id="status" role="status" aria-live="polite">Chargement…</p>
+<div id="editor" hidden><label for="name">Nom du projet</label><input id="name" maxlength="120" required>
+<p id="details"></p><div class="actions"><button id="save">Enregistrer</button><button id="undo">Annuler</button><button id="redo">Rétablir</button><button id="duplicate">Dupliquer</button><button id="archive">Archiver</button><button id="reload">Recharger</button></div>
+<h3>Médias associés</h3><ul id="attached"></ul><h3>Historique</h3><ol id="history"></ol></div>
+</section>
+<section><h2>Médiathèque</h2><p>Les fichiers originaux sont conservés. Aucune génération ni publication.</p>
+<form id="upload"><label for="file">Média local (256 Mio max.)</label><input id="file" type="file" required accept=".mp4,.mov,.mkv,.webm,.wav,.mp3,.flac,.png,.jpg,.jpeg"><button>Importer</button></form>
+<ul id="assets"></ul></section>
+</main><footer>Éditeur multipiste et prévisualisation : phases suivantes. Utiliser des données fictives jusqu'à l'intégration du socle sécurisé.</footer></body></html>

@@ -765,6 +765,9 @@ def make_handler(cfg):
             db = self._db()
             try:
                 parts = path.split("/")[2:]          # /api/<a>/<b>
+                if parts[:1] == ["studio-edit"]:
+                    from .studio.api import handle
+                    return handle(self, cfg, db, method, parts[1:], q)
                 if method == "GET":
                     routes = {
                         "status": lambda: status(cfg, db), "agents": lambda: agents(cfg, db),
