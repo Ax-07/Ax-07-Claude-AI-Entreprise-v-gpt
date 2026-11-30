@@ -399,3 +399,50 @@ class FullBackupTest(Base):
                     acquire(self.cfg.db_path, exclusive=True)
         finally:
             self.db = DB(self.cfg.db_path)
+
+    def test_local_queue_and_outputs_round_trip(self):
+        from ai_studio import local_ai
+        jid = local_ai.enqueue(self.cfg, {"kind": "install"}, start=lambda cfg: None)["id"]
+        local_ai.update(self.cfg, jid, state="done")
+        root = local_ai.root(self.cfg)
+        with local_ai.store(self.cfg) as conn:
+            conn.execute("UPDATE jobs SET kind='generate' WHERE id=?", (jid,))
+        outputs = root / "outputs"
+        outputs.mkdir()
+        (outputs / f"{jid}.mp4").write_bytes(b"video fictive initiale")
+        (root / "models").mkdir()
+        (root / "models" / "modele.bin").write_bytes(b"exclu")
+        d = backup.make_backup(self.cfg, self.db, "sauv")
+        self.assertEqual(backup.verify_dir(d), [])
+        self.assertTrue((d / "engine.sqlite").exists())
+        with zipfile.ZipFile(d / "local_ai_outputs.zip") as z:
+            self.assertEqual(z.namelist(), [f"{jid}.mp4"])
+        local_ai.update(self.cfg, jid, state="failed")
+        (outputs / f"{jid}.mp4").write_bytes(b"video recente")
+        self.db.conn.close()
+        try:
+            result = backup.restore(self.cfg, "sauv")
+            self.assertTrue(result["local_ai_restored"])
+            self.assertEqual(local_ai.output(self.cfg, jid), b"video fictive initiale")
+            self.assertEqual((Path(result["previous"]) / "local_ai_outputs" / f"{jid}.mp4").read_bytes(), b"video recente")
+            self.assertTrue((root / "models" / "modele.bin").exists())
+        finally:
+            self.db = DB(self.cfg.db_path)
+
+    def test_local_queue_active_or_missing_output_refuses_backup(self):
+        from ai_studio import local_ai
+        jid = local_ai.enqueue(self.cfg, {"kind": "install"}, start=lambda cfg: None)["id"]
+        local_ai.claim(self.cfg)
+        with self.assertRaisesRegex(backup.BackupError, "File IA locale active"):
+            backup.make_backup(self.cfg, self.db, "sauv")
+        with local_ai.store(self.cfg) as conn:
+            conn.execute("UPDATE jobs SET kind='generate', state='done' WHERE id=?", (jid,))
+        with self.assertRaisesRegex(backup.BackupError, "Production IA locale"):
+            backup.make_backup(self.cfg, self.db, "sauv")
+
+    def test_local_queue_capture_excludes_cooperative_worker(self):
+        from ai_studio import local_ai
+        with local_ai.queue_gate(self.cfg):
+            with self.assertRaisesRegex(backup.BackupError, "File IA locale occupée"):
+                backup.make_backup(self.cfg, self.db, "sauv")
+        self.assertTrue(backup.make_backup(self.cfg, self.db, "sauv").exists())

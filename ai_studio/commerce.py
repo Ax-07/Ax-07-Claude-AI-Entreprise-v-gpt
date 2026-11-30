@@ -51,7 +51,7 @@ def sync_all(cfg, db) -> dict:
             out[name] = fn(cfg, db)
             db.kv_set(f"sync_{name}_error", "")
         except Exception as e:
-            msg = f"{type(e).__name__} : {e}"[:300]
+            msg = "Échec de synchronisation (voir configuration et état du service)"
             out[name] = {"error": msg}
             if db.kv_get(f"sync_{name}_error") != msg:      # on ne journalise qu'une fois la même erreur
                 db.kv_set(f"sync_{name}_error", msg)
@@ -61,16 +61,16 @@ def sync_all(cfg, db) -> dict:
         try:
             out["bounces_backfill"] = recheck_stored_bounces(cfg, db)
         except Exception as e:
-            db.log("systeme", "email", f"Rattrapage des emails non distribués impossible : {e}")
+            db.log("systeme", "email", "Rattrapage des emails non distribués impossible")
     try:
         from .legal import queue_reviews
         out["reviews"] = queue_reviews(cfg, db)
     except Exception as e:
-        db.log("systeme", "juridique", f"Relecture juridique impossible : {e}")
+        db.log("systeme", "juridique", "Relecture juridique impossible")
     try:
         out["orders"] = follow_orders(cfg, db)
     except Exception as e:
-        db.log("systeme", "commande", f"Suivi des commandes impossible : {e}")
+        db.log("systeme", "commande", "Suivi des commandes impossible")
     return out
 
 
@@ -108,8 +108,7 @@ def _record_paid(db, s: dict, first: bool) -> bool:
     if cur.rowcount != 1:
         return False
     test = "" if sale["livemode"] else " (mode test)"
-    db.log("finance", "vente", f"Paiement reçu : {sale['amount']:.2f} {sale['currency']}{test} — {sale['product'] or 'produit non précisé'} "
-           f"de {sale['customer_email'] or 'client inconnu'}")
+    db.log("finance", "vente", f"Paiement reçu : {sale['amount']:.2f} {sale['currency']}{test}")
     return True
 
 
@@ -125,13 +124,13 @@ def open_pending_orders(cfg, db) -> list[int]:
         try:
             n = open_order(cfg, db, sale)
         except Exception as e:                                   # la vente reste « nouvelle » : nouvel essai au prochain passage
-            db.log("systeme", "commande", f"Ouverture de la commande {r['id']} impossible (nouvel essai au prochain passage) : {e}")
+            db.log("systeme", "commande", "Ouverture d'une commande impossible (nouvel essai au prochain passage)")
             continue
         opened.append(n)
         if r["stage"] == "nouvelle" and not str(r["id"]).startswith("essai_"):
             test = "" if sale["livemode"] else " (mode test)"
             _notify(cfg, db, f"Nouvelle vente : {sale['amount']:.2f} {sale['currency']}{test}",
-                    f"{sale['product'] or 'Produit'} — {sale['customer_email'] or 'client'}. Les agents préparent la livraison.", "sales")
+                    "Les agents préparent la livraison. Détails dans le tableau de bord.", "sales")
     return opened
 
 
@@ -193,7 +192,7 @@ def sync_stripe(cfg, db, request=None) -> dict:
             params = {} if db.kv_get("stripe_no_expand") == "1" else {"expand[]": "line_items"}
             s = request("GET", f"checkout/sessions/{sid}", params)
         except Exception as e:
-            db.log("finance", "erreur", f"Vérification du paiement différé {sid} impossible : {e}")
+            db.log("finance", "erreur", "Vérification d'un paiement différé impossible")
             continue
         if s.get("payment_status") in PAID:
             awaiting.pop(sid)
@@ -303,7 +302,7 @@ def test_order(cfg, db, offer_name: str, email: str, infos: str = "") -> int:
             "customer_email": email.strip(), "customer_name": "Client d'essai", "product": o["name"], "payment_link": None, "livemode": 0}
     db.run("INSERT INTO sales(id, created_at, amount, currency, customer_email, customer_name, product, payment_link, livemode, recorded_at, stage) "
            "VALUES (?,?,?,?,?,?,?,?,?,?,'nouvelle')", (*sale.values(), iso()))
-    db.log("finance", "vente", f"Commande d'essai (sans paiement) : {o['name']} pour {email}")
+    db.log("finance", "vente", "Commande d'essai (sans paiement) enregistrée")
     return open_order(cfg, db, sale, infos)
 
 
@@ -346,7 +345,7 @@ def start_clock(db, n: int, why: str = "") -> bool:
     t = now()
     db.run("UPDATE sales SET info_received_at=?, due_at=COALESCE(?, due_at) WHERE rowid=?",
            (iso(t), iso(t + timedelta(hours=int(o["delay_hours"]))) if o else None, int(n)))
-    db.log("systeme", "commande", f"Commande n°{n} : informations reçues{(' (' + why + ')') if why else ''}, le délai démarre"
+    db.log("systeme", "commande", f"Commande n°{n} : informations reçues, le délai démarre"
            + (f" — livraison promise avant le {iso(t + timedelta(hours=int(o['delay_hours'])))[:16]}" if o else ""))
     return True
 
@@ -361,7 +360,7 @@ def add_owner_note(db, n: int, text: str):
     db.run("UPDATE sales SET owner_notes=?, stage=CASE WHEN stage='attente_client' THEN 'a_livrer' ELSE stage END, nudges=0 "
            "WHERE rowid=?", (notes[-3000:], int(n)))
     db.kv_set(f"order_stuck_{n}", "")
-    db.log("proprietaire", "commande", f"Consigne sur la commande n°{n} : {text}")
+    db.log("proprietaire", "commande", f"Consigne sur la commande n°{n} enregistrée")
 
 
 def delivery_brief(db, n: int, nudge: str = "") -> str:
@@ -456,7 +455,7 @@ def follow_orders(cfg, db) -> dict:
 
 def mark_delivered(db, n: int, note: str = ""):
     db.run("UPDATE sales SET stage='livree', delivered_at=?, stage_note=? WHERE rowid=?", (iso(), note[:300], int(n)))
-    db.log("systeme", "commande", f"Commande n°{n} livrée. {note}".strip())
+    db.log("systeme", "commande", f"Commande n°{n} livrée.")
 
 
 def revenue(db) -> dict:
@@ -557,7 +556,7 @@ def handle_bounce(cfg, db, addrs: list[str], reason: str, inbox_id=None) -> list
             prospects.set_status(db, addr, "invalide", f"non distribué : {reason}"[:200], next_action_at=None)
             hits.append(a["id"])
             order = p.get("order")
-            db.log("systeme", "email", f"Email #{a['id']} à {addr} NON DISTRIBUÉ ({reason})" + (f" — commande n°{order}" if order else ""))
+            db.log("systeme", "email", f"Email #{a['id']} NON DISTRIBUÉ" + (f" — commande n°{order}" if order else ""))
             if order:
                 db.run("UPDATE sales SET stage='a_livrer', delivered_at=NULL WHERE rowid=?", (order,))
                 add_owner_note(db, order, f"La livraison envoyée à {addr} n'a pas été distribuée ({reason}). Ne pas renvoyer à cette adresse.")
@@ -568,10 +567,10 @@ def handle_bounce(cfg, db, addrs: list[str], reason: str, inbox_id=None) -> list
                           "Si tu en trouves une, prépare un nouvel envoi vers elle (il sera validé par le propriétaire) ; sinon demande l'adresse "
                           "correcte au propriétaire avec request_owner_decision.",
                         priority=1, created_by="systeme", order_ref=order)
-            _notify(cfg, db, "Email non distribué", f"{addr} : {reason}" + (f" (commande n°{order})" if order else ""), "errors")
+            _notify(cfg, db, "Email non distribué", "Consulter le tableau de bord." + (f" (commande n°{order})" if order else ""), "errors")
             break
         else:
-            db.log("systeme", "email", f"Avis de non-distribution pour {addr} ({reason}) : aucun envoi récent correspondant.")
+            db.log("systeme", "email", "Avis de non-distribution : aucun envoi récent correspondant.")
     if inbox_id:
         db.run("UPDATE inbox SET status='bounce', reason=? WHERE id=?", ("non distribué : " + ", ".join(addrs), inbox_id))
     return hits
@@ -628,7 +627,7 @@ def _sync_inbox(cfg, db, connect=None) -> dict:
             # Première connexion : on ne traite pas l'historique, seulement les messages qui arriveront ensuite.
             db.kv_set("inbox_last_uid", str(max(uids, default=0)))
             db.kv_set("inbox_uidvalidity", validity)
-            db.log("systeme", "email", f"Boîte de réception connectée ({user}) : seuls les nouveaux messages seront traités.")
+            db.log("systeme", "email", "Boîte de réception connectée : seuls les nouveaux messages seront traités.")
             return {"new": 0, "first_sync": True}
         received = 0
         for uid in sorted(u for u in uids if u > int(last))[:50]:
@@ -732,7 +731,7 @@ def _queue_reply_task(cfg, db, r, pst) -> int:
     agent = _agent_for(db, addr)
     if alerts:
         db.run("UPDATE inbox SET reason=? WHERE id=?", ("suspect : " + ", ".join(alerts), iid))
-        db.log("securite", "email", f"Email #{iid} de {addr} suspect : {', '.join(alerts)}")
+        db.log("securite", "email", f"Email #{iid} suspect : contrôle requis")
     order = db.one("SELECT rowid AS n, stage FROM sales WHERE lower(customer_email)=lower(?) AND stage IN ('a_livrer','attente_client') "
                    "ORDER BY created_at DESC LIMIT 1", (addr,))
     delivered = db.one("SELECT rowid AS n, product FROM sales WHERE lower(customer_email)=lower(?) AND stage='livree' "
@@ -772,10 +771,10 @@ def _queue_reply_task(cfg, db, r, pst) -> int:
         + (f"\n- Ce client a la commande n°{order['n']} en cours : utilise ses réponses pour faire avancer la livraison "
            f"(list_orders ; délègue au PDG si la production doit reprendre)." if order and not waiting_info else ""),
         priority=1 if order else 2, created_by="systeme", order_ref=order["n"] if order else None)
-    _notify(cfg, db, f"Email reçu de {name or addr}"[:80],
-            (("⚠ Suspect — " if alerts else "") + f"{subject[:120]}" + (f" (commande n°{order['n']})" if order else "")
+    _notify(cfg, db, "Email reçu",
+            (("⚠ Suspect — " if alerts else "") + "Consulter le tableau de bord" + (f" (commande n°{order['n']})" if order else "")
              + f" → {agent}"), "emails")
-    db.log(agent, "email", f"Email reçu de {addr} (« {subject[:80]} ») → tâche #{tid}")
+    db.log(agent, "email", f"Email #{iid} reçu → tâche #{tid}")
     return tid
 
 

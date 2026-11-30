@@ -198,5 +198,8 @@ def load_config(root: Path | None = None) -> Config:
     if cfg_file.exists():
         user = json.loads(cfg_file.read_text(encoding="utf-8"))
     cfg = Config(_deep_merge(DEFAULTS, user), root)
-    cfg.ensure_dirs()
+    # Ne pas recréer un workspace déplacé par une restauration interrompue.
+    from .process_lock import journal_path
+    if not journal_path(cfg.db_path).exists():
+        cfg.ensure_dirs()
     return cfg

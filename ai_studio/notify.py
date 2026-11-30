@@ -63,7 +63,10 @@ def send(cfg, db, title: str, message: str) -> bool:
         ok = runner(toast_xml(title, message, url))
     except Exception as e:  # PowerShell absent, délai dépassé…
         ok = False
-        db.log("systeme", "notification", "Notification impossible (erreur du canal)")
+        detail = str(e).casefold()
+        category = ("Accès refusé" if "accès refusé" in detail or "access denied" in detail
+                    or isinstance(e, PermissionError) else "erreur du canal")
+        db.log("systeme", "notification", f"Notification impossible ({category})")
     return ok
 
 
@@ -80,7 +83,7 @@ def check(cfg, db, stats: dict) -> list[str]:
             if len(new) == 1:
                 a = new[0]
                 title = f"Validation demandée : {ACTIONS.get(a['action'], a['action'])}"
-                msg = f"Agent {a['agent']} — {a['reason'] or 'à valider dans le tableau de bord'}"
+                msg = f"Agent {a['agent']} — à valider dans le tableau de bord"
             else:
                 title = f"{len(new)} nouvelles validations demandées"
                 msg = ", ".join(f"{ACTIONS.get(a['action'], a['action'])} ({a['agent']})" for a in new[:4])

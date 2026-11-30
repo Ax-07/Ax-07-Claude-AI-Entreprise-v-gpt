@@ -193,12 +193,12 @@ def _mark_executed(cfg, db, approval_id: int, action: str, payload: dict, res: s
     try:
         _after_success(cfg, db, action, payload)
     except Exception as e:
-        db.log("systeme", "erreur", f"Demande #{approval_id} exécutée, mais sa suite locale a échoué : {e}")
+        db.log("systeme", "erreur", f"Demande #{approval_id} exécutée, mais sa suite locale a échoué")
 
 
 def _notify_uncertain(cfg, db, approval_id: int, action: str, why: str) -> None:
     from . import notify
-    db.log("systeme", "incertain", f"Demande #{approval_id} ({action}) : issue incertaine — {why}")
+    db.log("systeme", "incertain", f"Demande #{approval_id} ({action}) : issue incertaine")
     notify.send(cfg, db, f"Demande #{approval_id} : issue incertaine",
                 "Coupure pendant l'exécution. Rien ne sera relancé sans vérification : voir le tableau de bord.")
 
@@ -286,7 +286,7 @@ def reconcile(cfg, db, sent_lookup=sent_copy_exists) -> dict:
             status, res = execute(cfg, db, a["id"], a["action"], payload)          # même clé : pas de doublon
             if status != "uncertain":
                 out["resolved"] += 1
-                db.log("systeme", "decision", f"Demande #{a['id']} incertaine réconciliée : {status} — {res}", a["task_id"])
+                db.log("systeme", "decision", f"Demande #{a['id']} incertaine réconciliée : {status}", a["task_id"])
                 _follow_up(db, a, payload, f"Demande #{a['id']} : {'exécutée' if status == 'executed' else 'échec'} — {res}")
             continue
         if a["action"] == "send_email" and payload.get("message_id"):
@@ -340,7 +340,7 @@ def decide(cfg, db, approval_id: int, approve: bool, note: str = "", edits: dict
             raise LegalBlocked("Demande bloquée : pas d'avis juridique favorable. Pour la valider quand même, coche la "
                                "dérogation (elle est enregistrée), ou demande une modification.")
         db.log("proprietaire", "derogation", f"Demande #{approval_id} ({a['action']}) validée par DÉROGATION, sans avis "
-               f"juridique favorable. Avis : {(a['review'] or 'aucun')[:300]}", a["task_id"])
+               "juridique favorable. Avis conservé dans la demande.", a["task_id"])
     payload = json.loads(a["payload"])
     changed = apply_edits(a["action"], payload, edits, cfg) if approve else []
     # Prise en charge atomique : un double clic (ou deux onglets) ne peut pas exécuter deux fois la même action.
@@ -362,7 +362,7 @@ def decide(cfg, db, approval_id: int, approve: bool, note: str = "", edits: dict
         from .medias import decide as decide_media
         res = decide_media(db, payload, approve, note)
         db.set_approval(approval_id, status="approved" if approve else "rejected", decided_at=iso(), result=res)
-        db.log("proprietaire", "decision", f"Demande #{approval_id} (media) : {res}")
+        db.log("proprietaire", "decision", f"Demande #{approval_id} (media) : {'approved' if approve else 'rejected'}")
         return ("VALIDÉ : " if approve else "REFUSÉ : ") + res
     if not approve:
         db.set_approval(approval_id, status="rejected", decided_at=iso(), result=note or "Refusé")

@@ -41,10 +41,16 @@ def root(cfg):
     return p.resolve()
 
 
+def queue_gate(cfg, *, exclusive=False):
+    """Barrière dédiée à la capture cohérente de la file et des sorties."""
+    from .process_lock import acquire
+    return acquire(root(cfg) / "engine.sqlite", exclusive=exclusive)
+
+
 @contextmanager
 def store(cfg):
     from .process_lock import acquire
-    with acquire(Path(cfg.data_dir) / "studio.db"):
+    with acquire(Path(cfg.data_dir) / "studio.db"), queue_gate(cfg):
         with _store(cfg) as conn:
             yield conn
 

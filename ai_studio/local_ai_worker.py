@@ -27,7 +27,7 @@ def run_command(args, log, *, env=None, timeout=7200):
     with log.open("a", encoding="utf-8") as fh:
         fh.write("Démarrage sous-processus\n")
         try:
-            subprocess.run(args, cwd=str(CODE), env=env, stdin=subprocess.DEVNULL,
+            subprocess.run(args, cwd=str(CODE), env=env if env is not None else ai.child_env(), stdin=subprocess.DEVNULL,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            timeout=timeout, check=True, shell=False)
         except subprocess.CalledProcessError as exc:
@@ -160,7 +160,7 @@ if __name__ == "__main__":
     cfg = config(sys.argv[1])
     from .process_lock import acquire
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
-    with acquire(cfg.data_dir / "studio.db"):
+    with acquire(cfg.data_dir / "studio.db"), ai.queue_gate(cfg):
         if len(sys.argv) == 4 and sys.argv[2] == "--job":
             sys.exit(child(cfg, int(sys.argv[3])))
         supervise(cfg)

@@ -204,7 +204,7 @@ def rules_text(db, agent: str) -> str:
 def apply_rule(db, payload: dict, approval_id: int) -> str:
     rid = db.run("INSERT INTO agent_rules(agent, rule, reason, approval_id, created_at) VALUES (?,?,?,?,?)",
                  (payload["agent"], payload["rule"], payload.get("evidence", ""), approval_id, iso()))
-    db.log("proprietaire", "rh", f"Consigne permanente #{rid} ajoutée pour {payload['agent']} : {payload['rule'][:100]}")
+    db.log("proprietaire", "rh", f"Consigne permanente #{rid} ajoutée pour {payload['agent']}")
     return f"consigne #{rid} ajoutée à {payload['agent']}"
 
 

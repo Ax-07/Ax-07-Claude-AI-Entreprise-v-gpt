@@ -28,8 +28,30 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
-FILES = ("studio.db", "livrables.zip", "pieces_validees.zip", "config.json", "medias.zip", "videos.zip")
+FILES = ("studio.db", "livrables.zip", "pieces_validees.zip", "config.json", "medias.zip", "videos.zip", "engine.sqlite", "local_ai_outputs.zip")
 MEDIA_ARCHIVES = {"medias": "medias.zip", "videos": "videos.zip"}
+LOCAL_ARCHIVES = {"local_ai_outputs": "local_ai_outputs.zip"}
+RESTORE_ARCHIVES = {**MEDIA_ARCHIVES, **LOCAL_ARCHIVES}
+LOCAL_PAIR = ("engine.sqlite", "local_ai_outputs.zip")
+
+
+def _queue_path(cfg):
+    return Path(cfg.data_dir) / "local_ai" / "engine.sqlite"
+
+
+def _queue_integrity(db_path, outputs):
+    """Vérifie la base et la présence des vidéos terminées dans l'inventaire ZIP."""
+    con = sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+    try:
+        if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise BackupError("File IA locale corrompue.")
+        if con.execute("SELECT 1 FROM jobs WHERE state='running'").fetchone():
+            raise BackupError("File IA locale active ou interrompue : résoudre les tâches en cours avant sauvegarde.")
+        for (jid,) in con.execute("SELECT id FROM jobs WHERE kind='generate' AND state='done'"):
+            if str(jid) + ".mp4" not in outputs or outputs[str(jid) + ".mp4"] == hashlib.sha256(b"").hexdigest():
+                raise BackupError("Production IA locale terminée absente ou vide.")
+    finally:
+        con.close()
 
 
 def _backup_sources(cfg):
@@ -143,8 +165,13 @@ def _publish_verified(tmp: Path, dest: Path):
 
 def make_backup(cfg, db, label: str | None = None) -> Path:
     label = _safe_name(label or datetime.now().strftime("%Y-%m-%d"))
-    with _operation_lock(backup_dir(cfg)):
-        return _make_backup(cfg, db, label)
+    from .local_ai import queue_gate
+    from .process_lock import MaintenanceBusy
+    try:
+        with _operation_lock(backup_dir(cfg)), queue_gate(cfg, exclusive=True):
+            return _make_backup(cfg, db, label)
+    except MaintenanceBusy as exc:
+        raise BackupError("File IA locale occupée : réessayer la sauvegarde à l'arrêt du worker.") from exc
 
 
 def _make_backup(cfg, db, label: str) -> Path:
@@ -154,6 +181,12 @@ def _make_backup(cfg, db, label: str) -> Path:
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
     sources = _backup_sources(cfg)
+    queue = _queue_path(cfg)
+    outputs = queue.parent / "outputs"
+    if queue.exists():
+        sources["local_ai_outputs"] = outputs
+    elif _file_inventory(outputs):
+        raise BackupError("Productions IA locale sans file associée : sauvegarde refusée.")
     version = db.conn.execute("PRAGMA data_version").fetchone()[0]
     inventories = {name: _file_inventory(src) for name, src in sources.items()}
     target = sqlite3.connect(str(tmp / "studio.db"))
@@ -161,6 +194,18 @@ def _make_backup(cfg, db, label: str) -> Path:
         db.conn.backup(target)
     finally:
         target.close()
+    if queue.exists():
+        source = sqlite3.connect(queue.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            target = sqlite3.connect(str(tmp / "engine.sqlite"))
+            try:
+                source.backup(target)
+                target.execute("PRAGMA journal_mode=DELETE")
+            finally:
+                target.close()
+        finally:
+            source.close()
+        _queue_integrity(tmp / "engine.sqlite", inventories["local_ai_outputs"])
     for name, src in sources.items():
         if src.exists():
             shutil.make_archive(str(tmp / name), "zip", src)
@@ -175,7 +220,7 @@ def _make_backup(cfg, db, label: str) -> Path:
     conf = Path(cfg.root) / "config.json" if hasattr(cfg, "root") else None
     if conf and conf.is_file():
         shutil.copy2(conf, tmp / "config.json")
-    manifest = {"version": 2, "created_at": datetime.now().isoformat(timespec="seconds"), "files": {
+    manifest = {"version": 3, "local_ai_included": queue.exists(), "created_at": datetime.now().isoformat(timespec="seconds"), "files": {
         f.name: {"sha256": _sha256(f), "size": f.stat().st_size} for f in sorted(tmp.iterdir()) if f.is_file()}}
     (tmp / "manifeste.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
     problems = verify_dir(tmp)
@@ -197,7 +242,7 @@ def verify_dir(d: Path) -> list[str]:
     if not isinstance(manifest, dict) or not isinstance(manifest.get("files"), dict):
         return ["manifeste invalide"]
     version = manifest.get("version", 1)
-    if version not in (1, 2):
+    if version not in (1, 2, 3):
         return ["version de manifeste inconnue"]
     for name, info in manifest["files"].items():
         if name not in FILES or not isinstance(info, dict) or not {"size", "sha256"} <= info.keys():
@@ -208,8 +253,14 @@ def verify_dir(d: Path) -> list[str]:
         elif p.stat().st_size != info["size"] or _sha256(p) != info["sha256"]:
             problems.append(f"{name} modifié ou abîmé (empreinte différente)")
     required = ("studio.db", "livrables.zip", "pieces_validees.zip")
-    if version == 2:
+    if version >= 2:
         required += tuple(MEDIA_ARCHIVES.values())
+    local = [name for name in LOCAL_PAIR if name in manifest["files"]]
+    if version == 3:
+        if type(manifest.get("local_ai_included")) is not bool or len(local) != (2 if manifest["local_ai_included"] else 0):
+            return ["file IA locale et productions doivent être sauvegardées ensemble"]
+    elif local:
+        return ["périmètre IA locale incompatible avec ce manifeste"]
     for name in required:
         if name not in manifest.get("files", {}):
             problems.append(f"{name} absent du manifeste")
@@ -231,6 +282,11 @@ def verify_dir(d: Path) -> list[str]:
                 problems.append(f"{name} : fichier abîmé ({bad})")
         except zipfile.BadZipFile:
             problems.append(f"{name} illisible")
+    if not problems and local:
+        try:
+            _queue_integrity(d / "engine.sqlite", _zip_inventory(d / "local_ai_outputs.zip"))
+        except (BackupError, sqlite3.Error, OSError, zipfile.BadZipFile):
+            problems.append("file IA locale ou productions incohérentes")
     return problems
 
 
@@ -397,14 +453,18 @@ def _restore(cfg, name: str, force: bool) -> dict:
     keep.mkdir(parents=True, exist_ok=False)
     # Tous les éléments sont préparés dans une archive unique avant toute mutation.
     manifest = json.loads((src / "manifeste.json").read_text(encoding="utf-8"))
-    extra = [key for key, archive in MEDIA_ARCHIVES.items() if archive in manifest["files"]]
+    extra = [key for key, archive in RESTORE_ARCHIVES.items() if archive in manifest["files"]]
+    if "engine.sqlite" in manifest["files"]:
+        extra.append("engine.sqlite")
+        _queue_path(cfg).parent.mkdir(parents=True, exist_ok=True)
+        _require_no_sqlite_sidecars(_queue_path(cfg))
     entries = _restore_entries(cfg, keep, extra)
     for key, live, stage, old in entries:
-        if key == "studio.db":
+        if key in ("studio.db", "engine.sqlite"):
             shutil.copy2(src / key, stage)
         else:
             stage.mkdir()
-            zname = {"workspace": "livrables.zip", "pieces_validees": "pieces_validees.zip", **MEDIA_ARCHIVES}[key]
+            zname = {"workspace": "livrables.zip", "pieces_validees": "pieces_validees.zip", **RESTORE_ARCHIVES}[key]
             with zipfile.ZipFile(src / zname) as z:
                 for member in z.namelist():
                     target = (stage / member).resolve()
@@ -438,13 +498,18 @@ def _restore(cfg, name: str, force: bool) -> dict:
         _rollback(cfg)
         raise
     return {"db": str(db_path), "workspace": str(cfg.workspace), "vault": str(_vault(cfg)), "previous": str(keep),
-            "media_restored": extra, "legacy_media_preserved": len(extra) != len(MEDIA_ARCHIVES)}
+            "media_restored": [key for key in extra if key in MEDIA_ARCHIVES],
+            "legacy_media_preserved": not set(MEDIA_ARCHIVES) <= set(extra),
+            "local_ai_restored": "engine.sqlite" in extra}
 
 
 def _restore_entries(cfg, keep, extra=()):
     targets = [("studio.db", Path(cfg.db_path)), ("workspace", Path(cfg.workspace)),
                ("pieces_validees", _vault(cfg))]
-    targets.extend((key, Path(cfg.data_dir) / key) for key in extra)
+    for key in extra:
+        live = (_queue_path(cfg) if key == "engine.sqlite" else
+                _queue_path(cfg).parent / "outputs" if key == "local_ai_outputs" else Path(cfg.data_dir) / key)
+        targets.append((key, live))
     return [(key, live, keep / (key + ".restauration"), keep / key) for key, live in targets]
 
 
@@ -461,7 +526,12 @@ def _rollback(cfg):
     keep = Path(cfg.data_dir) / "archives" / _safe_name(name)
     if not keep.is_dir():
         raise BackupError("Archive de récupération introuvable.")
-    entries = _restore_entries(cfg, keep, [key for key in MEDIA_ARCHIVES if key in state["present"]])
+    extra = [key for key in (*RESTORE_ARCHIVES, "engine.sqlite") if key in state["present"]]
+    if ("engine.sqlite" in extra) != ("local_ai_outputs" in extra):
+        raise BackupError("Journal de restauration IA locale incomplet.")
+    if "engine.sqlite" in extra:
+        _require_no_sqlite_sidecars(_queue_path(cfg))
+    entries = _restore_entries(cfg, keep, extra)
     if set(state["present"]) != {key for key, _, _, _ in entries}:
         raise BackupError("Journal de restauration incomplet.")
     _require_no_sqlite_sidecars(Path(cfg.db_path))
