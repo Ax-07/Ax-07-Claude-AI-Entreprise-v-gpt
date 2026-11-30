@@ -103,3 +103,16 @@ class DemoApiTest(ServerBase):
         self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_opportunities'"))
         for table in ("sales","approvals","costs","tasks"):
             self.assertEqual(self.db.one("SELECT count(*) FROM "+table)[0],0)
+
+    def test_pipeline_analytics_isolated_and_read_only(self):
+        path="/api/business/demo"
+        f={"title":"Prévision fixture","agent":"ventes","amount_cents":12345,"close_on":"","priority":3,"next_action":"","notes":""}
+        self.assertEqual(self.post(path,{"action":"pipeline_create","contact_id":1,"stage_id":1,"board_revision":1,"fields":f})[0],200)
+        result=self.post(path,{"action":"pipeline_board"})[1]
+        a=result["analytics"]
+        self.assertIs(a["authorization"],False)
+        self.assertEqual(a["horizons"][-1]["weighted_cents"],617)
+        self.assertEqual(a["cohorts"][0]["created"],1)
+        self.assertIsNone(a["cohorts"][0]["closed_win_rate_bps"])
+        self.assertEqual(self.post(path,{"action":"pipeline_board"})[1]["analytics"],a)
+        self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_opportunities'"))

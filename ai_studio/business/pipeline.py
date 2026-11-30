@@ -4,6 +4,7 @@ from datetime import date
 from .crm.store import clean, Conflict, organization_key
 from ..agents import ROLES
 from ..db import iso
+from . import pipeline_analytics
 
 INITIAL=(
  ("Nouveau prospect","open",5),("Prospect qualifié","open",15),
@@ -242,7 +243,8 @@ class Pipeline:
                 stats[kind]+=1
                 if kind=="open":
                     stats["open_cents"]+=item["amount_cents"]
-                    stats["weighted_cents"]+=(item["amount_cents"]*stage["probability"]+50)//100
+                    stats["weighted_cents"]+=pipeline_analytics.weighted(item["amount_cents"],stage["probability"])
                 if kind=="won": stats["won_cents"]+=item["amount_cents"]
                 rows.append(item)
-            return {"mode":"demo","authorization":False,"revision":self.version(),"stages":stages,"opportunities":rows,"agents":sorted(ROLES),"stats":stats,"currency":"EUR","today":today}
+            analytics=pipeline_analytics.summarize(self.conn,rows,stages,today)
+            return {"mode":"demo","authorization":False,"revision":self.version(),"stages":stages,"opportunities":rows,"agents":sorted(ROLES),"stats":stats,"currency":"EUR","today":today,"analytics":analytics}
