@@ -589,6 +589,8 @@ def run_desktop(root, args):
     can_reopen = args.ci_browser_pipe or not args.no_browser
     srv, _ = create_server(root, lifecycle=lifecycle)
     worker = threading.Thread(target=srv.serve_forever, daemon=True)
+    native_reopen = threading.Event()
+    tray = None
     old_handlers = {}
     started = False
     orderly = False
@@ -616,11 +618,21 @@ def run_desktop(root, args):
                 orderly = True
                 print("Command HQ: browser unavailable; instance stopped.", file=sys.stderr)
                 return 1
+            if os.name == "nt" and not args.no_browser:
+                from .distribution_tray import WindowsTray
+                tray = WindowsTray(native_reopen, lifecycle.stop_requested, lifecycle.recovered)
+                if not tray.start():
+                    print("Command HQ: native notification area unavailable; browser controls remain active.", flush=True)
+                    tray.close()
         while worker.is_alive():
             if lifecycle.stop_requested.wait(0.2):
                 orderly = True
                 break
-            if can_reopen and channel.consume():
+            tray_open = native_reopen.is_set()
+            if tray_open:
+                native_reopen.clear()
+            requested = channel.consume() if can_reopen else False
+            if can_reopen and (requested or tray_open):
                 url = srv.reopen_url()
                 if args.ci_browser_pipe:
                     print(url, flush=True)
@@ -644,8 +656,9 @@ def run_desktop(root, args):
                 srv.shutdown()
                 worker.join(timeout=10)
             srv.server_close()
+            tray_closed = tray is None or tray.close()
             channel.reset(False)
-            if orderly and not worker.is_alive():
+            if orderly and not worker.is_alive() and tray_closed:
                 lifecycle.record("stopped")
         finally:
             for sig, previous in old_handlers.items():

@@ -112,6 +112,7 @@ class DesktopLifecycle:
 DESKTOP_PAGE = """<!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Command HQ — Lanceur local</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%23111827'/%3E%3Cpath d='M6 7v18m9-18v18M6 16h9m4-8h8v15h-8zM24 21l5 6' stroke='white' stroke-width='2.5' fill='none'/%3E%3C/svg%3E">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#111827;color:#f8fafc;font:16px system-ui,sans-serif}
 main{max-width:680px;margin:9vh auto;padding:24px}section{border:1px solid #475569;background:#1f2937;border-radius:12px;padding:24px}
@@ -124,7 +125,7 @@ a{background:#e2e8f0;color:#111827;text-decoration:none}button{background:#1f293
 <div class="actions"><a href="/" id="open-dashboard" target="_blank" rel="noopener">Ouvrir le tableau de bord</a>
 <button id="fullscreen-desktop">Plein écran</button>
 <button id="stop-desktop" disabled>Arrêter Command HQ</button></div>
-<p class="muted">Fermer le navigateur ne termine pas le programme. Utilisez le bouton Arrêter ou Ctrl+C dans le lanceur. Vous pouvez rouvrir le lanceur depuis son raccourci sans démarrer une deuxième instance.</p>
+<p class="muted">Fermer le navigateur ne termine pas le programme. Utilisez le bouton Arrêter ou Ctrl+C dans le lanceur. Vous pouvez rouvrir le lanceur depuis son raccourci ou, sous Windows lorsque disponible, l'icône de la zone de notification.</p>
 </section></main>
 <script>
 const notice=document.querySelector('#desktop-notice'), stop=document.querySelector('#stop-desktop'), dashboard=document.querySelector('#open-dashboard');
