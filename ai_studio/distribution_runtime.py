@@ -252,7 +252,7 @@ def create_server(root, port=0):
     data = copy.deepcopy(DEFAULTS)
     data["company"]["name"] = "Command HQ — développement"
     data["provider"] = "anthropic"
-    data["budget"].update(daily_usd=0, monthly_usd=0, per_task_usd=0)
+    data["budget"].update(daily_usd=0, monthly_usd=0, per_task_usd=0, web_searches_per_day=0)
     data["server_tools"]["web_search"]["enabled"] = False
     data["server_tools"]["web_fetch"]["enabled"] = False
     data["notifications"]["windows"] = False
@@ -345,10 +345,13 @@ def create_server(root, port=0):
                 if path == "/api/status":
                     result["provider"] = "disabled"
                     result["web_search"] = None
+                    result["stripe"] = False
                     result["models"] = {"default": "disabled", "strong": "disabled"}
                 elif path == "/api/agents":
                     for agent in result:
                         agent["model"] = "disabled"
+                        agent["web_search"] = False
+                        agent["granted_tools"] = []
                 return self._send(200, result)
             except (ValueError, TypeError):
                 return self._send(400, {"error": "Invalid request"})

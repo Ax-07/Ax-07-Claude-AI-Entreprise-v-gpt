@@ -35,7 +35,8 @@ jobs:
       - name: Distribution tests
         run: python -m unittest discover -s tests -p test_distribution_runtime.py -v
       - name: Install hash-locked build wheels
-        run: python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r distribution/packaging/requirements-build.txt
+        run: |
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r distribution/packaging/requirements-build.txt
       - name: Build one-folder
         run: python -m PyInstaller --noconfirm --clean distribution/packaging/commandhq.spec
       - name: Smoke executable and inventory
