@@ -385,7 +385,7 @@ def decide(cfg, db, approval_id: int, approve: bool, note: str = "", edits: dict
         if status == "uncertain":
             outcome = (f"VALIDÉ, mais l'issue est INCERTAINE : {res}. Rien ne sera relancé automatiquement sans "
                        "vérification ; tu seras prévenu.")
-            db.log("proprietaire", "decision", f"Demande #{approval_id} ({a['action']}) : {outcome}", a["task_id"])
+            db.log("proprietaire", "decision", f"Demande #{approval_id} ({a['action']}) : issue incertaine", a["task_id"])
             return outcome                       # pas de tâche à l'agent : il ne doit surtout pas refaire la demande
         if status == "executed":
             outcome = f"VALIDÉ et exécuté : {res}." + (f" (Modifié par le propriétaire : {', '.join(changed)}.)" if changed else "") + f" {note}".rstrip()
@@ -404,7 +404,10 @@ def decide(cfg, db, approval_id: int, approve: bool, note: str = "", edits: dict
     else:
         db.set_approval(approval_id, status="approved", decided_at=iso(), result=note or "Validé")
         outcome = f"Réponse du propriétaire : {note or 'OK, validé.'}"
-    db.log("proprietaire", "decision", f"Demande #{approval_id} ({a['action']}) : {outcome}", a["task_id"])
+    state = db.approval(approval_id)["status"]
+    category = {"rejected": "REFUSÉ", "executed": "VALIDÉ et exécuté",
+                "error": "VALIDÉ, exécution en échec", "approved": "VALIDÉ"}.get(state, "État à vérifier")
+    db.log("proprietaire", "decision", f"Demande #{approval_id} ({a['action']}) : {category}", a["task_id"])
     # On informe l'agent demandeur via une nouvelle tâche pour qu'il poursuive le travail.
     summary = payload.get("question") or payload.get("subject") or payload.get("product_name") or payload.get("title") or a["action"]
     if a["action"] == "send_email" and payload.get("order") and approve and "exécuté" in outcome:

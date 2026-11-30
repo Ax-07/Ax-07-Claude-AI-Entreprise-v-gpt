@@ -360,17 +360,36 @@ def _force(func, path, exc_info):
     func(path)
 
 
-def prune(cfg) -> list[str]:
-    keep = max(1, int(cfg.get("backup", "keep", default=14)))
-    root = backup_dir(cfg)
+def _prune_verified(root: Path, keep: int) -> list[str]:
+    """Ne supprimer aucune ancienne copie si les copies à garder ne sont pas vérifiées."""
     if not root.exists():
         return []
-    dirs = sorted((d for d in root.iterdir() if d.is_dir() and not d.name.endswith(".en-cours")), key=lambda d: d.name)
+    dirs = sorted((d for d in root.iterdir() if d.is_dir() and not d.name.endswith(".en-cours")),
+                  key=lambda d: d.name)
+    if len(dirs) <= keep:
+        return []
+    try:
+        # Politique conservatrice : si une copie retenue est douteuse, suspendre la
+        # rétention entière plutôt que de risquer de perdre le dernier point sain.
+        for d in dirs[-keep:]:
+            info = d.lstat()
+            if (d.is_symlink() or getattr(info, "st_file_attributes", 0) & 0x400
+                    or verify_dir(d)):
+                return []
+    except Exception:
+        return []  # accès/lecture impossible : ne rien supprimer
     removed = []
     for d in dirs[:-keep]:
+        info = d.lstat()
+        if d.is_symlink() or getattr(info, "st_file_attributes", 0) & 0x400:
+            continue
         shutil.rmtree(d, onerror=_force)
         removed.append(d.name)
     return removed
+
+
+def prune(cfg) -> list[str]:
+    return _prune_verified(backup_dir(cfg), max(1, int(cfg.get("backup", "keep", default=14))))
 
 
 def copy_external(cfg, dest: Path) -> Path | None:
@@ -397,9 +416,7 @@ def _copy_external(cfg, dest: Path, root: Path) -> Path:
         shutil.rmtree(tmp, ignore_errors=True)
         raise BackupError("copie externe invalide : " + " ; ".join(problems))
     _publish_verified(tmp, target)
-    keep = max(1, int(cfg.get("backup", "keep", default=14)))
-    for d in sorted((d for d in root.iterdir() if d.is_dir() and not d.name.endswith(".en-cours")), key=lambda d: d.name)[:-keep]:
-        shutil.rmtree(d, onerror=_force)
+    _prune_verified(root, max(1, int(cfg.get("backup", "keep", default=14))))
     return target
 
 

@@ -28,3 +28,30 @@ class CommercialPrivacyTest(Base):
         self.assertIn("non-distribution", message)
         self.assertNotIn(secret, message)
         self.assertNotIn("test@example.invalid", message)
+
+    def test_approval_note_remains_in_business_record_not_event(self):
+        for approve in (True, False):
+            secret = "Consigne fictive confidentielle " + str(approve)
+            aid = self.db.add_approval("ventes", None, "decision", {"question": "Décision fictive"}, "Motif")
+            result = approvals.decide(self.cfg, self.db, aid, approve, note=secret)
+            self.assertIn(secret, result)
+            self.assertIn(secret, self.db.approval(aid)["result"])
+            event = self.db.one("SELECT message FROM events WHERE kind='decision' ORDER BY id DESC LIMIT 1")[0]
+            self.assertIn(f"Demande #{aid}", event)
+            self.assertIn("VALIDÉ" if approve else "REFUSÉ", event)
+            self.assertNotIn(secret, event)
+
+    def test_uncertain_decision_does_not_duplicate_executor_result(self):
+        secret = "Réponse fictive confidentielle du service distant"
+        aid = self.db.add_approval("ventes", None, "send_email", {"to": "test@example.invalid", "subject": "Test", "body": "Test"}, "Motif")
+        def execute_stub(cfg, db, approval_id, action, payload):
+            db.set_approval(approval_id, status="uncertain", result=secret)
+            return "uncertain", secret
+        with unittest.mock.patch.object(approvals, "missing_setup", return_value=None), \
+             unittest.mock.patch.object(approvals, "execute", side_effect=execute_stub):
+            result = approvals.decide(self.cfg, self.db, aid, True)
+        self.assertIn(secret, result)
+        self.assertEqual(self.db.approval(aid)["result"], secret)
+        event = self.db.one("SELECT message FROM events WHERE kind='decision' ORDER BY id DESC LIMIT 1")[0]
+        self.assertIn("issue incertaine", event)
+        self.assertNotIn(secret, event)

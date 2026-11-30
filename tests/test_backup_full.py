@@ -631,3 +631,38 @@ class FullBackupTest(Base):
                 backup.make_backup(self.cfg, self.db, "sauv")
         self.assertEqual(backup.verify_dir(d), [])
         self.assertEqual((d / "config.json").read_bytes(), original_config)
+
+    def test_prune_keeps_previous_valid_backup_when_newest_is_corrupt(self):
+        self.cfg.data["backup"]["keep"] = 3
+        old = backup.make_backup(self.cfg, self.db, "a")
+        corrupt = backup.make_backup(self.cfg, self.db, "z")
+        (corrupt / "studio.db").write_bytes(b"corruption fictive")
+        self.cfg.data["backup"]["keep"] = 1
+        new = backup.make_backup(self.cfg, self.db, "b")
+        self.assertTrue(old.is_dir())
+        self.assertTrue(new.is_dir())
+        self.assertEqual(backup.verify_dir(old), [])
+        self.assertEqual(backup.verify_dir(new), [])
+        self.assertTrue(backup.verify_dir(corrupt))
+
+    def test_external_retention_keeps_valid_copy_when_newest_is_corrupt(self):
+        self.cfg.data["backup"].update(keep=3, external_dir=str(self.dir / "externe"))
+        old = backup.copy_external(self.cfg, backup.make_backup(self.cfg, self.db, "a"))
+        corrupt = backup.copy_external(self.cfg, backup.make_backup(self.cfg, self.db, "z"))
+        (corrupt / "studio.db").write_bytes(b"corruption fictive")
+        self.cfg.data["backup"]["keep"] = 1
+        new = backup.copy_external(self.cfg, backup.make_backup(self.cfg, self.db, "b"))
+        self.assertTrue(old.is_dir())
+        self.assertEqual(backup.verify_dir(old), [])
+        self.assertEqual(backup.verify_dir(new), [])
+        self.assertTrue(backup.verify_dir(corrupt))
+
+    def test_prune_does_not_delete_on_verification_exception(self):
+        from unittest.mock import patch
+        self.cfg.data["backup"]["keep"] = 3
+        old = backup.make_backup(self.cfg, self.db, "a")
+        backup.make_backup(self.cfg, self.db, "b")
+        self.cfg.data["backup"]["keep"] = 1
+        with patch.object(backup, "verify_dir", side_effect=PermissionError("accès indisponible")):
+            self.assertEqual(backup.prune(self.cfg), [])
+        self.assertEqual(backup.verify_dir(old), [])
