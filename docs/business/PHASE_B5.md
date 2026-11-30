@@ -15,3 +15,5 @@ Contrats : lecture de docs/socle/CONTRATS.md au SHA a8151a09d65e75699863cf8e48b4
 Tests : échanges v2 CSV/XLSX, rollback, pagination, preuves/retrait, références limitées et API ; Chromium export XLSX v2 lu, recherche globale, références. CI nouvelle à confirmer. 
 
 Bornes de consultation : analyse des 10 000 dernières validations d'email exécutées, 200 références affichées ; pas d'index de correspondance historique exhaustif. Filtres opposition incluent le STOP historique. Le choix de type d'annuaire est capturé pour éviter qu'un changement de filtre ne réinterprète un identifiant affiché.
+
+Recette B5 : CI 46443489766 / c7e34e2 terminée success, 7/7 jobs et journaux, 408 tests par matrice, Chromium intégral et artefact 15390227985 (10 fichiers). B5 validé sur son périmètre. Voir PHASE_B6.md.

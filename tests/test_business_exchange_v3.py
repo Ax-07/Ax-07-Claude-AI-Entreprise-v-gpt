@@ -27,3 +27,16 @@ class ExchangeV3Test(unittest.TestCase):
                 with self.assertRaises(Conflict): exchange_v3.import_csv(c,data)
                 self.assertEqual(len(c.search(archived=True)),2)
             finally: db.conn.close()
+
+    def test_import_cannot_link_existing_legacy_identity(self):
+        import csv,io,json
+        from ai_studio import prospects
+        prospects.save(self.db,"legacy@example.invalid","fixture")
+        out=io.StringIO(newline="")
+        w=csv.writer(out)
+        w.writerow(exchange_v3.HEADER)
+        w.writerow(["3","organization",json.dumps({"name":"New","profile":{},"archived":False})])
+        w.writerow(["3","edge",json.dumps({"source":"legacy@example.invalid","target":"other@example.invalid"})])
+        with self.assertRaises(Conflict): exchange_v3.import_csv(self.crm,out.getvalue().encode())
+        self.assertEqual(self.crm.organizations(),[])
+        self.assertEqual(self.db.one("SELECT count(*) FROM crm_identity_edges")[0],0)

@@ -67,7 +67,7 @@ def import_csv(crm,data,validate_email=email_key,validate_profile=lambda p:p):
     # an existing identity in the destination. Standalone STOP is intentionally monotone.
     with crm.transaction():
         for email in {e for pair in edges for e in pair}|set(contacts):
-            if crm.conn.execute("SELECT 1 FROM crm_contacts WHERE email=? UNION SELECT 1 FROM crm_identity_edges WHERE email=? OR peer=?",(email,email,email)).fetchone():
+            if crm.conn.execute("SELECT 1 FROM crm_contacts WHERE email=? UNION SELECT 1 FROM crm_identity_edges WHERE email=? OR peer=? UNION SELECT 1 FROM prospects WHERE lower(trim(email))=?",(email,email,email,email)).fetchone():
                 raise Conflict("Existing identity relationship")
         oids={key:crm._organization(name,profile) for key,(name,profile,_) in orgs.items()}
         ids={}
