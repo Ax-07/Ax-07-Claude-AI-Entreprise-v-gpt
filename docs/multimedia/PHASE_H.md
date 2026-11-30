@@ -183,3 +183,40 @@ avant restauration native, conservation du bundle/commun et reçu R05.
 468 tests principaux, 35 R05 et six natives H par OS attendus. CI obligatoire,
 pas de test complet local revendiqué. H ouverte : port de transfert Studio
 et permissions/licences Creative toujours incompatibles.
+
+## Recettes de récupération et concurrence des aperçus
+46473245427 / c9fe1da : 35 R05 et six natives H par OS réussies, 12/12
+natives H, aucun skip, FFmpeg/FFprobe réels. La restauration du store
+manquant et le reçu R05 sont conservés. Chromium 142040446939 : H.264 lu,
+PNG HTTP 200 image/png et 512x512 décodé ; timeout de métadonnées WAV
+ligne 235, 30 s, artefact 15403443336. Pas de preuve du statut HTTP
+historique de cette requête audio. Suites principales à relever en fin de CI.
+
+Défaut indépendant démontré dans le code : chaque aperçu prend le même
+mutex exclusif non bloquant ; deux descripteurs du mutex réel ne peuvent
+l'acquérir ensemble (reproduction locale flock EAGAIN/11 puis acquisition
+après libération). Le serveur transforme operation_busy en HTTP 409.
+Une page qui reconstruit les aperçus peut donc échouer sur un GET en
+concurrence ; cause historique du timeout WAV plausible, pas prouvée.
+Correctif limité au GET preview_asset : acquisition du mutex existant
+par tentatives bornées à 2 s, toutes sous le garde P0 existant, seul
+operation_busy permet une nouvelle tentative d'acquisition. Aucun retry
+du corps, aucune relance de génération, aucun retry P0/erreur d'intégrité,
+aucun cache de média, aucune modification du moteur. Si le mutex reste
+occupé, le refus 409 est conservé. Deux recettes HTTP réelles : trois
+formats simultanés pendant contention forcée du vrai verrou (observation
+du premier refus, libération, SHA-256 et historiques exacts) et contention
+persistante refusée sans mutation. Diagnostic Chromium de toutes les
+réponses preview et de la réponse WAV réelle, assert du bon lecteur
+ciblé, décodage/lecture/signature conservés, capture en cas d'échec.
+470 tests principaux, 35 R05 et six natives H par OS attendus. CI requise.
+
+Studio 446b111 : inspect_creative_bundle appelle désormais directement
+verify_native_bundle_references du Cloud, sous réservation commune et
+mission active. Retour explicite transfer_allowed=false,
+rights_granted=false. Le validateur Studio et le coordinateur P2 restent
+socle_image v2 ; pas d'import Creative ni permission source. Socle
+6c3fdf0 P3 et Automation 95a61cb lus en lecture seule. La CI du nouveau
+Studio n'est pas encore qualifiée au relevé, pins P2/R05 maintenus.
+Aucune phase artificielle, aucune attribution de licence, pas de
+contournement ni appel payant. H reste ouverte.

@@ -1,5 +1,7 @@
 """Owner-session Creative API facade, simulation ONLY. No dormant HTTPS import."""
+from contextlib import contextmanager, ExitStack
 from dataclasses import asdict
+from time import monotonic, sleep
 import hashlib
 import json
 import os
@@ -257,8 +259,30 @@ class Creative:
     def preview(self,job_id):
         return self.preview_asset(job_id)[0]
 
+    @contextmanager
+    def _preview_lock(self):
+        """Wait briefly for an existing read/write mutex, never bypass it.
+
+        Browsers open several media previews simultaneously after rendering a
+        page. Retry only acquisition of this existing mutex, never a generation,
+        SQL transaction, validation error, P0 veto or the protected body.
+        """
+        deadline = monotonic() + 2.0
+        with ExitStack() as stack:
+            while True:
+                try:
+                    stack.enter_context(self.repo.operation_lock())
+                except Conflict as exc:
+                    remaining = deadline - monotonic()
+                    if str(exc) != "operation_busy" or remaining <= 0:
+                        raise
+                    sleep(min(0.025, remaining))
+                else:
+                    break
+            yield
+
     def preview_asset(self,job_id):
-        with self.repo.operation_lock():
+        with self._preview_lock():
             row,request=self._job(job_id)
             history=self.repo.media_history(job_id)
             if row["state"]!="succeeded" or not history or history[-1]["state"]!="verified":

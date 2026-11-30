@@ -48,6 +48,11 @@ def main():
                 page = browser.new_page(viewport={"width": 1440, "height": 1000}, accept_downloads=True)
                 errors = []
                 page.on("pageerror", lambda err: errors.append(str(err)))
+                def log_preview(response):
+                    if response.url.startswith(base+"/api/creative/jobs/") and response.url.endswith("/preview"):
+                        print("Creative preview HTTP:",response.request.resource_type,
+                              response.status,response.headers.get("content-type"),flush=True)
+                page.on("response",log_preview)
                 # Aucune ressource ni requête réseau externe (y compris les polices).
                 page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base + "/") else route.abort())
                 page.goto(login_url(cfg, base), wait_until="domcontentloaded")
@@ -229,15 +234,27 @@ def main():
                 audio_card.get_by_role("button",name="Soumettre la simulation").click()
                 audio_card.get_by_role("button",name="Suivre la génération").click()
                 audio_card.get_by_role("button",name="Suivre la génération").click()
-                audio_card.get_by_role("button",name="Récupérer le média").click()
+                audio_id=audio_card.get_attribute("data-creative-job")
+                audio_url=base+"/api/creative/jobs/"+audio_id+"/preview"
                 audio=audio_card.get_by_label("Aperçu WAV fictif vérifié")
-                expect(audio).to_be_visible(timeout=20000)
-                page.wait_for_function("() => [...document.querySelectorAll('audio')].some(a=>a.readyState>=1 && Math.abs(a.duration-2)<0.05)")
-                wav=page.request.get(base+audio.get_attribute("src"))
-                assert wav.ok and wav.headers["content-type"]=="audio/wav" and wav.body()[:4]==b"RIFF"
-                audio.evaluate("(a) => a.play()")
-                page.wait_for_function("() => [...document.querySelectorAll('audio')].some(a=>a.currentTime>0.1)")
-                audio.evaluate("(a) => a.pause()")
+                try:
+                    with page.expect_response(lambda r:r.url==audio_url and r.request.resource_type=="media",timeout=30000) as captured:
+                        audio_card.get_by_role("button",name="Récupérer le média").click()
+                    received=captured.value
+                    print("Creative WAV Chromium : HTTP",received.status,received.headers.get("content-type"),flush=True)
+                    assert received.status in (200,206), "Preview WAV navigateur : HTTP "+str(received.status)+" "+received.text()[:300]
+                    assert received.headers.get("content-type")=="audio/wav"
+                    expect(audio).to_be_visible(timeout=20000)
+                    page.wait_for_function("id => {const a=document.querySelector('[data-creative-job=\"'+id+'\"] audio');return a && a.readyState>=1 && Math.abs(a.duration-2)<0.05;}",arg=audio_id)
+                    wav=page.request.get(base+audio.get_attribute("src"))
+                    assert wav.ok and wav.headers["content-type"]=="audio/wav" and wav.body()[:4]==b"RIFF"
+                    audio.evaluate("(a) => a.play()")
+                    page.wait_for_function("id => {const a=document.querySelector('[data-creative-job=\"'+id+'\"] audio');return a && a.currentTime>0.1;}",arg=audio_id)
+                    audio.evaluate("(a) => a.pause()")
+                except Exception:
+                    print("Creative WAV Chromium : état DOM",audio.evaluate_all("(els)=>els.map(a=>({readyState:a.readyState,networkState:a.networkState,duration:a.duration,error:a.error?.code}))"),flush=True)
+                    page.screenshot(path=str(out/"creative-wav-failure.png"),animations="disabled")
+                    raise
                 page.reload(wait_until="domcontentloaded")
                 expect(audio).to_be_visible(timeout=20000)
                 page.screenshot(path=str(out/"creative-audio-1440.png"),animations="disabled")

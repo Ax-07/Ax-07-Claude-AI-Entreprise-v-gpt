@@ -217,3 +217,57 @@ class CreativeTests(ServerBase):
         self.assertEqual(len(history["media"]),1)
         self.assertNotIn("cloudfront",json.dumps(history))
         self.assertEqual(history["job"]["payable_microusd"],0)
+
+
+    def test_concurrent_preview_waits_for_real_mutex_without_replay(self):
+        from ai_studio.auth import COOKIE, get_key
+        from ai_studio.multimedia.creative import sleep as real_sleep
+        import hashlib
+        jobs = [
+            self.create("preview-mp4"),
+            self.create("preview-png", model="demo-image", mode="text_to_image", duration=1, ratio="1:1"),
+            self.create("preview-wav", provider="elevenlabs", model="fixture-tts",
+                        mode="text_to_speech", duration=2, ratio="pcm16_mono_16000",
+                        reference_id="fixture-voice-a"),
+        ]
+        for job in jobs:
+            self.approve(job)
+            self.assertEqual(self.action(job,"submit")[0],200)
+            self.assertEqual(self.action(job,"poll")[0],200)
+            self.assertEqual(self.action(job,"poll")[1]["state"],"succeeded")
+            self.assertEqual(self.action(job,"download")[1]["media_state"],"verified")
+        repo=Repository(self.cfg.data_dir/"multimedia"/"jobs.sqlite3")
+        before=[(repo.get(j["id"]),repo.history(j["id"]),repo.media_history(j["id"])) for j in jobs]
+        entered=threading.Event()
+        def observed_sleep(seconds):
+            # Observe a real acquisition refusal; do not mock the native mutex.
+            entered.set()
+            real_sleep(seconds)
+        def preview(job):
+            with closing(http.client.HTTPConnection("127.0.0.1",self.port,timeout=10)) as conn:
+                conn.request("GET","/api/creative/jobs/"+job["id"]+"/preview",
+                             headers={"Cookie":f"{COOKIE}={get_key(self.cfg)}"})
+                response=conn.getresponse()
+                return response.status,response.getheader("Content-Type"),response.read()
+        with patch("ai_studio.multimedia.creative.sleep",side_effect=observed_sleep):
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                with repo.operation_lock():
+                    futures=[pool.submit(preview,job) for job in jobs]
+                    self.assertTrue(entered.wait(5),"No actual mutex contention observed")
+                outputs=[f.result(timeout=10) for f in futures]
+        for (status,mime,data),expected,history in zip(outputs,("video/mp4","image/png","audio/wav"),before):
+            self.assertEqual((status,mime),(200,expected))
+            self.assertEqual(hashlib.sha256(data).hexdigest(),history[2][-1]["sha256"])
+        self.assertEqual([(repo.get(j["id"]),repo.history(j["id"]),repo.media_history(j["id"])) for j in jobs],before)
+
+    def test_preview_persistent_mutex_refusal_is_not_bypassed(self):
+        job=self.create("preview-busy",model="demo-image",mode="text_to_image",duration=1,ratio="1:1")
+        self.approve(job)
+        self.action(job,"submit");self.action(job,"poll");self.action(job,"poll")
+        self.assertEqual(self.action(job,"download")[1]["media_state"],"verified")
+        repo=Repository(self.cfg.data_dir/"multimedia"/"jobs.sqlite3")
+        before=repo.get(job["id"]),repo.history(job["id"]),repo.media_history(job["id"])
+        with repo.operation_lock():
+            status,body,_=self.req("GET","/api/creative/jobs/"+job["id"]+"/preview")
+            self.assertEqual((status,body),(409,{"error":"operation_busy"}))
+        self.assertEqual((repo.get(job["id"]),repo.history(job["id"]),repo.media_history(job["id"])),before)

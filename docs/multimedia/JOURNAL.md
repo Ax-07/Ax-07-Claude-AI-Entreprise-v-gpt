@@ -197,3 +197,16 @@ initialisation avec preuves existantes, transactions mode=rw, refus du
 mutex si base absente. Aucun changement de schéma ni moteur. Quatre
 tests principaux et une native H ajoutés, 468 + 35 R05 + 6 natives/OS
 attendus. H ouverte, provenance Studio Creative non adoptée.
+
+H : c9fe1da / 46473245427, 35 R05 et six natives H par OS positives,
+12/12 natives H, zéro skip média. Chromium PNG et H.264 positifs,
+timeout WAV métadonnées, cause historique non établie. Démonstration
+locale du mutex exclusif non bloquant (flock errno 11), code serveur
+409 en cas de contention. Correctif GET aperçu uniquement : acquisition
+bornée 2 s du même mutex sous P0, aucune répétition d'une mutation ou
+d'une erreur d'intégrité ; refus persistant conservé. Deux recettes HTTP
+réelles et diagnostic audio Chromium, assertions historiques intactes.
+470 principaux, 35 R05/OS et six natives H/OS attendus. Studio 446b111
+appelle le port Cloud groupé en lecture seule sous mission, sans droits
+ni transfert ; provenance native toujours incompatible. Socle 6c3fdf0,
+Automation 95a61cb relus, pins qualifiés maintenus. H ouverte.
