@@ -66,7 +66,7 @@ def native_post(hwnd, message, wp, lp):
 
 
 def native_menu_select(hwnd, pid, last=False):
-    """Open the actual Win32 popup and choose an item with keyboard input.
+    """Open the actual Win32 popup and choose an item with real mouse input.
 
     The initial notification callback is synthetic, but TrackPopupMenu and
     its selection are real. No WM_COMMAND, direct handler call, or fallback
@@ -125,26 +125,68 @@ def native_menu_select(hwnd, pid, last=False):
                 info.menu_owner == hwnd and foreground_thread == thread_id and
                 foreground_pid.value == pid)
 
-    def press(vk):
+    class MENUINFO(c.Structure):
+        _fields_ = [("size", w.DWORD), ("rect", w.RECT), ("menu", w.HMENU),
+                    ("popup", w.HWND), ("focus_flags", w.DWORD)]
+
+    find = api("FindWindowExW", [w.HWND, w.HWND, w.LPCWSTR, w.LPCWSTR], w.HWND)
+    visible = api("IsWindowVisible", [w.HWND], w.BOOL)
+    menu_info = api("GetMenuBarInfo", [w.HWND, w.LONG, w.LONG, c.POINTER(MENUINFO)], w.BOOL)
+    menu_count = api("GetMenuItemCount", [w.HMENU], c.c_int)
+    menu_string = api("GetMenuStringW", [w.HMENU, w.UINT, w.LPWSTR, c.c_int, w.UINT], c.c_int)
+    menu_rect = api("GetMenuItemRect", [w.HWND, w.HMENU, w.UINT, c.POINTER(w.RECT)], w.BOOL)
+    set_cursor = api("SetCursorPos", [c.c_int, c.c_int], w.BOOL)
+    window_at = api("WindowFromPoint", [w.POINT], w.HWND)
+
+    def popup_item():
+        popup = None
+        while True:
+            popup = find(None, popup, "#32768", None)
+            if not popup:
+                return None
+            popup_pid = w.DWORD()
+            if owner(popup, c.byref(popup_pid)) != thread_id or popup_pid.value != pid or not visible(popup):
+                continue
+            info = MENUINFO()
+            info.size = c.sizeof(info)
+            if not menu_info(popup, -4, 0, c.byref(info)) or not info.menu:
+                continue  # OBJID_CLIENT, the actual popup
+            if menu_count(info.menu) != 2:
+                continue
+            for index, expected in enumerate(("Ouvrir Command HQ", "Arrêter Command HQ")):
+                label = c.create_unicode_buffer(128)
+                if not menu_string(info.menu, index, label, len(label), 0x400) or label.value != expected:
+                    break
+            else:
+                rect = w.RECT()
+                if menu_rect(None, info.menu, int(last), c.byref(rect)) and rect.right > rect.left and rect.bottom > rect.top:
+                    point = w.POINT((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
+                    return popup, point
+
+    def click(popup, point):
         assert menu_active(), "Refusing input outside the packaged native popup"
+        assert set_cursor(point.x, point.y), "Native cursor positioning refused"
+        assert window_at(point) == popup and menu_active(), "Native popup is not under the cursor"
         events = (INPUT * 2)()
-        for i, flags in enumerate((0, 2)):
-            events[i].kind = 1  # INPUT_KEYBOARD
-            events[i].data.keyboard = KEYBOARD(vk, 0, flags, 0, 0)
-        assert send(2, events, c.sizeof(INPUT)) == 2, "Native keyboard input refused"
+        for i, flags in enumerate((0x0002, 0x0004)):
+            events[i].kind = 0  # INPUT_MOUSE: actual left click
+            events[i].data.mouse = MOUSE(0, 0, 0, flags, 0, 0)
+        assert send(2, events, c.sizeof(INPUT)) == 2, "Native mouse input refused"
 
     native_post(hwnd, 0x8001, 1, 0x205)  # tray right-button notification
     deadline = time.monotonic() + 10
     try:
-        while not menu_active():
+        while True:
+            item = popup_item() if menu_active() else None
+            if item:
+                break
             if time.monotonic() >= deadline:
-                raise AssertionError("Native popup never entered foreground menu mode")
+                print("COMMANDHQ NATIVE MENU GEOMETRY UNAVAILABLE", flush=True)
+                raise AssertionError("Native popup or its exact item rectangles unavailable")
             time.sleep(0.05)
-        # First/last of the actual two fixed menu items; verify the action
-        # through the external lifecycle or browser, not through an internal flag.
-        press(0x23 if last else 0x24)  # End / Home
-        time.sleep(0.15)
-        press(0x0D)  # Return
+        print("COMMANDHQ NATIVE MENU ITEMS AND RECTANGLES VERIFIED", flush=True)
+        click(*item)
+        print("COMMANDHQ NATIVE MENU MOUSE INPUT SENT", flush=True)
     except Exception:
         # Cancel only the tested window's own menu; no global escape key.
         native_post(hwnd, 0x001F, 0, 0)
