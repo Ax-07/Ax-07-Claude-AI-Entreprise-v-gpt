@@ -263,3 +263,70 @@ class FullBackupTest(Base):
             self.db = DB(self.cfg.db_path)
         self.assertEqual(self.report.read_text(encoding="utf-8"), "Version actuelle")
         self.assertEqual(len(self.db.q("SELECT * FROM objectives")), 2)
+
+    def test_maintenance_gate_between_processes(self):
+        import subprocess
+        import sys
+        from ai_studio.process_lock import acquire
+        script = (
+            "import sys\n"
+            "from ai_studio.process_lock import acquire, MaintenanceBusy\n"
+            "try:\n"
+            "    with acquire(sys.argv[1], exclusive=sys.argv[2]=='exclusive'):\n"
+            "        pass\n"
+            "except MaintenanceBusy:\n"
+            "    sys.exit(17)\n"
+        )
+
+        def child(mode):
+            return subprocess.run([sys.executable, "-c", script, str(self.cfg.db_path), mode],
+                                  capture_output=True, text=True, timeout=30)
+
+        shared = child("shared")
+        self.assertEqual(shared.returncode, 0, shared.stderr)
+        blocked = child("exclusive")
+        self.assertEqual(blocked.returncode, 17, blocked.stderr)
+        self.db.conn.close()
+        try:
+            with acquire(self.cfg.db_path, exclusive=True):
+                blocked = child("shared")
+                self.assertEqual(blocked.returncode, 17, blocked.stderr)
+            released = child("exclusive")
+            self.assertEqual(released.returncode, 0, released.stderr)
+        finally:
+            self.db = DB(self.cfg.db_path)
+
+    def test_recovery_can_resume_after_interrupted_rollback(self):
+        from unittest.mock import patch
+        from ai_studio.process_lock import journal_path
+        backup.make_backup(self.cfg, self.db, "sauv")
+        self.db.add_objective("État à préserver")
+        self.report.write_text("Version actuelle", encoding="utf-8")
+        self.db.conn.close()
+        replace = os.replace
+
+        def interrupt_restore(src, dst):
+            if Path(src).name == "pieces_validees.restauration":
+                raise SystemExit("arrêt simulé")
+            return replace(src, dst)
+
+        def interrupt_rollback(src, dst):
+            if Path(src).name == "workspace" and Path(dst) == self.cfg.workspace:
+                raise SystemExit("arrêt durant retour arrière")
+            return replace(src, dst)
+
+        try:
+            with patch.object(backup.os, "replace", side_effect=interrupt_restore):
+                with self.assertRaises(SystemExit):
+                    backup.restore(self.cfg, "sauv")
+            with patch.object(backup.os, "replace", side_effect=interrupt_rollback):
+                with self.assertRaises(SystemExit):
+                    backup.recover_restore(self.cfg)
+            self.assertTrue(journal_path(self.cfg.db_path).exists())
+            archive = backup.recover_restore(self.cfg)
+            self.assertTrue((archive / "workspace.restauration-interrompue").is_dir())
+            self.assertFalse(journal_path(self.cfg.db_path).exists())
+        finally:
+            self.db = DB(self.cfg.db_path)
+        self.assertEqual(self.report.read_text(encoding="utf-8"), "Version actuelle")
+        self.assertEqual(len(self.db.q("SELECT * FROM objectives")), 2)

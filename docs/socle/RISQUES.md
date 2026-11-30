@@ -21,3 +21,5 @@ Première réduction du risque : conservation de l'ancienne copie locale/externe
 
 ### Suivi R01 — deuxième lot
 Barrière coopérative DB/serveur et restauration exclusive ; journal de reprise et rollback préservant les versions déplacées. Commande : arrêter les processus, python -m ai_studio recuperer-restauration ; redémarrer après succès. Pas de contournement par --forcer. Non certifié tant que CI non verte, tests de crash réel et durabilité disque non réalisés. Les anciens exécutables et accès hors DB ne respectent pas la barrière ; cohérence fichiers/médias à traiter.
+
+Tests complémentaires : processus distincts, reprise d'un rollback interrompu. La capacité Windows est bornée à 256 descripteurs coopératifs simultanés ; saturation = refus. Les fichiers de verrou persistants ne doivent pas être supprimés pendant l'exploitation. La récupération est explicite, pas un redémarrage automatique ; une ambiguïté de versions exige une intervention manuelle.
