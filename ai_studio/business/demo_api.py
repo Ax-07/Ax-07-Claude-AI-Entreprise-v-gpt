@@ -47,10 +47,13 @@ def dispatch(path, method, query, body, cfg=None):
             from .billing import Billing
             from . import billing_pdf
             operations={"billing_board","billing_plan","billing_revise","billing_issue","billing_credit","billing_propose_payment",
-                        "billing_decide_payment","billing_event_fixture","billing_event_apply","billing_versions","billing_pdf","billing_quality"}
+                        "billing_decide_payment","billing_event_fixture","billing_event_apply","billing_reconcile","billing_versions","billing_pdf","billing_quality"}
             if action not in operations: raise ValueError("Unknown billing action")
             service=Billing(db,crm)
             if action=="billing_board": return service.board()
+            if action=="billing_reconcile":
+                result=service.board()
+                return {"mode":"demo","authorization":False,"orders":[{"id":o["id"],"summary":o["billing_summary"]} for o in result["orders"]]}
             if action=="billing_plan": return {"documents":service.plan(body.get("id"),body.get("digest"),body.get("deposit_bps"),body.get("due_on"),body.get("balance_due_on"),body.get("terms"))}
             if action=="billing_revise": return service.revise(body.get("id"),body.get("revision"),body.get("digest"),body.get("due_on"),body.get("terms"))
             if action=="billing_issue": return service.issue(body.get("id"),body.get("revision"),body.get("digest"),body.get("confirm"))

@@ -44,7 +44,7 @@ def components(lines):
     return [v for r in lines for v in (r["net_cents"],r["tax_cents"])]
 
 def allocated_lines(lines,values):
-    return [{"label":r["label"],"net_cents":values[i*2],"tax_cents":values[i*2+1]} for i,r in enumerate(lines)]
+    return [{"label":r["label"],"tax_bps":r["tax_bps"],"net_cents":values[i*2],"tax_cents":values[i*2+1]} for i,r in enumerate(lines)]
 
 def totals(lines):
     net=sum(r["net_cents"] for r in lines);tax=sum(r["tax_cents"] for r in lines)
@@ -58,9 +58,9 @@ def invoice_lines(data):
         if r.get("variant"): label+=" · "+r["variant"]["name"]
         if r.get("options"): label+=" · "+", ".join(o["name"] for o in r["options"])
         if r.get("promotion"): label+=" · Promotion "+r["promotion"]["code"]
-        lines.append({"label":label,"net_cents":r["net_cents"],"tax_cents":r["tax_cents"]})
+        lines.append({"label":label,"tax_bps":r["tax_bps"],"net_cents":r["net_cents"],"tax_cents":r["tax_cents"]})
     if data["fee_cents"] or data["fee_tax_cents"]:
-        lines.append({"label":"Frais","net_cents":data["fee_cents"],"tax_cents":data["fee_tax_cents"]})
+        lines.append({"label":"Frais","tax_bps":data["fee_tax_bps"],"net_cents":data["fee_cents"],"tax_cents":data["fee_tax_cents"]})
     t=totals(lines)
     if any(t[k]!=data[k] for k in ("net_cents","tax_cents","total_cents")): raise Conflict("Totaux devis divergents")
     return lines
@@ -84,6 +84,7 @@ class Billing:
             for table in (TABLES[0],TABLES[2],TABLES[4]):
                 self.conn.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_no_update BEFORE UPDATE ON {table} BEGIN SELECT RAISE(ABORT,'Billing version immutable'); END")
             self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_billing_doc_guard BEFORE UPDATE ON crm_billing_documents WHEN OLD.state='issued' OR NEW.plan_id<>OLD.plan_id OR NEW.kind<>OLD.kind OR NEW.original_id IS NOT OLD.original_id OR NOT EXISTS(SELECT 1 FROM crm_billing_versions WHERE id=NEW.version_id AND document_id=NEW.id) BEGIN SELECT RAISE(ABORT,'Billing document frozen or foreign version'); END")
+            self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_billing_issue_guard BEFORE UPDATE ON crm_billing_documents WHEN (OLD.version_id IS NOT NULL AND NEW.revision<>OLD.revision+1) OR (NEW.state='issued' AND (NEW.issue_seq IS NULL OR NEW.issued_at IS NULL OR NEW.version_id<>OLD.version_id)) OR (NEW.state='draft' AND (NEW.issue_seq IS NOT NULL OR NEW.issued_at IS NOT NULL)) BEGIN SELECT RAISE(ABORT,'Invalid billing revision or issue'); END")
             self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_billing_intent_guard BEFORE UPDATE ON crm_billing_intents WHEN NEW.document_id<>OLD.document_id OR NEW.request_key<>OLD.request_key OR NEW.payload<>OLD.payload OR NEW.digest<>OLD.digest OR NEW.revision<>OLD.revision+1 OR NOT ((OLD.state='proposed' AND NEW.state IN ('authorized','rejected')) OR (OLD.state='authorized' AND NEW.state IN ('succeeded','failed','rejected'))) BEGIN SELECT RAISE(ABORT,'Billing intent frozen'); END")
             for op in ("UPDATE","DELETE"):
                 self.conn.execute(f"CREATE TRIGGER IF NOT EXISTS crm_billing_sales_no_{op.lower()} BEFORE {op} ON sales WHEN OLD.id LIKE 'hq-demo-payment-%' BEGIN SELECT RAISE(ABORT,'Demo receipt immutable'); END")
@@ -97,6 +98,18 @@ class Billing:
         d=self.get(TABLES[1],"id",did)
         v=self.c.read_version(TABLES[2],d.pop("version_id"))
         if v["document_id"]!=did: raise Conflict("Version facture étrangère")
+        data=v["data"]
+        if not isinstance(data.get("lines"),list) or not data["lines"] or any(
+                type(r["net_cents"]) is not int or r["net_cents"]<0 or type(r["tax_cents"]) is not int or r["tax_cents"]<0 for r in data["lines"]):
+            raise Conflict("Lignes de facturation invalides")
+        t=totals(data["lines"])
+        if any(t[k]!=data[k] for k in ("net_cents","tax_cents","total_cents")) or data["currency"]!="EUR" or data["authorization"] is not False:
+            raise Conflict("Totaux de facturation divergents")
+        if (d["state"]=="issued")!=(d["issue_seq"] is not None and d["issued_at"] is not None): raise Conflict("Émission incohérente")
+        plan=self.get(TABLES[0],"id",d["plan_id"])
+        if plan["order_id"]!=data["order_id"]: raise Conflict("Document hors plan")
+        order=self.c.order(plan["order_id"])
+        if data["order_digest"]!=order["digest"] or data["quote_version_id"]!=order["quote_version_id"]: raise Conflict("Ancre commande divergente")
         d["version"]=v;d["number"]=("AV-DEMO-" if d["kind"]=="credit" else "FAC-DEMO-")+f'{d["issue_seq"]:06d}' if d["issue_seq"] else None
         return d
 
@@ -124,7 +137,7 @@ class Billing:
             total=q["total_cents"];deposit=(total*deposit_bps+5000)//10000
             if deposit_bps and not 0<deposit<total: raise ValueError("Acompte ou solde nul")
             pid=self.conn.execute("INSERT INTO crm_billing_plans(order_id,request_digest,created_at) VALUES (?,?,?)",(oid,request,iso())).lastrowid
-            common={"order_id":oid,"order_digest":digest,"order_number":o["number"],"quote_number":self.c.quote(o["quote_id"])["number"],
+            common={"order_id":oid,"order_digest":digest,"order_number":o["number"],"quote_number":self.c.quote(o["quote_id"])["number"],"quote_version_id":v["id"],
                     "customer":q["customer"],"currency":"EUR","terms":terms,"authorization":False}
             if deposit_bps:
                 split=allocate(deposit,weights)
@@ -351,5 +364,7 @@ class Billing:
                     "credit_cents":sum(d["balance"]["credit_cents"] for d in related if d["balance"]),
                     "due_cents":sum(d["balance"]["due_cents"] for d in related if d["balance"]),
                     "draft_cents":sum(d["version"]["data"]["total_cents"] for d in related if not d["balance"])}
+                summary=o["billing_summary"]
+                summary["status"]="not_billed_demo" if not plan else "draft_demo" if any(not d["balance"] for d in related) else "settled_demo" if summary["due_cents"]==0 else "partial_demo" if summary["received_cents"] or summary["credit_cents"] else "unpaid_demo"
             return {"mode":"demo","authorization":False,"currency":"EUR","orders":orders,"documents":docs,
                     "events":[dict(r) for r in self.conn.execute("SELECT id,intent_id,event_key,digest,result,created_at FROM crm_billing_events ORDER BY id DESC LIMIT 200")]}

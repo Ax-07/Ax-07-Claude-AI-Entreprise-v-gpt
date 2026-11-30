@@ -192,5 +192,8 @@ class BillingTest(unittest.TestCase):
         with self.assertRaises(ValueError): commerce.record_demo_receipt(self.db,receipt_id="hq-demo-payment-1",amount_cents=10,email="test@example.invalid",name="Fictif",product="Fixture")
         b,o=self.prepare()
         with self.crm.transaction():
-            commerce.record_demo_receipt(self.db,receipt_id="hq-demo-payment-99",amount_cents=1,email="test@example.invalid",name="Fictif",product="Fixture")
+            with self.assertRaises(ValueError):
+                commerce.record_demo_receipt(self.db,receipt_id="hq-demo-payment-99",amount_cents=1,email="test@example.invalid",name="Fictif",product="Fixture")
+            # Deliberate direct SQL tamper in a temporary fixture: board must fail closed.
+            self.db.conn.execute("INSERT INTO sales(id,created_at,amount,currency,customer_email,livemode,recorded_at,stage,amount_cents) VALUES ('hq-demo-payment-99','fixture',0.01,'EUR','test@example.invalid',0,'fixture','historique',1)")
         with self.assertRaises(Conflict): b.board()

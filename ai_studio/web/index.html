@@ -768,8 +768,8 @@ async function openBilling(){
   }
   function draw(){
     const orders=board.orders.map(o=>h("div",{class:"box","data-billing-order":o.id},h("h3",{},o.number+" · "+money(o.total_cents)),h("p",{},"Mission "+o.mission.status+" · aucune exécution"),
-      o.plan_id? h("p",{"data-order-due":o.billing_summary.due_cents},"Émis "+money(o.billing_summary.issued_cents)+" · Règlements fictifs "+money(o.billing_summary.received_cents)+" · Reste "+money(o.billing_summary.due_cents)+" · Brouillon "+money(o.billing_summary.draft_cents)):plan(o)));
-    put(content,h("h3",{},"Commandes et réconciliation"),...orders,h("h3",{},"Documents de facturation"),...board.documents.map(doc),
+      o.plan_id? h("p",{"data-order-due":o.billing_summary.due_cents},o.billing_summary.status+" · Émis "+money(o.billing_summary.issued_cents)+" · Règlements fictifs "+money(o.billing_summary.received_cents)+" · Reste "+money(o.billing_summary.due_cents)+" · Brouillon "+money(o.billing_summary.draft_cents)):plan(o)));
+    put(content,h("h3",{},"Commandes et réconciliation"),btn("Vérifier réconciliation",()=>run({action:"billing_reconcile"},report)),...orders,h("h3",{},"Documents de facturation"),...board.documents.map(doc),
       h("h3",{},"Événements webhook fictifs"),dossierTable(["Événement","Intention","Résultat"],board.events.map(e=>h("tr",{},h("td",{},e.event_key),h("td",{},e.intent_id),h("td",{},JSON.parse(e.result).status)))));
   }
   put(root,h("p",{class:"box"},"Finance Center — démonstration non fiscale. Aucun paiement, remboursement, transport Stripe, envoi ou lancement de mission réel."),status,content,h("h3",{},"Prévisualisation et historique"),detail,versions);

@@ -125,6 +125,14 @@ def record_demo_receipt(db, *, receipt_id, amount_cents, email, name, product):
         raise ValueError("Reçu fictif isolé obligatoire")
     if db.conn.execute("SELECT 1 FROM sales WHERE livemode<>0 OR id NOT LIKE 'hq-demo-payment-%'").fetchone():
         raise ValueError("Ventes non fictives présentes")
+    if not db.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='crm_billing_intents'").fetchone():
+        raise ValueError("Intention de règlement fictive absente")
+    iid=int(receipt_id.rsplit("-",1)[1])
+    intent=db.conn.execute("SELECT state,payload FROM crm_billing_intents WHERE id=?",(iid,)).fetchone()
+    if intent is None or intent["state"]!="authorized": raise ValueError("Intention fictive non autorisée")
+    data=json.loads(intent["payload"])
+    if data.get("mode")!="fixture" or data.get("currency")!="EUR" or data.get("amount_cents")!=amount_cents:
+        raise ValueError("Intention fictive divergente")
     stamp=iso()
     db.conn.execute("INSERT INTO sales(id,created_at,amount,currency,customer_email,customer_name,product,payment_link,livemode,task_id,recorded_at,stage,amount_cents) "
                     "VALUES (?,?,?,'EUR',?,?,?,NULL,0,NULL,?,'historique',?)",
