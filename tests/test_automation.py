@@ -1,0 +1,208 @@
+"""Offline phase B tests, including competing independent Python processes."""
+import copy
+import json
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+
+from ai_studio.automation.validation import InvalidWorkflow, validate, parse, canonical
+from ai_studio.automation.workflows import Repository, Conflict, ExchangeDisabled, NotFound
+from ai_studio.automation.contracts import DenyAllAuthorization, Operation
+from ai_studio.automation.registry import BLOCKS, AGENTS
+from ai_studio.agents import ROLES
+
+def document():
+    def node(id, kind, config):
+        return {"id": id, "type": kind, "type_version": 1, "config": config, "position": {"x": 0, "y": 0}}
+    return {
+        "schema_version": 1, "name": "Demo", "description": "", "autonomy": 3, "enabled": False,
+        "nodes": [node("start", "trigger.manual", {}),
+                  node("research", "agent.task", {"agent_id": "recherche", "instruction": "Test"}),
+                  node("review", "control.approval", {"action": "accept_draft"})],
+        "edges": [{"from": "start", "output": "event", "to": "research", "input": "trigger"},
+                  {"from": "research", "output": "result", "to": "review", "input": "document"}],
+        "budget": {"currency": "USD", "max_run_microusd": 0, "max_day_microusd": 0,
+                   "max_month_microusd": 0, "max_step_microusd": 0},
+        "limits": {"max_steps": 10, "max_iterations": 0, "max_parallel_steps": 1,
+                   "max_duration_seconds": 300, "max_retries": 0}}
+
+class ValidationTests(unittest.TestCase):
+    def test_graph(self):
+        self.assertEqual(validate(document()), (("start", "research", "review"), ("agent.request", "approval.request")))
+        self.assertEqual(set(AGENTS), set(ROLES))
+        with self.assertRaises(TypeError):
+            BLOCKS[("evil", 1)] = None
+
+    def test_invalid_documents(self):
+        mutations = [
+            lambda d: d.update(schema_version=True),
+            lambda d: d.update(schema_version=2),
+            lambda d: d.update(enabled=True),
+            lambda d: d.update(permissions=["admin"]),
+            lambda d: d.update(autonomy=5),
+            lambda d: d["nodes"][1].update(type="python.exec"),
+            lambda d: d["nodes"][1].update(type_version=2),
+            lambda d: d["nodes"][1]["config"].update(agent_id="unknown"),
+            lambda d: d["nodes"][1]["config"].update(command="shell"),
+            lambda d: d["nodes"][1]["config"].update(instruction="x"*4001),
+            lambda d: d["nodes"][1]["config"].update(instruction=123),
+            lambda d: d["nodes"][1].update(id="start"),
+            lambda d: d["nodes"][1].update(position={"x": True,"y":0}),
+            lambda d: d["edges"][0].update(output="missing"),
+            lambda d: d["edges"][0].update(to="missing"),
+            lambda d: d["edges"][0].update(to="review", input="document"),
+            lambda d: d["edges"].append(copy.deepcopy(d["edges"][0])),
+            lambda d: d["edges"].pop(),
+            lambda d: d["budget"].update(max_run_microusd=-1),
+            lambda d: d["budget"].update(max_step_microusd=1),
+            lambda d: d["limits"].update(max_retries=1),
+            lambda d: d["limits"].update(max_parallel_steps=2),
+            lambda d: d["limits"].update(max_steps=2),
+            lambda d: d["limits"].update(max_duration_seconds=901),
+        ]
+        for i, mutate in enumerate(mutations):
+            with self.subTest(i=i):
+                d = document()
+                mutate(d)
+                with self.assertRaises(InvalidWorkflow):
+                    validate(d)
+
+    def test_cycle(self):
+        d = document()
+        d["nodes"][2] = {"id":"review","type":"logic.condition","type_version":1,
+                         "config":{"operator":"contains","value":"x"},"position":{"x":0,"y":0}}
+        d["edges"][0] = {"from":"review","output":"yes","to":"research","input":"trigger"}
+        with self.assertRaisesRegex(InvalidWorkflow, "cycle"):
+            validate(d)
+
+    def test_json_boundary(self):
+        for raw in (b'{"x":1,"x":2}', b'{"x":NaN}', b'{"x":Infinity}', b'\xff', b'['*2000, b' '*100001):
+            with self.subTest(raw=raw[:20]), self.assertRaises(InvalidWorkflow):
+                parse(raw)
+        self.assertEqual(parse(canonical(document())), document())
+
+    def test_deny_all(self):
+        self.assertFalse(DenyAllAuthorization().permits(Operation("w",1,"r","s","k","h"), "agent.request"))
+
+class RepositoryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "automation.db"
+        self.repo = Repository(self.path)
+        self.wid = self.repo.create(document(), author="owner")
+
+    def test_versions_and_reopen(self):
+        d = document()
+        d["name"] = "Second"
+        self.assertEqual(self.repo.save(self.wid, d, expected_version=1, author="owner"), 2)
+        d["name"] = "Changed outside"
+        repo = Repository(self.path)
+        self.assertEqual(repo.get(self.wid)["document"]["name"], "Second")
+        self.assertEqual(repo.get(self.wid, 1)["document"]["name"], "Demo")
+        self.assertEqual([x["version"] for x in repo.history(self.wid)], [1,2])
+        with self.assertRaises(Conflict):
+            repo.save(self.wid, d, expected_version=1, author="owner")
+        with self.assertRaises(NotFound):
+            repo.get(self.wid, 3)
+
+    def test_duplicate(self):
+        wid = self.repo.duplicate(self.wid, expected_version=1, name="Copy", author="another")
+        self.assertNotEqual(wid, self.wid)
+        self.assertEqual(self.repo.get(wid)["version"], 1)
+        self.assertEqual(self.repo.get(wid)["author"], "another")
+        self.assertEqual(self.repo.get(wid)["document"]["name"], "Copy")
+        self.assertEqual(self.repo.get(self.wid)["document"]["name"], "Demo")
+
+    def test_exchange(self):
+        with self.assertRaises(ExchangeDisabled):
+            self.repo.export_json(self.wid)
+        with self.assertRaises(ExchangeDisabled):
+            self.repo.import_json(b"{}", author="owner")
+        repo = Repository(self.path, exchange_enabled=True)
+        payload = parse(repo.export_json(self.wid))
+        self.assertEqual(set(payload), {"exchange_version","document"})
+        payload["document"]["enabled"] = True
+        wid = repo.import_json(canonical(payload), author="new_owner")
+        self.assertNotEqual(wid, self.wid)
+        self.assertFalse(repo.get(wid)["document"]["enabled"])
+        self.assertEqual(repo.get(wid)["author"], "new_owner")
+        payload["document"]["permissions"] = ["admin"]
+        with self.assertRaises(InvalidWorkflow):
+            repo.import_json(canonical(payload), author="owner")
+
+    def test_database_guards(self):
+        with sqlite3.connect(self.path) as db:
+            for sql in ("UPDATE automation_versions SET digest='changed'",
+                        "DELETE FROM automation_versions"):
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.execute(sql)
+            db.execute("PRAGMA user_version=999")
+        with self.assertRaises(RuntimeError):
+            Repository(self.path)
+
+    def test_foreign_db_not_migrated(self):
+        path = self.path.with_name("foreign.db")
+        with sqlite3.connect(path) as db:
+            db.execute("CREATE TABLE business (id INTEGER)")
+        with self.assertRaises(RuntimeError):
+            Repository(path)
+        with sqlite3.connect(path) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 0)
+
+    def test_invalid_save_atomic(self):
+        d = document()
+        d["enabled"] = True
+        with self.assertRaises(InvalidWorkflow):
+            self.repo.save(self.wid, d, expected_version=1, author="owner")
+        self.assertEqual(len(self.repo.history(self.wid)), 1)
+
+    def test_threads(self):
+        def save(i):
+            repo = Repository(self.path)
+            d = document()
+            d["name"] = str(i)
+            try:
+                return repo.save(self.wid, d, expected_version=1, author="owner")
+            except Conflict:
+                return "conflict"
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            result = list(pool.map(save, range(8)))
+        self.assertEqual(result.count(2), 1)
+        self.assertEqual(result.count("conflict"), 7)
+
+    def test_processes(self):
+        script = """
+import sys
+from ai_studio.automation.workflows import Repository, Conflict
+repo = Repository(sys.argv[1])
+doc = repo.get(sys.argv[2], 1)["document"]
+doc["name"] = sys.argv[3]
+try:
+    repo.save(sys.argv[2], doc, expected_version=1, author="owner")
+    print("won")
+except Conflict:
+    print("conflict")
+"""
+        processes = []
+        try:
+            for i in range(4):
+                processes.append(subprocess.Popen([sys.executable, "-c", script, str(self.path), self.wid, str(i)],
+                                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+            results = []
+            for p in processes:
+                stdout, stderr = p.communicate(timeout=30)
+                self.assertEqual(p.returncode, 0, stderr)
+                results.append(stdout.strip())
+            self.assertEqual(results.count("won"), 1)
+            self.assertEqual(results.count("conflict"), 3)
+            self.assertEqual(len(self.repo.history(self.wid)), 2)
+        finally:
+            for p in processes:
+                if p.poll() is None:
+                    p.kill()
+                    p.communicate()
