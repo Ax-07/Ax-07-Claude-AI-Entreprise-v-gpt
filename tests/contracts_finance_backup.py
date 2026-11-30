@@ -199,3 +199,30 @@ backup_bridge.capture(cfg,"interrupted")
         with self.assertRaisesRegex(Conflict,"creative_legacy_archive_inspection_only"):
             restore_missing_media(self.cfg,"legacy-format")
         self.assertFalse(self.repo.path.parent.exists())
+
+
+    def test_png_backup_restore_and_integrity(self):
+        from ai_studio.multimedia.service import Service
+        from ai_studio.multimedia.png_fixture import inspect_png
+        self.settle()
+        service=Service(self.repo)
+        row=service.create("png-backup",Request("demo","demo-image","text_to_image","Fixture",1,"1:1"))
+        self.repo.request_approval(row["id"])
+        self.repo.approve_demo(row["id"],row["request_hash"],"png-approval")
+        service.submit_next(row["id"])
+        service.poll(row["id"])
+        service.poll(row["id"])
+        media=service.download(row["id"])
+        self.assertEqual(media["state"],"verified")
+        final=self.repo.path.with_name(self.repo.path.name+".media")/media["token"]/"result.png"
+        before=final.read_bytes()
+        self.db.conn.close()
+        capture(self.cfg,"with-png")
+        self.repo.path.parent.rename(self.cfg.data_dir/"preserved-png")
+        restore_missing_media(self.cfg,"with-png")
+        self.assertEqual(final.read_bytes(),before)
+        self.assertEqual(inspect_png(before,(512,512)),(512,512))
+        self.assertEqual(Service(Repository(self.repo.path)).download(row["id"])["sha256"],media["sha256"])
+        final.write_bytes(b"tamper")
+        with self.assertRaisesRegex(Conflict,"cloud_backup_media_integrity"):
+            capture(self.cfg,"tampered-png")

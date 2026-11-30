@@ -203,3 +203,23 @@ profil neuf : un registre Creative n'est jamais importé via restore commun.
 Si des traces Creative subsistent et que studio.db manque, les commandes
 ordinaires n'ouvrent pas une nouvelle base. Tests additionnels V1 et import
 sur profil neuf, sans modification des preuves existantes.
+
+## Clôture logicielle E — 30 novembre 2026
+3f689d3 / 46449048693 : neuf jobs verts, 438 tests par configuration Python,
+30 contrats par OS (17 R05, 2 HTTP, 7 backup, 4 maintenance), Chromium R05
+positif. Neuf journaux consultés. Correction alias NTFS validée, aucune
+régression nouvelle. E clôturée pour simulation et voies supportées ; F autorisée.
+Socle 500f2a412fb9e59cdccc1c44f62d8078668ca4ca relu sans écriture :
+réservation, règlement, réconciliation, adoption, table de reçus, verrou
+queue_gate, _make_backup identiques ; ancres d'intégration uniques. verify_dir
+a évolué ; nouvelle recette F épingle ce socle pour vérification effective.
+Les protections E sont celles des interfaces et commandes supportées. Une
+restauration manuelle du fichier DB et/ou du marqueur, perte simultanée de
+preuves, contournement par code SQL/Python privilégié, réconciliation après
+perte physique du registre ou protection globale des autres namespaces sont
+des prérequis de production, non des raisons de retarder F simulée. Ne jamais
+réinjecter d'anciens reçus ni réarmer une autorisation ; aucun paiement activé.
+Écart identifié à la lecture : le serveur HTTP ouvrait DB avant la vérification
+de récupération. F inclut contrôle avant ouverture sur HTTP et refus CLI si
+marqueur absent avec historique, tests réels supplémentaires. Nouvelle CI
+nécessaire pour ces compléments ; preuve E ci-dessus concerne 3f689d3.

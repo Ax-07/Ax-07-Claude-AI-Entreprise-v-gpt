@@ -108,3 +108,16 @@ class RealFinanceHTTP(unittest.TestCase):
         self.assertEqual(state["consent"],"revoked")
         self.assertEqual(self.post(path+"authorize",{"fingerprint":fp,"confirmed":True})[0],409)
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations")[0],0)
+
+
+    def test_http_does_not_recreate_missing_bound_ledger(self):
+        path,jid=self.job("missing-ledger")
+        code,q=self.post(path+"prepare",{"task_id":self.task})
+        self.assertEqual(code,200,q)
+        self.db.conn.close()
+        saved=self.cfg.db_path.with_name("preserved-studio.db")
+        self.cfg.db_path.rename(saved)
+        code,body=self.post(path+"view",{})
+        self.assertEqual((code,body["error"]),(409,"creative_financial_recovery_required"))
+        self.assertFalse(self.cfg.db_path.exists())
+        self.assertTrue(saved.exists())

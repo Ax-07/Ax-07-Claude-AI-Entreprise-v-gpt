@@ -74,7 +74,7 @@ jobs:
         run: python -m outils.tableau.smoke_browser
       - uses: actions/checkout@v4
         with:
-          ref: a8151a09d65e75699863cf8e48b4ec08544b8f5f
+          ref: 500f2a412fb9e59cdccc1c44f62d8078668ca4ca
           path: socle-r05
           persist-credentials: false
       - name: Recette Chromium positive sur le vrai R05
@@ -109,7 +109,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: a8151a09d65e75699863cf8e48b4ec08544b8f5f
+          ref: 500f2a412fb9e59cdccc1c44f62d8078668ca4ca
           path: socle
           persist-credentials: false
       - uses: actions/setup-python@v5

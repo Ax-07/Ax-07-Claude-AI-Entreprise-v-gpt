@@ -89,6 +89,7 @@ class RealMaintenance(unittest.TestCase):
     def test_lost_marker_cannot_be_regenerated_over_existing_history(self):
         marker=marker_path(self.cfg)
         marker.rename(marker.with_name("preserved-binding"))
+        self.cli("status",ok=False)
         db=DB(self.cfg.db_path)
         try:
             with self.assertRaisesRegex(Conflict,"creative_financial_recovery_required"):

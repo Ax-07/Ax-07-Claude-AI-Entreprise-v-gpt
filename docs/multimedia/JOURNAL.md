@@ -103,3 +103,11 @@ explicites. Pas de restauration du registre ni activation réelle.
 V2 des archives avec identité de profil dans empreinte ; lecture V1 conservée
 sans restauration automatique. Refus de restaurer un registre Creative
 entrant dans un profil vierge. Tests de compatibilité et import ajoutés.
+
+E clôturée logiciellement : 3f689d3 / 46449048693, 9/9, 438 tests/configuration,
+30 contrats/OS, Chromium R05 positif. Socle 500f2a4 revérifié en lecture seule.
+F développée : catalogue demo-image version distincte, texte/image fictive vers
+PNG, même file/consentement, zéro payable, format RGB vérifié, aperçu et backup,
+tests API/queue/PNG/Chromium/R05. Contrôle récupération avant DB HTTP ajouté
+et refus CLI si historique sans marqueur. CI à vérifier sur socle actualisé.
+Aucun appel payant ni fusion.
