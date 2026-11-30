@@ -23,3 +23,6 @@ Journal de simulation pur, écrit dans la même transaction SQLite que l'état. 
 
 ## Phase G
 Scheduler et Engine._start_tx partagent la transaction BEGIN IMMEDIATE ; une occurrence fictive et la simulation queued associée sont atomiques. Aucun agent, ordonnanceur réel, tâche système, abonnement événementiel ou worker lancé. Les déclencheurs sont des métadonnées hors définition du workflow et ne confèrent aucune permission. Une demande future de planification réelle exigera une autorisation distincte, le socle commun, la sauvegarde et maintenance ; aucun adaptateur réel fourni. Les routes /api/automation/schedules conservent la session et les protections Origin/CSRF. Voir PHASE_G.md.
+
+## Phase H
+L'annuaire utilise ai_studio.agents.ROLES, DIVISION_OF et Role.granted_tools en lecture seule. Aucun enregistrement de nouveau rôle réel ni invocation d'outil. Les capacités sont les identifiants fermés du registre Automation, pas les outils réels. Directory.review produit un reçu historique non exécutable. Une fois un annuaire H configuré, la passerelle fictive D impose aussi les restrictions H et lie la révision à l'approbation exacte ; les fixtures D historiques sans annuaire restent compatibles. Les contrats TaskPort, SharedGovernancePort et le refus réel demeurent inchangés. Voir PHASE_H.md.

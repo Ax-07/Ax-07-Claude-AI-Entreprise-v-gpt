@@ -20,3 +20,5 @@ Depuis D, migration additive SQLite user_version=4 pour gouvernance fictive, for
 Depuis F, migration additive SQLite user_version=5 pour le journal persistant des simulations. Les définitions et empreintes demeurent inchangées ; aucune métadonnée de supervision n'est exportée avec un workflow. Voir PHASE_F.md.
 
 Depuis G, user_version=6 ajoute planifications et occurrences hors définition. Le JSON v1 et les empreintes des workflows restent inchangés. Aucune planification ni occurrence exportée/importée avec un workflow ; import toujours désactivé par défaut. Voir PHASE_G.md.
+
+Depuis H, user_version=7 ajoute annuaire et évaluations de délégations fictifs hors définition du workflow. Le JSON v1 ne change pas ; aucun profil/équipe/affectation/évaluation n'est importé ou exporté avec une définition. Voir PHASE_H.md.

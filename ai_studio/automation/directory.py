@@ -141,6 +141,7 @@ class Directory:
     def save(self,document,*,expected_revision):
         require(integer(expected_revision,0,2**53-2),"invalid directory revision")
         raw=validate_directory(document)
+        validate_directory(parse(raw))
         with self.repo._transaction() as db:
             current=load_directory(db)
             if current["revision"]!=expected_revision:

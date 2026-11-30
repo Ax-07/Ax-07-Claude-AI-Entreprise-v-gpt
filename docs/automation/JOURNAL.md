@@ -38,3 +38,6 @@ CI 46442589071 / c24113655dbfc979396e0288ca8f236810b7aaa5 : 7/7 jobs success, si
 
 ## Clôture G — 2026-11-30
 CI 46445261514 / 8729cbd012cb5ea7bfec2d64010d1732782c54d4 : 7/7 jobs success, six suites de 434 tests dont 79 automation et 11 scheduler, Chromium success (artefact 15391098111). Sept journaux examinés ; tzdata Windows installé. Audit ciblé V6, DST, échéances manquées, CAS, acquisition atomique, déduplication, arrêt brutal et routes : aucun défaut bloquant démontré dans le périmètre manuel fictif. G clôturée. H : annuaire fictif restrictif, registre commun en lecture seule, aucune délégation réelle.
+
+## Phase H — annuaire et délégations fictifs
+b65faca : clôture G, migration additive V7, annuaire à révisions immuables et registre commun ROLES en lecture seule. be68630 : restrictions de profil/équipe/affectation, évaluation persistante liée au bloc exact, intersections avec politique D et liaison de la révision H à l'approbation avant acquisition. b81b6eb : écran de gestion des profils/équipes/affectations et historique, évaluation sans effet. ab5641f : neuf tests fonctionnels, sécurité, concurrence et migration ; Chromium étendu. Clôture H conditionnée à la CI de tête. Aucun moteur d'agents, aucun droit réel.
