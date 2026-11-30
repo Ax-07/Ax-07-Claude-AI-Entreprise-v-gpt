@@ -33,22 +33,31 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
             ctx.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin + "/") else route.abort())
             page = ctx.new_page()
             # Avoid Playwright exception messages containing the bootstrap token.
+            stage = "navigation"
             try:
                 page.goto(url, wait_until="domcontentloaded")
+                stage = "session-exchange"
                 page.wait_for_function("location.hash === '' && document.title !== 'Command HQ - connexion locale'", timeout=15000)
+                stage = "authenticated-status"
                 status = page.evaluate("async () => { const r = await fetch('/api/status'); return [r.status, await r.json()]; }")
                 assert status[0] == 200 and status[1]["provider"] == "disabled"
                 assert status[1]["budget"]["day_limit"] == 0
+                stage = "http-only-cookie"
                 assert not page.evaluate("document.cookie.includes('commandhq_dev_')")
+                stage = "closed-get-routes"
                 for path in ("/api/local-ai", "/api/integrations", "/index.html"):
                     assert page.evaluate("async p => (await fetch(p)).status", path) == 403
+                stage = "closed-post-route"
                 assert page.evaluate("async () => (await fetch('/api/chat',{method:'POST',body:'{}'})).status") == 403
+                stage = "bootstrap-replay"
                 assert page.evaluate("async key => (await fetch('/session',{method:'POST',headers:{'Content-Type':'application/json','X-CommandHQ-Bootstrap':'1'},body:JSON.stringify({token:key})})).status", parsed.fragment) == 403
+                stage = "fresh-context"
                 fresh = browser.new_context()
                 assert fresh.request.get(origin + "/api/status").status == 401
                 fresh.close()
-            except Exception:
-                raise RuntimeError("Packaged Chromium security smoke failed") from None
+            except Exception as exc:
+                # Log only fixed stage and exception class; never the URL, token or body.
+                raise RuntimeError("Packaged Chromium security smoke failed at " + stage + " (" + type(exc).__name__ + ")") from None
             finally:
                 ctx.close()
                 browser.close()

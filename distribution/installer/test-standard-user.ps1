@@ -7,13 +7,34 @@ try {
  [ordered]@{standard_user=$true;identity_verified=$true} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Stage 'installer-started.json') -Encoding utf8
  function Progress-Step([string]$Step) { Add-Content -LiteralPath (Join-Path $Stage 'installer-progress.txt') -Value $Step -Encoding utf8 }
  Progress-Step 'standard user verified'
- $local = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
- $desktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)
- $programs = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
- if (-not $local -or -not $desktop -or -not $programs) { throw 'Profile folders missing' }
+ # A fresh Windows user may have a loaded hive but no Desktop/Programs
+ # folders yet. GetFolderPath defaults to returning empty for absent folders.
+ $profile = [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile,[Environment+SpecialFolderOption]::DoNotVerify)
+ $registered = (Get-ItemProperty -LiteralPath ("HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\" + $ExpectedSid) -Name ProfileImagePath).ProfileImagePath
+ $registered = [Environment]::ExpandEnvironmentVariables($registered)
+ if (-not $profile -or -not $registered -or [IO.Path]::GetFullPath($profile).TrimEnd('\') -ne [IO.Path]::GetFullPath($registered).TrimEnd('\')) { throw 'Profile SID mapping mismatch' }
+ if (-not (Test-Path -LiteralPath $profile -PathType Container)) { throw 'Expected profile not loaded' }
+ if (-not (Test-Path -LiteralPath ("Registry::HKEY_USERS\" + $ExpectedSid))) { throw 'Expected user hive not loaded' }
+ $prefix = [IO.Path]::GetFullPath($profile).TrimEnd('\') + '\'
+ function Resolve-ProfileFolder([Environment+SpecialFolder]$Kind) {
+  $candidate = [Environment]::GetFolderPath($Kind,[Environment+SpecialFolderOption]::DoNotVerify)
+  if (-not $candidate) { throw "Known folder resolution failed: $Kind" }
+  $candidate = [IO.Path]::GetFullPath($candidate)
+  if (-not $candidate.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) { throw "Known folder outside fixture profile: $Kind" }
+  # Create only the fixture user's missing directory, never an admin/shared path.
+  New-Item -ItemType Directory -Path $candidate -Force | Out-Null
+  $actual = [Environment]::GetFolderPath($Kind)
+  if (-not $actual -or [IO.Path]::GetFullPath($actual) -ne $candidate) { throw "Known folder initialization failed: $Kind" }
+  Progress-Step ("profile folder ready: " + $Kind)
+  return $candidate
+ }
+ $local = Resolve-ProfileFolder ([Environment+SpecialFolder]::LocalApplicationData)
+ $desktop = Resolve-ProfileFolder ([Environment+SpecialFolder]::DesktopDirectory)
+ $programs = Resolve-ProfileFolder ([Environment+SpecialFolder]::Programs)
+ $roaming = Resolve-ProfileFolder ([Environment+SpecialFolder]::ApplicationData)
  $env:LOCALAPPDATA = $local
- $env:APPDATA = [Environment]::GetFolderPath([Environment+SpecialFolder]::ApplicationData)
- $env:USERPROFILE = [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)
+ $env:APPDATA = $roaming
+ $env:USERPROFILE = $profile
  $env:OPENAI_API_KEY = 'fixture-not-used'
  $env:ANTHROPIC_API_KEY = 'fixture-not-used'
  $app = Join-Path $local 'Programs\Command HQ Développement'
