@@ -26,6 +26,8 @@ DDL=(
  """CREATE TABLE IF NOT EXISTS crm_pipeline_reminders(id INTEGER PRIMARY KEY,opportunity_id INTEGER NOT NULL REFERENCES crm_opportunities(id),
  due_on TEXT NOT NULL,label TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','done','cancelled')),
  created_at TEXT NOT NULL,decided_at TEXT)""",
+ """CREATE TABLE IF NOT EXISTS crm_pipeline_documents(id INTEGER PRIMARY KEY,opportunity_id INTEGER NOT NULL REFERENCES crm_opportunities(id),
+ approval_id INTEGER NOT NULL,sha256 TEXT NOT NULL,created_at TEXT NOT NULL,UNIQUE(opportunity_id,approval_id))""",
  "CREATE INDEX IF NOT EXISTS crm_pipeline_stage_idx ON crm_opportunities(stage_id,id)",
  "CREATE INDEX IF NOT EXISTS crm_pipeline_reminder_idx ON crm_pipeline_reminders(opportunity_id,state,due_on)",
  "CREATE INDEX IF NOT EXISTS crm_pipeline_history_idx ON crm_pipeline_history(entity,entity_id,id)",
@@ -55,13 +57,17 @@ class Pipeline:
         self.crm=crm;self.conn=crm.conn
         with crm.transaction():
             for sql in DDL: self.conn.execute(sql)
-            for table in ("crm_pipeline_history","crm_pipeline_stages","crm_opportunities","crm_pipeline_reminders","crm_pipeline_config"):
+            for table in ("crm_pipeline_history","crm_pipeline_stages","crm_opportunities","crm_pipeline_reminders","crm_pipeline_config","crm_pipeline_documents"):
                 self.conn.execute("CREATE TRIGGER IF NOT EXISTS "+table+"_no_delete BEFORE DELETE ON "+table+" BEGIN SELECT RAISE(ABORT,'Pipeline evidence immutable'); END")
                 self.conn.execute("CREATE TRIGGER IF NOT EXISTS "+table+"_no_replace BEFORE INSERT ON "+table+" WHEN EXISTS(SELECT 1 FROM "+table+" WHERE id=NEW.id) BEGIN SELECT RAISE(ABORT,'Pipeline identity immutable'); END")
                 self.conn.execute("CREATE TRIGGER IF NOT EXISTS "+table+"_id_fixed BEFORE UPDATE OF id ON "+table+" WHEN NEW.id<>OLD.id BEGIN SELECT RAISE(ABORT,'Pipeline identity immutable'); END")
+            self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_pipeline_documents_no_update BEFORE UPDATE ON crm_pipeline_documents BEGIN SELECT RAISE(ABORT,'Document reference immutable'); END")
+            self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_pipeline_documents_unique BEFORE INSERT ON crm_pipeline_documents WHEN EXISTS(SELECT 1 FROM crm_pipeline_documents WHERE opportunity_id=NEW.opportunity_id AND approval_id=NEW.approval_id) BEGIN SELECT RAISE(ABORT,'Document reference already exists'); END")
             self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_pipeline_history_no_update BEFORE UPDATE ON crm_pipeline_history BEGIN SELECT RAISE(ABORT,'Pipeline history immutable'); END")
             self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_pipeline_stage_kind_fixed BEFORE UPDATE OF kind ON crm_pipeline_stages WHEN OLD.kind<>NEW.kind BEGIN SELECT RAISE(ABORT,'Stage kind immutable'); END")
             self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_pipeline_stage_archive_guard BEFORE UPDATE OF archived ON crm_pipeline_stages WHEN NEW.archived=1 AND (OLD.kind<>'open' OR EXISTS(SELECT 1 FROM crm_opportunities WHERE stage_id=OLD.id)) BEGIN SELECT RAISE(ABORT,'Stage occupied or terminal'); END")
+            self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_pipeline_reminder_final BEFORE UPDATE ON crm_pipeline_reminders WHEN OLD.state<>'pending' OR NEW.opportunity_id<>OLD.opportunity_id OR NEW.due_on<>OLD.due_on OR NEW.label<>OLD.label OR NEW.created_at<>OLD.created_at OR NEW.state='pending' BEGIN SELECT RAISE(ABORT,'Reminder immutable'); END")
+            self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_pipeline_stage_no_reactivate BEFORE UPDATE OF archived ON crm_pipeline_stages WHEN OLD.archived=1 AND NEW.archived<>1 BEGIN SELECT RAISE(ABORT,'Archived stage immutable'); END")
             self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_pipeline_contact_fixed BEFORE UPDATE OF contact_id ON crm_opportunities WHEN OLD.contact_id<>NEW.contact_id BEGIN SELECT RAISE(ABORT,'Opportunity contact immutable'); END")
             for op in ("INSERT","UPDATE OF stage_id"):
                 self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_pipeline_valid_stage_"+op.split()[0].lower()+" BEFORE "+op+" ON crm_opportunities WHEN NOT EXISTS(SELECT 1 FROM crm_pipeline_stages WHERE id=NEW.stage_id AND archived=0) BEGIN SELECT RAISE(ABORT,'Inactive stage'); END")
@@ -110,6 +116,7 @@ class Pipeline:
             elif operation=="archive":
                 s=self.stage(sid)
                 if s["kind"]!="open" or self.conn.execute("SELECT 1 FROM crm_opportunities WHERE stage_id=?",(sid,)).fetchone(): raise Conflict("Occupied or terminal stage")
+                if sum(t["kind"]=="open" and not t["archived"] for t in before)<=1: raise Conflict("Keep an open stage")
                 self.conn.execute("UPDATE crm_pipeline_stages SET archived=1 WHERE id=?",(sid,))
             elif operation=="reorder":
                 active={s["id"] for s in before if not s["archived"]}
@@ -189,6 +196,30 @@ class Pipeline:
             self.log("opportunity",oid,revision+1,"reminder_"+state,before,{"reminder_id":rid})
             return revision+1
 
+    def link_document(self,oid,revision,approval_id):
+        import re
+        from .crm.evidence import GROUP
+        with self.crm.transaction():
+            before=self.active(oid,revision)
+            aid=integer(approval_id)
+            r=self.conn.execute("SELECT payload FROM approvals WHERE id=? AND action='send_email' AND status='executed'",(aid,)).fetchone()
+            if not r: raise Conflict("Unknown executed document reference")
+            try: payload=json.loads(r["payload"])
+            except (ValueError,TypeError,RecursionError) as e: raise ValueError("Invalid reference payload") from e
+            if not isinstance(payload,dict): raise ValueError("Invalid reference payload")
+            recipient=payload.get("to");digest=payload.get("attachment_sha256")
+            emails={r[0] for r in self.conn.execute(GROUP+"SELECT email FROM crm_contacts WHERE id IN (SELECT id FROM linked)",(before["contact_id"],))}
+            if not isinstance(recipient,str) or recipient.strip().lower() not in emails or not payload.get("attachment") or not isinstance(digest,str) or not re.fullmatch(r"[0-9a-f]{64}",digest):
+                raise Conflict("Reference outside opportunity identity")
+            if self.conn.execute("SELECT 1 FROM crm_pipeline_documents WHERE opportunity_id=? AND approval_id=?",(oid,aid)).fetchone():
+                raise Conflict("Document already linked")
+            if self.conn.execute("SELECT count(*) FROM crm_pipeline_documents WHERE opportunity_id=?",(oid,)).fetchone()[0]>=100:
+                raise Conflict("Document reference limit")
+            did=self.conn.execute("INSERT INTO crm_pipeline_documents(opportunity_id,approval_id,sha256,created_at) VALUES (?,?,?,?)",(oid,aid,digest,iso())).lastrowid
+            self.conn.execute("UPDATE crm_opportunities SET revision=revision+1,updated_at=? WHERE id=?",(iso(),oid))
+            self.log("opportunity",oid,revision+1,"document_linked",before,{"document_id":did,"approval_id":aid,"sha256":digest})
+            return did
+
     def history(self,entity,eid,after=0):
         if entity not in ("board","opportunity"): raise ValueError("Invalid history entity")
         integer(eid);integer(after,0)
@@ -206,6 +237,7 @@ class Pipeline:
                 item=dict(row);stage=by_id[item["stage_id"]];kind=stage["kind"]
                 item["opposed"]=self.crm.is_suppressed(item["email"])
                 item["reminders"]=[dict(r) for r in self.conn.execute("SELECT * FROM crm_pipeline_reminders WHERE opportunity_id=? ORDER BY due_on,id",(item["id"],))]
+                item["documents"]=[dict(r) for r in self.conn.execute("SELECT * FROM crm_pipeline_documents WHERE opportunity_id=? ORDER BY id",(item["id"],))]
                 stats["due"]+=sum(r["state"]=="pending" and r["due_on"]<=today for r in item["reminders"])
                 stats[kind]+=1
                 if kind=="open":

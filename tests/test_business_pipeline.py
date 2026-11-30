@@ -90,3 +90,31 @@ class PipelineTest(unittest.TestCase):
         row=self.db.one("SELECT * FROM crm_pipeline_history LIMIT 1")
         with self.assertRaises(sqlite3.IntegrityError): self.db.run("INSERT OR REPLACE INTO crm_pipeline_history VALUES (?,?,?,?,?,?,?,?,?)",tuple(row))
         self.db.conn.rollback()
+
+    def test_document_reference_identity_and_no_file_access(self):
+        p,cid=self.prepare()
+        oid=p.create(cid,1,1,fixture())
+        own=self.db.add_approval("support",None,"send_email",{"to":"demo@example.invalid","attachment":"../secret","attachment_sha256":"a"*64},"fixture")
+        foreign=self.db.add_approval("support",None,"send_email",{"to":"other@example.invalid","attachment":"../secret","attachment_sha256":"b"*64},"fixture")
+        with self.assertRaises(Conflict): p.link_document(oid,1,own)
+        self.db.run("UPDATE approvals SET status='executed'")
+        with self.assertRaises(Conflict): p.link_document(oid,1,foreign)
+        p.link_document(oid,1,own)
+        self.assertEqual(p.snapshot(oid)["revision"],2)
+        self.assertEqual(p.board()["opportunities"][0]["documents"][0]["sha256"],"a"*64)
+        self.assertNotIn("../secret",str(p.board()))
+        with self.assertRaises(Conflict): p.link_document(oid,2,own)
+
+    def test_crash_rolls_back_and_restore_guard(self):
+        from ai_studio.business.restore_guard import check
+        p,cid=self.prepare()
+        oid=p.create(cid,1,1,fixture())
+        saved=self.path.with_name("saved.sqlite")
+        with sqlite3.connect(saved) as dest: self.db.conn.backup(dest)
+        dest.close()
+        check(self.path,saved)
+        code="import sqlite3,sys,os; c=sqlite3.connect(sys.argv[1]); c.execute('BEGIN IMMEDIATE'); c.execute('UPDATE crm_opportunities SET revision=99 WHERE id=1'); os._exit(9)"
+        self.assertEqual(subprocess.run([sys.executable,"-c",code,str(self.path)],timeout=30).returncode,9)
+        self.assertEqual(p.snapshot(oid)["revision"],1)
+        p.move(oid,1,2,1)
+        with self.assertRaises(ValueError): check(self.path,saved)

@@ -1,3 +1,5 @@
 # Roadmap
 A audit/conception accepté ; B CRM (B1 stockage, contacts/entreprises, historique, opposition, projection legacy ; B2 import/export, tags, fusion, UI et intégration), C pipeline, D catalogue/devis/commandes PDF, E facturation/paiements simulés, F indicateurs, I support essentiel avant MVP, G marketing, H emails/social simulés, I support avancé, J e-commerce, K GPT/workflows, L intégration/audits.
 Recette MVP : entreprise, prospect, qualification, opportunité, mouvement pipeline, sélection offre, devis PDF, acceptation simulée, commande, paiement simulé, mission, livrable vérifié, facture démo, livraison simulée, satisfaction, indicateurs, historique. Zéro réseau/clé/dépense. Chaque lot : tests, CI, commits, docs, PR brouillon, aucune fusion. Pas de lancement réel sans autorisation séparée.
+
+État vérifié : B clôturée logiciel local au commit 9643a0a, CI 46447432495 verte 7/7. C engagé, voir PHASE_C.md ; recette C non encore certifiée. Prérequis production distincts dans PHASE_B7.md.

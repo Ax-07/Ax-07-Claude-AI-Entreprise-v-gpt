@@ -237,7 +237,7 @@ def main():
                 page.get_by_role("button",name="Créer opportunité",exact=True).click()
                 card=page.locator('[data-pipeline-opportunity="1"]')
                 expect(card).to_contain_text("Révision 1")
-                card.drag_to(page.locator('[data-pipeline-stage="2"]'))
+                card.drag_to(page.locator('[data-pipeline-stage="2"] h3'))
                 expect(page.locator('[data-pipeline-stage="2"] [data-pipeline-opportunity="1"]')).to_have_count(1)
                 expect(card).to_contain_text("Révision 2")
                 card.get_by_text("Rappels (0)",exact=True).click()
@@ -314,6 +314,12 @@ def main():
                     expect(page.locator("#workbody")).to_contain_text("Entreprise fictive")
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Débordement CRM"
                     page.screenshot(path=str(out / f"crm-demo-{width}.png"), animations="disabled")
+                    page.locator("#navtoggle").click()
+                    page.locator('[data-page="pipeline"]').click()
+                    expect(page.get_by_label("État pipeline")).to_contain_text("Données fictives")
+                    expect(page.locator('[data-pipeline-opportunity="1"]')).to_have_count(1)
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Débordement pipeline"
+                    page.screenshot(path=str(out / f"pipeline-demo-{width}.png"), animations="disabled")
                     page.locator("#navtoggle").click()
                     page.locator('[data-page="home"]').click()
                     expect(page.locator("#toast")).not_to_be_visible()

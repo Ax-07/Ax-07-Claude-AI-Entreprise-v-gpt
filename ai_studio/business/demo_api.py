@@ -45,7 +45,7 @@ def dispatch(path, method, query, body):
         action=body.get("action")
         if isinstance(action,str) and action.startswith("pipeline_"):
             from .pipeline import Pipeline
-            operations={"pipeline_board","pipeline_configure","pipeline_create","pipeline_update","pipeline_move","pipeline_reminder","pipeline_resolve","pipeline_history"}
+            operations={"pipeline_board","pipeline_configure","pipeline_create","pipeline_update","pipeline_move","pipeline_reminder","pipeline_resolve","pipeline_history","pipeline_link_document"}
             if action not in operations: raise ValueError("Unknown pipeline action")
             p=Pipeline(crm)
             if action=="pipeline_board": return p.board()
@@ -57,6 +57,7 @@ def dispatch(path, method, query, body):
             if action=="pipeline_move": return {"revision":p.move(body.get("id"),body.get("revision"),body.get("stage_id"),body.get("board_revision"),body.get("loss_reason",""))}
             if action=="pipeline_reminder": return {"id":p.reminder(body.get("id"),body.get("revision"),body.get("label"),body.get("due_on"))}
             if action=="pipeline_resolve": return {"revision":p.resolve(body.get("id"),body.get("revision"),body.get("reminder_id"),body.get("state"))}
+            if action=="pipeline_link_document": return {"id":p.link_document(body.get("id"),body.get("revision"),body.get("approval_id"))}
             if action=="pipeline_history": return p.history(body.get("entity"),body.get("id"),body.get("after",0))
         if action=="retention_decide":
             return retention.decide(crm,body.get("id"),body.get("revision"),body.get("category"),body.get("decision"),body.get("reason"))

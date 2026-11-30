@@ -24,3 +24,5 @@ B4 CI 46441210826 7/7, 402 tests par matrice, Chromium entreprise et responsive,
 B5 CI 46443489766 : 7/7 succès, 408 tests par matrice, Chromium intégral et 10 fichiers. B6 : édition paginée, V3 archives/STOP, rapprochement preuves après fusion, références à curseurs, revues de conservation et tests. Contrats R07/R09 revus en lecture seule au socle a8151a0 ; R09 non livré. Phase B ouverte, aucune C ni activation.
 
 B6 CI 46445521761 : 6/7, six matrices 414/414 ; Chromium strict mode Nom/Prénom à page 2. B7 : sélecteur exact, dossier de droits paginé et export JSON, références sortantes/ventes, transitions de conservation et tests. R09 désormais documenté sur socle 85b2bf5 (lecture seule), intégration production distincte. B ouverte, C non engagée.
+
+CI B7 46447432495 : 7/7, 419 tests par matrice, Chromium intégral et 10 fichiers. Clôture logicielle B locale. Socle 500f2a4 R07/R09/P2 lu sans écriture. C engagé : pipeline, 12 étapes, opportunités, CAS, Kanban, rappels, prévision, références documentaires, tests API/interprocessus/Chromium. Nouvelle CI attendue. Aucune activation, fusion ou dépense.
