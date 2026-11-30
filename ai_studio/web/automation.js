@@ -77,7 +77,7 @@ async function openAutomation(){
     for(const el of content.querySelectorAll("[data-auto-edit]"))el.disabled=!canEdit();
   }
   choice.onchange=updateButtons;runSelect.onchange=updateButtons;
-  bar.append(newBtn,choice,loadBtn,prev,next,validateBtn,saveBtn,duplicateBtn,latestBtn,btn("Centre de supervision",()=>{if(!busy)openAutomationSupervision();},"auto-supervision"));
+  bar.append(newBtn,choice,loadBtn,prev,next,validateBtn,saveBtn,duplicateBtn,latestBtn,btn("Centre de supervision",()=>{if(!busy&&discard())openAutomationSupervision();},"auto-supervision"),btn("Planificateur fictif",()=>{if(!busy&&discard())openAutomationScheduler(current?.workflow_id,current?.version);},"auto-scheduler"));
   const exchange=h("div",{class:"auto-bar"},file,importBtn,exportBtn,h("span",{class:"muted"},initial.exchange_enabled?"Échange JSON activé localement":"Import/export désactivé par configuration locale"));
   bar.after(exchange);
   function accept(saved){armedPort=null;current=saved;doc=copy(saved.document);dirty=false;selected=doc.nodes[0].id;run=null;requestKey=null;}
@@ -289,4 +289,112 @@ async function openAutomationSupervision(){
           h("small",{},"Empreintes : "+(x.left?.output_digest?.slice(0,12)||"—")+" / "+(x.right?.output_digest?.slice(0,12)||"—"))))):null);buttons();
   }
   drawDetail();await act(refresh);
+}
+
+/* Explicit scheduler rehearsal; never starts a worker or advances a run. */
+async function openAutomationScheduler(workflowId="",version=1){
+  const base="/api/automation/schedules",root=h("div",{class:"automation-editor",id:"auto-scheduler-view"});
+  const errors=h("p",{class:"auto-error",role:"alert",id:"auto-schedule-error"});
+  const status=h("p",{role:"status",id:"auto-schedule-status"});
+  const list=h("div",{class:"auto-panel",id:"auto-schedule-list"}),detail=h("div",{class:"auto-panel",id:"auto-schedule-detail"});
+  const wf=h("input",{"aria-label":"Workflow à planifier",maxlength:64,id:"auto-schedule-workflow"});
+  wf.value=workflowId||"";
+  const ver=h("input",{type:"number",min:1,step:1,"aria-label":"Version à planifier"});ver.value=version||1;
+  const kind=h("select",{"aria-label":"Type de déclencheur",id:"auto-schedule-kind"},
+    h("option",{value:"daily"},"Quotidien"),h("option",{value:"once"},"Date unique UTC"),h("option",{value:"event"},"Événement fictif"));
+  const tz=h("input",{"aria-label":"Fuseau IANA",maxlength:64});tz.value="Europe/Paris";
+  const hour=h("input",{type:"number",min:0,max:23,"aria-label":"Heure locale"});hour.value=9;
+  const minute=h("input",{type:"number",min:0,max:59,"aria-label":"Minute locale"});minute.value=0;
+  const date=h("input",{type:"datetime-local","aria-label":"Date et heure UTC"});
+  const topic=h("input",{"aria-label":"Sujet fictif",maxlength:64,id:"auto-schedule-topic"});topic.value="demo";
+  const fields=h("div",{class:"auto-bar"});
+  let current=null,data=null,offset=0,occOffset=0,occ=null,calendar=null,busy=false,createKey=null,createBody=null;
+  const label=(s,e)=>h("label",{},s,e);
+  const title=s=>h("h3",{},s);
+  const btn=(name,fn,id)=>h("button",{class:"btn",type:"button",id,onclick:()=>act(fn)},name);
+  function uuid(){const b=new Uint8Array(16);crypto.getRandomValues(b);return Array.from(b,x=>x.toString(16).padStart(2,"0")).join("");}
+  function stamp(t){return t===null?"—":new Date(t*1000).toISOString();}
+  function redrawFields(){
+    put(fields,...(kind.value==="daily"?[label("Fuseau IANA",tz),label("Heure",hour),label("Minute",minute)]:
+      kind.value==="once"?[label("Date UTC (sans conversion locale)",date)]:[label("Sujet fictif",topic)]));
+  }
+  kind.onchange=redrawFields;redrawFields();
+  async function act(fn){
+    if(busy)return;
+    busy=true;errors.textContent="";
+    for(const el of root.querySelectorAll("button,input,select"))el.disabled=true;
+    try{await fn();}catch(e){if(root.isConnected)errors.textContent=e.message||String(e);}
+    finally{busy=false;if(root.isConnected){for(const el of root.querySelectorAll("button,input,select"))el.disabled=false;buttons();}}
+  }
+  function buttons(){
+    const toggle=(id,on)=>{const e=root.querySelector("#"+id);if(e)e.disabled=!on;};
+    toggle("auto-schedule-prev",offset>0);toggle("auto-schedule-next",data?.next_offset!=null);
+    toggle("auto-schedule-resume",current?.state==="paused");
+    toggle("auto-schedule-pause",current?.state==="ready");
+    toggle("auto-schedule-disable",current&&current.state!=="disabled");
+    toggle("auto-schedule-tick",current?.state==="ready"&&current.definition.kind!=="event");
+    toggle("auto-schedule-event",current?.definition.kind==="event"&&current.state!=="disabled");
+    toggle("auto-occ-prev",occOffset>0);toggle("auto-occ-next",occ?.next_offset!=null);
+  }
+  async function create(){
+    let def;
+    if(kind.value==="daily")def={kind:"daily",timezone:tz.value.trim(),hour:Number(hour.value),minute:Number(minute.value)};
+    else if(kind.value==="once"){
+      const due=Date.parse(date.value+"Z")/1000;
+      if(!Number.isInteger(due))throw Error("Date UTC invalide");
+      def={kind:"once",due_at:due};
+    }else def={kind:"event",topic:topic.value.trim()};
+    const body={workflow_id:wf.value.trim(),version:Number(ver.value),definition:def,mode:"simulation"};
+    const signature=JSON.stringify(body);
+    if(signature!==createBody||!createKey){createKey=uuid();createBody=signature;}
+    current=await api("POST",base,{...body,request_key:createKey});
+    createKey=null;createBody=null;offset=0;occOffset=0;
+    await refresh();await load(current.id);status.textContent="Planification fictive créée en pause";
+  }
+  root.append(h("p",{class:"muted"},"Aucun service automatique : les échéances et événements sont évalués sur action explicite. Seule une simulation en attente peut être créée ; aucune étape n’est exécutée."),
+    h("div",{class:"auto-panel"},title("Nouvelle planification"),label("Workflow (identifiant)",wf),label("Version immuable",ver),label("Déclencheur",kind),fields,
+      btn("Créer en pause",create,"auto-schedule-create")),errors,status,btn("Actualiser",async()=>{await refresh();if(current)await load(current.id);},"auto-schedule-refresh"),list,detail);
+  modal("Planificateur fictif",root);
+  async function refresh(){
+    data=await api("GET",base+"?offset="+offset);
+    put(list,title("Calendrier et déclencheurs"),...data.items.map(s=>h("div",{class:"auto-panel","data-schedule":s.id},
+      h("strong",{},s.definition.kind+" · "+s.state+" · v"+s.version),h("small",{},s.workflow_id+" · prochaine échéance UTC : "+stamp(s.next_due)),
+      btn("Examiner",async()=>{occOffset=0;await load(s.id);}))),
+      !data.items.length?h("p",{},"Aucune planification."):null,
+      h("div",{class:"auto-bar"},btn("Page précédente",async()=>{offset=Math.max(0,offset-50);await refresh();},"auto-schedule-prev"),
+        btn("Page suivante",async()=>{if(data.next_offset!=null){offset=data.next_offset;await refresh();}},"auto-schedule-next")));
+    buttons();
+  }
+  async function load(id){
+    [current,occ,calendar]=await Promise.all([api("GET",base+"/"+id),api("GET",base+"/"+id+"/occurrences?offset="+occOffset),api("GET",base+"/"+id+"/calendar")]);
+    draw();
+  }
+  async function control(action){
+    if(action==="disable"&&!window.confirm("Désactiver définitivement ce déclencheur fictif ?"))return;
+    current=await api("POST",base+"/"+current.id+"/"+action,{expected_revision:current.revision});
+    await refresh();await load(current.id);status.textContent="État : "+current.state;
+  }
+  async function tick(){
+    const result=await api("POST",base+"/"+current.id+"/tick",{});
+    status.textContent=result.occurrence?"Échéance : "+result.occurrence.state:"Aucune échéance à traiter";
+    occOffset=0;await refresh();await load(current.id);
+  }
+  function draw(){
+    const eventId=h("input",{"aria-label":"Identifiant événement fictif",maxlength:64,id:"auto-event-id"});
+    put(detail,title("Détail de la planification"),h("p",{id:"auto-schedule-state",role:"status"},"État : "+current.state+" · v"+current.version+" · révision "+current.revision),
+      h("pre",{class:"auto-log"},JSON.stringify(current.definition,null,2)),h("p",{},"Prochaine échéance UTC : "+stamp(current.next_due)),
+      h("div",{class:"auto-bar"},btn("Armer la simulation",()=>control("resume"),"auto-schedule-resume"),
+        btn("Pause",()=>control("pause"),"auto-schedule-pause"),btn("Désactiver",()=>control("disable"),"auto-schedule-disable"),
+        btn("Évaluer maintenant",tick,"auto-schedule-tick")),
+      current.definition.kind==="event"?h("div",{class:"auto-bar"},label("Identifiant événement fictif",eventId),btn("Injecter événement fictif",async()=>{
+        const o=await api("POST",base+"/"+current.id+"/event",{topic:current.definition.topic,event_id:eventId.value.trim()});
+        status.textContent="Événement : "+o.state;occOffset=0;await load(current.id);},"auto-schedule-event")):null,
+      title("Aperçu des sept prochaines dates"),...calendar.items.map(d=>h("p",{},d.local+" · UTC "+d.utc)),
+      title("Historique des échéances et événements"),h("div",{id:"auto-schedule-occurrences"},...occ.items.map(o=>h("div",{class:"auto-panel"},
+        h("strong",{},o.occurrence_key+" · "+o.state),h("small",{},"Observé : "+stamp(o.observed_at)+" · Run : "+(o.run_id||"aucun"))))),
+      h("div",{class:"auto-bar"},btn("Occurrences précédentes",async()=>{occOffset=Math.max(0,occOffset-50);await load(current.id);},"auto-occ-prev"),
+        btn("Occurrences suivantes",async()=>{if(occ.next_offset!=null){occOffset=occ.next_offset;await load(current.id);}},"auto-occ-next")));
+    buttons();
+  }
+  await act(refresh);
 }

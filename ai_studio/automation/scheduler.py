@@ -147,7 +147,8 @@ class Scheduler:
             elif action=="pause" and row["state"]!="paused":
                 self._update(db,row,"paused",None,now)
             elif action=="resume" and row["state"]=="paused":
-                due=next_after(d,now)
+                last=db.execute("SELECT MAX(due_at) FROM automation_schedule_occurrences WHERE schedule_id=?",(sid,)).fetchone()[0]
+                due=next_after(d,max(now,last) if last is not None else now)
                 if d["kind"]=="once" and due is None:
                     raise Conflict("single occurrence is no longer in the future")
                 self._update(db,row,"ready",due,now)
@@ -212,6 +213,26 @@ class Scheduler:
             rows=db.execute("SELECT * FROM automation_schedules ORDER BY created_at DESC,id LIMIT 51 OFFSET ?",(offset,)).fetchall()
             return {"items":[self._snapshot(db,r) for r in rows[:50]],
                     "next_offset":offset+50 if len(rows)>50 else None,"mode":"simulation"}
+
+    def calendar(self,sid):
+        with self.repo._transaction() as db:
+            row=self._row(db,sid)
+            d=self._definition(db,row)
+            cursor=checked_time(clock())
+            last=db.execute("SELECT MAX(due_at) FROM automation_schedule_occurrences WHERE schedule_id=?",(sid,)).fetchone()[0]
+            if last is not None:
+                cursor=max(cursor,last)
+            dates=[]
+            if row["state"]!="disabled":
+                for _ in range(7):
+                    due=next_after(d,cursor)
+                    if due is None:
+                        break
+                    z=zone(d["timezone"]) if d["kind"]=="daily" else UTC
+                    dates.append({"due_at":due,"local":datetime.fromtimestamp(due,z).isoformat(),
+                                  "utc":datetime.fromtimestamp(due,UTC).isoformat()})
+                    cursor=due
+            return {"items":dates,"state":row["state"],"preview_only":True}
 
     def occurrences(self,sid,offset=0):
         require(integer(offset,0,1000000),"invalid offset")

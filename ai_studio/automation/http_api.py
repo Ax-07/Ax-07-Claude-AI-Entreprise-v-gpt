@@ -6,6 +6,7 @@ from .validation import (parse, canonical, validate, fields, identifier, integer
 from .workflows import Repository, Conflict, NotFound, ExchangeDisabled
 from .engine import Engine
 from .supervision import overview, timeline, compare
+from .scheduler import Scheduler
 
 MAX_REQUEST = 100512
 OWNER = "owner"
@@ -102,6 +103,20 @@ def one_filter(qs,key):
 def dispatch(cfg,method,parts,qs,body):
     repo=Repository(storage(cfg),exchange_enabled=exchange_enabled(cfg))
     if method=="GET":
+        if parts==["schedules"]:
+            require(set(qs)<= {"offset"},"unknown schedule filter")
+            return Scheduler(storage(cfg)).list(page_number(qs,"offset",0))
+        if len(parts) in (2,3) and parts[0]=="schedules" and identifier(parts[1]):
+            scheduler=Scheduler(storage(cfg))
+            if len(parts)==2:
+                require(not qs,"unknown schedule parameter")
+                return scheduler.get(parts[1])
+            if parts[2]=="occurrences":
+                require(set(qs)<= {"offset"},"unknown occurrence filter")
+                return scheduler.occurrences(parts[1],page_number(qs,"offset",0))
+            if parts[2]=="calendar":
+                require(not qs,"unknown calendar parameter")
+                return scheduler.calendar(parts[1])
         if parts==["supervision"]:
             require(set(qs)<= {"offset","state","workflow"}, "unknown supervision filter")
             state=one_filter(qs,"state")
@@ -130,6 +145,24 @@ def dispatch(cfg,method,parts,qs,body):
         if len(parts)==2 and parts[0]=="runs" and identifier(parts[1]):
             return pure_run(Engine(storage(cfg)),parts[1])
     if method=="POST":
+        if parts==["schedules"]:
+            fields(body,"workflow_id version request_key definition mode")
+            require(not qs,"unknown schedule parameter")
+            return Scheduler(storage(cfg)).create(body["workflow_id"],version=body["version"],
+                request_key=body["request_key"],definition=body["definition"],mode=body["mode"])
+        if len(parts)==3 and parts[0]=="schedules" and identifier(parts[1]):
+            require(not qs,"unknown schedule parameter")
+            scheduler=Scheduler(storage(cfg))
+            sid,action=parts[1:]
+            if action in ("resume","pause","disable"):
+                fields(body,"expected_revision")
+                return scheduler.control(sid,action=action,expected_revision=body["expected_revision"])
+            if action=="tick":
+                fields(body,"")
+                return scheduler.tick(sid)
+            if action=="event":
+                fields(body,"topic event_id")
+                return scheduler.event(sid,topic=body["topic"],event_id=body["event_id"])
         if parts==["validate"]:
             fields(body,"document")
             order,permissions=validate(body["document"])
