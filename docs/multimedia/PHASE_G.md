@@ -1,0 +1,53 @@
+# Phase G — ElevenLabs exclusivement simulé
+Prérequis F : 635ecc8 / 46454426799, 9/9 jobs, 446 tests par configuration,
+32 contrats par OS et Chromium PNG/R05 positifs. F clôturée.
+## Sources et frontière
+Documentation publique consultée le 30 novembre 2026 :
+- https://elevenlabs.io/docs/overview/intro/
+- https://elevenlabs.io/docs/overview/capabilities/text-to-speech
+- https://elevenlabs.io/docs/overview/capabilities/sound-effects
+- https://elevenlabs.io/docs/overview/capabilities/music
+- https://elevenlabs.io/docs/overview/capabilities/dubbing
+- https://elevenlabs.io/docs/overview/capabilities/speech-to-text
+- https://elevenlabs.io/pricing/api
+Ces pages décrivent les capacités réelles, pas des droits d'accès acquis.
+Tarifs commerciaux non intégrés : aucun plafond réel certifié par ce chantier.
+La synthèse existante ai_studio/tts.py a été relue : réutilisation de la
+référence EL_MODEL en métadonnée, sans modification de ce module. speaker,
+_key, _get, _post et BudgetGuard historique ne sont jamais appelés par G ;
+le parcours existant possède un transport et une réservation réels, interdits
+pour cette recette. Pas de second moteur de synthèse réelle. Aucun SDK ajouté.
+## Catalogue simulé
+Fournisseur elevenlabs, identifiants fictifs fermés : fixture-tts
+(text_to_speech), fixture-sfx (sound_effects), fixture-music (text_to_music),
+fixture-dubbing (dubbing), fixture-dialogue (text_to_dialogue). Toutes les
+entrées ont enabled=False dans le catalogue réel. Seul estimate_local et
+le fournisseur ElevenLabsFixtureProvider acceptent les couples modèle/mode
+fermés ; coût fictif 0, coût commercial inconnu, live_enabled=False.
+Référence voix A/B fictive, source audio fixe ou dialogue A/B selon mode.
+Aucune voix réelle, aucun clonage, aucun import local/externe, aucune URL.
+Transcription explicitement indisponible : contrat de sortie textuelle
+distinct encore à développer. Image/vidéo ElevenLabs facultatives désactivées.
+## Production des WAV et sécurité
+WAV PCM16 LE, mono 16 kHz, 2/5/10 secondes, en-tête RIFF canonique,
+taille 44+32000*durée ; signaux sonores déterministes entiers, non vocaux,
+sans imitation de voix ni de musique existante. Pas de modèle IA ou synthèse
+réelle. Le texte intervient dans une graine de motif, pas en clair dans le WAV.
+Même file, verrou, version G indépendante, confirmation humaine, états,
+scénarios de refus/attente/incertitude, annulation et réconciliation fictive,
+même stockage et quotas. Aucune nouvelle table ni moteur financier.
+Validation taille/en-tête/format/durée, SHA-256, publication sans écrasement,
+réessai transfert indépendant, preview audio/wav authentifiée et ranges,
+nosniff/no-store. Lecteur HTML audio sans autoplay ; lecture par action humaine.
+Sauvegarde commune prend en compte fixture.wav/result.wav et vérifie structure
+et empreinte avant restauration du stockage manquant ; registre R05 préservé.
+## Recette
+Huit tests Python supplémentaires : catalogue fermé, PCM décodé par wave,
+validation structure, persistance, transfert/incertitude, concurrence audio
+image vidéo, API consentement/ranges/secret/absence de dépenses et refus
+clonage/références externes. Test contractuel WAV restauré octet pour octet et
+corruption refusée. Chromium lecture réelle, persistance, responsive, recettes
+PNG/MP4/R05 maintenues. Attendus 454 tests par configuration, 33 contrats par OS.
+G reste ouverte jusqu'à validation intégrale ; transcription et raccordement
+bibliothèque Studio restent à traiter selon périmètre, pas de qualification
+commerciale ni activation réelle.

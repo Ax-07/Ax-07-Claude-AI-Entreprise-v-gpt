@@ -116,3 +116,10 @@ F / 46452164683 : 3/9 jobs, 32/32 contrats par OS et Chromium PNG/R05 verts ;
 6 suites 445/446, erreur de recette operation_busy attendue du verrou non
 bloquant. Test corrigé sans modification du code métier, assertions renforcées
 sur l'unique soumission et l'isolation vidéo. CI corrective requise avant G.
+
+F clôturée : 635ecc8 / 46454426799, 9/9 jobs, 446 tests/configuration,
+32 contrats/OS, Chromium PNG/R05 positifs. G : ElevenLabs fictif fermé,
+5 modes WAV PCM16, même file/validation/stockage, UI audio, sauvegarde et
+recettes. Référence TTS existante relue, transport/budget réel non appelé.
+Transcription cataloguée indisponible, aucune clé, aucun appel payant.
+CI G attendue : 454 tests/configuration, 33 contrats/OS.

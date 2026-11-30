@@ -226,3 +226,31 @@ backup_bridge.capture(cfg,"interrupted")
         final.write_bytes(b"tamper")
         with self.assertRaisesRegex(Conflict,"cloud_backup_media_integrity"):
             capture(self.cfg,"tampered-png")
+
+
+    def test_wav_backup_restore_and_integrity(self):
+        from ai_studio.multimedia.service import Service
+        from ai_studio.multimedia.catalog import AUDIO_FORMAT
+        from ai_studio.multimedia.wav_fixture import inspect_wav
+        self.settle()
+        service=Service(self.repo)
+        row=service.create("wav-backup",Request("elevenlabs","fixture-tts","text_to_speech","Fixture",2,AUDIO_FORMAT,"fixture-voice-a"))
+        self.repo.request_approval(row["id"])
+        self.repo.approve_demo(row["id"],row["request_hash"],"wav-approval")
+        service.submit_next(row["id"])
+        service.poll(row["id"])
+        service.poll(row["id"])
+        media=service.download(row["id"])
+        self.assertEqual(media["state"],"verified")
+        final=self.repo.path.with_name(self.repo.path.name+".media")/media["token"]/"result.wav"
+        before=final.read_bytes()
+        self.db.conn.close()
+        capture(self.cfg,"with-wav")
+        self.repo.path.parent.rename(self.cfg.data_dir/"preserved-wav")
+        restore_missing_media(self.cfg,"with-wav")
+        self.assertEqual(final.read_bytes(),before)
+        self.assertEqual(inspect_wav(before,2)["duration_ms"],2000)
+        self.assertEqual(Service(Repository(self.repo.path)).download(row["id"])["sha256"],media["sha256"])
+        final.write_bytes(b"tamper")
+        with self.assertRaisesRegex(Conflict,"cloud_backup_media_integrity"):
+            capture(self.cfg,"tampered-wav")

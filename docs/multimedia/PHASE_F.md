@@ -45,3 +45,10 @@ seul ce code de conflit est accepté, huit résultats classés, exactement une
 soumission acceptée, sept refus, un seul événement submitting, vidéo toujours
 ready jusqu'à annulation de l'image. Aucun verrou ni code métier modifié.
 Clôture F conditionnée à la CI corrective ; G non engagée avant preuve.
+
+## Clôture définitive F — 30 novembre 2026
+635ecc8 / 46454426799 : 9/9 jobs, neuf journaux consultés, 446 tests par
+configuration et 32 contrats par OS, Chromium PNG et R05 positifs. Recette
+concurrente réussie sur les six environnements, une acceptation, sept refus,
+une seule transition submitting. Clôture logicielle F, G engagée sans phase
+intermédiaire. Aucun changement de verrou ou de code métier pour la correction.
