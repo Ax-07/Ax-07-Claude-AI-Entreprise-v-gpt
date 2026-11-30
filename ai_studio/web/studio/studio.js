@@ -29,6 +29,7 @@ function controls() {
   for (const id of ["montage","save","duplicate","archive","reload","name"]) el(id).disabled = busy;
   el("undo").disabled = busy || !current?.can_undo;
   el("redo").disabled = busy || !current?.can_redo;
+  if(typeof templateControls==="function")templateControls();
 }
 async function run(action) {
   if (busy) return;

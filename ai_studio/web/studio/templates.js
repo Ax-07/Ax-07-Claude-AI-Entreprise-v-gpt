@@ -1,16 +1,22 @@
 /* Catalogue G1. Tous les textes utilisateur sont affichés par textContent. */
 "use strict";
-let templateSelection=null,templateInputs=new Map();
+let templateSelection=null,templateInputs=new Map(),templateAtHead=false,templateSearchSequence=0;
 const templateMessage=s=>{el("template-status").textContent=s;};
 const categoryLabels={entreprise:"Entreprise",social:"Réseaux sociaux",produit:"Produit",autre:"Autre"};
+function templateControls(){
+  for(const field of el("template-panel").querySelectorAll("button,input,select"))field.disabled=busy;
+  el("template-append").disabled=busy||!templateAtHead;
+}
 function templateAction(fn){
   return run(async()=>{
-    try{await fn();}catch(e){templateMessage(e.message);throw e;}
+    try{await save();await fn();}catch(e){templateMessage(e.message);throw e;}
   });
 }
 async function refreshTemplates(){
   const qs=new URLSearchParams({search:el("template-search").value,category:el("template-filter-category").value});
+  const sequence=++templateSearchSequence;
   const rows=await api("templates?"+qs.toString());
+  if(sequence!==templateSearchSequence)return;
   const root=el("template-list");root.replaceChildren();
   for(const t of rows){
     const li=document.createElement("li");li.dataset.templateId=t.template_id;
@@ -20,6 +26,7 @@ async function refreshTemplates(){
     li.append(caption,button);root.append(li);
   }
   if(!rows.length)root.textContent="Aucun template.";
+  templateControls();
 }
 function option(select,value,text){const o=document.createElement("option");o.value=String(value);o.textContent=text;select.append(o);}
 async function selectTemplate(id,version){
@@ -36,7 +43,7 @@ async function selectTemplate(id,version){
   const vs=el("template-version");vs.replaceChildren();
   for(const v of versions)option(vs,v.version,"Version "+v.version+" · "+v.name);
   vs.value=String(version);
-  el("template-append").disabled=version!==versions[0].version;
+  templateAtHead=version===versions[0].version;
   const root=el("template-parameters");root.replaceChildren();
   for(const spec of detail.parameters){
     const line=document.createElement("div");line.className="template-param";
@@ -55,7 +62,7 @@ async function selectTemplate(id,version){
     input.id=label.htmlFor;input.required=true;input.value=String(spec.default);
     templateInputs.set(spec.key,{spec,input});line.append(label,input);root.append(line);
   }
-  templateMessage("Version "+version+" sélectionnée.");
+  templateControls();templateMessage("Version "+version+" sélectionnée.");
 }
 function captureData(){
   if(!current)throw Error("Ouvrir d’abord un projet source.");
@@ -91,4 +98,4 @@ el("template-use").onsubmit=e=>{e.preventDefault();templateAction(async()=>{
     {name:el("template-project-name").value,parameters});
   apply(p);await listProjects();await history();templateMessage("Nouveau montage créé · révision 1.");
 });};
-refreshTemplates().catch(e=>templateMessage(e.message));
+templateControls();refreshTemplates().catch(e=>templateMessage(e.message));

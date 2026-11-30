@@ -103,12 +103,21 @@ class CatalogTest(unittest.TestCase):
         for bad in ({"command":"ffmpeg"},{key:"../../x.wav"},{key:"0"*32},{volume:True},{volume:101}):
             with self.subTest(bad=bad), self.assertRaises(StudioError):
                 self.catalog.create_project(tid,1,"Refus",bad)
+        with patch.object(media,"probe",return_value=("video",3*TICKS,64,64,"h264")):
+            video=media.import_stream(self.cfg,self.store,io.BytesIO(b"video"),"video.mp4",5)
+        grant(self.store,video)
+        with self.assertRaises(StudioError):
+            self.catalog.create_project(tid,1,"Refus",{key:video["id"]})
         # Remplacement trop court ; aucune écriture de projet.
         with patch.object(media,"probe",return_value=("audio",TICKS,None,None,"pcm_s16le")):
             short=media.import_stream(self.cfg,self.store,io.BytesIO(b"short"),"short.wav",5)
         grant(self.store,short)
         with self.assertRaises(StudioError):
             self.catalog.create_project(tid,1,"Refus",{key:short["id"]})
+        self.store.set_license(self.a["id"],EMPTY_LICENSE,{**EMPTY_LICENSE,"status":"owned"})
+        with self.assertRaises(StudioError):
+            self.catalog.create_project(tid,1,"Refus",{})
+        self.store.set_license(self.a["id"],{**EMPTY_LICENSE,"status":"owned"},EMPTY_LICENSE)
         self.store.set_license(self.b["id"],{**EMPTY_LICENSE,"status":"restricted"},{**EMPTY_LICENSE,"status":"owned"})
         with self.assertRaises(StudioError):
             self.catalog.create_project(tid,1,"Refus",{key:self.b["id"]})

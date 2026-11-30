@@ -51,7 +51,7 @@ def check_templates(page,cfg,out,base):
     page.get_by_role("button",name="Dupliquer le template").click()
     expect(page.locator("#template-status")).to_have_text("Template dupliqué.")
     page.get_by_label("Nom du nouveau montage").fill("Montage depuis G1")
-    page.locator("#param-media-"+aid).select_option(replacement["id"])
+    page.locator("#param-media_"+aid).select_option(replacement["id"])
     page.locator("#param-text_"+caption_id).fill("Texte G1 %{literal}")
     video_clip=doc["tracks"][0]["clips"][0]["id"]
     page.locator("#param-opacity_"+video_clip).fill("55")
@@ -67,6 +67,7 @@ def check_templates(page,cfg,out,base):
     assert store.get(source["id"])==source and catalog.get(tid,1)==before
     page.screenshot(path=str(out/"studio-templates-1440.png"),animations="disabled",full_page=True)
     page.reload(wait_until="domcontentloaded")
+    expect(page.locator("#status")).to_have_text("Créer ou ouvrir un projet")
     expect(page.locator("#template-list")).to_contain_text("Template G1 version deux")
     page.get_by_label("Rechercher un template").fill("copie")
     page.get_by_label("Filtrer les catégories").select_option("social")
