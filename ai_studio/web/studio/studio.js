@@ -26,7 +26,7 @@ function item(list, text, action, title) {
   list.append(li);
 }
 function controls() {
-  for (const id of ["save","duplicate","archive","reload","name"]) el(id).disabled = busy;
+  for (const id of ["montage","save","duplicate","archive","reload","name"]) el(id).disabled = busy;
   el("undo").disabled = busy || !current?.can_undo;
   el("redo").disabled = busy || !current?.can_redo;
 }
@@ -101,6 +101,7 @@ el("name").addEventListener("input",()=>{
 });
 window.addEventListener("beforeunload",e=>{if(dirty||busy){e.preventDefault();e.returnValue="";}});
 el("save").onclick=()=>run(save);
+el("montage").onclick=()=>run(async()=>{await save();window.location.assign("/studio/montage.html?project="+encodeURIComponent(current.id));});
 el("reload").onclick=()=>run(async()=>{if(!dirty||confirm("Abandonner les modifications non enregistrées ?"))await open(current.id);});
 el("undo").onclick=()=>run(async()=>{await save();await change("undo");});
 el("redo").onclick=()=>run(async()=>{await save();await change("redo");});

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Command HQ Studio — Montage</title><link rel="stylesheet" href="/studio/montage.css">
+<script type="module" src="/studio/editor.js"></script></head>
+<body>
+<header><a href="/studio/index.html">← Projets</a><h1 id="project-name">Studio · Montage</h1>
+<p id="status" role="status" aria-live="polite">Chargement…</p>
+<button id="reload" type="button">Recharger</button><button id="fullscreen" type="button">Plein écran</button></header>
+<main id="workspace" hidden>
+<section class="library" aria-labelledby="library-title"><h2 id="library-title">Médiathèque</h2>
+<label for="search">Rechercher un média</label><input id="search" type="search" placeholder="Nom du fichier">
+<label for="filter">Type de média</label><select id="filter"><option value="">Tous</option><option value="video">Vidéo</option><option value="audio">Audio</option><option value="image">Image</option></select>
+<form id="upload"><label for="file">Importer un média local</label><input id="file" type="file" required accept=".mp4,.mov,.mkv,.webm,.wav,.mp3,.flac,.png,.jpg,.jpeg"><button>Importer</button></form>
+<p class="hint">Glisser un média sur une piste compatible ou utiliser Ajouter.</p><div id="media-list"></div></section>
+<section class="monitor" aria-labelledby="monitor-title"><h2 id="monitor-title">Moniteur de montage</h2><div class="screen" id="monitor"><span>Aucun clip à cette position</span></div>
+<p class="hint">Repérage des clips uniquement — pas de décodage ni lecture audio/vidéo dans cette phase.</p>
+<div class="transport"><button id="backward" aria-label="Image précédente">−1 image</button><button id="forward" aria-label="Image suivante">+1 image</button><label for="time">Position (s)</label><input id="time" type="number" min="0" max="21600" step="any" value="0"><output id="timecode">00:00:00.000</output></div></section>
+<section class="inspector" aria-labelledby="inspector-title"><h2 id="inspector-title">Inspecteur</h2><p id="selection">Sélectionner un clip</p>
+<form id="properties" hidden><label for="clip-start">Position (s)</label><input type="number" id="clip-start" min="0" step="any" required>
+<label for="clip-in">Entrée source (s)</label><input type="number" id="clip-in" min="0" step="any" required>
+<label for="clip-duration">Durée (s)</label><input type="number" id="clip-duration" min="0" step="any" required>
+<label for="clip-track">Piste du clip</label><select id="clip-track"></select><button id="apply-clip">Appliquer les propriétés</button></form>
+<button id="split" type="button" disabled>Scinder à la tête de lecture</button><p class="hint">Aucun fichier source n'est modifié.</p></section>
+<section class="timeline" aria-labelledby="timeline-title"><div class="toolbar"><h2 id="timeline-title">Timeline multipiste</h2>
+<button id="undo">Annuler</button><button id="redo">Rétablir</button>
+<label for="track-type">Nouvelle piste</label><select id="track-type"><option value="video">Vidéo</option><option value="image">Image</option><option value="overlay">Superposition</option><option value="audio">Audio</option><option value="narration">Narration</option><option value="music">Musique</option></select><button id="add-track">Ajouter une piste</button>
+<label for="zoom">Zoom temporel</label><input id="zoom" type="range" min="10" max="160" step="10" value="80"><output id="zoom-value">80 px/s</output></div>
+<div class="timeline-scroll" id="timeline-scroll" tabindex="0" aria-label="Zone de défilement temporel"><div id="timeline-grid"></div></div>
+<p class="hint">Cliquez sur la règle pour positionner la tête de lecture. Les pistes verrouillées ne sont pas éditables.</p></section>
+</main></body></html>
