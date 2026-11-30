@@ -130,3 +130,19 @@ class FullBackupTest(Base):
         crm=CRM(self.db)
         self.assertTrue(crm.is_suppressed("fixture@example.invalid"))
         self.assertEqual(crm.history(cid)[-1]["action"],"opposition")
+
+    def test_unmanifested_sqlite_sidecar_refused(self):
+        d=backup.make_backup(self.cfg,self.db,"sidecar")
+        (d/"studio.db-wal").write_bytes(b"fixture")
+        self.assertTrue(any("journal SQLite" in s for s in backup.verify_dir(d)))
+        with self.assertRaises(backup.BackupError): backup.restore(self.cfg,"sidecar",force=True)
+
+    def test_restore_keeps_previous_interrupted_staging(self):
+        backup.make_backup(self.cfg,self.db,"safe")
+        stage=self.cfg.workspace.with_name(self.cfg.workspace.name+".restauration")
+        stage.mkdir()
+        (stage/"proof.txt").write_text("preuve fictive",encoding="utf-8")
+        self.db.conn.close()
+        backup.restore(self.cfg,"safe")
+        self.db=DB(self.cfg.db_path)
+        self.assertEqual((stage/"proof.txt").read_text(encoding="utf-8"),"preuve fictive")

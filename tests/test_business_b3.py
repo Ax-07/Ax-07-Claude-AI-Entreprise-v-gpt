@@ -115,3 +115,19 @@ class B3Test(unittest.TestCase):
         self.assertEqual(self.crm.search(),[])
         self.crm.contact("a@example.invalid","＝1+1")
         self.assertIn("'＝1+1".encode(),self.crm.export_csv())
+
+    def test_legacy_unique_conflict_cannot_replace_contact(self):
+        from ai_studio import prospects
+        pid,_=prospects.save(self.db,"legacy@example.invalid","fixture")
+        self.crm.project_legacy()
+        original=self.crm.search()[0]
+        other=self.crm.contact("other@example.invalid")
+        for sql,args in (
+            ("INSERT OR REPLACE INTO crm_contacts(email,name,source,legacy_prospect_id,created_at) VALUES (?,?,?,?,?)",("fake@example.invalid","Fake","fixture",pid,"fixture")),
+            ("UPDATE OR REPLACE crm_contacts SET legacy_prospect_id=? WHERE id=?",(pid,other)),
+            ("UPDATE OR REPLACE crm_contacts SET id=? WHERE id=?",(original["id"],other)),
+        ):
+            with self.assertRaises(sqlite3.IntegrityError): self.db.run(sql,args)
+            self.db.conn.rollback()
+        self.assertEqual(len(self.crm.search()),2)
+        self.assertEqual(self.crm.search("legacy")[0]["legacy_prospect_id"],pid)

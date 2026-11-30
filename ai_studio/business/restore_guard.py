@@ -15,8 +15,10 @@ def rows(conn,table):
 def check(current, saved):
     if not current.exists():
         return
-    live, old = connect_ro(current), connect_ro(saved)
+    live = connect_ro(current)
+    old = None
     try:
+        old = connect_ro(saved)
         for table in TABLES:
             if not rows(live,table).issubset(rows(old,table)):
                 raise ValueError("Restauration refusée : preuves CRM plus récentes ou divergentes ("+table+")")
@@ -27,5 +29,6 @@ def check(current, saved):
         if not stop(live).issubset(known):
             raise ValueError("Restauration refusée : opposition historique absente")
     finally:
-        old.close()
+        if old is not None:
+            old.close()
         live.close()

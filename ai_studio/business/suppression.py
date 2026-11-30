@@ -60,6 +60,8 @@ B3 = (
     WHEN EXISTS(SELECT 1 FROM crm_aliases WHERE email=NEW.email)
     BEGIN SELECT RAISE(ABORT,'Alias already exists'); END""",
     "CREATE INDEX IF NOT EXISTS crm_edges_peer_idx ON crm_identity_edges(peer)",
+    """CREATE TRIGGER IF NOT EXISTS crm_alias_key_immutable BEFORE UPDATE OF email ON crm_aliases
+    WHEN NEW.email<>OLD.email BEGIN SELECT RAISE(ABORT,'Alias identity immutable'); END""",
     """CREATE TRIGGER IF NOT EXISTS crm_edge_propagate AFTER INSERT ON crm_identity_edges
     BEGIN UPDATE prospects SET status='stop',next_action_at=NULL WHERE status<>'stop'
     AND lower(trim(email)) IN (SELECT email FROM crm_blocked_emails); END""",

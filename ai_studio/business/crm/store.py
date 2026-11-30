@@ -84,6 +84,14 @@ class CRM:
             self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_contact_identity BEFORE UPDATE OF email,legacy_prospect_id,archived ON crm_contacts "
                               "WHEN NEW.email<>OLD.email OR (OLD.legacy_prospect_id IS NOT NULL AND NEW.legacy_prospect_id IS NOT OLD.legacy_prospect_id) "
                               "OR (OLD.archived=1 AND NEW.archived<>1) BEGIN SELECT RAISE(ABORT,'CRM identity immutable'); END")
+            self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_contact_legacy_no_replace BEFORE INSERT ON crm_contacts "
+                              "WHEN NEW.legacy_prospect_id IS NOT NULL AND EXISTS(SELECT 1 FROM crm_contacts WHERE legacy_prospect_id=NEW.legacy_prospect_id) "
+                              "BEGIN SELECT RAISE(ABORT,'CRM legacy identity immutable'); END")
+            self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_contact_id_immutable BEFORE UPDATE OF id ON crm_contacts "
+                              "WHEN NEW.id<>OLD.id BEGIN SELECT RAISE(ABORT,'CRM identity immutable'); END")
+            self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_contact_legacy_unique BEFORE UPDATE OF legacy_prospect_id ON crm_contacts "
+                              "WHEN NEW.legacy_prospect_id IS NOT NULL AND EXISTS(SELECT 1 FROM crm_contacts WHERE legacy_prospect_id=NEW.legacy_prospect_id AND id<>OLD.id) "
+                              "BEGIN SELECT RAISE(ABORT,'CRM legacy identity conflict'); END")
             self.conn.execute("INSERT OR IGNORE INTO crm_schema_features VALUES ('b3',3)")
 
     @contextmanager

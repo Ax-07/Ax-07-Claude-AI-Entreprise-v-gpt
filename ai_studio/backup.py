@@ -24,6 +24,7 @@ import shutil
 import sqlite3
 import stat
 import zipfile
+import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -108,14 +109,19 @@ def verify_dir(d: Path) -> list[str]:
             problems.append(f"{name} absent du manifeste")
     if problems:
         return problems
-    con = sqlite3.connect(f"file:{d / 'studio.db'}?mode=ro", uri=True)
+    # A backup is a standalone SQLite snapshot, not an unverified WAL sidecar.
+    if any((d / ("studio.db"+suffix)).exists() for suffix in ("-wal","-shm","-journal")):
+        return ["journal SQLite inattendu dans la sauvegarde"]
+    con = None
     try:
+        con = sqlite3.connect((d / "studio.db").resolve().as_uri()+"?mode=ro&immutable=1", uri=True)
         if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             problems.append("base SQLite corrompue")
     except sqlite3.DatabaseError as e:
         problems.append(f"base SQLite illisible ({e})")
     finally:
-        con.close()
+        if con is not None:
+            con.close()
     for name in ("livrables.zip", "pieces_validees.zip"):
         try:
             with zipfile.ZipFile(d / name) as z:
@@ -263,11 +269,12 @@ def restore(cfg, name: str, force: bool = False) -> dict:
     # 1) préparation à côté (aucun changement visible tant que tout n'est pas prêt)
     staged = {}
     for zname, live in (("livrables.zip", Path(cfg.workspace)), ("pieces_validees.zip", _vault(cfg))):
-        stage = live.with_name(live.name + ".restauration")
-        shutil.rmtree(stage, onerror=_force) if stage.exists() else None
-        stage.mkdir(parents=True)
+        # Never erase a previous interrupted staging directory.
+        stage = Path(tempfile.mkdtemp(prefix=live.name+".restauration-",dir=live.parent))
         with zipfile.ZipFile(src / zname) as z:
             for member in z.namelist():                  # pas de chemin qui sorte du dossier
+                if "\\" in member or ":" in member or member.startswith("/") or ".." in member.split("/"):
+                    raise BackupError(f"{zname} : chemin refusé")
                 target = (stage / member).resolve()
                 if stage.resolve() not in target.parents and target != stage.resolve():
                     raise BackupError(f"{zname} : chemin refusé ({member})")
@@ -277,6 +284,12 @@ def restore(cfg, name: str, force: bool = False) -> dict:
         os.chmod(f, stat.S_IREAD)                        # coffre à nouveau en lecture seule
     # 2) base
     db_path = Path(cfg.db_path)
+    # Stage and verify the DB before touching the current DB or its sidecars.
+    db_stage = Path(tempfile.mkdtemp(prefix="db-restauration-",dir=db_path.parent)) / "studio.db"
+    shutil.copy2(src / "studio.db", db_stage)
+    manifest = json.loads((src / "manifeste.json").read_text(encoding="utf-8"))
+    if _sha256(db_stage) != manifest["files"]["studio.db"]["sha256"]:
+        raise BackupError("Copie SQLite de restauration modifiée")
     if db_path.exists():
         live = connect_ro(db_path)
         archive = sqlite3.connect(keep / "studio.db")
@@ -285,9 +298,19 @@ def restore(cfg, name: str, force: bool = False) -> dict:
         finally:
             archive.close()
             live.close()
+    try:
+        # Check both the captured archive and the latest live state after staging.
+        check(keep / "studio.db", db_stage)
+        check(db_path, db_stage)
+    except (ValueError, sqlite3.Error) as e:
+        raise BackupError(str(e)) from e
+    # Offline only: the previous coherent snapshot is already archived.
     for ext in ("-wal", "-shm"):
-        Path(str(db_path) + ext).unlink(missing_ok=True)
-    shutil.copy2(src / "studio.db", db_path)
+        sidecar=Path(str(db_path)+ext)
+        if sidecar.exists():
+            os.replace(sidecar, keep / sidecar.name)
+    os.replace(db_stage,db_path)
+    db_stage.parent.rmdir()
     # 3) dossiers : l'actuel est mis de côté, le restauré prend sa place
     for live, stage in staged.items():
         if live.exists():
