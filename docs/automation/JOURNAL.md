@@ -8,3 +8,6 @@ Audit : reproduction SQLite isolée du contournement INSERT OR REPLACE avec recu
 
 ## Clôture B — 2026-11-30
 CI 46431155994 sur a4abb1995197658c065478f1c3ce2326f135dde6 : 7/7 jobs success, six suites de 374 tests chacune dont 19 automation, Chromium success (logs des sept jobs consultés). Les deux erreurs Windows du run 46429681034 (5/7) sont corrigées ; migration anti-REPLACE, concurrence processus, intégrité et échange à la limite testés. Relecture ciblée sans défaut bloquant supplémentaire dans le périmètre B. Phase B clôturée logiciellement sur ce SHA. Aucune certification de sécurité, aucune autorisation d'effet réel ; fichier SQLite et appelant privés/de confiance. Phase C exclusivement simulée.
+
+## Phase C — implémentation hors ligne
+Commit moteur ca7e35d : migration additive v3, run lié à version/digest, clé idempotente et un run actif par workflow, étapes persistantes, simulation pure sous transaction BEGIN IMMEDIATE, pause/reprise/annulation et rollback après crash. Tests et détails dans PHASE_C.md ; CI de la nouvelle tête requise. Aucun effet réel ni activation. Phase C non clôturée avant validation.

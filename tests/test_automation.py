@@ -158,12 +158,14 @@ class RepositoryTests(unittest.TestCase):
         before = self.repo.get(self.wid)
         # Reconstruct the old v1 schema in a disposable fixture, not a real database.
         with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("DROP TABLE automation_steps")
+            db.execute("DROP TABLE automation_runs")
             db.execute("DROP TRIGGER automation_versions_no_replace")
             db.execute("PRAGMA user_version=1")
         repo = Repository(self.path)
         self.assertEqual(repo.get(self.wid), before)
         with closing(sqlite3.connect(self.path)) as db, db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3)
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute("INSERT OR REPLACE INTO automation_versions SELECT * FROM automation_versions")
 
