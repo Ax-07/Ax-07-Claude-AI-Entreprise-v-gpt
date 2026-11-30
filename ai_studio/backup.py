@@ -70,7 +70,8 @@ def make_backup(cfg, db, label: str | None = None) -> Path:
     conf = Path(cfg.root) / "config.json" if hasattr(cfg, "root") else None
     if conf and conf.is_file():
         shutil.copy2(conf, tmp / "config.json")
-    manifest = {"created_at": datetime.now().isoformat(timespec="seconds"), "files": {
+    manifest = {"created_at": datetime.now().isoformat(timespec="seconds"),
+                "creative_included": False, "files": {
         f.name: {"sha256": _sha256(f), "size": f.stat().st_size} for f in sorted(tmp.iterdir()) if f.is_file()}}
     (tmp / "manifeste.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
     problems = verify_dir(tmp)
@@ -235,6 +236,8 @@ def restore(cfg, name: str, force: bool = False) -> dict:
 
     Vérifie la sauvegarde d'abord (rien n'est touché si elle est abîmée), prépare les dossiers à côté, puis échange.
     L'état actuel est conservé dans data/archives/avant-restauration-<date>/."""
+    if (Path(cfg.data_dir) / "multimedia").exists():
+        raise BackupError("Restauration historique refusée : stockage Creative présent ; procédure coordonnée requise.")
     src = backup_dir(cfg) / name
     if not src.is_dir():
         raise FileNotFoundError(f"Sauvegarde introuvable : {name}")

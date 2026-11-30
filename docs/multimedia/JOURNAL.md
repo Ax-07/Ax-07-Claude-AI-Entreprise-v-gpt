@@ -81,3 +81,8 @@ E2 corrective validée : 46442683482, 9/9, 437 tests/configuration, 16 R05/OS.
 Complément : interface propriétaire, lecture persistante, protection missions,
 recette HTTP réelle sur le socle épinglé, Chromium historique refus sécurisé.
 Aucun paiement ni fusion. CI complément à vérifier.
+
+E2 sauvegarde : pont hors ligne sous verrou commun, capture réelle du socle et
+multimédia vérifié, refus états incertains, restauration média absent uniquement
+si registre R05 inchangé ; garde restauration historique. Tests contractuels ajoutés.
+Pas de clôture E : intégration globale restauration et CI à confirmer.

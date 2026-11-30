@@ -112,3 +112,28 @@ socle : serveur HTTP cloud et auth cloud copiés dans checkout CI séparé, DB/L
 process_lock du socle inchangés ; création, devis, autorisation, refus CSRF/origine,
 révocation, état après redémarrage, rapprochement et idempotence. Réservation locale
 fictive en test uniquement. Tests à valider avant clôture E.
+
+## E2 complément — sauvegarde coordonnée hors ligne
+backup_bridge.capture(cfg,name) : acquisition exclusive de studio.maintenance.lock
+et queue_gate du socle ; accès SQLite en lecture seule ; verrou opération cloud ;
+exécution de la vraie capture commune _make_backup(offline=True) dans un nouveau
+répertoire de préparation (rétention limitée à ce répertoire) puis copie vérifiée
+DB/médias Creative, manifeste SHA-256/taille des deux ensembles. Refus des états
+financiers non résolus, des générations/transferts actifs ou incertains, des liens,
+des entrées inconnues, des sidecars, des incohérences de devis et médias. Aucune
+clé de session incluse par le pont ; les fichiers communs sont ceux du socle.
+Publication par renommage sans écrasement ; stages incomplets conservés en cas
+d'échec. Pas d'appel automatique ni de suppression d'une sauvegarde existante.
+verify(cfg,name) vérifie les deux ensembles. restore_missing_media(cfg,name) ne
+restaure QUE le stockage Creative absent, après vérification de l'identité de tout
+l'historique financier R05 (réserves, reçus, coûts, consentements Creative). Le
+registre commun vivant n'est JAMAIS restauré par cette méthode. Refus si le
+stockage existe ou si un seul reçu/consentement diffère, même en cas de catastrophe.
+Restauration intégrale du registre commun, restauration sur une autre machine,
+intégration à la commande de restauration du socle et protection contre un retour
+arrière effectué hors de ce pont restent à finaliser avant E. Les sauvegardes
+historiques sont marquées creative_included=false ; restauration historique cloud
+refusée si le dossier multimédia existe. Les autres branches restent intactes.
+Recette réelle Linux/Windows : capture, restauration non destructive après perte
+simulée, refus de maintenance concurrente, état non résolu, corruption, anti-rejeu
+après restauration et refus de retour en arrière. CI à vérifier.

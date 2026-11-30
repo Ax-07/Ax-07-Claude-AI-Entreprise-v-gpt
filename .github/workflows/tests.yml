@@ -116,3 +116,9 @@ jobs:
           python -c "import shutil; shutil.copy2('cloud/ai_studio/server.py','socle/ai_studio/server.py'); shutil.copy2('cloud/ai_studio/auth.py','socle/ai_studio/auth.py'); shutil.copy2('cloud/tests/contracts_finance_http.py','socle/tests/contracts_finance_http.py')"
           cd socle
           python -m unittest discover -s tests -p contracts_finance_http.py -v
+      - name: Sauvegarde commune et restauration Creative sans retour financier
+        shell: bash
+        run: |
+          python -c "import shutil; shutil.copy2('cloud/tests/contracts_finance_backup.py','socle/tests/contracts_finance_backup.py')"
+          cd socle
+          python -m unittest discover -s tests -p contracts_finance_backup.py -v
