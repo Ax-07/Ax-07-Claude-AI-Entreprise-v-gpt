@@ -4,6 +4,7 @@ import importlib.metadata as md
 import json
 import os
 import platform
+import re
 import sqlite3
 import subprocess
 import sys
@@ -18,6 +19,7 @@ with tempfile.TemporaryDirectory(prefix="Command HQ é ") as tmp:
     env.update(OPENAI_API_KEY="fake-test-key-never-used", ANTHROPIC_API_KEY="fake-test-key-never-used",
                AI_STUDIO_HOME=str(Path(tmp) / "unexpected-legacy-home"),
                RANDOM_PROVIDER_TOKEN="fake-test-key-never-used")
+    runtime_versions = None
     for flag in ("--diagnostic", "--self-test", "--self-test"):
         result = subprocess.run([str(exe), "--data-dir", str(data), flag],
                                 env=env, capture_output=True, text=True,
@@ -26,6 +28,10 @@ with tempfile.TemporaryDirectory(prefix="Command HQ é ") as tmp:
             raise SystemExit("Packaged smoke failed: " + flag)
         if "fake-test-key" in result.stdout + result.stderr:
             raise SystemExit("Secret leakage")
+        if flag == "--diagnostic":
+            runtime_versions = json.loads(result.stdout)["runtime_versions"]
+            if runtime_versions["python"] != platform.python_version():
+                raise SystemExit("Packaged runtime mismatch")
         print(result.stdout.strip())
     if not (data / "data/studio.db").is_file() or (Path(tmp) / "unexpected-legacy-home").exists():
         raise SystemExit("Database missing or legacy home touched")
@@ -33,13 +39,18 @@ with tempfile.TemporaryDirectory(prefix="Command HQ é ") as tmp:
         raise SystemExit("Persistent token or program data")
 
 files = []
+source_records = json.loads(Path("build/distribution-inputs.json").read_text(encoding="utf-8"))
+by_dest = {r["destination"].replace("\\", "/"): r for r in source_records
+           if r["type"] not in {"PYMODULE", "PYSOURCE"}}
 components = [
     {"type": "framework", "bom-ref": "runtime-python", "name": "CPython",
-     "version": platform.python_version(), "licenses": [{"license": {"id": "PSF-2.0"}}]},
+     "version": runtime_versions["python"], "licenses": [{"license": {"id": "PSF-2.0"}}]},
     {"type": "library", "bom-ref": "runtime-sqlite", "name": "SQLite",
-     "version": sqlite3.sqlite_version},
+     "version": runtime_versions["sqlite"]},
 ]
 for p in sorted(root.rglob("*")):
+    if p.is_symlink():
+        raise SystemExit("Unexpected linked build file")
     if p.is_file():
         if p.is_symlink() or p.name.lower() in {".env", "config.json", "studio.db", "cle-tableau-de-bord.txt"}:
             raise SystemExit("Unexpected private or linked build file")
@@ -47,8 +58,25 @@ for p in sorted(root.rglob("*")):
             digest = hashlib.file_digest(f, "sha256").hexdigest()
         rel = p.relative_to(root).as_posix()
         files.append({"path": rel, "size": p.stat().st_size, "sha256": digest})
+        source = by_dest.get(rel.removeprefix("_internal/"), {})
+        origin = source.get("origin", "generated-or-unresolved")
+        properties = [{"name": "commandhq:source-origin", "value": origin}]
+        for key in ("source_name", "source_sha256", "version"):
+            if source.get(key):
+                properties.append({"name": "commandhq:source-" + key, "value": source[key]})
         components.append({"type": "file", "bom-ref": "file:" + rel, "name": rel,
-                           "hashes": [{"alg": "SHA-256", "content": digest}]})
+                           "hashes": [{"alg": "SHA-256", "content": digest}],
+                           "properties": properties})
+# Inventory of analysis inputs, including Python modules compressed into PYZ.
+# Distinguish source fingerprints from installed binary fingerprints.
+for index, record in enumerate(source_records):
+    properties = [{"name": "commandhq:analysis-" + k, "value": str(v)}
+                  for k, v in record.items() if v is not None]
+    components.append({"type": "file", "bom-ref": "input:" + str(index),
+                       "name": record["destination"], "properties": properties})
+for name in ("openssl", "zlib", "expat"):
+    components.append({"type": "library", "bom-ref": "runtime-" + name,
+                       "name": name, "version": runtime_versions[name]})
 packages = []
 for name in ("PyInstaller", "pyinstaller-hooks-contrib", "altgraph", "packaging",
              "setuptools", "pefile", "pywin32-ctypes"):
@@ -65,12 +93,14 @@ if os.environ.get("COMMANDHQ_HEAD_SHA") and commit != os.environ["COMMANDHQ_HEAD
     raise SystemExit("Checkout does not match expected PR head")
 manifest = {"kind": "development-not-for-production", "commit": commit,
             "python": platform.python_version(), "platform": platform.platform(),
-            "architecture": platform.machine(), "build_tools": packages, "files": files}
+            "architecture": platform.machine(), "runtime_versions": runtime_versions,
+            "build_tools": packages, "files": files}
 (root.parent / "build-manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 sbom = {"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
         "metadata": {"component": {"type": "application", "name": "CommandHQ-Development",
                      "version": commit, "bom-ref": "application"},
-                     "properties": [{"name": "commandhq:scope", "value": "development partial binary inventory; unresolved native dependency provenance and licences"}]},
-        "components": components}
+                     "properties": [{"name": "commandhq:scope", "value": "development inventory: packaged files, PyInstaller analysis inputs and runtime versions; unresolved native origin/licences remain"}]},
+        "components": components,
+        "dependencies": [{"ref": "application", "dependsOn": [x["bom-ref"] for x in components if x["bom-ref"].startswith(("file:", "runtime-"))]}]}
 (root.parent / "build-sbom.cdx.json").write_text(json.dumps(sbom, indent=2), encoding="utf-8")
-print("COMMANDHQ MANIFEST AND PARTIAL SBOM OK")
+print("COMMANDHQ MANIFEST AND EXPANDED SBOM OK")

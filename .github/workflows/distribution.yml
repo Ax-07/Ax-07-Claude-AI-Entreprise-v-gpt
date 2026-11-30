@@ -37,7 +37,7 @@ jobs:
           python-version: ${{ matrix.python }}
           architecture: x64
       - name: Distribution tests
-        run: python -m unittest discover -s tests -p test_distribution_runtime.py -v
+        run: python -m unittest discover -s tests -p 'test_distribution_*.py' -v
       - name: Install hash-locked build wheels
         run: |
           python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r distribution/packaging/requirements-build.txt
@@ -53,6 +53,8 @@ jobs:
           python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r distribution/packaging/requirements-browser.txt
       - name: Chromium actual packaged executable
         run: python distribution/packaging/smoke_browser.py dist/CommandHQ-Development
+      - name: Verify manifest and SBOM after real executable tests
+        run: python distribution/packaging/verify_inventory.py dist ${{ github.sha }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: CommandHQ-DEVELOPMENT-NOT-FOR-PRODUCTION-${{ matrix.os }}-${{ github.sha }}

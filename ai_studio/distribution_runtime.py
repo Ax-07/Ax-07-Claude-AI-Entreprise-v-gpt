@@ -52,7 +52,7 @@ def _linked(p):
 def _check_path(p):
     if os.name == "nt":
         # Local drive only: no UNC, device namespace, ADS, reserved aliases.
-        if not re.fullmatch(r"[A-Za-z]:", p.drive):
+        if not p.is_absolute() or not re.fullmatch(r"[A-Za-z]:", p.drive):
             raise ValueError("Local drive required")
         for part in p.parts[1:]:
             if (":" in part or part.endswith((" ", ".")) or
@@ -239,7 +239,11 @@ def probe_encoders(path):
 
 def diagnostics(root):
     """No executable runs, network, GPU probes, paths or secret values."""
+    import ssl, sqlite3, zlib, pyexpat
     return {
+        "runtime_versions": {"python": platform.python_version(), "openssl": ssl.OPENSSL_VERSION,
+                             "sqlite": sqlite3.sqlite_version, "zlib": zlib.ZLIB_RUNTIME_VERSION,
+                             "expat": pyexpat.EXPAT_VERSION},
         "os": platform.system(), "architecture": platform.machine(),
         "cpu_count": os.cpu_count(), "memory_bytes": memory_bytes(),
         "disk_free_bytes": shutil.disk_usage(root).free,
