@@ -100,8 +100,14 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 with ctx.expect_page() as tab:
                     page.locator("#open-dashboard").click()
                 dashboard = tab.value
-                dashboard.wait_for_load_state("domcontentloaded")
+                # A popup can initially expose about:blank with DOMContentLoaded
+                # before its real navigation commits. Wait for the exact local URL.
+                dashboard.wait_for_url(origin2 + "/", wait_until="domcontentloaded", timeout=15000)
+                dashboard.wait_for_function("document.title === 'Command HQ — AI Enterprise Studio'", timeout=15000)
                 assert dashboard.url == origin2 + "/"
+                dashboard_status = dashboard.evaluate("async () => { const r = await fetch('/api/status'); return [r.status, await r.json()]; }")
+                assert dashboard_status[0] == 200 and dashboard_status[1]["provider"] == "disabled"
+                assert dashboard_status[1]["budget"]["day_limit"] == 0
                 dashboard.close()
                 stage = "authenticated-clean-stop"
                 page.locator("#stop-desktop").click()
