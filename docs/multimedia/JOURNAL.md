@@ -31,3 +31,8 @@ media_attempts commun. Tests de reprise et déduplication ajoutés. CI à vérif
 
 C2 complément : résolution d'incertitude sous verrou OS, en-têtes REST contrôlés
 par fixture, test MP4 persistant et récupération sans nouveau transfert.
+
+2026-11-30 — C2 validée : 46429629810 / 530daed, 7/7 jobs, 401 tests par
+configuration Python et 46 cloud. C3 : transport HTTPS dormant, DNS borné
+et pinning numérique, TLS/SNI/peer, délais et taille, secret API séparé du CDN,
+refus de redirection et retry, tests exclusivement mocks. CI C3 à vérifier.

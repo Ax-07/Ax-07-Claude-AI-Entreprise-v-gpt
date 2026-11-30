@@ -95,3 +95,33 @@ Bearer fictif fixe, qui n'est pas une clé API). La résolution d'une incertitud
 utilise également le verrou OS ; aucun règlement pendant une annulation active.
 Un test de bout en bout FFmpeg/FFprobe contrôle le résultat persistant et la
 réouverture sans requête supplémentaire.
+
+## C3 — transport HTTPS préparé, verrouillé (2026-11-30)
+C2 validée sur 530daed / workflow 46429629810 : 7/7, 401 tests par configuration
+Python, 46 tests cloud. Les journaux des six jobs Python sont OK.
+Nouveau module runway_https.py : transport dormant, exclu de RunwayAdapter et
+non enregistré dans le service. Les entrées publiques refusent AVANT lecture
+de secret ou DNS. Aucun drapeau, booléen ni clé ne peut l'activer.
+Implémentation privée testée exclusivement par mocks : routes API fixes et UUID
+validés, DNS du socle net.resolve avec validation stricte de toutes les IP,
+connexion socket directe à une seule IP numérique, contrôle du pair avant/après
+TLS, SNI du nom attendu, vérification certificat/hostname par SSLContext standard,
+TLS >=1.2, aucun proxy ni redirection, aucun retry automatique. Délais totaux
+20 s API / 30 s média, délais socket restants, watchdog de shutdown, un seul
+thread DNS bloqué possible par processus (la résolution OS n'est pas annulable).
+Taille JSON 256 Kio / vidéo 4 Mio, Content-Length unique obligatoire pour 200,
+encodage identity, refus des réponses chunked/compressées/partielles, MIME attendu,
+lecture en blocs <=64 Kio, JSON strict (clés dupliquées et NaN refusés).
+Les erreurs HTTP ne renvoient pas de corps fournisseur, les exceptions sont
+normalisées. Secret seulement RUNWAYML_API_SECRET au dernier moment, jamais
+persisté ni envoyé au CDN, aucun cookie ou Authorization sur téléchargement.
+Aucun certificat, DNS, socket ou requête réelle testés ; pas de secret réel utilisé.
+Le transport n'est PAS activable par l'interface ni par la configuration.
+Limites : restrictions Content-Length, taille et CDN à revalider avant production ;
+aucune preuve réelle de compatibilité TLS/CDN, aucun streaming de gros médias,
+secret en mémoire Python non effaçable de manière garantie ; watchdog dépend du
+système OS ; DNS bloqué peut monopoliser le créneau jusqu'au retour système.
+La phase E et l'autorisation humaine restent des prérequis absolus à toute
+activation ; raccordement réel uniquement après revue distincte de ce verrou.
+Tests : python -m unittest discover -s tests -p test_multimedia_https.py -v.
+Clôture C conditionnée à la CI C3, pas de phase D avant sa validation.
