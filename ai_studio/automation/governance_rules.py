@@ -60,10 +60,13 @@ def allowed(policy, run, node, scope):
         return ("agent",node["config"]["agent_id"],"agent.request") in grants
     return True
 
-def binding(run, node, inputs, scope):
-    return {"run_id":run["id"],"workflow_id":run["workflow_id"],"version":run["version"],
+def binding(run, node, inputs, scope, directory_revision=None):
+    result = {"run_id":run["id"],"workflow_id":run["workflow_id"],"version":run["version"],
             "version_digest":run["version_digest"],"node":node,"inputs":inputs,
             "scope":scope,"capabilities":list(capabilities(node)),"mode":"simulation"}
+    if directory_revision is not None:
+        result["directory_revision"]=directory_revision
+    return result
 
 def checked_payload(row):
     raw = row["payload"]
@@ -84,7 +87,8 @@ def gate_state(db, run, node, inputs, scope):
                      (run["id"],node["id"])).fetchone()
     if row is None:
         return "awaiting_governance"
-    if checked_payload(row)["binding"] != binding(run,node,inputs,scope):
+    exact=checked_payload(row)["binding"]
+    if exact != binding(run,node,inputs,scope,exact.get("directory_revision")):
         raise RuntimeError("mock action does not match exact step")
     if row["state"] == "settled":
         return None

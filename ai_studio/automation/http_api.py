@@ -7,6 +7,8 @@ from .workflows import Repository, Conflict, NotFound, ExchangeDisabled
 from .engine import Engine
 from .supervision import overview, timeline, compare
 from .scheduler import Scheduler
+from .directory import Directory, catalogue as agent_catalogue
+from .governance_rules import CAPABILITIES
 
 MAX_REQUEST = 100512
 OWNER = "owner"
@@ -103,6 +105,19 @@ def one_filter(qs,key):
 def dispatch(cfg,method,parts,qs,body):
     repo=Repository(storage(cfg),exchange_enabled=exchange_enabled(cfg))
     if method=="GET":
+        if parts==["directory"]:
+            require(not qs,"unknown directory parameter")
+            return {"snapshot":Directory(storage(cfg)).get(),"agents":agent_catalogue(),
+                    "capabilities":sorted(CAPABILITIES),"mode":"simulation"}
+        if parts in (["directory","history"],["directory","reviews"]):
+            require(set(qs)<= {"offset"},"unknown directory filter")
+            directory=Directory(storage(cfg))
+            return (directory.history if parts[1]=="history" else directory.reviews)(page_number(qs,"offset",0))
+        if len(parts)==3 and parts[:2]==["directory","versions"]:
+            require(not qs,"unknown directory parameter")
+            revision=page_number({"revision":[parts[2]]},"revision",0,2**53-1)
+            require(revision>0,"invalid directory revision")
+            return Directory(storage(cfg)).get(revision)
         if parts==["schedules"]:
             require(set(qs)<= {"offset"},"unknown schedule filter")
             return Scheduler(storage(cfg)).list(page_number(qs,"offset",0))
@@ -145,6 +160,16 @@ def dispatch(cfg,method,parts,qs,body):
         if len(parts)==2 and parts[0]=="runs" and identifier(parts[1]):
             return pure_run(Engine(storage(cfg)),parts[1])
     if method=="POST":
+        if parts==["directory","save"]:
+            require(not qs,"unknown directory parameter")
+            fields(body,"document expected_revision mode")
+            if type(body["mode"]) is not str or body["mode"]!="simulation":
+                raise PermissionError("fictional directory only")
+            return Directory(storage(cfg)).save(body["document"],expected_revision=body["expected_revision"])
+        if parts==["directory","review"]:
+            require(not qs,"unknown directory parameter")
+            fields(body,"request mode")
+            return Directory(storage(cfg)).review(body["request"],mode=body["mode"])
         if parts==["schedules"]:
             fields(body,"workflow_id version request_key definition mode")
             require(not qs,"unknown schedule parameter")

@@ -1,7 +1,7 @@
 """Versioned fictional staffing restrictions. Never an identity or execution service."""
 import hashlib
 from ..agents import ROLES, DIVISION_OF
-from .governance_rules import CAPABILITIES, allowed, policy_bytes
+from .governance_rules import CAPABILITIES, SCOPES, allowed, policy_bytes
 from .validation import canonical, parse, fields, require, identifier, integer, string
 from .workflows import Repository, Conflict, NotFound, now
 
@@ -112,6 +112,10 @@ def evaluate(snapshot,workflow,node,scope,policy):
             reasons.append("autonomy_ceiling")
     if policy is None or not allowed(policy,{"workflow_id":workflow["workflow_id"]},node,scope):
         reasons.append("shared_mock_policy_denied")
+    grants={tuple(g) for g in policy["grants"]} if policy else set()
+    subjects=("local",scope["activity"],scope["team"],src,workflow["workflow_id"],node["type"])
+    effective={cap for cap in effective if all((layer,subject,cap) in grants for layer,subject in zip(SCOPES,subjects))
+               and (node["type"]!="agent.task" or cap!="agent.request" or ("agent",target,cap) in grants)}
     return {"permitted":not reasons,"reasons":reasons,"effective_capabilities":sorted(effective),
             "max_autonomy":ceiling,"target":target,"directory_revision":snapshot["revision"],
             "mode":"simulation","execution_authorized":False}
@@ -182,14 +186,18 @@ class Directory:
                            "directory_digest":snapshot["digest"]})
             out=canonical(result)
             db.execute("INSERT INTO automation_directory_reviews VALUES (?,?,?,?,?,?,?,?)",
-                       (request["request_key"],raw,out,digest(out),now(),snapshot["revision"] or None,wid,request["version"]))
+                       (request["request_key"],raw,out,digest(canonical([request,result])),now(),snapshot["revision"] or None,wid,request["version"]))
             return self._receipt(db.execute("SELECT * FROM automation_directory_reviews WHERE request_key=?",(request["request_key"],)).fetchone())
 
     @staticmethod
     def _receipt(row):
-        if digest(row["result"])!=row["digest"]:
+        request,result=parse(row["request"]),parse(row["result"])
+        if (canonical(request)!=row["request"] or canonical(result)!=row["result"] or
+                digest(canonical([request,result]))!=row["digest"] or request["request_key"]!=row["request_key"] or
+                request["workflow_id"]!=row["workflow_id"] or request["version"]!=row["version"] or
+                (result["directory_revision"] or None)!=row["directory_revision"]):
             raise RuntimeError("review integrity failure")
-        return {"request":parse(row["request"]),"result":parse(row["result"]),"digest":row["digest"],
+        return {"request":request,"result":result,"digest":row["digest"],
                 "created_at":row["created_at"],"historical_only":True}
 
     def reviews(self,offset=0):

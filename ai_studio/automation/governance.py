@@ -5,6 +5,7 @@ a real accounting service, or an external dispatch interface.
 """
 from datetime import datetime, timezone
 from .engine import Engine, ACTIVE
+from .directory import directory_gate
 from .workflows import Conflict, NotFound
 from .validation import canonical, parse, identifier, integer, require, MAX_MONEY
 from .governance_rules import (context_bytes, mock_context, policy_bytes, capabilities,
@@ -98,7 +99,9 @@ class MockGovernance:
     def _current(self, db, row, data):
         run,scope,doc,node,inputs = self._next(db,row["run_id"])
         policy_row,policy = self._policy(db)
-        if (data["binding"] != binding(run,node,inputs,scope) or
+        workflow=self._repo._revision(db,run["workflow_id"],run["version"])
+        directory_revision=directory_gate(db,workflow,node,scope,policy)
+        if (data["binding"] != binding(run,node,inputs,scope,directory_revision) or
                 data["policy_revision"] != policy_row["revision"]):
             raise Conflict("stale mock operation or policy")
         if stamp()>=row["expires_at"]:
@@ -117,7 +120,9 @@ class MockGovernance:
                 raise PermissionError("scope intersection denied")
             old = db.execute("SELECT * FROM automation_mock_operations WHERE run_id=? AND node_id=?",
                              (rid,node["id"])).fetchone()
-            exact = binding(run,node,inputs,scope)
+            workflow=self._repo._revision(db,run["workflow_id"],run["version"])
+            directory_revision=directory_gate(db,workflow,node,scope,policy)
+            exact = binding(run,node,inputs,scope,directory_revision)
             if old is not None:
                 data = checked_payload(old)
                 if (data["binding"],data["maximum"],data["policy_revision"]) != (exact,maximum_microusd,policy_row["revision"]):
