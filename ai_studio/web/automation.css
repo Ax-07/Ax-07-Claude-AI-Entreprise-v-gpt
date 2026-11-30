@@ -24,3 +24,6 @@
 .automation-editor .auto-port-compatible{border-color:#34d399;color:#6ee7b7}
 .automation-editor .auto-port-armed{border-color:#67e8f9;background:#164e63}
 .automation-editor .auto-port:disabled{opacity:.55}
+
+.automation-editor label.auto-dir-check{display:flex;align-items:center;gap:6px;overflow-wrap:anywhere}
+.automation-editor label.auto-dir-check input[type=checkbox]{width:auto;flex:none}

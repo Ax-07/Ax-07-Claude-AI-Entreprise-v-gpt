@@ -77,7 +77,7 @@ async function openAutomation(){
     for(const el of content.querySelectorAll("[data-auto-edit]"))el.disabled=!canEdit();
   }
   choice.onchange=updateButtons;runSelect.onchange=updateButtons;
-  bar.append(newBtn,choice,loadBtn,prev,next,validateBtn,saveBtn,duplicateBtn,latestBtn,btn("Centre de supervision",()=>{if(!busy&&discard())openAutomationSupervision();},"auto-supervision"),btn("Planificateur fictif",()=>{if(!busy&&discard())openAutomationScheduler(current?.workflow_id,current?.version);},"auto-scheduler"));
+  bar.append(newBtn,choice,loadBtn,prev,next,validateBtn,saveBtn,duplicateBtn,latestBtn,btn("Centre de supervision",()=>{if(!busy&&discard())openAutomationSupervision();},"auto-supervision"),btn("Planificateur fictif",()=>{if(!busy&&discard())openAutomationScheduler(current?.workflow_id,current?.version);},"auto-scheduler"),btn("Agents et équipes fictifs",()=>{if(!busy&&discard())openAutomationDirectory(current?.workflow_id,current?.version);},"auto-directory"));
   const exchange=h("div",{class:"auto-bar"},file,importBtn,exportBtn,h("span",{class:"muted"},initial.exchange_enabled?"Échange JSON activé localement":"Import/export désactivé par configuration locale"));
   bar.after(exchange);
   function accept(saved){armedPort=null;current=saved;doc=copy(saved.document);dirty=false;selected=doc.nodes[0].id;run=null;requestKey=null;}
@@ -397,4 +397,143 @@ async function openAutomationScheduler(workflowId="",version=1){
     buttons();
   }
   await act(refresh);
+}
+
+/* Fictional staffing restrictions. No agent execution, permissions or approval exposed. */
+async function openAutomationDirectory(workflowId="",version=1){
+  const base="/api/automation/directory",meta=await api("GET",base);
+  const root=h("div",{class:"automation-editor",id:"auto-directory-view"});
+  const errors=h("p",{role:"alert",class:"auto-error",id:"auto-dir-error"});
+  const status=h("p",{role:"status",id:"auto-dir-status"});
+  const editor=h("div",{}),historyBox=h("div",{class:"auto-panel"}),reviewsBox=h("div",{class:"auto-panel"});
+  const copy=x=>JSON.parse(JSON.stringify(x));
+  let snapshot=meta.snapshot,doc=copy(snapshot.document),dirty=false,busy=false,histOffset=0,reviewOffset=0,reviewKey=null,reviewSignature=null;
+  const title=s=>h("h3",{},s);
+  const btn=(name,fn,id)=>h("button",{class:"btn",type:"button",id,onclick:()=>act(fn)},name);
+  const current=()=>snapshot.revision===snapshot.head;
+  const canEdit=()=>current()&&!busy;
+  function uuid(){const b=new Uint8Array(16);crypto.getRandomValues(b);return Array.from(b,x=>x.toString(16).padStart(2,"0")).join("");}
+  function mark(){dirty=true;status.textContent="Modifications locales non enregistrées";buttons();}
+  function discard(){return !dirty||window.confirm("Abandonner les modifications locales ?");}
+  async function act(fn){
+    if(busy)return;
+    busy=true;errors.textContent="";buttons();
+    try{await fn();}catch(e){if(root.isConnected)errors.textContent=e.message||String(e);}
+    finally{busy=false;if(root.isConnected)buttons();}
+  }
+  function textField(label,value,change,opts={}){
+    const el=h("input",{"aria-label":label,"data-dir-edit":"1",...opts});
+    el.value=value;el.addEventListener("input",()=>{change(el.type==="number"?Number(el.value):el.value);mark();});
+    return h("label",{},label,el);
+  }
+  function selectField(label,values,value,change,edit=true){
+    const el=h("select",{"aria-label":label,...(edit?{"data-dir-edit":"1"}:{})},...values.map(v=>h("option",{value:v[0]},v[1])));
+    el.value=value;el.addEventListener("change",()=>{change(el.value);if(edit)mark();});
+    return el;
+  }
+  function check(label,on,change){
+    const el=h("input",{type:"checkbox","data-dir-edit":"1","aria-label":label});el.checked=on;
+    el.addEventListener("change",()=>{change(el.checked);mark();});
+    return h("label",{class:"auto-dir-check"},el,label);
+  }
+  function checks(label,options,values,change){
+    return h("details",{},h("summary",{},label+" ("+values.length+")"),...options.map(([id,name])=>check(name,values.includes(id),on=>{
+      change(on?[...values,id]:values.filter(v=>v!==id));values=on?[...values,id]:values.filter(v=>v!==id);
+    })));
+  }
+  function restrictions(item,prefix){
+    return [textField(prefix+" — responsabilité",item.responsibility,v=>item.responsibility=v,{maxlength:1000}),
+      textField(prefix+" — autonomie maximale",item.max_autonomy,v=>item.max_autonomy=v,{type:"number",min:1,max:4,step:1}),
+      checks(prefix+" — capacités fictives",meta.capabilities.map(c=>[c,c]),item.capabilities,v=>item.capabilities=v)];
+  }
+  function removeButton(label,fn){
+    const b=btn(label,async()=>{if(current()){fn();mark();render();}});b.setAttribute("data-dir-edit","1");return b;
+  }
+  function buttons(){
+    for(const el of root.querySelectorAll("button,input,select,textarea"))el.disabled=busy||(!current()&&el.hasAttribute("data-dir-edit"));
+    save.disabled=!canEdit()||!dirty;
+    reviewBtn.disabled=busy||dirty||!current();
+  }
+  const save=btn("Enregistrer une révision",async()=>{
+    snapshot=await api("POST",base+"/save",{document:doc,expected_revision:snapshot.revision,mode:"simulation"});
+    doc=copy(snapshot.document);dirty=false;render();await refreshHistory();status.textContent="Annuaire enregistré · v"+snapshot.revision;
+  },"auto-dir-save");
+  const latest=btn("Recharger la tête",async()=>{if(!discard())return;snapshot=(await api("GET",base)).snapshot;doc=copy(snapshot.document);dirty=false;render();status.textContent="Révision "+snapshot.revision;},"auto-dir-latest");
+  const reviewFields={};
+  for(const [key,label,value] of [["workflow_id","Workflow à examiner",workflowId||""],["version","Version du workflow",version||1],
+    ["node_id","Bloc agent.task à examiner","research"],["activity","Activité fictive","demo"],["team","Équipe fictive","demo"],["agent","Agent délégant","pdg"]]){
+    const input=h("input",{"aria-label":label,...(key==="version"?{type:"number",min:1,step:1}:{maxlength:64})});input.value=value;
+    reviewFields[key]=input;
+  }
+  const reviewResult=h("pre",{class:"auto-log",id:"auto-dir-review-result"});
+  const reviewBtn=btn("Évaluer la délégation fictive",async()=>{
+    const request=Object.fromEntries(Object.entries(reviewFields).map(([k,v])=>[k,k==="version"?Number(v.value):v.value.trim()]));
+    request.expected_revision=snapshot.revision;
+    const signature=JSON.stringify(request);
+    if(!reviewKey||signature!==reviewSignature){reviewKey=uuid();reviewSignature=signature;}
+    const receipt=await api("POST",base+"/review",{request:{...request,request_key:reviewKey},mode:"simulation"});
+    reviewKey=null;reviewSignature=null;
+    reviewResult.textContent=(receipt.result.permitted?"Intersection satisfaite (simulation)":"Refus fictif")+" — aucune exécution autorisée\n"+JSON.stringify(receipt.result,null,2);
+    await refreshReviews();
+  },"auto-dir-review");
+  const reviewPanel=h("div",{class:"auto-panel"},title("Évaluation d'une délégation (sans exécution)"),
+    ...Object.values(reviewFields).map(el=>h("label",{},el.getAttribute("aria-label"),el)),reviewBtn,reviewResult);
+  root.append(h("p",{class:"muted"},"Profils fictifs liés au registre commun. Aucun agent réel, aucune modification du registre, aucune permission réelle. Une délégation évaluée n’est jamais une approbation."),
+    h("div",{class:"auto-bar"},save,latest),status,errors,editor,historyBox,reviewPanel,reviewsBox);
+  modal("Agents et équipes fictifs",root);
+  function render(){
+    const available=meta.agents.filter(a=>!doc.profiles.some(p=>p.agent_id===a.agent_id));
+    const pick=selectField("Agent du registre",available.map(a=>[a.agent_id,a.title]),available[0]?.agent_id||"",()=>{},false);
+    pick.setAttribute("data-dir-edit","1");
+    const add=removeButton("Ajouter un profil",()=>{
+      const a=available.find(x=>x.agent_id===pick.value);if(!a)return;
+      doc.profiles.push({agent_id:a.agent_id,label:a.agent_id,responsibility:"Responsabilité fictive",capabilities:[],max_autonomy:1,enabled:false});
+    });add.id="auto-dir-add-profile";
+    const profilePanel=h("div",{class:"auto-panel"},title("Profils d'agents"),pick,add,
+      ...doc.profiles.map(p=>h("div",{class:"auto-panel","data-profile":p.agent_id},h("strong",{},p.agent_id+" · "+(meta.agents.find(a=>a.agent_id===p.agent_id)?.division||"")),
+        textField("Libellé "+p.agent_id,p.label,v=>p.label=v,{maxlength:100}),
+        check("Profil fictif disponible "+p.agent_id,p.enabled,v=>p.enabled=v),...restrictions(p,p.agent_id),
+        removeButton("Retirer le profil",()=>{doc.profiles=doc.profiles.filter(x=>x!==p);for(const t of doc.teams)t.members=t.members.filter(id=>id!==p.agent_id);
+          doc.assignments=doc.assignments.filter(a=>a.agent_id!==p.agent_id);for(const a of doc.assignments)a.delegates_to=a.delegates_to.filter(id=>id!==p.agent_id);}))));
+    const teamId=h("input",{"aria-label":"Identifiant nouvelle équipe","data-dir-edit":"1",maxlength:64,id:"auto-dir-team-id"});
+    const addTeam=removeButton("Ajouter une équipe",()=>{const id=teamId.value.trim();if(!id||doc.teams.some(t=>t.id===id))throw Error("Identifiant d’équipe requis et unique");
+      doc.teams.push({id,name:id,responsibility:"Responsabilité fictive",capabilities:[],max_autonomy:1,members:[]});});addTeam.id="auto-dir-add-team";
+    const teamsPanel=h("div",{class:"auto-panel"},title("Équipes spécialisées"),teamId,addTeam,
+      ...doc.teams.map(t=>h("div",{class:"auto-panel","data-team":t.id},h("strong",{},t.id),
+        textField("Nom équipe "+t.id,t.name,v=>t.name=v,{maxlength:100}),...restrictions(t,t.id),
+        checks("Membres "+t.id,doc.profiles.map(p=>[p.agent_id,p.agent_id]),t.members,v=>{t.members=v;
+          doc.assignments=doc.assignments.filter(a=>a.team_id!==t.id||v.includes(a.agent_id));
+          for(const a of doc.assignments.filter(a=>a.team_id===t.id))a.delegates_to=a.delegates_to.filter(id=>v.includes(id));}),
+        removeButton("Retirer l'équipe",()=>{doc.teams=doc.teams.filter(x=>x!==t);doc.assignments=doc.assignments.filter(a=>a.team_id!==t.id);}))));
+    const activity=h("input",{"aria-label":"Nouvelle activité","data-dir-edit":"1",maxlength:64});activity.value="demo";
+    const teamPick=selectField("Équipe d'affectation",doc.teams.map(t=>[t.id,t.name]),doc.teams[0]?.id||"",()=>updateAgents(),false);
+    const agentPick=h("select",{"aria-label":"Agent d'affectation","data-dir-edit":"1"});
+    teamPick.setAttribute("data-dir-edit","1");
+    function updateAgents(){put(agentPick,...(doc.teams.find(t=>t.id===teamPick.value)?.members||[]).map(id=>h("option",{value:id},id)));}
+    updateAgents();
+    const addAssignment=removeButton("Ajouter une affectation",()=>{const a={activity:activity.value.trim(),team_id:teamPick.value,agent_id:agentPick.value,responsibility:"Responsabilité fictive",capabilities:[],max_autonomy:1,delegates_to:[]};
+      if(!a.activity||!a.team_id||!a.agent_id||doc.assignments.some(x=>x.activity===a.activity&&x.team_id===a.team_id&&x.agent_id===a.agent_id))throw Error("Affectation complète et unique requise");
+      doc.assignments.push(a);});addAssignment.id="auto-dir-add-assignment";
+    const assignmentsPanel=h("div",{class:"auto-panel"},title("Affectations et délégations"),activity,teamPick,agentPick,addAssignment,
+      ...doc.assignments.map(a=>h("div",{class:"auto-panel"},h("strong",{},a.activity+" / "+a.team_id+" / "+a.agent_id),...restrictions(a,a.agent_id+" @ "+a.activity),
+        checks("Délégations permises",doc.assignments.filter(x=>x.activity===a.activity&&x.team_id===a.team_id&&x.agent_id!==a.agent_id).map(x=>[x.agent_id,x.agent_id]),a.delegates_to,v=>a.delegates_to=v),
+        removeButton("Retirer l'affectation",()=>{doc.assignments=doc.assignments.filter(x=>x!==a);for(const x of doc.assignments.filter(x=>x.activity===a.activity&&x.team_id===a.team_id))x.delegates_to=x.delegates_to.filter(id=>id!==a.agent_id);}))));
+    put(editor,h("p",{},"Révision "+snapshot.revision+" / tête "+snapshot.head+(current()?"":" · lecture seule")),profilePanel,teamsPanel,assignmentsPanel);buttons();
+  }
+  async function refreshHistory(){
+    const result=await api("GET",base+"/history?offset="+histOffset);
+    put(historyBox,title("Historique immuable"),...result.items.map(x=>btn("Version "+x.revision+" · "+x.digest.slice(0,10),async()=>{
+      if(!discard())return;snapshot=await api("GET",base+"/versions/"+x.revision);doc=copy(snapshot.document);dirty=false;render();},"auto-dir-version-"+x.revision)),
+      histOffset?btn("Précédentes",async()=>{histOffset=Math.max(0,histOffset-50);await refreshHistory();}):null,
+      result.next_offset!==null?btn("Suivantes",async()=>{histOffset=result.next_offset;await refreshHistory();}):null);
+  }
+  async function refreshReviews(){
+    const result=await api("GET",base+"/reviews?offset="+reviewOffset);
+    put(reviewsBox,title("Historique des évaluations (non réutilisables comme droits)"),
+      ...result.items.map(x=>h("details",{},h("summary",{},x.request.agent+" → "+x.result.target+" · "+(x.result.permitted?"fictivement satisfait":"refus")+" · v"+x.result.directory_revision),
+        h("pre",{class:"auto-log"},JSON.stringify(x,null,2)))),
+      reviewOffset?btn("Précédentes",async()=>{reviewOffset=Math.max(0,reviewOffset-50);await refreshReviews();}):null,
+      result.next_offset!==null?btn("Suivantes",async()=>{reviewOffset=result.next_offset;await refreshReviews();}):null);
+  }
+  render();await act(async()=>{await refreshHistory();await refreshReviews();});
 }
