@@ -14,6 +14,10 @@ import uuid
 
 from .contracts import Conflict, PaidDisabled
 from .finance import FinanceQuote
+from .contracts import Request
+from .media import media_filename
+from .catalog import is_image, IMAGE_SIZES
+from .png_fixture import inspect_png
 from .recovery_guard import KEY,check_binding
 from .locking import operation_lock
 from .media import MAX_FILE, MAX_STORAGE, TOKEN
@@ -109,7 +113,7 @@ def _validate_cloud(root,common):
             continue
         parts=name.split("/")
         if (len(parts)!=3 or parts[0]!=DB+".media" or not TOKEN.fullmatch(parts[1])
-                or parts[2] not in ("result.mp4","transfer.part","fixture.mp4")
+                or parts[2] not in ("result.mp4","transfer.part","fixture.mp4","result.png","fixture.png")
                 or info["size"]>MAX_FILE):
             raise Conflict("invalid_cloud_backup_entry")
         media[name]=info
@@ -124,9 +128,16 @@ def _validate_cloud(root,common):
         if db.execute("SELECT 1 FROM jobs WHERE state IN ('submitting','accepted','running','uncertain')").fetchone() or db.execute(
                 "SELECT 1 FROM media_attempts WHERE state='downloading'").fetchone():
             raise Conflict("unresolved_cloud_backup")
-        for r in db.execute("SELECT token,sha256,size_bytes FROM media_attempts WHERE state='verified'"):
-            if not TOKEN.fullmatch(r["token"]) or media.get(DB+".media/"+r["token"]+"/result.mp4")!={"sha256":r["sha256"],"size":r["size_bytes"]}:
+        for r in db.execute("SELECT m.token,m.sha256,m.size_bytes,j.request_json FROM media_attempts m JOIN jobs j ON j.id=m.job_id WHERE m.state='verified'"):
+            request=Request(**json.loads(r["request_json"]))
+            relative=DB+".media/"+r["token"]+"/"+media_filename(request)
+            if not TOKEN.fullmatch(r["token"]) or media.get(relative)!={"sha256":r["sha256"],"size":r["size_bytes"]}:
                 raise Conflict("cloud_backup_media_integrity")
+            if is_image(request):
+                try:
+                    inspect_png((root/relative).read_bytes(),IMAGE_SIZES[request.ratio])
+                except (ValueError,KeyError,OSError):
+                    raise Conflict("cloud_backup_media_integrity") from None
         for key,value in common.execute("SELECT k,v FROM kv WHERE k GLOB 'creative:r05:*'"):
             record=json.loads(value)
             q=FinanceQuote(**record["quote"])

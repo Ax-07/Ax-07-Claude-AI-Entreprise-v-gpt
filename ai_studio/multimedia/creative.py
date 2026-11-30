@@ -9,10 +9,10 @@ import subprocess
 import tempfile
 from uuid import UUID
 
-from .catalog import list_models, estimate, VERSION
+from .catalog import list_models, estimate, VERSION, IMAGE_VERSION, IMAGE_MODEL, IMAGE_SIZES, is_image
 from .contracts import Conflict, InvalidRequest, PaidDisabled, Request, State
 from .locking import operation_lock
-from .media import MAX_FILE, TOKEN, _root, _tool
+from .media import MAX_FILE, TOKEN, _root, _tool, media_filename, media_content_type
 from .repository import Repository
 from .runway import (DownloadReply, FixtureTransport, Reply, RunwayAdapter,
                      RATIOS, PRICE_VERSION, PRICE_CHECKED, estimate_runway)
@@ -43,7 +43,7 @@ def _request(body):
         raise InvalidRequest("invalid_prompt") from None
     if body["provider"] not in PROVIDERS:
         raise PaidDisabled("paid_generation_disabled")
-    if body["mode"]=="image_to_video" and body["reference_id"]!="fixture-image":
+    if body["mode"] in ("image_to_video","image_to_image") and body["reference_id"]!="fixture-image":
         raise InvalidRequest("fixture_reference_required")
     request=Request(**body)
     _quote(request)
@@ -55,7 +55,8 @@ def _quote(request):
         quote=estimate_runway(request)
         return {"estimated_microusd":quote.microusd,"version":quote.version,"payable_microusd":0,"simulated":True}
     quote=estimate(request)
-    return {"estimated_microusd":0,"version":quote.catalog_version,"payable_microusd":0,"simulated":True}
+    return {"estimated_microusd":0,"version":quote.catalog_version,"payable_microusd":0,"simulated":True,
+            "unit":"image" if is_image(request) else "second","quantity":request.duration}
 
 
 def _catalog():
@@ -67,7 +68,10 @@ def _catalog():
             result.append({"provider":m.provider,"model":m.id,"mode":mode,
                            "durations":list(m.durations),"ratios":ratios,
                            "microusd_per_second":m.microusd_per_second,
-                           "price_version":PRICE_VERSION if m.provider=="runway" else VERSION,
+                           "unit":"image" if m.id==IMAGE_MODEL else "second",
+                           "microusd_per_image":0 if m.id==IMAGE_MODEL else None,
+                           "dimensions":{r:list(IMAGE_SIZES[r]) for r in ratios} if m.id==IMAGE_MODEL else None,
+                           "price_version":PRICE_VERSION if m.provider=="runway" else IMAGE_VERSION if m.id==IMAGE_MODEL else VERSION,
                            "simulation_available":True,"live_enabled":False})
     return result
 
@@ -149,7 +153,8 @@ class Creative:
                 "updated_at":row["updated_at"],"progress":sim.get("progress"),
                 "error_code":_safe_code(row["error_code"]),
                 "estimated_microusd":sim.get("estimated_microusd",0),"payable_microusd":0,
-                "simulated":True,"media_state":last["state"] if last else None,
+                "simulated":True,"media_kind":"image" if is_image(req) else "video",
+                "media_content_type":media_content_type(req),"media_state":last["state"] if last else None,
                 "media_error":_safe_code(last["error_code"]) if last else None,
                 "preview_url":"/api/creative/jobs/"+row["id"]+"/preview"
                     if row["state"]=="succeeded" and last and last["state"]=="verified" else None}
@@ -234,8 +239,11 @@ class Creative:
         return self._public(row)
 
     def preview(self,job_id):
+        return self.preview_asset(job_id)[0]
+
+    def preview_asset(self,job_id):
         with self.repo.operation_lock():
-            row,_=self._job(job_id)
+            row,request=self._job(job_id)
             history=self.repo.media_history(job_id)
             if row["state"]!="succeeded" or not history or history[-1]["state"]!="verified":
                 raise Conflict("media_not_available")
@@ -245,14 +253,14 @@ class Creative:
                 raise Conflict("media_integrity")
             root=_root(self.repo)
             folder=root/token
-            path=folder/"result.mp4"
+            path=folder/media_filename(request)
             if folder.is_symlink() or path.is_symlink() or not path.is_file():
                 raise Conflict("media_integrity")
             with path.open("rb") as stream:
                 data=stream.read(MAX_FILE+1)
             if not 0<len(data)<=MAX_FILE or len(data)!=result["size_bytes"] or hashlib.sha256(data).hexdigest()!=result["sha256"]:
                 raise Conflict("media_integrity")
-            return data
+            return data,media_content_type(request)
 
     def history(self,job_id):
         row,_=self._job(job_id)

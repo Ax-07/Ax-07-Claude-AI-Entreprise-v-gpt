@@ -7,7 +7,8 @@ import re
 import shutil
 import subprocess
 
-from .catalog import validate
+from .catalog import validate, is_image, IMAGE_SIZES
+from .png_fixture import render, inspect_png
 from .contracts import Conflict, Request
 
 MAX_FILE = 4 * 1024 * 1024
@@ -65,7 +66,21 @@ def _tool(name):
     return exe
 
 
+def media_filename(request):
+    return "result.png" if is_image(request) else "result.mp4"
+
+
+def media_content_type(request):
+    return "image/png" if is_image(request) else "video/mp4"
+
+
 def _generate(path, request):
+    if is_image(request):
+        with path.open("xb") as stream:
+            stream.write(render(request))
+            stream.flush()
+            os.fsync(stream.fileno())
+        return
     width, height = RATIOS[request.ratio]
     # Only fixed lavfi inputs; no prompt, user path, URL, shell or GPU.
     command = [_tool("ffmpeg"), "-nostdin", "-hide_banner", "-loglevel", "error", "-n",
@@ -78,6 +93,14 @@ def _generate(path, request):
 
 def _inspect(path, request):
     digest, size = _digest(path)
+    if is_image(request):
+        try:
+            with path.open("rb") as stream:
+                data=stream.read(MAX_FILE+1)
+            w,h=inspect_png(data,IMAGE_SIZES[request.ratio])
+        except (ValueError, OSError):
+            raise MediaError("invalid_media") from None
+        return {"sha256":digest,"size_bytes":size,"width":w,"height":h,"duration_ms":0}
     command = [_tool("ffprobe"), "-v", "error", "-protocol_whitelist", "file",
                "-f", "mov", "-enable_drefs", "0", "-use_absolute_path", "0",
                "-show_entries", "stream=codec_name,codec_type,width,height:format=duration",
@@ -132,7 +155,7 @@ def download_demo(repository, job_id):
             except (MediaError, OSError):
                 raise Conflict("media_integrity") from None
             folder = root / token
-            final = folder / "result.mp4"
+            final = folder / media_filename(request)
             # Never silently replace a corrupted/missing previously published result.
             if folder.is_symlink() or final.is_symlink() or not final.is_file():
                 raise Conflict("media_integrity")
@@ -147,9 +170,9 @@ def download_demo(repository, job_id):
             root = _root(repository)
             _quota(root)
             folder = root / token
-            final = folder / "result.mp4"
+            final = folder / media_filename(request)
             folder.mkdir(mode=0o700)
-            source = folder / "fixture.mp4"
+            source = folder / ("fixture.png" if is_image(request) else "fixture.mp4")
             part = folder / "transfer.part"
             _generate(source,request)
             _transfer(source,part,request.scenario=="download_failure" and attempt["attempt"]==1)

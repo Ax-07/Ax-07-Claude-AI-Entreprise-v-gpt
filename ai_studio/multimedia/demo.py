@@ -1,5 +1,6 @@
 """Deterministic, offline provider. No HTTP, secrets, timers or charges."""
 from .contracts import DefinitiveRefusal, RemoteStatus, Request, State, UncertainSubmission
+from .catalog import IMAGE_MODEL, validate
 
 
 class DemoProvider:
@@ -7,11 +8,12 @@ class DemoProvider:
         return True
 
     def list_models(self):
-        return ("demo-video",)
+        return ("demo-video", IMAGE_MODEL)
 
     def submit(self, job_id: str, request: Request) -> str:
-        if request.provider != "demo" or request.model != "demo-video":
+        if request.provider != "demo" or request.model not in self.list_models():
             raise DefinitiveRefusal("demo_only")
+        validate(request)
         if request.scenario in ("auth", "balance", "limit", "rate_limit"):
             raise DefinitiveRefusal(request.scenario)
         if request.scenario in ("network", "lost_response"):

@@ -139,6 +139,8 @@ def assert_legacy_restore_allowed(cfg,source=None):
 def assert_before_db_open(cfg):
     if evidence(cfg) and not Path(cfg.db_path).is_file():
         raise Conflict("creative_financial_recovery_required")
+    if not exists(marker_path(cfg)) and _contains_creative(Path(cfg.db_path)):
+        raise Conflict("creative_financial_recovery_required")
     if exists(marker_path(cfg)):
         path=Path(cfg.db_path)
         if not path.is_file() or path.is_symlink():

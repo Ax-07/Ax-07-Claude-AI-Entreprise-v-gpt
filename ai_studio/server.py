@@ -762,6 +762,12 @@ def make_handler(cfg):
                     return self._send(403, {"error": "Origine refusée"})
                 if (self.headers.get("Sec-Fetch-Site") or "same-origin") not in ("same-origin", "none"):
                     return self._send(403, {"error": "Requête d'un autre site refusée"})
+            from .multimedia.recovery_guard import assert_before_db_open
+            from .multimedia.contracts import Conflict
+            try:
+                assert_before_db_open(cfg)
+            except Conflict:
+                return self._send(409,{"error":"creative_financial_recovery_required"})
             db = self._db()
             try:
                 parts = path.split("/")[2:]          # /api/<a>/<b>
@@ -973,7 +979,7 @@ def make_handler(cfg):
                 raise ApiError(400, "invalid_fields")
             return body
 
-        def _creative_preview(self, data):
+        def _creative_preview(self, data, content_type="video/mp4"):
             """Serve byte ranges only from the already authenticated and verified bytes."""
             size = len(data)
             ranges = self.headers.get_all("Range", [])
@@ -992,7 +998,7 @@ def make_handler(cfg):
                     status = 416
             body = data[start:end+1] if status != 416 else b""
             self.send_response(status)
-            self.send_header("Content-Type","video/mp4")
+            self.send_header("Content-Type",content_type)
             self.send_header("Content-Disposition","inline")
             self.send_header("Content-Length",str(len(body)))
             self.send_header("Accept-Ranges","bytes")
@@ -1022,7 +1028,7 @@ def make_handler(cfg):
                         return self._send(200, creative.status(int(raw)))
                     if len(parts)==4 and parts[1]=="jobs":
                         if parts[3]=="preview":
-                            return self._creative_preview(creative.preview(parts[2]))
+                            return self._creative_preview(*creative.preview_asset(parts[2]))
                         if parts[3]=="history":
                             return self._send(200,creative.history(parts[2]))
                 elif method == "POST":

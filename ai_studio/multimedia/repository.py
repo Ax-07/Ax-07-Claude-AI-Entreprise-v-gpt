@@ -8,7 +8,7 @@ import sqlite3
 import time
 import uuid
 
-from .catalog import SAFE_ID, VERSION, estimate
+from .catalog import SAFE_ID, VERSION, IMAGE_VERSION, is_image, estimate
 from .contracts import Conflict, InvalidRequest, Request, State
 from .locking import operation_lock
 
@@ -212,7 +212,8 @@ class Repository:
         with self._transaction() as db:
             row = self._get(db,job_id)
             sim = db.execute("SELECT price_version FROM runway_simulations WHERE job_id=?", (job_id,)).fetchone()
-            version = VERSION
+            request = Request(**json.loads(row["request_json"]))
+            version = IMAGE_VERSION if is_image(request) else VERSION
             if sim:
                 from .runway import PRICE_VERSION
                 version = PRICE_VERSION
