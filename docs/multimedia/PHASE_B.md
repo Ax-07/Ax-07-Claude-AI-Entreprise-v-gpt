@@ -84,3 +84,10 @@ Pas de durabilité garantie après coupure électrique, ni sandbox OS FFprobe, n
 à la médiathèque ou aux sauvegardes globales. Pas de téléchargement réseau sécurisé en B.
 Les tests exigent FFmpeg/FFprobe avec libx264 (installés par la CI), sans génération payante.
 Commande : python -m unittest discover -s tests -p "test_multimedia*.py" -v.
+
+## Clôture logicielle — 2026-11-30
+Commit f90e566, workflow 46426752284 : 7/7 jobs réussis, 378 tests par
+configuration Python (23 cloud), trois Windows, trois Linux, Chromium.
+Journaux des six jobs Python vérifiés : tous OK, notamment WinError 32 corrigé,
+verrou interprocessus réel et MP4 réel. Clôture du périmètre hors ligne uniquement.
+Les limites communes (sauvegarde, authentification, finance, isolation OS) restent ouvertes.

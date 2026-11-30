@@ -17,3 +17,9 @@ Windows 3.13 : test_unknown_schema_refused en erreur WinError 32 lors du nettoya
 connexion SQLite du test encore ouverte (le context manager sqlite3 ne ferme pas).
 Correction : closing explicite, y compris les sondes du nouveau test migration.
 Les deux autres jobs Windows étaient encore en cours au premier contrôle.
+
+2026-11-30 — Clôture B : CI 46426752284 du SHA f90e566, 7/7 jobs réussis,
+378 tests par configuration Python, 23 tests cloud. Les six journaux sont OK.
+C1 : contrat Runway et tarifs standard revalidés, adaptateur à transport fixture
+uniquement, suivi, annulation prudente, transfert local à politique URL/IP stricte,
+FFprobe et SHA-256. Aucune activation payante. CI C1 à vérifier.

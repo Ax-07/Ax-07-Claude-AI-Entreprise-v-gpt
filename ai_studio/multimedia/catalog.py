@@ -29,9 +29,11 @@ MODELS = MappingProxyType({
     ("demo", "demo-video"): Model("demo", "demo-video", ("text_to_video", "image_to_video"),
         (2, 5, 10), ("16:9", "9:16", "1:1"), True, 0, "offline fixture", "simulated"),
     ("runway", "gen4.5"): Model("runway", "gen4.5", ("text_to_video", "image_to_video"),
-        (), (), False, None, "https://docs.dev.runwayml.com/guides/models/", "pending verification"),
+        tuple(range(2, 11)), ("16:9", "9:16", "1:1"), False, 120000,
+        "https://docs.dev.runwayml.com/guides/pricing/", "verified pricing; simulation only"),
     ("runway", "gen4_turbo"): Model("runway", "gen4_turbo", ("image_to_video",),
-        (), (), False, None, "https://docs.dev.runwayml.com/guides/pricing/", "pending verification"),
+        (5, 10), ("16:9", "9:16", "1:1"), False, 50000,
+        "https://docs.dev.runwayml.com/guides/pricing/", "verified pricing; simulation only"),
 })
 
 
