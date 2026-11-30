@@ -30,3 +30,9 @@ Aucun Range dans D1 (petits fichiers <=4 Mio), réponse complète ; codec naviga
 peut varier. Pas de worker automatique, de fonds réels, de clés modifiables ou de
 référence privée, de médiathèque studio, ni de sauvegarde intégrée. Pas de phase E
 avant validation de D. Tests API, Chromium sur base fictive, FFmpeg CPU.
+
+Durcissement D1 : lecture JSON dédiée limitée à 16 Kio et délai de lecture socket,
+Content-Length unique, refus Transfer-Encoding, MIME JSON, doublons, NaN et UTF-8
+invalides. Tests API de refus et annulation incertaine Runway, tests responsive
+Chromium 768/375 et messages de suivi. Le test du verrou HTTPS invoque réellement
+la fonction originale (pas une exception inventée par le mock).

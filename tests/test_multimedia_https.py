@@ -17,6 +17,7 @@ from ai_studio.multimedia import runway_https as h
 IP="93.184.216.34"
 URL="https://dnznrvs05pmza.cloudfront.net/output.mp4?signature=fixture"
 KEY="test-only-not-a-real-secret"
+REAL_GATE=h._live_gate
 ID="17f20503-6c24-4c16-946b-35dbbce2af2f"
 
 
@@ -52,7 +53,7 @@ class HttpsTests(unittest.TestCase):
 
     def test_public_gate_before_secret_dns_and_socket(self):
         t=h.DormantHttpsTransport()
-        self.gate.side_effect=PaidDisabled("runway_live_disabled")
+        self.gate.side_effect=REAL_GATE
         with patch.object(h,"_read_secret",side_effect=AssertionError("secret read")):
             for fn in (lambda:t.request("POST","/v1/text_to_video",self.request),lambda:t.download(URL),
                        lambda:h._api_request("POST","/v1/text_to_video",self.request),lambda:h._download(URL),

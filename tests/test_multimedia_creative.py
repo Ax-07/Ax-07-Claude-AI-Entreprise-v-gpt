@@ -41,6 +41,31 @@ class CreativeTests(ServerBase):
         self.assertEqual(self.post("/api/creative/settings",{"preferred_provider":"runway","live_enabled":True})[0],400)
         self.assertEqual(self.post("/api/creative/jobs",{**self.body,"request_key":"paid","live":True})[0],400)
 
+    def test_strict_json_and_size_limits(self):
+        from ai_studio.auth import COOKIE,get_key
+        headers={"Cookie":f"{COOKIE}={get_key(self.cfg)}","X-AI-Studio":"1","Content-Type":"application/json"}
+        for raw,expected in ((b'{"preferred_provider":"demo","preferred_provider":"runway"}',400),
+                             (b'{"preferred_provider":NaN}',400),(b'[]',400),
+                             (b'\xff',400),(b" "*16385,413)):
+            with self.subTest(expected=expected,raw=raw[:50]):
+                conn=http.client.HTTPConnection("127.0.0.1",self.port,timeout=10)
+                try:
+                    conn.request("POST","/api/creative/settings",body=raw,headers=headers)
+                    reply=conn.getresponse();reply.read()
+                    self.assertEqual(reply.status,expected)
+                finally:
+                    conn.close()
+        self.assertEqual(self.req("GET","/api/creative")[1]["settings"]["preferred_provider"],"demo")
+
+    def test_runway_cancel_remains_uncertain_no_replay(self):
+        job=self.create(provider="runway",model="gen4.5")
+        self.approve(job)
+        self.action(job,"submit")
+        self.assertEqual(self.action(job,"cancel",{"confirmed":False})[0],409)
+        self.assertEqual(self.action(job,"cancel",{"confirmed":True})[1]["state"],"uncertain")
+        self.assertEqual(self.action(job,"cancel",{"confirmed":True})[0],409)
+        self.assertEqual(self.action(job,"resolve",{"confirmed":True})[1]["state"],"failed")
+
     def test_catalog_preferences_and_no_secret_leak(self):
         with patch.dict(os.environ,{"RUNWAYML_API_SECRET":"fixture-secret-not-real"}):
             code,data,_=self.req("GET","/api/creative")

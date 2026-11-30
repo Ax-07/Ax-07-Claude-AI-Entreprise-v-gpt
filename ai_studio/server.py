@@ -938,6 +938,41 @@ def make_handler(cfg):
             finally:
                 db.conn.close()
 
+        def _creative_body(self):
+            # Reject ambiguous framing, duplicate keys and nonstandard JSON before action.
+            lengths = self.headers.get_all("Content-Length", [])
+            if (len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,6}", lengths[0])
+                    or self.headers.get("Transfer-Encoding") is not None):
+                raise ApiError(400, "invalid_body_length")
+            size = int(lengths[0])
+            if not 0 < size <= 16384:
+                raise ApiError(413, "body_size_limit")
+            if self.headers.get_content_type() != "application/json":
+                raise ApiError(415, "json_required")
+            def unique(pairs):
+                result = {}
+                for key, value in pairs:
+                    if key in result:
+                        raise ValueError("duplicate")
+                    result[key] = value
+                return result
+            def reject_constant(_):
+                raise ValueError("invalid_constant")
+            previous = self.connection.gettimeout()
+            try:
+                self.connection.settimeout(10)
+                raw = self.rfile.read(size)
+                if len(raw) != size:
+                    raise ValueError("truncated")
+                body = json.loads(raw.decode("utf-8"), object_pairs_hook=unique, parse_constant=reject_constant)
+            except (ValueError, UnicodeError, RecursionError, OSError):
+                raise ApiError(400, "invalid_json") from None
+            finally:
+                self.connection.settimeout(previous)
+            if type(body) is not dict:
+                raise ApiError(400, "invalid_fields")
+            return body
+
         def _creative(self, method, parts, q, db):
             # Existing owner cookie, Host and CSRF checks have already run.
             from .multimedia.creative import Creative
@@ -956,7 +991,7 @@ def make_handler(cfg):
                         if parts[3]=="history":
                             return self._send(200,creative.history(parts[2]))
                 elif method == "POST":
-                    body = self._body()
+                    body = self._creative_body()
                     if parts == ["creative","settings"]:
                         return self._send(200,creative.settings(body))
                     if parts == ["creative","estimate"]:

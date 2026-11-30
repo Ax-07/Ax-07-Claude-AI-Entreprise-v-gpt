@@ -1024,7 +1024,7 @@ async function openCreative(offset=0){
   let busy=false, pendingKey=null, pendingPayload=null;
   async function act(fn,refresh=true){if(busy)return;busy=true;const buttons=[...root.querySelectorAll("button")], prior=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);
     try{const msg=await fn();if(epoch!==navEpoch)return;if(refresh)await openCreative(offset);else if(msg)result.textContent=msg;}
-    catch(e){if(epoch===navEpoch)result.textContent="Action refusée : "+e.message;}
+    catch(e){if(epoch===navEpoch){const labels={poll_too_soon:"Attends au moins cinq secondes entre deux demandes de suivi Runway.",queue_busy:"Une autre tâche est active ou incertaine.",operation_busy:"Une opération est déjà en cours.",media_integrity:"Le média ne correspond plus à son empreinte.",confirmation_required:"Une confirmation explicite est requise."};result.textContent="Action refusée : "+(labels[e.message]||e.message);}}
     finally{busy=false;buttons.forEach((b,i)=>b.disabled=prior[i]);}}
   const settings=h("div",{class:"box"},h("h3",{},"Fournisseurs"),h("p",{class:"small muted"},"Démo locale · Runway simulé · clé serveur "+(d.settings.providers.find(p=>p.id==="runway").secret_configured?"présente":"absente")+". Les secrets ne sont ni affichés ni modifiables ici."),
     field("Fournisseur préféré",preference),h("button",{class:"btn",onclick:()=>act(async()=>{await api("POST","/api/creative/settings",{preferred_provider:preference.value});return "Préférence enregistrée.";},false)},"Enregistrer la préférence"));

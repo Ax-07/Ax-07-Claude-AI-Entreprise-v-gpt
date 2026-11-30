@@ -42,3 +42,6 @@ Clôture logicielle C simulée. Audit : verrou wire privé renforcé et test ét
 D1 : Creative intégré au tableau de bord, catalogue/estimation, préférence locale,
 validation humaine, file commune ciblée, historique, annulation et MP4 fictifs.
 Tests API et Chromium ajoutés ; CI de ce lot à vérifier. Aucun appel payant.
+
+D1 complément : garde HTTPS originale testée, corps JSON Creative strict et borné,
+annulation Runway incertaine et tests responsive Creative. CI à vérifier.

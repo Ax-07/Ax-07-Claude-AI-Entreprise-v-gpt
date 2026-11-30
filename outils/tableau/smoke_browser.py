@@ -164,6 +164,10 @@ def main():
                     expect(page.locator("#toast")).not_to_be_visible()
                     page.screenshot(path=str(out / f"cockpit-{width}.png"), animations="disabled")
                     page.screenshot(path=str(out / f"cockpit-{width}-complet.png"), full_page=True, animations="disabled")
+                    page.goto(base + "/#creative",wait_until="domcontentloaded")
+                    expect(page.locator("#workbody video")).to_be_visible(timeout=20000)
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Débordement Creative"
+                    page.screenshot(path=str(out / f"creative-{width}.png"),animations="disabled")
                 assert not errors, f"Exceptions JavaScript : {errors}"
                 browser.close()
         finally:
