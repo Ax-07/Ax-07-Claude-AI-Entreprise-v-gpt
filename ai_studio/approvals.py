@@ -427,6 +427,8 @@ def _decide(cfg, db, approval_id, approve, note, edits, override_legal):
     a = db.approval(approval_id)
     if not a:
         return "Demande introuvable."
+    if a["action"] == "module_finance_simulation":
+        raise AuthorizationDenied("Utiliser la décision financière exacte dédiée.")
     if a["status"] != "pending":
         return f"Déjà traitée ({a['status']})."
     if approve and a["action"] not in INTERNAL_ACTIONS | EXTERNAL_ACTIONS:

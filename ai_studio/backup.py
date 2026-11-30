@@ -221,6 +221,11 @@ def make_offline_backup(cfg, label: str | None = None) -> Path:
 def _make_backup(cfg, db, label: str, *, offline=False) -> Path:
     if db.conn.in_transaction:
         raise BackupError("Transaction SQLite ouverte : terminer la transaction avant sauvegarde.")
+    from .module_maintenance import require_covered, CoordinationError
+    try:
+        require_covered(cfg)
+    except CoordinationError as exc:
+        raise BackupError(str(exc)) from exc
     changes = db.conn.total_changes
     dest = backup_dir(cfg) / label
     _recover_previous(dest)
@@ -289,6 +294,10 @@ def _make_backup(cfg, db, label: str, *, offline=False) -> Path:
         raise BackupError("Fichiers modifiés pendant la sauvegarde : réessayer.")
     if _config_fingerprint(conf) != config_digest:
         raise BackupError("Configuration modifiée pendant la sauvegarde : réessayer.")
+    try:
+        require_covered(cfg)
+    except CoordinationError as exc:
+        raise BackupError(str(exc)) from exc
     _publish_verified(tmp, dest)
     prune(cfg, published=dest)
     return dest
@@ -530,6 +539,11 @@ def _restore(cfg, name: str, force: bool) -> dict:
         raise BackupError(f"Sauvegarde {name} non restaurable : " + " ; ".join(problems))
     db_path = Path(cfg.db_path)
     _require_no_sqlite_sidecars(db_path)
+    from .module_maintenance import require_safe_restore, CoordinationError
+    try:
+        require_safe_restore(cfg, src / "studio.db")
+    except CoordinationError as exc:
+        raise BackupError(str(exc)) from exc
     # Une lecture SQLite classique en mode WAL peut créer elle-même les sidecars.
     # Lecture immutable uniquement après contrôle d'absence des sidecars ; ne remplace pas un verrou moteur.
     if not force and engine_running(cfg, immutable=True):

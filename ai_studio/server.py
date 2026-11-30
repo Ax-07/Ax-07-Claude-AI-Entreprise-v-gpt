@@ -778,6 +778,12 @@ def make_handler(cfg):
             try:
                 parts = path.split("/")[2:]          # /api/<a>/<b>
                 if method == "GET":
+                    if len(parts) == 2 and parts[0] == "module-finance" and parts[1].isdigit():
+                        from .module_authorization import receipt
+                        try:
+                            return self._send(200, receipt(cfg, db, int(parts[1])))
+                        except ValueError:
+                            raise ApiError(409, "Reçu financier indisponible")
                     routes = {
                         "status": lambda: status(cfg, db), "agents": lambda: agents(cfg, db),
                         "approvals": lambda: approvals(cfg, db), "costs": lambda: costs(cfg, db),
@@ -874,6 +880,15 @@ def make_handler(cfg):
                         return self._send(200, routes[parts[0]]())
                 elif method == "POST":
                     body = self._body()
+                    if len(parts) == 2 and parts[0] == "module-finance" and parts[1].isdigit():
+                        from .module_authorization import decide_owner
+                        from .process_lock import MaintenanceBusy
+                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                            raise ApiError(403, "Origine explicite requise")
+                        try:
+                            return self._send(200, decide_owner(cfg, db, int(parts[1]), body))
+                        except (ValueError, MaintenanceBusy):
+                            raise ApiError(409, "Décision financière refusée")
                     if parts[:1] == ["local-ai"]:
                         from . import local_ai as la
                         try:

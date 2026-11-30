@@ -378,7 +378,7 @@ class BudgetGuard:
         return conn
 
     def _insert_reservation(self, conn, handle, agent, task_id, model, micros, operation_key=None, searches=0,
-                            expected_attempts=None):
+                            expected_attempts=None, authorization_id=None, authorization_payload=None):
         from .db import iso, now
         from datetime import timedelta
         cutoff = iso(now() - timedelta(minutes=RESERVATION_TTL_MIN))
@@ -410,6 +410,14 @@ class BudgetGuard:
         if operation_key and conn.execute("SELECT 1 FROM budget_operations WHERE operation_key=? "
                                           "AND state IN ('active','uncertain')", (operation_key,)).fetchone():
             raise BudgetExceeded("Opération identique déjà en cours ou à réconcilier.")
+        authorized = isinstance(operation_key, str) and operation_key.startswith("module:p2:authorized:")
+        if authorized:
+            from .module_authorization import consume_in_transaction
+            consume_in_transaction(self.cfg, self.db, authorization_id, authorization_payload, agent=agent,
+                                   task_id=task_id, model=model, micros=micros, searches=searches,
+                                   op_key=operation_key, attempts=expected_attempts)
+        elif authorization_id is not None or authorization_payload is not None or model == "p2-simulation":
+            raise ValueError("Clé d'autorisation financière P2 requise.")
         stamp, usd = iso(), micros / 1_000_000
         cur = conn.execute("INSERT INTO budget_reservations(agent, task_id, model, usd, created_at) VALUES (?,?,?,?,?)",
                            (agent, task_id, model, usd, stamp))
@@ -417,6 +425,11 @@ class BudgetGuard:
         conn.execute("INSERT INTO budget_operations(reservation_id,agent,task_id,model,reserved_usd,state,operation_key,updated_at) "
                      "VALUES (?,?,?,?,?,'active',?,?)", (rid, agent, task_id, model, usd, operation_key, stamp))
         conn.execute("INSERT INTO budget_search_reservations(reservation_id,units) VALUES (?,?)", (rid, searches))
+        if authorized:
+            cur = conn.execute("UPDATE approvals SET result=? WHERE id=? AND status='consumed'",
+                               (f"R05:{rid}", authorization_id))
+            if cur.rowcount != 1:
+                raise ValueError("Reçu d'autorisation financière incohérent.")
         conn.commit()
         self._handles[rid] = handle
         return rid
@@ -459,7 +472,7 @@ class BudgetGuard:
             return self._insert_reservation(conn, handle, agent, task_id, model, cost(allowed), operation_key, searches), allowed
 
     def reserve_fixed(self, agent: str, task_id, model: str, usd: float, *, operation_key=None, searches=None,
-                      expected_attempts=None) -> int:
+                      expected_attempts=None, authorization_id=None, authorization_payload=None) -> int:
         """Réservation à coût fixe sous les mêmes quatre plafonds."""
         amount = _micros(usd)
         searches = int(model == "brave-search") if searches is None else searches
@@ -471,7 +484,8 @@ class BudgetGuard:
             if left < amount:
                 raise BudgetExceeded(reason)
             return self._insert_reservation(conn, handle, agent, task_id, model, amount, operation_key, searches,
-                                            expected_attempts=expected_attempts)
+                                            expected_attempts=expected_attempts, authorization_id=authorization_id,
+                                            authorization_payload=authorization_payload)
 
     def _operation(self, rid):
         return self.db.one("SELECT * FROM budget_operations WHERE reservation_id=?", (rid,))
