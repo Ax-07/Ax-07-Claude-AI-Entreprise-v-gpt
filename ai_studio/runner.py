@@ -184,6 +184,11 @@ def _run_claimed(cfg, db, llm, guard, task) -> str:
                 break
     except BudgetExceeded as e:
         cost = db.task_cost(task["id"])
+        if "de la mission" in str(e).lower():
+            db.set_task(task["id"], status="blocked", cost_usd=cost, attempts=task["attempts"],
+                        result=(last_text or "") + f"\n\n[En attente : {e}. Le propriétaire peut revoir le plafond de la mission.]")
+            db.log(role.name, "budget", f"Tâche #{task['id']} suspendue : {e}", task["id"])
+            return "blocked"
         if "par tâche" in str(e):
             db.set_task(task["id"], status="done", outcome="partial", cost_usd=cost,
                         result=(last_text or "") + f"\n\n[Arrêt : {e}. Résultat partiel.]")

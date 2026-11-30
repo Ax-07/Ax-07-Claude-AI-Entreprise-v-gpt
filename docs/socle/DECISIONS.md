@@ -5,3 +5,5 @@
 - ADR-004 (direction approuvée) : IA locale optionnelle ; semi-autonomie cible avec validation humaine obligatoire. Implémentation détaillée à documenter et changements majeurs à autoriser.
 
 - ADR-005 (P1, implémenté à valider) : CAS transactionnel SQLite sur état/tentative, barrière de cycle et d'exécution, récupération conservatrice des tâches interrompues. Pas de nouveau schéma ni de lease temporel ; priorité à l'absence de double exécution automatique, vérification humaine avant reprise d'une tâche interrompue.
+
+- ADR-006 (P1 R04, à valider) : unifier les quatre soldes dans la transaction de réservation, micro-USD pour les comparaisons, plafonds de mission appliqués aux objectifs/commandes même sans PM ; garder les overrides de rôle et la désactivation explicite mission=0. R05 séparé pour la réconciliation des écarts et expirations.

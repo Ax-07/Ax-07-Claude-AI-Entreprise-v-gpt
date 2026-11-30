@@ -455,9 +455,20 @@ def brave_search(ctx: ToolContext, query: str, count: int = 5, country: str = "F
                 "déjà faites), la mémoire ou fetch_url.")
     params = {"q": query[:300], "count": max(1, min(int(count or 5), 10)), "country": country,
               "search_lang": "fr" if country == "FR" else "en"}
-    data = brave_request(params)
+    from ..llm import BudgetGuard, BudgetExceeded
+    guard = BudgetGuard(ctx.cfg, ctx.db)
+    tid = ctx.task["id"] if ctx.task is not None else None
     price = float(ctx.cfg["prices"].get("brave_search_per_call", 0.005))
-    ctx.db.add_cost(ctx.agent, ctx.task["id"] if ctx.task is not None else None, "brave-search", 0, 0, 1, price)
+    try:
+        rid = guard.reserve_fixed(ctx.agent, tid, "brave-search", price)
+    except BudgetExceeded as exc:
+        return f"Refusé : {exc}"
+    try:
+        data = brave_request(params)
+    except BaseException:
+        guard.release(rid)
+        raise
+    guard.settle_fixed(rid, ctx.agent, tid, "brave-search", price, searches=1)
     results = (data.get("web") or {}).get("results") or []
     if not results:
         return "Aucun résultat."

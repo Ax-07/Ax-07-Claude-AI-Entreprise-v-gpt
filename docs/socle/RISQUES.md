@@ -46,3 +46,6 @@ CI 1/7 (Chromium), six suites Python 398/399, unique erreur commune : copie loca
 
 ### Clôture logicielle P0 — efca193
 CI 7/7, 400/400 par environnement Python, aucune annulation ; R01/R02/R06 clos pour le périmètre logiciel vérifié. Conditions d'exploitation et recette matérielle restent ouvertes, pas de déploiement ni fusion. R03 P1 : claim atomique, protection cycle et récupération, blocage des tâches interrompues pour vérification humaine ; sept tests nouveaux en attente de CI. R03 reste ouvert jusqu'à preuve CI ; R04/R05/R07/R08/R09 non traités. Le mécanisme n'offre pas d'exécution exactement une fois des effets externes, notamment retries API et anciennes versions non coopératives.
+
+### P1 R03 / R04
+R03 : 1984a4c CI 7/7, 407/407 par suite ; validé pour concurrence coopérative et récupération testées, idempotence externe R05 distincte. R04 : soldes de quatre plafonds unifiés pour réservations LLM et fixes (TTS, Brave), mission avec/sans PM ; tests ajoutés, nouvelle CI requise. R05 reste ouvert : estimation et coût réel, retries, TTL de réservations, échecs incertains ; quota numérique de recherches et contrôle des tarifs distincts. Aucune réouverture P0.

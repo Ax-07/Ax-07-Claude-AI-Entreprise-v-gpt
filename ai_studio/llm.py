@@ -7,6 +7,7 @@ moteur (runner, outils, tests) n'a donc pas à savoir quel fournisseur est utili
 from __future__ import annotations
 
 import json
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 import os
 import time
 import urllib.error
@@ -263,15 +264,25 @@ def estimate_input_tokens(system, messages, tools) -> int:
     return int(len(raw) / CHARS_PER_TOKEN) + 200
 
 
-class BudgetGuard:
-    """Plafonds de dépense (audit FIN-01).
+def _micros(value, rounding=ROUND_CEILING):
+    """Montants entiers en millionièmes de dollar ; aucun arrondi favorable au dépassement."""
+    number = Decimal(str(value))
+    if not number.is_finite() or number < 0:
+        raise ValueError("Montant budgétaire invalide.")
+    return int((number * 1_000_000).to_integral_value(rounding=rounding))
 
-    Avant chaque appel, le coût MAXIMAL possible (entrée estimée prudemment, sortie au maximum autorisé, recherches
-    web) est RÉSERVÉ dans une transaction SQLite exclusive, en tenant compte des réservations en cours des autres
-    appels (discussion avec le PDG et moteur en parallèle). Après la réponse, la réservation est remplacée par le coût
-    réel. Les plafonds du jour et du mois sont donc stricts ; s'il reste trop peu pour la réponse maximale, la longueur
-    de réponse autorisée est réduite pour tenir dans le budget. Le plafond par tâche reste « souple » : la tâche
-    s'arrête avec un résultat partiel dès qu'il est atteint."""
+
+def _booked_micros(value):
+    # Neutralise uniquement le bruit de SUM sur les REAL SQLite (précision historique).
+    return _micros(round(float(value), 12))
+
+
+class BudgetGuard:
+    """Réservation transactionnelle du coût ESTIMÉ avant appel, tous plafonds compris.
+
+    Les coûts fournisseurs réels, leurs tarifs, les nouvelles tentatives HTTP et les
+    réservations orphelines nécessitent une réconciliation séparée (R05).
+    """
 
     def __init__(self, cfg, db):
         self.cfg, self.db = cfg, db
@@ -292,98 +303,121 @@ class BudgetGuard:
             cap = (role.task_budget_usd if role and role.task_budget_usd else cap)
         return cap
 
-    def check(self, task_id: int | None = None) -> None:
+    def _limits(self, task_id):
+        """(solde en micro-USD, motif) ; même calcul pour tous les types d'appels."""
         b = self.cfg["budget"]
-        held = self._held()
-        if self.db.spent("month") + held >= b["monthly_usd"]:
-            raise BudgetExceeded(f"Budget mensuel atteint ({b['monthly_usd']} $)")
-        if self.db.spent("day") + held >= b["daily_usd"]:
-            raise BudgetExceeded(f"Budget du jour atteint ({b['daily_usd']} $)")
+        held = _booked_micros(self._held())
+        limits = [
+            (_micros(b["monthly_usd"], ROUND_FLOOR) - _booked_micros(self.db.spent("month")) - held,
+             f"Budget mensuel atteint ({b['monthly_usd']} $)"),
+            (_micros(b["daily_usd"], ROUND_FLOOR) - _booked_micros(self.db.spent("day")) - held,
+             f"Budget du jour atteint ({b['daily_usd']} $)"),
+        ]
         if task_id is not None:
+            task = self.db.task(task_id)
+            if task is None:
+                raise BudgetExceeded("Tâche inconnue : réservation refusée")
             cap = self._task_cap(task_id)
-            if self.db.task_cost(task_id) + self._held("AND task_id=?", (task_id,)) >= cap:
-                raise BudgetExceeded(f"Plafond par tâche atteint ({cap} $)")
+            limits.append((_micros(cap, ROUND_FLOOR) - _booked_micros(self.db.task_cost(task_id))
+                           - _booked_micros(self._held("AND task_id=?", (task_id,))),
+                           f"Plafond par tâche atteint ({cap} $)"))
+            from .missions import mission_of, mission_cost
+            mission = mission_of(task)
+            mission_cap = self.cfg.get("missions", "max_usd_per_mission", default=3.0)
+            if mission and mission_cap:
+                kind, mid = mission
+                col = "order_ref" if kind == "commande" else "objective_id"
+                where = f"AND task_id IN (SELECT id FROM tasks WHERE {col}=?)"
+                limits.append((_micros(mission_cap, ROUND_FLOOR)
+                               - _booked_micros(mission_cost(self.db, kind, mid))
+                               - _booked_micros(self._held(where, (mid,))),
+                               f"Plafond de la mission atteint ({mission_cap} $)"))
+        return limits
 
-    def reserve(self, agent: str, task_id, model: str, system, messages, tools, max_tokens: int) -> tuple[int, int]:
-        """Réserve le coût maximal du prochain appel. Renvoie (id de réservation, max_tokens autorisé).
-        Lève BudgetExceeded si le budget ne permet même pas une réponse courte."""
+    def check(self, task_id: int | None = None) -> None:
+        for left, reason in self._limits(task_id):
+            if left <= 0:
+                raise BudgetExceeded(reason)
+
+    def _begin_reservation(self):
         from .db import iso, now
         from datetime import timedelta
-        b, prices = self.cfg["budget"], self.cfg["prices"]
-        in_tokens = estimate_input_tokens(system, messages, tools)
-        searches = sum(int(t.get("max_uses", 0) or 0) for t in (tools or []) if isinstance(t, dict) and t.get("type", "").startswith("web_search"))
-        fixed, *_ = compute_cost(prices, model, {"input_tokens": in_tokens, "output_tokens": 0,
-                                                 "server_tool_use": {"web_search_requests": searches}})
-        full, *_ = compute_cost(prices, model, {"input_tokens": in_tokens, "output_tokens": max_tokens,
-                                                "server_tool_use": {"web_search_requests": searches}})
-        per_out = (full - fixed) / max(1, max_tokens)
         conn = self.db.conn
-        conn.commit()
-        conn.execute("BEGIN IMMEDIATE")           # une seule réservation à la fois, toutes connexions confondues
+        if conn.in_transaction:
+            raise RuntimeError("Réservation dans une transaction ouverte refusée.")
+        conn.execute("BEGIN IMMEDIATE")
         try:
             conn.execute("DELETE FROM budget_reservations WHERE created_at < ?",
                          (iso(now() - timedelta(minutes=RESERVATION_TTL_MIN)),))
-            held = self._held()
-            day_left = b["daily_usd"] - self.db.spent("day") - held
-            month_left = b["monthly_usd"] - self.db.spent("month") - held
-            left = min(day_left, month_left)
-            if task_id is not None:
-                cap = self._task_cap(task_id)
-                if self.db.task_cost(task_id) + self._held("AND task_id=?", (task_id,)) >= cap:
-                    raise BudgetExceeded(f"Plafond par tâche atteint ({cap} $)")
+        except BaseException:
+            conn.rollback()
+            raise
+        return conn
+
+    def _insert_reservation(self, conn, agent, task_id, model, micros):
+        from .db import iso
+        cur = conn.execute("INSERT INTO budget_reservations(agent, task_id, model, usd, created_at) VALUES (?,?,?,?,?)",
+                           (agent, task_id, model, micros / 1_000_000, iso()))
+        conn.commit()
+        return cur.lastrowid
+
+    def reserve(self, agent: str, task_id, model: str, system, messages, tools, max_tokens: int) -> tuple[int, int]:
+        """Réduit la sortie au solde le plus contraignant, ou refuse avant appel."""
+        if type(max_tokens) is not int or max_tokens <= 0:
+            raise ValueError("Limite de sortie invalide.")
+        prices = self.cfg["prices"]
+        in_tokens = estimate_input_tokens(system, messages, tools)
+        searches = sum(int(t.get("max_uses", 0) or 0) for t in (tools or [])
+                       if isinstance(t, dict) and t.get("type", "").startswith("web_search"))
+
+        def cost(tokens):
+            usd, *_ = compute_cost(prices, model, {"input_tokens": in_tokens, "output_tokens": tokens,
+                                                    "server_tool_use": {"web_search_requests": searches}})
+            return _micros(usd)
+
+        conn = self._begin_reservation()
+        try:
+            left, reason = min(self._limits(task_id), key=lambda item: item[0])
             allowed = max_tokens
-            if full > left:
-                allowed = int((left - fixed) / per_out) if per_out > 0 else 0
-                if allowed < MIN_OUTPUT_TOKENS:
-                    raise BudgetExceeded(f"Budget mensuel atteint ({b['monthly_usd']} $)" if month_left < day_left
-                                         else f"Budget du jour atteint ({b['daily_usd']} $)")
-            usd = round(fixed + per_out * allowed, 6)
-            cur = conn.execute("INSERT INTO budget_reservations(agent, task_id, model, usd, created_at) VALUES (?,?,?,?,?)",
-                               (agent, task_id, model, usd, iso()))
-            conn.commit()
-            return cur.lastrowid, allowed
+            if left <= 0:
+                raise BudgetExceeded(reason)
+            if cost(allowed) > left:
+                minimum = min(MIN_OUTPUT_TOKENS, max_tokens)
+                if cost(minimum) > left:
+                    raise BudgetExceeded(reason)
+                # Recherche entière sur le coût arrondi réellement inscrit dans le registre.
+                lo, hi = minimum, max_tokens
+                while lo < hi:
+                    mid = (lo + hi + 1) // 2
+                    if cost(mid) <= left:
+                        lo = mid
+                    else:
+                        hi = mid - 1
+                allowed = lo
+            return self._insert_reservation(conn, agent, task_id, model, cost(allowed)), allowed
         except BaseException:
             conn.rollback()
             raise
 
     def reserve_fixed(self, agent: str, task_id, model: str, usd: float) -> int:
-        """Réserve un coût connu d'avance (voix de synthèse…), avec les mêmes plafonds stricts (jour, mois, tâche) que
-        les appels au modèle. Lève BudgetExceeded si le budget ne le permet pas."""
-        from .db import iso, now
-        from datetime import timedelta
-        b = self.cfg["budget"]
-        usd = round(max(0.0, float(usd)), 6)
-        conn = self.db.conn
-        conn.commit()
-        conn.execute("BEGIN IMMEDIATE")
+        """Réservation à coût fixe sous les mêmes quatre plafonds."""
+        amount = _micros(usd)
+        conn = self._begin_reservation()
         try:
-            conn.execute("DELETE FROM budget_reservations WHERE created_at < ?",
-                         (iso(now() - timedelta(minutes=RESERVATION_TTL_MIN)),))
-            held = self._held()
-            day_left = b["daily_usd"] - self.db.spent("day") - held
-            month_left = b["monthly_usd"] - self.db.spent("month") - held
-            if usd > month_left:
-                raise BudgetExceeded(f"Budget mensuel atteint ({b['monthly_usd']} $)")
-            if usd > day_left:
-                raise BudgetExceeded(f"Budget du jour atteint ({b['daily_usd']} $)")
-            if task_id is not None:
-                cap = self._task_cap(task_id)
-                if self.db.task_cost(task_id) + self._held("AND task_id=?", (task_id,)) + usd > cap:
-                    raise BudgetExceeded(f"Plafond par tâche atteint ({cap} $)")
-            cur = conn.execute("INSERT INTO budget_reservations(agent, task_id, model, usd, created_at) VALUES (?,?,?,?,?)",
-                               (agent, task_id, model, usd, iso()))
-            conn.commit()
-            return cur.lastrowid
+            left, reason = min(self._limits(task_id), key=lambda item: item[0])
+            if left < amount:
+                raise BudgetExceeded(reason)
+            return self._insert_reservation(conn, agent, task_id, model, amount)
         except BaseException:
             conn.rollback()
             raise
 
-    def settle_fixed(self, rid: int | None, agent: str, task_id, model: str, usd: float, units_in: int = 0) -> float:
+    def settle_fixed(self, rid: int | None, agent: str, task_id, model: str, usd: float, units_in: int = 0, searches: int = 0) -> float:
         """Remplace la réservation par le coût réel d'une dépense hors modèle de langage."""
         if rid:
             self.db.conn.execute("DELETE FROM budget_reservations WHERE id=?", (rid,))
         usd = round(max(0.0, float(usd)), 6)
-        self.db.add_cost(agent, task_id, model, int(units_in), 0, 0, usd)
+        self.db.add_cost(agent, task_id, model, int(units_in), 0, int(searches), usd)
         return usd
 
     def release(self, rid: int | None) -> None:

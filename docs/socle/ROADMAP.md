@@ -10,3 +10,5 @@
 
 ## Suivi de phase
 P0 logiciel clos sur efca193 (CI 7/7, 400 tests par suite Python), recette matérielle séparée. P1 R03 engagé (acquisition, concurrence, récupération), CI à valider ; budgets et réconciliation restent dans les lots suivants.
+
+R03 validé sur 1984a4c (7/7 CI, 407 tests par suite). R04 engagé : soldes transactionnels et Brave Search ; nouvelle CI nécessaire. R05 (réconciliation/expiration/retries) prochain chantier distinct.
