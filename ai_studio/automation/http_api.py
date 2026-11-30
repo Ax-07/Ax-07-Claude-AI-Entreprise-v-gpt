@@ -11,6 +11,8 @@ from .scheduler import Scheduler
 from .directory import Directory, catalogue as agent_catalogue
 from .business_exchange import BusinessExchange, contract_catalogue
 from .design import Design, catalogue as design_catalogue
+from .library import Library, catalogue as template_catalogue
+from .connectors import Connectors, catalogue as connector_catalogue
 from .governance_rules import CAPABILITIES
 
 MAX_REQUEST = 100512
@@ -141,6 +143,28 @@ def one_filter(qs,key):
 def dispatch(cfg,method,parts,qs,body):
     repo=Repository(storage(cfg),exchange_enabled=exchange_enabled(cfg))
     if method=="GET":
+        if parts==["templates","catalogue"]:
+            require(not qs,"unknown template parameter")
+            return dict(template_catalogue(),exchange_enabled=exchange_enabled(cfg))
+        if parts==["templates"]:
+            require(set(qs)<= {"offset"},"unknown template filter")
+            return Library(storage(cfg)).list(page_number(qs,"offset",0))
+        if len(parts)==3 and parts[0]=="templates" and parts[2]=="history":
+            require(set(qs)<= {"offset"},"unknown template filter")
+            return Library(storage(cfg)).history(parts[1],page_number(qs,"offset",0))
+        if len(parts)==4 and parts[0]=="templates" and parts[2]=="versions":
+            require(not qs,"unknown template parameter")
+            revision=page_number({"revision":[parts[3]]},"revision",0,2**53-1)
+            return Library(storage(cfg)).get(parts[1],revision)
+        if parts==["connectors","catalogue"]:
+            require(not qs,"unknown connector parameter")
+            return connector_catalogue()
+        if parts==["connectors","receipts"]:
+            require(set(qs)<= {"offset"},"unknown connector filter")
+            return Connectors(storage(cfg)).list(page_number(qs,"offset",0))
+        if len(parts)==3 and parts[:2]==["connectors","receipts"]:
+            require(not qs,"unknown connector parameter")
+            return Connectors(storage(cfg)).get(parts[2])
         if parts==["design","catalogue"]:
             require(not qs,"unknown design parameter")
             return design_catalogue()
@@ -216,6 +240,34 @@ def dispatch(cfg,method,parts,qs,body):
         if len(parts)==2 and parts[0]=="runs" and identifier(parts[1]):
             return pure_run(Engine(storage(cfg)),parts[1])
     if method=="POST":
+        if parts==["templates","save"]:
+            require(not qs,"unknown template parameter")
+            fields(body,"mode template_id expected_revision document")
+            return Library(storage(cfg)).save(body["template_id"],body["expected_revision"],body["document"],mode=body["mode"])
+        if parts==["templates","import"]:
+            require(not qs,"unknown template parameter")
+            fields(body,"mode template_id exchange")
+            return Library(storage(cfg),exchange_enabled=exchange_enabled(cfg)).import_json(
+                body["template_id"],canonical(body["exchange"]),mode=body["mode"])
+        if len(parts)==5 and parts[0]=="templates" and parts[2]=="versions":
+            require(not qs,"unknown template parameter")
+            revision=page_number({"revision":[parts[3]]},"revision",0,2**53-1)
+            lib=Library(storage(cfg),exchange_enabled=exchange_enabled(cfg))
+            tid=parts[1]
+            if parts[4]=="duplicate":
+                fields(body,"mode destination")
+                return lib.duplicate(tid,revision,body["destination"],mode=body["mode"])
+            if parts[4]=="export":
+                fields(body,"mode")
+                return parse(lib.export_json(tid,revision,mode=body["mode"]))
+            if parts[4]=="preview":
+                fields(body,"mode parameters")
+                return lib.preview(tid,revision,body["parameters"],mode=body["mode"])
+            if parts[4]=="instantiate":
+                return lib.instantiate(tid,revision,body)
+        if parts==["connectors","receipts"]:
+            require(not qs,"unknown connector parameter")
+            return Connectors(storage(cfg)).submit(body)
         if parts==["design","proposals"]:
             require(not qs,"unknown design parameter")
             return Design(storage(cfg)).propose(body)
