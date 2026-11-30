@@ -72,6 +72,14 @@ jobs:
         run: python -m compileall -q ai_studio tests
       - name: Tests
         run: python -m outils.tableau.ci_studio_tests
+      - name: Socle de référence P2 (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 606904f97de02eaff9c4438c5eda41b6712a79b1
+          path: _socle_fixture
+          persist-credentials: false
+      - name: Recette croisée Studio / socle (données fictives, sans fusion)
+        run: python -m outils.tableau.ci_studio_socle --socle _socle_fixture
 
   browser:
     name: UX · Chromium (données fictives)

@@ -1,0 +1,149 @@
+"""I1 : port explicite vers P2, non enregistré par l'application autonome.
+
+Le socle reste propriétaire des services, de leurs droits et de la maintenance.
+Une demande de relecture n'est ni une autorisation de montage ni un transport.
+Les imports P2 sont différés : aucun remplacement de service sur Studio autonome.
+"""
+from pathlib import Path
+import re
+from .models import fields, ident, integer, require, StudioError
+from .arrangement.repository import Arrangement
+from .security import checked
+
+VERSION = 1
+MODULE_ID = "studio_arrangement"
+MODULE_VERSION = "1.0.0"
+SOCLE_SHA = "606904f97de02eaff9c4438c5eda41b6712a79b1"
+SHA = re.compile(r"[0-9a-f]{64}\Z")
+REVIEW_FIELDS = ("version","kind","project_id","proposal_id","revision","digest")
+MEDIA_FIELDS = ("version","kind","id","sha256")
+MEDIA_LIMIT = 16*1024*1024
+
+
+def _sha(value):
+    require(isinstance(value,str) and SHA.fullmatch(value),"Empreinte invalide")
+    return value
+
+
+def validate_review(ref):
+    fields(ref,REVIEW_FIELDS)
+    require(type(ref["version"]) is int and ref["version"]==VERSION and ref["kind"]=="studio_review",
+            "Contrat de relecture inconnu")
+    ident(ref["project_id"]);ident(ref["proposal_id"])
+    integer(ref["revision"],1,2**63-2);_sha(ref["digest"])
+    return dict(ref)
+
+
+def _same_store(cfg,store):
+    require(store.root.resolve()==(Path(cfg.data_dir)/"studio-arrangement").resolve(),
+            "Store Studio différent du socle")
+
+
+def review_reference(store,pid,aid):
+    """Référence opaque de la proposition actuelle, sans contenu ni autorisation."""
+    p=Arrangement(store).get(pid,aid)
+    require(p["status"] in ("pending","approved") and store.get(pid)["revision"]==p["revision"],
+            "Proposition indisponible ou obsolète")
+    return validate_review({"version":VERSION,"kind":"studio_review","project_id":pid,
+                            "proposal_id":aid,"revision":p["revision"],"digest":p["digest"]})
+
+
+def register_review(registry,cfg,store):
+    """Composition explicite hôte P2, jamais chargée automatiquement."""
+    from ..module_contracts import ModuleManifest, ModuleContractError, WRITE_CONTRACT_VERSION
+    from ..module_maintenance import module_access
+    _same_store(cfg,store)
+    manifest=ModuleManifest(MODULE_ID,MODULE_VERSION,WRITE_CONTRACT_VERSION,("request_owner_decision",))
+
+    def handle(services,payload):
+        try:
+            ref=validate_review(payload)
+            with module_access(cfg):
+                if review_reference(store,ref["project_id"],ref["proposal_id"])!=ref:
+                    raise StudioError("Proposition modifiée")
+                # Texte construit uniquement à partir d'identifiants validés.
+                context=("Relecture informative Studio v1 ; projet "+ref["project_id"]+
+                         " ; proposition "+ref["proposal_id"]+" ; révision "+str(ref["revision"])+
+                         " ; SHA-256 "+ref["digest"]+
+                         ". Cette décision ne donne aucun droit d'application ou d'appel fournisseur.")
+                return services.invoke("request_owner_decision",{
+                    "question":"Souhaites-tu examiner cette proposition de montage dans Studio ?",
+                    "context":context})
+        except StudioError as exc:
+            raise ModuleContractError(str(exc)) from None
+
+    registry.register(manifest,handle)
+    return manifest
+
+
+def request_review(registry,cfg,store,ctx,pid,aid):
+    """Point d'entrée hôte de confiance : contexte et tâche P2 réels obligatoires."""
+    from ..module_contracts import current_task, ModuleContractError
+    from ..module_maintenance import module_access
+    _same_store(cfg,store)
+    if ctx.cfg is not cfg or Path(ctx.db.path).resolve()!=Path(cfg.db_path).resolve():
+        raise ModuleContractError("Contexte de socle incohérent")
+    current_task(ctx)
+    with module_access(cfg):
+        ref=review_reference(store,pid,aid)
+        return registry.run(MODULE_ID,ctx,ref)
+
+
+def validate_media(ref):
+    fields(ref,MEDIA_FIELDS)
+    require(type(ref["version"]) is int and ref["version"]==VERSION and ref["kind"]=="socle_image",
+            "Contrat média inconnu")
+    integer(ref["id"],1,2**63-2);_sha(ref["sha256"])
+    return dict(ref)
+
+
+def approved_media_reference(cfg,db,ref):
+    """Hôte seulement, pas un outil agent : vérification réelle via médias du socle.
+
+    Ne retourne jamais le chemin ni les octets et n'accorde aucune licence Studio.
+    La v2 du registre P2 ne contient pas de service de transfert de médias.
+    """
+    from .. import medias
+    from ..module_maintenance import module_access
+    ref=validate_media(ref)
+    require(Path(db.path).resolve()==Path(cfg.db_path).resolve(),"Base du socle incohérente")
+    with module_access(cfg):
+        row=db.one("SELECT file FROM medias WHERE id=? AND status='approved'",(ref["id"],))
+        require(row is not None,"Média non approuvé")
+        root=checked(Path(cfg.data_dir),"dir")/"medias"
+        root=checked(root,"dir")
+        path=Path(row["file"])
+        # Refus avant lecture du service historique : pas de chemin externe,
+        # lien, reparse point, fichier excessif ou chemin relatif.
+        require(path.is_absolute() and ".." not in path.parts,"Chemin média invalide")
+        try:
+            relative=path.relative_to(root)
+        except ValueError:
+            raise StudioError("Média hors médiathèque") from None
+        require(bool(relative.parts) and path.suffix.lower() in medias.IMAGE_EXT,"Image invalide")
+        parent=root
+        for part in relative.parts[:-1]:
+            parent=checked(parent/part,"dir")
+        path=checked(path,"file")
+        require(path.is_file() and 0<path.stat().st_size<=MEDIA_LIMIT,"Image absente ou hors quota")
+        item=medias.get_approved(db,ref["id"])
+        require(item is not None and item["file"]==str(path) and item["sha256"]==ref["sha256"],
+                "Image modifiée ou référence obsolète")
+        return ref
+
+
+def backup_preflight(cfg):
+    """Le socle doit déclarer la couverture : aucun contournement du garde P2."""
+    from ..module_maintenance import module_access, require_covered
+    with module_access(cfg):
+        require_covered(cfg)
+        return {"version":VERSION,"global_coverage":"no_dedicated_store"}
+
+
+def export_studio_only(cfg,store,destination):
+    """ZIP Studio isolé sous barrière P0 partagée ; jamais nommé backup global."""
+    from ..module_maintenance import module_access
+    from . import archive
+    _same_store(cfg,store)
+    with module_access(cfg):
+        return archive.export(store,destination)
