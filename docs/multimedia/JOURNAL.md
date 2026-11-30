@@ -90,3 +90,7 @@ Pas de clôture E : intégration globale restauration et CI à confirmer.
 Complément sauvegarde : garde maintenance du Repository canonique, capture avec
 vrais MP4 FFmpeg, processus concurrent et arrêt brutal avant publication, CLI
 explicite et test du refus historique. CI à vérifier.
+
+E2 : échec Windows 46446277416 sur alias NTFS 8.3 du chemin restauré ; correction
+canonique, assertions intactes. Contrat Linux 25/25, Windows 24/25 avant correction.
+Nouvelle recette Chromium positive R05 avec réconciliation fictive et révocation.

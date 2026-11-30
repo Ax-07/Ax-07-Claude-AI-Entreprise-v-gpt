@@ -152,3 +152,13 @@ python -m ai_studio.multimedia.backup_bridge restore-missing-media NOM --confirm
 Moteur et serveur arrêtés ; ne jamais déplacer le registre commun ni l'utiliser
 pour recréer un ancien historique financier. Ancienne restauration cloud refusée,
 sauvegarde historique explicitement incomplète. Les commandes restent hors HTTP.
+
+## Recette finale E2 — Windows et Chromium R05
+46446277416 / a048281 : contrat Linux 25/25, contrat Windows 24/25 ; le seul
+échec contractuel Windows est l'égalité de chemin court NTFS RUNNER~1 et chemin
+long runneradmin. La restauration renvoie désormais live.resolve(strict=True),
+comme Repository.path ; aucune assertion de média ou de reçu supprimée.
+Ajout d'une recette Chromium positive dans le vrai checkout R05 épinglé :
+devis, consentement distinct, persistance après actualisation, réconciliation
+sur réserve fictive créée exclusivement dans le test local, révocation, responsive,
+absence de réseau externe. Recette à vérifier avant clôture E.

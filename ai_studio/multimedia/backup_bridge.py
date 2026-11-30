@@ -256,7 +256,8 @@ def restore_missing_media(cfg,name):
             if live.exists() or live.is_symlink() or _finance_state(common)!=manifest["finance"]:
                 raise Conflict("cloud_restore_changed")
             os.rename(stage,live)
-        return live
+        # Match Repository.path's canonical representation (including NTFS 8.3 aliases).
+        return live.resolve(strict=True)
 
 
 def main(argv=None):

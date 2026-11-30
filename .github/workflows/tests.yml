@@ -72,6 +72,17 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - name: Parcours UX
         run: python -m outils.tableau.smoke_browser
+      - uses: actions/checkout@v4
+        with:
+          ref: a8151a09d65e75699863cf8e48b4ec08544b8f5f
+          path: socle-r05
+          persist-credentials: false
+      - name: Recette Chromium positive sur le vrai R05
+        run: |
+          python -c "import shutil; shutil.copytree('ai_studio/multimedia','socle-r05/ai_studio/multimedia'); shutil.copy2('ai_studio/server.py','socle-r05/ai_studio/server.py'); shutil.copy2('ai_studio/auth.py','socle-r05/ai_studio/auth.py'); shutil.copy2('ai_studio/web/index.html','socle-r05/ai_studio/web/index.html'); shutil.copy2('tests/contracts_finance_browser.py','socle-r05/contracts_finance_browser.py')"
+          cd socle-r05
+          python -m contracts_finance_browser
+          cp artifacts/ux-smoke/finance-r05-*.png ../artifacts/ux-smoke/
       - name: Captures de démonstration
         if: always()
         uses: actions/upload-artifact@v4
