@@ -19,35 +19,40 @@ class Engine:
     def start(self, workflow_id, *, version, request_key, mode="real", fixture_approval=False, mock_scope=None):
         if type(mode) is not str or mode != "simulation":
             raise PermissionError("only explicit simulation is permitted")
-        require(identifier(request_key) and type(fixture_approval) is bool, "invalid simulation request")
+        require(identifier(request_key) and not request_key.startswith("sched_") and type(fixture_approval) is bool, "invalid simulation request")
         require(integer(version, 1, 2**63-1), "explicit immutable version required")
         scope = context_bytes(mock_scope) if mock_scope is not None else None
         require(scope is None or fixture_approval is False, "guarded run cannot use C approval fixture")
         with self._repo._transaction() as db:
-            self._repo._head(db, workflow_id)
-            revision = self._repo._revision(db, workflow_id, version)
-            old = db.execute("SELECT * FROM automation_runs WHERE workflow_id=? AND request_key=?",
-                             (workflow_id, request_key)).fetchone()
-            if old is not None:
-                if (old["version"], old["version_digest"], old["fixture_approval"]) != (version, revision["digest"], int(fixture_approval)):
-                    raise Conflict("request key already bound to another simulation")
-                if mock_context(db, old["id"], raw=True) != scope:
-                    raise Conflict("request key already bound to another mock scope")
-                return old["id"]
-            if db.execute("SELECT 1 FROM automation_runs WHERE workflow_id=? AND state IN ('queued','running','paused')",
-                          (workflow_id,)).fetchone():
-                raise Conflict("workflow already has an active simulation")
-            order, _ = validate(revision["document"])
-            rid, stamp = uuid.uuid4().hex, now()
-            db.execute("""INSERT INTO automation_runs
-                (id,workflow_id,version,version_digest,request_key,mode,fixture_approval,state,created_at,updated_at)
-                VALUES (?,?,?,?,?,'simulation',?,'queued',?,?)""",
-                (rid, workflow_id, version, revision["digest"], request_key, int(fixture_approval), stamp, stamp))
-            db.executemany("INSERT INTO automation_steps (run_id,node_id,ordinal,state) VALUES (?,?,?,'pending')",
-                           [(rid, nid, i) for i, nid in enumerate(order)])
-            if scope is not None:
-                db.execute("INSERT INTO automation_mock_contexts VALUES (?,?)", (rid,scope))
-            return rid
+            return self._start_tx(db,workflow_id,version,request_key,fixture_approval,scope)
+
+    def _start_tx(self, db, workflow_id, version, request_key, fixture_approval=False, scope=None):
+        """Private shared acquisition, caller owns the write transaction."""
+        self._repo._head(db, workflow_id)
+        revision = self._repo._revision(db, workflow_id, version)
+        old = db.execute("SELECT * FROM automation_runs WHERE workflow_id=? AND request_key=?",
+                         (workflow_id, request_key)).fetchone()
+        if old is not None:
+            if (old["version"], old["version_digest"], old["fixture_approval"]) != (version, revision["digest"], int(fixture_approval)):
+                raise Conflict("request key already bound to another simulation")
+            if mock_context(db, old["id"], raw=True) != scope:
+                raise Conflict("request key already bound to another mock scope")
+            return old["id"]
+        if db.execute("SELECT 1 FROM automation_runs WHERE workflow_id=? AND state IN ('queued','running','paused')",
+                      (workflow_id,)).fetchone():
+            raise Conflict("workflow already has an active simulation")
+        order, _ = validate(revision["document"])
+        rid, stamp = uuid.uuid4().hex, now()
+        db.execute("""INSERT INTO automation_runs
+            (id,workflow_id,version,version_digest,request_key,mode,fixture_approval,state,created_at,updated_at)
+            VALUES (?,?,?,?,?,'simulation',?,'queued',?,?)""",
+            (rid, workflow_id, version, revision["digest"], request_key, int(fixture_approval), stamp, stamp))
+        db.executemany("INSERT INTO automation_steps (run_id,node_id,ordinal,state) VALUES (?,?,?,'pending')",
+                       [(rid, nid, i) for i, nid in enumerate(order)])
+        if scope is not None:
+            db.execute("INSERT INTO automation_mock_contexts VALUES (?,?)", (rid,scope))
+        return rid
+
 
     @staticmethod
     def _run(db, rid):

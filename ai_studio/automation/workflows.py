@@ -8,6 +8,7 @@ from pathlib import Path
 from .execution_schema import migrate_execution
 from .governance_schema import migrate_mock_governance
 from .supervision_schema import migrate_supervision
+from .scheduler_schema import migrate_scheduler
 from .validation import (canonical, parse, validate, require, identifier, integer, fields,
                          MAX_EXCHANGE_BYTES)
 
@@ -62,7 +63,11 @@ class Repository:
             if version == 4:
                 migrate_supervision(db)
                 db.execute("PRAGMA user_version=5")
-            elif version != 5:
+                version = 5
+            if version == 5:
+                migrate_scheduler(db)
+                db.execute("PRAGMA user_version=6")
+            elif version != 6:
                 raise RuntimeError("unsupported automation database schema")
 
     @contextmanager

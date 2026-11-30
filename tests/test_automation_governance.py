@@ -351,6 +351,8 @@ time.sleep(120)
         with closing(sqlite3.connect(self.path)) as db,db:
             for trigger in ("automation_log_run_insert","automation_log_run_update","automation_log_step_update"):
                 db.execute("DROP TRIGGER " + trigger)
+            db.execute("DROP TABLE automation_schedule_occurrences")
+            db.execute("DROP TABLE automation_schedules")
             db.execute("DROP TABLE automation_run_events")
             for table in ("automation_mock_events","automation_mock_operations","automation_mock_contexts","automation_mock_policy"):
                 db.execute("DROP TABLE "+table)
@@ -360,7 +362,7 @@ time.sleep(120)
         self.assertEqual(engine.get(rid)["steps"][0],first)
         self.assertFalse(engine.get(rid)["mock_guarded"])
         with closing(sqlite3.connect(self.path)) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],5)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],6)
 
     def test_guarded_approval_node_requires_own_review(self):
         wid=self.repo.create(document(),author="owner")

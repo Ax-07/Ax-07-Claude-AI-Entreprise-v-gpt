@@ -75,6 +75,8 @@ class JournalTest(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as db,db:
             for trigger in TRIGGERS:
                 db.execute("DROP TRIGGER "+trigger)
+            db.execute("DROP TABLE automation_schedule_occurrences")
+            db.execute("DROP TABLE automation_schedules")
             db.execute("DROP TABLE automation_run_events")
             db.execute("PRAGMA user_version=4")
         e=Engine(self.path)

@@ -29,3 +29,6 @@ CI 46440046724 / 5ff0a92ea47b91e518b9124c56ae0fdab1f2ed16 : 7/7 jobs success, si
 
 ## Phase F — supervision persistante
 602ad07 : clôture E et migration additive V5, journal append-only produit dans les transactions du moteur, jeton CAS des commandes d'exécution. 6a720c3 : supervision globale filtrée, indicateurs, chronologie paginée, diagnostic borné, comparaison des résultats et exclusion des fixtures d'approbation. f48566f : interface supervision, connexions graphiques par clic sur ports, inspecteur multiligne, import des octets originaux sans décodage permissif. f17cc0d : neuf tests supplémentaires, parcours Chromium étendu. Clôture F interdite avant CI de tête ; voir PHASE_F.md. Toujours exclusivement simulation pure sur HTTP, aucun effet réel.
+
+## Clôture F — 2026-11-30
+CI 46442589071 / c24113655dbfc979396e0288ca8f236810b7aaa5 : 7/7 jobs success, six suites de 423 tests chacune dont 68 automation et 9 supervision, Chromium success (artefact 15391200313). Sept journaux récupérés et examinés. Audit ciblé des transactions journal/étape, migration V5, CAS, concurrence interprocessus, routes et comparaison : aucun défaut bloquant démontré. F clôturée logiciellement sur ce SHA. G reste exclusivement simulation manuelle, sans worker ni effet externe.
