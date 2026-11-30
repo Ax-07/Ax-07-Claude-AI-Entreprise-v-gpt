@@ -33,3 +33,5 @@
 2026-11-30 — G complète validée : 6fcb583, 14/14 jobs, Unicode et rendus post-restauration/import confirmés. H1 engagé : analyse technique locale, interface fournisseur sans adaptateur réel, propositions figées, comparaison, approbation séparée, CAS et anti-rejeu transactionnel, tests de sécurité et Chromium. CI H1 à vérifier. Pas de fusion ni appel payant.
 
 2026-11-30 — H1 clôturée : c985093, 14/14 jobs verts, quatorze journaux lus. H2 : analyse FFmpeg locale bornée, contrat de réorganisation/découpage, lecteurs isolés, audit v3 restaurable inerte, recettes réelles, sécurité et concurrence. Commandes FFmpeg ciblées validées localement ; CI H2 à confirmer. Aucune fusion, appel IA réel ou payant.
+
+2026-11-30 — H2 95d118b : 12 jobs Python réussis dont deux non probants (FFmpeg absent, 28 skips), deux Chromium en échec sur sélecteur ambigu. 98e3e23 corrige la recette et rend l'outillage obligatoire, renforce droits et audit. b8bfb23 ajoute l'ajustement explicite H2 avec nouvelle proposition et révocation atomique de l'ancienne. H2 ouverte, I non engagée. Aucun appel payant ni fusion.

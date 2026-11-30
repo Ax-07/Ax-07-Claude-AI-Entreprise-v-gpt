@@ -45,3 +45,6 @@ Sous-package arrangement, fournisseur simulé local, plan fermé, snapshots et �
 
 ## H2
 Analyse échantillonnée FFmpeg sous verrou interprocessus dans workspace privé, opérations move/split bornées sur clips non verrouillés, deux lecteurs de snapshots sans mutation. Audit v3 dans le ZIP B/G2, restauration des traces dans une table inerte séparée. Aucune autorisation restaurée ; anciens ZIP lus. Voir PHASE_H.md.
+
+### Consolidation H2
+Le propriétaire peut remplacer une proposition H2 par une nouvelle via revise ; rejet de l'ancienne et insertion pending atomiques, sans appel fournisseur ni mutation du projet. Les liens de remplacement sont dans le payload actif, pas dans l'audit résumé. CI exige FFmpeg/FFprobe exécutables et aucune recette réelle ignorée. Voir PHASE_H.md pour limites et preuves.

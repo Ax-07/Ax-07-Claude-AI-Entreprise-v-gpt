@@ -38,3 +38,7 @@ GET arrangements/{project_id} : historique des propositions (résumés), GET arr
 
 ## Arrangement H2
 POST arrangements/{project_id} accepte facultativement mode: append (défaut H1) ou reorganize (H2), mêmes autres champs. H2 : 1–4 médias, 128 Mio, clips existants non verrouillés, analyse locale. Réponse : analysis[].technical (video: sample_ticks,scene_ticks ou null ; audio: sample_ticks,peak,rms,silences ou null), mêmes snapshots et décision. GET arrangements/{project_id}/audit : résumés historiques lecture seule, y compris audit restauré ; aucune route d'application depuis l'audit. Anciennes routes inchangées. Voir PHASE_H.md.
+
+
+### Ajustement propriétaire H2
+POST arrangements/{project_id}/{proposal_id}/revise : expected_revision, digest, plan (schema:2, operations move/split ; contrat H2 identique). 201 avec nouvelle proposition pending, replaces:{id,digest}, provider:owner_adjustment. Révision et médias sélectionnés d'origine conservés ; réanalyse locale et contrôle des licences. Rejet atomique de l'ancienne proposition uniquement si l'insertion réussit. Nouvelle approbation distincte nécessaire. 400 pour contrat invalide/H1, 409 pour état/révision/empreinte incompatibles, 404 si absent/restauré inerte. Aucun fournisseur choisi par le client ; aucune modification du montage.

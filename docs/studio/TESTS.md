@@ -61,3 +61,6 @@ G2 : ajout de cas de clés JSON dupliquées (manifeste et payload) et de portabi
 
 ## Validation H1 et recettes H2
 c985093 : 14/14 jobs verts, 425 tests push/430 PR, neuf tests H1 12/12, Chromium 2/2. Dernier job 141949253164 : OK. H2 ajoute test_studio_arrangement_h2.py, audit API et smoke_studio_arrangement_h2.py : analyse réelle, opérations, concurrence, audit et restauration v3, décodage vidéo avant/après, rendu réel. Contrôle ciblé local positif (scène à 1 s, crête 3000, RMS 1500, silence 1–2 s), suite intégrale non exécutée localement (DNS). CI du nouveau SHA à contrôler. Voir PHASE_H.md.
+
+## Consolidation H2
+95d118b : 14 jobs terminés, 12 succès Python (10 probants pour H2 réel, 2 avec 28 skips FFmpeg), 2 échecs Chromium sur sélecteur ambigu. 428 tests push/433 PR ; 14 journaux lus. Correctif 98e3e23 : sélecteurs directs, CI outillage obligatoire avec rejet des skips médias, tests du garde CI, révocation H2 et audit restauré. b8bfb23 : ajustement propriétaire, rejet atomique, nouvelle approbation, concurrence avec application, API et Chromium. Nouvelle CI intégrale requise ; pas de clôture H2 ni phase I anticipée.
