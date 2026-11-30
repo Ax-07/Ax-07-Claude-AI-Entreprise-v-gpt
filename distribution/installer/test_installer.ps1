@@ -1,3 +1,4 @@
+param([switch]$RequireSetup)
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $out = Join-Path $repo 'dist-installer'
@@ -23,6 +24,7 @@ try {
  $script = Join-Path $stage 'test-standard-user.ps1'
  Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'test-standard-user.ps1') -Destination $script
  $arguments = '-NoLogo -NoProfile -NonInteractive -File "' + $script + '" -Stage "' + $stage + '" -ExpectedSid "' + $sid + '"'
+ if ($RequireSetup) { $arguments += ' -RequireSetup' }
  if (($pwsh.Length + $arguments.Length + 4) -ge 1024) { throw 'Credential launch command too long' }
  # Request Windows to create the account's own environment, rather than
  # passing the parent process environment through ProcessStartInfo.
@@ -94,9 +96,11 @@ public static class CommandHQFixtureLogon {
  $report = Join-Path $stage 'installer-test-report.json'
  $r = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
  $expectedChecks = @('install_standard_user_unicode','shortcuts_and_hkcu','uninstall_preserves_data','refuses_data_directory','refuses_unmarked_directory','refuses_junction','reinstall_preserves_data','second_uninstall_preserves_data')
+ if ($RequireSetup) { $expectedChecks += @('installed_setup_confirmed','reinstalled_setup_persisted') }
  if (@($r.checks.PSObject.Properties.Name | Where-Object { $_ -notin $expectedChecks }).Count -ne 0) { throw 'Unexpected check names' }
  $expectedData = @('data\studio.db','data\studio.db.development.sha256','data\workspace\preuve-é.txt')
- if ($r.data_files_verified -ne 3 -or @($r.data_sha256_before.PSObject.Properties).Count -ne 3 -or @($r.data_sha256_after.PSObject.Properties).Count -ne 3) { throw 'Incomplete data evidence' }
+ if ($RequireSetup) { $expectedData += 'setup-state.json' }
+ if ($r.data_files_verified -ne $expectedData.Count -or @($r.data_sha256_before.PSObject.Properties).Count -ne $expectedData.Count -or @($r.data_sha256_after.PSObject.Properties).Count -ne $expectedData.Count) { throw 'Incomplete data evidence' }
  foreach ($rel in $expectedData) {
   $before = $r.data_sha256_before.PSObject.Properties[$rel].Value
   $after = $r.data_sha256_after.PSObject.Properties[$rel].Value
@@ -104,7 +108,7 @@ public static class CommandHQFixtureLogon {
  }
  $payloadManifest = Get-Content -LiteralPath (Join-Path $out 'build-manifest.json') -Raw | ConvertFrom-Json
  if ($r.installed_files_verified -ne @($payloadManifest.files).Count) { throw 'Incomplete installed file evidence' }
- if ($r.standard_user -ne $true -or $r.production_approved -ne $false -or @($r.checks.PSObject.Properties).Count -ne 8 -or ($r.checks.PSObject.Properties | Where-Object { $_.Value -ne $true })) { throw 'Incomplete report' }
+ if ($r.standard_user -ne $true -or $r.production_approved -ne $false -or @($r.checks.PSObject.Properties).Count -ne $expectedChecks.Count -or ($r.checks.PSObject.Properties | Where-Object { $_.Value -ne $true })) { throw 'Incomplete report' }
  Copy-Item -LiteralPath $report -Destination $out
  $mp = Join-Path $out 'installer-manifest.json'
  $m = Get-Content -LiteralPath $mp -Raw | ConvertFrom-Json
@@ -114,6 +118,7 @@ public static class CommandHQFixtureLogon {
  $m | Add-Member -NotePropertyName recipe_launch_method -NotePropertyValue $launchMethod
  $m | Add-Member -NotePropertyName standard_user_test_sha256 -NotePropertyValue ((Get-FileHash -LiteralPath (Join-Path $out 'installer-test-report.json')).Hash.ToLowerInvariant())
  $m | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $mp -Encoding utf8
+ if ($RequireSetup) { Write-Output 'COMMANDHQ INSTALLER SETUP CONFIRM AND REINSTALL PERSISTENCE OK' }
  Write-Output 'COMMANDHQ INSTALLER STANDARD USER OK'
 } catch {
  # Only bounded fixture diagnostics; no credentials, environment dump or task XML.

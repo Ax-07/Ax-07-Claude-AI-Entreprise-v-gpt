@@ -102,7 +102,7 @@ jobs:
         run: python distribution/packaging/verify_windows_icon.py dist-installer/CommandHQ-Development-Setup.exe
       - name: Real installation under standard Windows user
         if: runner.os == 'Windows'
-        run: ./distribution/installer/test_installer.ps1
+        run: ./distribution/installer/test_installer.ps1 -RequireSetup
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: runner.os == 'Windows'
         with:
