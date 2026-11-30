@@ -62,25 +62,25 @@ jobs:
       - name: Source native studio (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: 9bd42806c72e78c18c9f11c2cb4466a7acd15acf
+          ref: 812958fb44689ad86e571c6076d87bfe0cc25128
           path: .native-p2/studio
           persist-credentials: false
       - name: Source native automation (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: 682c5090d7095ea1f2826c07a7e79da9a069d630
+          ref: f51433c99926d530b975ccfdb6efc04546571dfc
           path: .native-p2/automation
           persist-credentials: false
       - name: Source native cloud (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: acd63102f09db45e1417c83e261fd7cb97bbce36
+          ref: 05ecf7c28542e627fd7b277e1daaacb265526d1a
           path: .native-p2/cloud
           persist-credentials: false
       - name: Source native crm (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: eac4156d1f485660400e1830b2c7d3762cabaa26
+          ref: 74ab7b468187671fae3a0ef519bedcd58be59634
           path: .native-p2/crm
           persist-credentials: false
       - name: Recettes natives P2 obligatoires (quatre branches épinglées)

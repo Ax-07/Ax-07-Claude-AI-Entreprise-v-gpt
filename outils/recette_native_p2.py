@@ -7,6 +7,9 @@ import hashlib
 import importlib.util
 import io
 import os
+import sqlite3
+from contextlib import closing
+from datetime import date,timedelta
 from pathlib import Path
 import subprocess
 import sys
@@ -18,10 +21,10 @@ sys.path.insert(0,str(ROOT))
 sys.path.insert(0,str(ROOT/"tests"))
 
 REFS={
-    "studio":("studio","9bd42806c72e78c18c9f11c2cb4466a7acd15acf"),
-    "automation":("automation","682c5090d7095ea1f2826c07a7e79da9a069d630"),
-    "multimedia":("cloud","acd63102f09db45e1417c83e261fd7cb97bbce36"),
-    "business":("crm","eac4156d1f485660400e1830b2c7d3762cabaa26"),
+    "studio":("studio","812958fb44689ad86e571c6076d87bfe0cc25128"),
+    "automation":("automation","f51433c99926d530b975ccfdb6efc04546571dfc"),
+    "multimedia":("cloud","05ecf7c28542e627fd7b277e1daaacb265526d1a"),
+    "business":("crm","74ab7b468187671fae3a0ef519bedcd58be59634"),
 }
 
 
@@ -43,6 +46,7 @@ def mount():
 
 mount()
 from ai_studio import auth, backup, medias, module_native_backup as nb, module_authorization as ma
+from ai_studio import module_coordination as mc
 from ai_studio.config import load_config
 from ai_studio.db import DB
 from ai_studio.module_maintenance import CoordinationError
@@ -61,11 +65,14 @@ from ai_studio.multimedia.repository import Repository as CloudRepository
 from ai_studio.multimedia.contracts import Request, Conflict as CloudConflict
 from ai_studio.multimedia.finance import FinanceAdapter
 from ai_studio.multimedia.service import Service
-from ai_studio.multimedia.catalog import TRANSCRIPT_FORMAT
+from ai_studio.multimedia.catalog import TRANSCRIPT_FORMAT, AUDIO_FORMAT
+from ai_studio.multimedia.studio_source import verified_media_reference, revalidate_reference
 from ai_studio.multimedia.transcript_fixture import inspect_transcript
 from ai_studio.multimedia.locking import operation_lock
 from ai_studio.video import _which
 from ai_studio.business.crm import CRM
+from ai_studio.business.commercial import Commercial
+from ai_studio.business.billing import Billing
 from test_core import Base
 from test_module_authorization import AuthMixin
 
@@ -81,6 +88,36 @@ def automation_document():
                      {"from":"research","output":"result","to":"review","input":"document"}],
             "budget":{"currency":"USD","max_run_microusd":0,"max_day_microusd":0,"max_month_microusd":0,"max_step_microusd":0},
             "limits":{"max_steps":10,"max_iterations":0,"max_parallel_steps":1,"max_duration_seconds":300,"max_retries":0}}
+
+
+def billed_fixture(db,crm,cid):
+    db.kv_set("crm_demo_initialized","1")
+    c=Commercial(db,crm)
+    offer=c.propose_offer("P2-FIXTURE",{"name":"Service P2 fictif","kind":"service",
+          "description":"Prestation de démonstration","price_cents":101,"tax_bps":2000,
+          "agent":"atelier","delay_hours":72})
+    offer=c.decide_offer(offer["offer_id"],offer["revision"],offer["pending_version"]["digest"],"approve",True)
+    due=(date.today()+timedelta(days=30)).isoformat()
+    q=c.save_quote(cid,1,{"lines":[{"offer_id":offer["offer_id"],"version_id":offer["current_version"]["id"],
+           "quantity":3,"discount_bps":1000}],"valid_until":due,"terms":"Conditions fictives",
+           "delivery":"Délai fictif","fee_cents":25,"fee_tax_bps":2000})
+    for decision in ("submit","validate","accept"):
+        q=c.decide_quote(q["id"],q["revision"],q["version"]["digest"],decision,True)
+    order=c.convert(q["id"],q["revision"],q["version"]["digest"],True)
+    billing=Billing(db,crm)
+    doc=billing.plan(order["id"],order["digest"],0,due,due,"Conditions fictives")[0]
+    doc=billing.issue(doc["id"],doc["revision"],doc["version"]["digest"],True)
+    v=doc["version"]["digest"]
+    payment=billing.propose_payment(doc["id"],v,358,"p2-payment")
+    payment=billing.decide_payment(payment["id"],payment["revision"],payment["digest"],"approve",True)
+    billing.apply_event(payment["id"],billing.fixture_event(payment["id"],"succeeded"),True)
+    credit=billing.credit(doc["id"],v,120,"Avoir après paiement",True)
+    credit=billing.issue(credit["id"],credit["revision"],credit["version"]["digest"],True)
+    refund=billing.propose_refund(doc["id"],v,payment["id"],credit["id"],120,"p2-refund")
+    refund=billing.decide_payment(refund["id"],refund["revision"],refund["digest"],"approve",True)
+    event=billing.fixture_event(refund["id"],"succeeded")
+    result=billing.apply_event(refund["id"],event,True)
+    return billing,doc,order,refund,event,result
 
 
 class NativeCoordinationTest(AuthMixin,Base):
@@ -304,6 +341,41 @@ class NativeCoordinationTest(AuthMixin,Base):
         with self.assertRaises(StudioError):
             Queue(restored).enqueue(self.project["id"],self.project["revision"],"draft")
 
+    def test_billing_and_native_cloud_references_survive_roundtrip(self):
+        billing,doc,order,refund,event,result=billed_fixture(self.db,self.crm,self.cid)
+        board=billing.board()
+        self.assertEqual(board["orders"][0]["billing_summary"]["net_received_cents"],238)
+        refs=[verified_media_reference(self.cloud,self.job["id"])]
+        service=Service(self.cloud)
+        for key,request in (("png",Request("demo","demo-image","text_to_image","Fixture",1,"1:1")),
+                            ("wav",Request("elevenlabs","fixture-tts","text_to_speech","Fixture",2,AUDIO_FORMAT,"fixture-voice-a"))):
+            job=service.create(key,request)
+            self.cloud.request_approval(job["id"])
+            self.cloud.approve_demo(job["id"],job["request_hash"],"approval-"+key)
+            service.submit_next(job["id"])
+            service.poll(job["id"])
+            service.poll(job["id"])
+            self.assertEqual(service.download(job["id"])["state"],"verified")
+            refs.append(verified_media_reference(self.cloud,job["id"]))
+        with self.assertRaises(CloudConflict):
+            verified_media_reference(self.cloud,self.transcript_job["id"])
+        self.assertTrue(all(ref["rights_granted"] is False for ref in refs))
+        dest,digest=self.snapshot()
+        before=backup._sha256(self.cfg.db_path)
+        self.move_stores()
+        nb.restore_missing(self.cfg,"bundle",digest,confirmed=True)
+        self.assertEqual(backup._sha256(self.cfg.db_path),before)
+        repo=CloudRepository(self.cfg.data_dir/"multimedia"/"jobs.sqlite3")
+        for ref in refs:
+            self.assertEqual(revalidate_reference(repo,ref),ref)
+        self.db=DB(self.cfg.db_path)
+        restored=Billing(self.db,CRM(self.db))
+        self.assertEqual(restored.board(),board)
+        self.assertEqual(restored.apply_event(refund["id"],event,True),result)
+        self.assertEqual([r[0] for r in self.db.q("SELECT amount_cents FROM sales ORDER BY id")],[358,-120])
+        self.assertEqual(restored.c.mission(order["id"])["status"],"paused")
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM costs")[0],2)
+
     def test_live_and_pending_cloud_refused(self):
         with self.assertRaises(MaintenanceBusy):
             nb.capture(self.cfg,"busy")
@@ -312,6 +384,33 @@ class NativeCoordinationTest(AuthMixin,Base):
         with self.assertRaisesRegex(CoordinationError,"Cloud non terminale"):
             nb.capture(self.cfg,"pending")
         self.assertFalse((self.cfg.data_dir/nb.ROOT/"pending").exists())
+
+
+class BillingGuardTest(Base):
+    def test_legacy_and_native_receipt_tampering_refused(self):
+        crm=CRM(self.db)
+        cid=crm.contact("billing@example.invalid","Client fictif")
+        billing,doc,order,refund,event,result=billed_fixture(self.db,crm,cid)
+        archive=self.dir/"billing-proof.sqlite"
+        with closing(sqlite3.connect(archive)) as copy:
+            self.db.conn.backup(copy)
+        self.db.conn.close()
+        mc.guard_shared_restore(self.cfg,archive)
+        with closing(mc._open(archive)) as saved:
+            nb._billing_check(saved)
+        # Alter only the disposable archived receipt. All CRM tables stay
+        # identical: this is the formerly uncovered restore boundary.
+        with closing(sqlite3.connect(archive)) as copy:
+            copy.execute("DROP TRIGGER crm_billing_sales_no_update")
+            copy.execute("UPDATE sales SET amount_cents=-119 WHERE id=?",("hq-demo-payment-"+str(refund["id"]),))
+            copy.commit()
+        with self.assertRaisesRegex(CoordinationError,"Reçus de facturation CRM"):
+            mc.guard_shared_restore(self.cfg,archive)
+        with closing(mc._open(archive)) as saved:
+            with self.assertRaisesRegex(CoordinationError,"facturation CRM"):
+                nb._billing_check(saved)
+        self.db=DB(self.cfg.db_path)
+        self.assertEqual(Billing(self.db,CRM(self.db)).balance(doc["id"])["net_received_cents"],238)
 
 
 if __name__=="__main__":
@@ -327,6 +426,6 @@ if __name__=="__main__":
         raise SystemExit(84)
     program=unittest.main(verbosity=2,exit=False)
     result=program.result
-    if result.testsRun!=7 or result.skipped:
-        raise SystemExit("Recette native incomplète : 7 tests requis sans exclusion.")
+    if result.testsRun!=9 or result.skipped:
+        raise SystemExit("Recette native incomplète : 9 tests requis sans exclusion.")
     raise SystemExit(0 if result.wasSuccessful() else 1)
