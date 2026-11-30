@@ -26,11 +26,18 @@ def check_timeline(page, cfg, out: Path):
     page.get_by_role("button",name="Ouvrir le montage",exact=True).click()
     expect(page.get_by_role("heading",name="Timeline multipiste")).to_be_visible()
     saved(4)
+    page.get_by_role("button",name="Plein écran",exact=True).click()
+    expect(page.get_by_role("button",name="Quitter le plein écran",exact=True)).to_be_visible()
+    page.get_by_role("button",name="Quitter le plein écran",exact=True).click()
+    expect(page.get_by_role("button",name="Plein écran",exact=True)).to_be_visible()
     expect(page.get_by_text("demo.mp4",exact=True)).to_be_visible()
     page.get_by_label("Rechercher un média").fill("demo.wav")
     expect(page.get_by_text("demo.mp4",exact=True)).to_have_count(0)
     expect(page.get_by_text("demo.wav",exact=True)).to_be_visible()
     page.get_by_label("Rechercher un média").fill("")
+    page.get_by_label("Type de média").select_option("image")
+    expect(page.get_by_text("Aucun média correspondant.",exact=True)).to_be_visible()
+    page.get_by_label("Type de média").select_option("")
     page.get_by_label("Nouvelle piste").select_option("video")
     page.get_by_role("button",name="Ajouter une piste").click()
     doc = saved(5)
@@ -80,7 +87,7 @@ def check_timeline(page, cfg, out: Path):
     assert right["source_in"] == 240000 and right["start"] == 4*240000
     # Inspecteur : raccourcir puis déplacer le clip de droite, sans changer l'original.
     page.get_by_label("Durée (s)",exact=True).fill("2")
-    page.get_by_label("Position (s)",exact=True).fill("5")
+    page.get_by_label("Position du clip (s)",exact=True).fill("5")
     page.get_by_role("button",name="Appliquer les propriétés").click()
     doc = saved(11)
     assert next(c for c in doc["tracks"][2]["clips"] if c["id"]==right["id"])["duration"] == 2*240000
@@ -88,6 +95,10 @@ def check_timeline(page, cfg, out: Path):
     page.get_by_label("Durée (s)",exact=True).fill("100")
     page.get_by_role("button",name="Appliquer les propriétés").click()
     expect(page.locator("#status")).to_contain_text("Limite du média source")
+    assert store.get(pid)["revision"] == 11
+    page.get_by_label("Position du clip (s)",exact=True).fill("3")
+    page.get_by_role("button",name="Appliquer les propriétés").click()
+    expect(page.locator("#status")).to_contain_text("Chevauchement")
     assert store.get(pid)["revision"] == 11
     # Ajout accessible sans drag & drop : média audio à la tête de lecture.
     page.get_by_role("button",name="Ajouter demo.wav",exact=True).click()

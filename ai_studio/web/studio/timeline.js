@@ -1,4 +1,4 @@
-import {TICKS,MAX_TIME,findClip,snap} from "./commands.js";
+import {TICKS,MAX_TIME,snap} from "./commands.js";
 import {DRAG,dragData,readDrag} from "./library.js";
 function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
 export class Timeline{
@@ -20,8 +20,8 @@ export class Timeline{
       const lane=node("div","lane"+(track.locked?" locked":""));lane.style.width=width+"px";lane.dataset.track=track.id;lane.setAttribute("aria-label","Piste "+track.name);
       lane.ondragover=e=>{if(state.editable&&!track.locked&&Array.from(e.dataTransfer.types).includes(DRAG)){e.preventDefault();lane.classList.add("drop-target");}};
       lane.ondragleave=()=>lane.classList.remove("drop-target");
-      lane.ondrop=e=>{e.preventDefault();lane.classList.remove("drop-target");if(!state.editable||track.locked)return;const d=readDrag(e);if(!d)return;let start=this.timeAt(e,lane,doc);
-        if(d.kind==="clip"&&Number.isFinite(d.offset))start=snap(doc,Math.max(0,start-d.offset));this.handlers.drop(d,track.id,start);};
+      lane.ondrop=e=>{e.preventDefault();lane.classList.remove("drop-target");if(!state.editable||track.locked)return;const d=readDrag(e);if(!d)return;const raw=(e.clientX-lane.getBoundingClientRect().left)/this.zoom*TICKS;
+        const start=snap(doc,Math.max(0,raw-(d.kind==="clip"&&Number.isFinite(d.offset)?d.offset:0)));this.handlers.drop(d,track.id,start);};
       lane.onclick=e=>{if(e.target===lane)this.handlers.seek(this.timeAt(e,lane,doc));};
       for(const c of track.clips){const a=state.assets.get(c.asset_id);const clip=node("button","clip "+(a?.kind||""),a?.filename||"Média indisponible");clip.dataset.clip=c.id;clip.setAttribute("aria-pressed",String(c.id===selected));clip.setAttribute("aria-label",(a?.filename||"Média")+" · "+track.name);clip.title=a?.filename||"";clip.style.left=c.start/TICKS*this.zoom+"px";clip.style.width=Math.max(1,c.duration/TICKS*this.zoom)+"px";clip.draggable=state.editable&&!track.locked;
         clip.onclick=()=>this.handlers.select(c.id);clip.ondragstart=e=>{const offset=Math.max(0,Math.min(c.duration-1,(e.clientX-clip.getBoundingClientRect().left)/this.zoom*TICKS));dragData(e,{kind:"clip",id:c.id,offset});};lane.append(clip);}

@@ -101,7 +101,7 @@ el("name").addEventListener("input",()=>{
 });
 window.addEventListener("beforeunload",e=>{if(dirty||busy){e.preventDefault();e.returnValue="";}});
 el("save").onclick=()=>run(save);
-el("montage").onclick=()=>run(async()=>{await save();window.location.assign("/studio/montage.html?project="+encodeURIComponent(current.id));});
+el("montage").onclick=async()=>{if(busy)return;let target=null;await run(async()=>{await save();target="/studio/montage.html?project="+encodeURIComponent(current.id);});if(target)window.location.assign(target);};
 el("reload").onclick=()=>run(async()=>{if(!dirty||confirm("Abandonner les modifications non enregistrées ?"))await open(current.id);});
 el("undo").onclick=()=>run(async()=>{await save();await change("undo");});
 el("redo").onclick=()=>run(async()=>{await save();await change("redo");});
