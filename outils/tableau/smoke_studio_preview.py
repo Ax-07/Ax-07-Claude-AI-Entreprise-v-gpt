@@ -129,5 +129,46 @@ def check_preview(page,cfg,out,base):
         expect(page.locator("#export-jobs")).to_contain_text("Export validé")
         expect(page.locator("#export-jobs")).to_contain_text("Annulé")
         assert store.get(pid)["document"] == expected_document
+        # F1 : modifier un clip v1 et vérifier la promotion du document, sans réécriture du passé.
+        old=store.get(pid)
+        page.locator('[data-clip="'+old["document"]["tracks"][0]["clips"][0]["id"]+'"]').click()
+        page.get_by_label("Volume (%)",exact=True).fill("50")
+        page.get_by_label("Gain (dB)",exact=True).fill("-3")
+        page.get_by_label("Fondu audio entrée (s)",exact=True).fill(".25")
+        page.get_by_label("Échelle (%)",exact=True).fill("75")
+        page.get_by_label("Opacité (%)",exact=True).fill("70")
+        page.get_by_label("Fondu vidéo entrée (s)",exact=True).fill(".5")
+        page.get_by_role("button",name="Appliquer les propriétés").click()
+        expect(page.locator("#status")).to_have_text("Enregistré · Révision 4")
+        doc=store.get(pid)["document"]
+        assert doc["schema_version"]==2
+        assert doc["tracks"][0]["clips"][0]["effects"]=={"volume":50,"gain_db":-3,"audio_in":60000,"scale":75,"opacity":70,"video_in":120000}
+        page.get_by_label("Nouvelle piste").select_option("subtitle")
+        page.get_by_role("button",name="Ajouter une piste").click()
+        expect(page.locator("#status")).to_have_text("Enregistré · Révision 5")
+        seek(1.5)
+        literal="Sous-titre : %{literal}"
+        page.get_by_label("Nouveau texte",exact=True).fill(literal)
+        page.get_by_label("Durée du texte (s)",exact=True).fill("1")
+        page.get_by_role("button",name="Ajouter à la tête de lecture").click()
+        expect(page.locator("#status")).to_have_text("Enregistré · Révision 6")
+        expect(page.locator("#monitor .subtitle")).to_have_text(literal)
+        expect(page.get_by_label("Texte du clip",exact=True)).to_have_value(literal)
+        final_doc=store.get(pid)["document"]
+        assert final_doc["tracks"][-1]["clips"][0]["asset_id"] is None
+        page.reload(wait_until="domcontentloaded")
+        expect(page.locator("#status")).to_have_text("Enregistré · Révision 6")
+        seek(1.5)
+        expect(page.locator("#monitor .subtitle")).to_have_text(literal)
+        assert store.get(pid)["document"]==final_doc
+        page.locator("#export-panel summary").click()
+        page.get_by_label("Qualité",exact=True).select_option("draft")
+        page.get_by_role("button",name="Mettre en file",exact=True).click()
+        expect(page.locator("#export-jobs")).to_contain_text("En attente")
+        result=run_one(cfg,queue)
+        assert result["status"]=="succeeded", result
+        page.get_by_role("button",name="Actualiser les exports",exact=True).click()
+        expect(page.locator('[data-export-id="'+result["id"]+'"]')).to_contain_text("Export validé")
+        page.screenshot(path=str(out/"studio-effects-real-1440.png"),animations="disabled",full_page=True)
     finally:
         page.remove_listener("response",record)

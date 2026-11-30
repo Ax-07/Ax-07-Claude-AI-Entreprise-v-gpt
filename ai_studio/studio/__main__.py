@@ -15,6 +15,7 @@ def main():
     parser.add_argument("--data-dir", required=True, type=Path, help="Répertoire data existant de Command HQ")
     parser.add_argument("--ffprobe", type=Path, help="Exécutable FFprobe local facultatif")
     parser.add_argument("--ffmpeg", type=Path, help="Exécutable FFmpeg local facultatif")
+    parser.add_argument("--font", type=Path, help="Police TTF locale facultative pour les textes")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("list")
     p = sub.add_parser("export"); p.add_argument("project"); p.add_argument("archive", type=Path)
@@ -30,7 +31,7 @@ def main():
     p = sub.add_parser("render-recover"); p.add_argument("--confirmed-stopped",action="store_true")
     args = parser.parse_args()
     # Aucun chargement de .env ni création du socle métier.
-    binaries = {("video","ffprobe"):args.ffprobe, ("video","ffmpeg"):args.ffmpeg}
+    binaries = {("video","ffprobe"):args.ffprobe, ("video","ffmpeg"):args.ffmpeg, ("video","font"):args.font}
     cfg = SimpleNamespace(data_dir=args.data_dir, get=lambda *keys, default=None: str(binaries[keys]) if binaries.get(keys) else default)
     try:
         if args.command == "restore":

@@ -217,3 +217,31 @@ class ArchiveTest(unittest.TestCase):
             for file in restored.blobs.iterdir():
                 self.assertEqual(hashlib.sha256(file.read_bytes()).hexdigest(),file.stem)
             self.assertEqual(self.store.get(p["id"]),p)
+
+
+    def test_v2_portable_and_full_history_preserve_effects_and_text(self):
+        p,a,_ = self.setup_project()
+        legacy=json.loads(json.dumps(p["document"]))
+        doc=p["document"]
+        doc["schema_version"]=2
+        doc["tracks"][0]["clips"][0]["effects"]={"volume":60,"gain_db":-3,"audio_in":24000}
+        caption={"id":"4"*32,"asset_id":None,"start":0,"source_in":0,"duration":240000,
+                 "text":"Test : %{literal} ' , [x]"}
+        doc["tracks"].append({"id":"3"*32,"type":"subtitle","name":"Sous-titres","locked":False,
+                              "muted":False,"hidden":False,"clips":[caption]})
+        p=self.store.change(p["id"],2,"save",doc)
+        path=self.root/"v2-portable.zip"
+        archive.export(self.store,path,p["id"])
+        target_cfg=self.config("v2-portable")
+        imported=archive.import_project(target_cfg,Store(target_cfg),path)["project"]["document"]
+        self.assertEqual(imported["schema_version"],2)
+        self.assertEqual(imported["tracks"][1]["clips"][0],caption)
+        self.assertEqual(imported["tracks"][0]["clips"][0]["effects"],doc["tracks"][0]["clips"][0]["effects"])
+        self.assertNotEqual(imported["asset_ids"],doc["asset_ids"])
+        path=self.root/"v2-backup.zip"
+        archive.export(self.store,path)
+        archive.restore_backup(self.cfg,path,self.root/"v2-restored")
+        restored=Store(self.config("v2-restored"))
+        self.assertEqual(restored.get(p["id"]),p)
+        self.assertEqual(restored.change(p["id"],3,"undo")["document"],legacy)
+        self.assertEqual(restored.change(p["id"],4,"redo")["document"],doc)

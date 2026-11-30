@@ -35,7 +35,7 @@ def disk_usage(root):
 def copy_inputs(queue,job,temp):
     plan=job["plan"]
     unique={c["asset_id"]:c for c in plan["clips"] if c["asset_id"] is not None}
-    require(disk_usage(queue.root)+sum(c["size"] for c in unique.values())+MAX_OUTPUT<=MAX_DISK,
+    require(disk_usage(queue.root)+sum(c["size"] for c in unique.values())+MAX_OUTPUT+24*1024*1024<=MAX_DISK,
             "Quota physique des exports atteint")
     paths={}
     for aid,c in unique.items():
@@ -61,13 +61,13 @@ def copy_inputs(queue,job,temp):
     return paths
 
 
-def run_process(queue,job,args,folder):
+def run_process(queue,job,args,folder,cwd=None):
     progress_path=folder/"progress.txt"
     errors_path=folder/"errors.txt"
     started=time.monotonic()
     value=0
     with progress_path.open("xb") as progress,errors_path.open("xb") as errors:
-        with managed_process(args,progress,errors,cwd=folder.resolve()) as proc:
+        with managed_process(args,progress,errors,cwd=(cwd or folder).resolve()) as proc:
             while proc.poll() is None:
                 if progress_path.stat().st_size>4*1024*1024 or errors_path.stat().st_size>4*1024*1024:
                     raise StudioError("Journal FFmpeg hors quota")
@@ -118,8 +118,8 @@ def run_one(cfg,queue):
                 if queue.progress(jid,0):
                     raise StudioError("Export annulé")
                 from .captions import prepare
-                prepare(cfg,job["plan"],folder)
-                run_process(queue,job,command(cfg,job["plan"],paths,has_audio,output),folder)
+                prepare(cfg,job["plan"],temp)
+                run_process(queue,job,command(cfg,job["plan"],paths,has_audio,output),folder,cwd=temp)
                 if queue.progress(jid,99):
                     raise StudioError("Export annulé")
                 result=validate_output(cfg,job["plan"],output)
