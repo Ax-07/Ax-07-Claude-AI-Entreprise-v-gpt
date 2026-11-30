@@ -8,7 +8,7 @@ from ai_studio.agents import ROLES
 from ai_studio.db import iso, now
 from ai_studio.tools import ToolContext, run_tool
 from ai_studio.tools.commerce import legal_review as direct_review
-from legal_fixtures import review_ok
+from legal_fixtures import read_all, review_ok
 from test_core import Base
 
 
@@ -20,6 +20,7 @@ class LegalAuthorizationTest(Base):
     def verdict(self, aid, tid, verdict="ok"):
         task = self.db.task(tid)
         ctx = ToolContext(self.cfg, self.db, task["agent"], task, list(ROLES))
+        read_all(ctx, aid)  # une tâche étrangère/obsolète doit également échouer à lire
         return run_tool("legal_review", ctx, {"approval_id": aid, "verdict": verdict, "notes": "Avis fictif."})
 
     def test_prequeue_owner_override_and_notification_cannot_bypass_review(self):

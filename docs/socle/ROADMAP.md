@@ -20,3 +20,5 @@ R05 : quota et protection des réservations historiques implémentés, CI à val
 R05 clôturé logiciel sur f59b278 (CI 7/7, 437 tests par suite). R07 engagé : autorisations structurelles, reçu de décision, reprise contrôlée et tests ; validation CI nécessaire. R08/R09 non engagés.
 
 R07 : CI 0308bbd rouge sur une fixture d'identité incohérente (445/446 dans six suites), corrigée sans relâcher les droits ; circuit juridique durci et huit nouveaux tests. Attendre la nouvelle CI complète avant clôture R07 et engagement R08. R05 et P0 restent clos logiciellement.
+
+R07 : CI 2223423 verte 7/7 (454 tests/suite). Défaut bloquant de correspondance matière/dossier identifié ; correction ciblée de transmission intégrale et snapshot, six tests supplémentaires. Clôture R07 et développement R08 conditionnés à CI nouvelle tête et absence de blocage. P0/R05 restent clos.

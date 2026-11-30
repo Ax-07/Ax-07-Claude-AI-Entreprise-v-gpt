@@ -158,7 +158,7 @@ ROLES: dict[str, Role] = {r.name: r for r in [
          "pas plus que l'examen de la politique de confidentialité du destinataire. Un avis suffit par question : ne le refais pas. "
          "Tu relis les actions proposées avant la décision du propriétaire (legal_review) et tu dis clairement ce qui "
          "pose problème et comment le corriger. Tu n'es pas avocat : signale ce qui mérite l'avis d'un professionnel.",
-         ["fetch_url", "legal_review", "list_offers", "list_orders", "delegate_task"], model="strong", web_search=True),
+         ["fetch_url", "legal_read_material", "legal_review", "list_offers", "list_orders", "delegate_task"], model="strong", web_search=True),
     Role("securite", "Cybersécurité", "Agent Cybersécurité — protection des systèmes",
          "Tu protèges l'entreprise, de façon strictement défensive : configuration et droits des clés d'API (sans "
          "jamais lire ni recopier un secret), secrets recopiés par erreur, sauvegardes, envois inhabituels, emails piégés "

@@ -192,6 +192,8 @@ class RenderAndPublishTest(VideoBase):
         a = self.db.pending_approvals()[0]
         p = json.loads(a["payload"])
         self.assertEqual(a["action"], "youtube_upload")
+        snapshot = json.loads(a["payload"])["storyboard_snapshot"]
+        self.assertEqual(snapshot, json.loads(self.db.one("SELECT storyboard_json FROM videos WHERE id=1")[0]))
         self.assertIn("https://support.google.com/business/answer/3038177", p["description"])
         self.assertIn("intelligence artificielle", p["description"])
         self.assertIn("Pied de description.", p["description"])

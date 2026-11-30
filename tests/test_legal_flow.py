@@ -9,6 +9,7 @@ from pathlib import Path
 from test_commerce import Base
 from test_core import FakeLLM
 
+from legal_fixtures import read_all
 from ai_studio import commerce, legal, notify
 from ai_studio.agents import ROLES
 from ai_studio.db import iso, now
@@ -33,7 +34,9 @@ class LegalFlowTest(Base):
 
     def verdict(self, a, v, notes="Ajouter « TVA non applicable, art. 293 B du CGI » dans la description."):
         t = self.db.one("SELECT * FROM tasks WHERE id=?", (a["review_task"],))
-        return run_tool("legal_review", self.ctx_for(t["id"]), {"approval_id": a["id"], "verdict": v, "notes": notes})
+        ctx = self.ctx_for(t["id"])
+        self.assertTrue(read_all(ctx, a["id"]))
+        return run_tool("legal_review", ctx, {"approval_id": a["id"], "verdict": v, "notes": notes})
 
     def test_runner_puts_request_in_review_before_owner_sees_it(self):
         from ai_studio.llm import BudgetGuard

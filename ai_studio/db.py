@@ -316,6 +316,8 @@ class DB:
         # résultat réel d'une tâche « done » (audit IA-02) : completed (complete_task), answered (réponse texte seule),
         # partial (plafond ou limite d'étapes), verified (mission confirmée par le propriétaire), rejected (renvoyée)
         ("tasks", "outcome", "TEXT"),          # 1 = pas d'avis juridique favorable : dérogation explicite exigée                 # non-distribution détectée à la réception (adresses, motif)
+        ("approvals", "legal_read_attempt", "INTEGER"),        # lecture dans l'essai courant de la tâche assignée
+        ("approvals", "legal_read_next", "INTEGER"),           # nombre de segments transmis dans l'ordre
         ("approvals", "legal_digest", "TEXT"),             # contenu exact soumis au juridique
         ("approvals", "legal_verdict", "TEXT"),            # ok | blocked | unavailable
         ("approvals", "legal_started_at", "TEXT"),         # début de la relecture du contenu courant
