@@ -5,6 +5,7 @@ bundle. It does not assert current rights or that Automation ran the campaign.
 No store constructor, transfer, publication, scheduling or restoration.
 """
 import json
+import hashlib
 from contextlib import closing
 from pathlib import Path
 import re
@@ -48,7 +49,46 @@ def _studio(root,export_id):
                 "sha256":_sha(result["sha256"]),"size_bytes":result["size"],
                 "license_evidence":records,"historical":True,"rights_granted":False}
 
-def _automation(path,receipt_id):
+def anchor_instruction(editorial_digest):
+    """Opaque exact instruction for a trusted host's disabled fixture workflow."""
+    return "marketing-editorial-sha256:"+_sha(editorial_digest)
+
+
+def _editorial_anchor(db,result,expected):
+    # P2 has already audited the full V10 store. Resolve the actual immutable
+    # workflow revision and the successful step of this connector's source.
+    from ..automation.validation import canonical, parse
+    from ..automation.workflows import Repository
+    from ..automation.simulation import simulate
+    source_row=db.execute("SELECT * FROM automation_business_exchanges WHERE id=?",(result["source_id"],)).fetchone()
+    if source_row is None or source_row["digest"]!=result["source_digest"]:
+        raise Conflict("Source Automation divergente")
+    source=parse(source_row["receipt"])
+    if source["action"]!="commerce.dossier" or any(source[k]!=result[k] for k in ("run_id","node_id","workflow_id","version")):
+        raise Conflict("Contexte de liaison Automation divergent")
+    rev=Repository._revision(db,source["workflow_id"],source["version"])
+    check_digest(source["workflow_digest"],rev["digest"])
+    node=next((x for x in rev["document"]["nodes"] if x["id"]==source["node_id"]),None)
+    instruction=anchor_instruction(expected)
+    if (node is None or node["type"]!="agent.task" or node["config"]["agent_id"]!="marketing"
+            or node["config"]["instruction"]!=instruction or rev["document"]["enabled"] is not False):
+        raise Conflict("Ancre éditoriale exacte absente du workflow fictif")
+    step=db.execute("SELECT state,output FROM automation_steps WHERE run_id=? AND node_id=?",
+                    (source["run_id"],source["node_id"])).fetchone()
+    if step is None or step["state"]!="succeeded" or step["output"] is None:
+        raise Conflict("Étape fictive de liaison absente")
+    raw=step["output"]
+    if (raw!=canonical(simulate(node,{},False))
+            or hashlib.sha256(raw).hexdigest()!=source["output_digest"]):
+        raise Conflict("Sortie fictive de liaison divergente")
+    return {"kind":"exact_editorial_fixture_anchor","editorial_digest":expected,
+            "workflow_id":source["workflow_id"],"version":source["version"],
+            "workflow_digest":rev["digest"],"run_id":source["run_id"],
+            "node_id":source["node_id"],"output_digest":source["output_digest"],
+            "authorization":False,"external_effect":False}
+
+
+def _automation(path,receipt_id,editorial_digest=None):
     # The native P2 verifier invokes the V10 offline auditor, which
     # reconstructs and checks every native connector and its source receipt.
     # No constructor is used against the archived store.
@@ -67,14 +107,40 @@ def _automation(path,receipt_id):
                 or result["authorization"] is not False or result["external_effect"] is not False
                 or result["real_cost_microusd"]!=0 or result["reference"]["contact_permitted"] is not False):
             raise Conflict("Reçu fictif mail compatible requis")
-        return {"kind":"automation_connector_fixture_evidence","id":receipt_id,
+        anchor=_editorial_anchor(db,result,editorial_digest) if editorial_digest is not None else None
+        evidence={"kind":"automation_connector_fixture_evidence","id":receipt_id,
                 "receipt_digest":_sha(row["digest"]),"source_id":_sha(result["source_id"]),
                 "source_digest":_sha(result["source_digest"]),"connector":"fixture.mail",
                 "correlation_only":True,"campaign_execution_proven":False,
                 "authorization":False,"external_effect":False}
+        if anchor is not None:
+            evidence["editorial_anchor"]=anchor
+        return evidence
+
 
 def compose(m,cfg,*,item_key,expected_handoff_digest,bundle_name,bundle_digest,
             studio_export_id,cloud_references,automation_receipt_id,confirm):
+    """Legacy G3 historical correlation; no exact editorial anchor asserted."""
+    return _compose(m,cfg,item_key,expected_handoff_digest,bundle_name,bundle_digest,
+                    studio_export_id,cloud_references,automation_receipt_id,confirm,"correlation")
+
+
+def compose_linked(m,cfg,*,item_key,expected_handoff_digest,bundle_name,bundle_digest,
+                   studio_export_id,cloud_references,automation_receipt_id,confirm):
+    """G4: verify a native fictional workflow's exact editorial digest anchor."""
+    return _compose(m,cfg,item_key,expected_handoff_digest,bundle_name,bundle_digest,
+                    studio_export_id,cloud_references,automation_receipt_id,confirm,"linked")
+
+
+def compose_media(m,cfg,*,item_key,expected_handoff_digest,bundle_name,bundle_digest,
+                  studio_export_id,cloud_references,confirm):
+    """G4: non-email media evidence, with no fabricated connector receipt."""
+    return _compose(m,cfg,item_key,expected_handoff_digest,bundle_name,bundle_digest,
+                    studio_export_id,cloud_references,None,confirm,"media")
+
+
+def _compose(m,cfg,item_key,expected_handoff_digest,bundle_name,bundle_digest,
+             studio_export_id,cloud_references,automation_receipt_id,confirm,mode):
     """Compose a detached evidence document under the existing host P0 gate.
 
     cfg is a trusted host object, not a path or a user-supplied configuration.
@@ -93,7 +159,10 @@ def compose(m,cfg,*,item_key,expected_handoff_digest,bundle_name,bundle_digest,
     if len({r["id"] for r in refs})!=len(refs):raise ValueError("Référence Cloud dupliquée")
     first=m.handoff(item_key)
     check_digest(expected_handoff_digest,first["digest"])
-    if first["channel"]!="email":
+    if mode=="media":
+        if first["channel"] not in ("social","web","video") or automation_receipt_id is not None:
+            raise Conflict("Canal média non compatible")
+    elif mode not in ("linked","correlation") or first["channel"]!="email":
         raise Conflict("Raccordement Automation mail non compatible avec ce canal")
     root=Path(cfg.data_dir)/native.ROOT/bundle_name
     # Require existing ordinary paths before native.verify (which otherwise
@@ -111,7 +180,8 @@ def compose(m,cfg,*,item_key,expected_handoff_digest,bundle_name,bundle_digest,
             actual=_read_source(root/"multimedia"/"jobs.sqlite3",expected["id"],immutable=True)
             if actual!=expected:raise Conflict("Référence Cloud divergente")
             cloud.append(actual)
-        automation=_automation(root/"automation.db",automation_receipt_id)
+        automation=None if mode=="media" else _automation(
+            root/"automation.db",automation_receipt_id,first["digest"] if mode=="linked" else None)
         if native.verify(cfg,bundle_name,bundle_digest)!=manifest:
             raise Conflict("Bundle modifié pendant la composition")
     # Recheck current editorial proof after the relatively long native read.
@@ -122,4 +192,8 @@ def compose(m,cfg,*,item_key,expected_handoff_digest,bundle_name,bundle_digest,
           "bundle_digest":bundle_digest,"studio":studio,"cloud":cloud,
           "automation":automation,"historical":True,"authorization":False,
           "external_effect":False,"campaign_execution_proven":False}
+    if mode!="correlation":
+        data.update(schema_version=2,channel=first["channel"],
+                    editorial_link_proven=mode=="linked",
+                    automation_status="exact_fixture_anchor" if mode=="linked" else "not_applicable_no_native_channel_contract")
     return {**data,"digest":fingerprint(data)}

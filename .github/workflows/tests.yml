@@ -85,7 +85,7 @@ jobs:
       - name: Checkout natif automation (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: 900a210146e6fd47780d2be5e804c5cd2012f26c
+          ref: ff29cc99973e57a75854d87f83cd016739860ef0
           path: .native-marketing/automation
           persist-credentials: false
       - name: Recette composition Marketing native (1 sans exclusion)
