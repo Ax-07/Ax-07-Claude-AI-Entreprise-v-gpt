@@ -11,3 +11,6 @@ CI 46431155994 sur a4abb1995197658c065478f1c3ce2326f135dde6 : 7/7 jobs success, 
 
 ## Phase C — implémentation hors ligne
 Commit moteur ca7e35d : migration additive v3, run lié à version/digest, clé idempotente et un run actif par workflow, étapes persistantes, simulation pure sous transaction BEGIN IMMEDIATE, pause/reprise/annulation et rollback après crash. Tests et détails dans PHASE_C.md ; CI de la nouvelle tête requise. Aucun effet réel ni activation. Phase C non clôturée avant validation.
+
+## Clôture C — 2026-11-30
+CI 46433392411 sur 206a7ebfec86ab529c1d661a5d34d1674bda9ec6 : 7/7 jobs success ; six suites de 389 tests dont 34 automation, Chromium success. Journaux des sept jobs consultés : concurrence threads/processus, arrêt brutal avant/après commit, intégrité, reprise et refus réel réussis. Relecture ciblée du moteur et du schéma sans défaut bloquant dans le périmètre simulé. Clôture logicielle C ; aucune autorisation de mise en production ni garantie exactly-once externe. D exclusivement mocks.
