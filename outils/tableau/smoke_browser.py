@@ -658,6 +658,7 @@ def main():
                 page.once("dialog",lambda d:d.accept())
                 campaign.get_by_role("button",name="Préparer campagne",exact=True).click()
                 expect(campaign).to_have_attribute("data-marketing-state","prepared")
+                expect(campaign.locator('[data-audience-evidence="declared_only"]')).to_contain_text("non vérifié juridiquement")
                 for label,value in (("Titre éditorial","Contenu Chromium fictif"),("Brief éditorial","Brief sans publication"),("Date éditoriale","2026-12-01")):
                     page.get_by_label(label,exact=True).fill(value)
                 page.once("dialog",lambda d:d.accept())
@@ -693,6 +694,17 @@ def main():
                     expect(item.get_by_label("Texte éditorial fictif",exact=True)).to_be_visible()
                     item.screenshot(path=str(out / f"marketing-content-{width}.png"),animations="disabled")
                 page.set_viewport_size({"width":1440,"height":1000})
+                for channel in ("video","web","social"):
+                    name="Canal fictif "+channel
+                    for label,value in (("Nom campagne",name),("Objectif campagne","Préparation sans publication"),("Début campagne","2026-11-01"),("Fin campagne","2026-12-31"),("Tag CRM campagne","demo")):
+                        page.get_by_label(label,exact=True).fill(value)
+                    page.get_by_label("Canal campagne",exact=True).select_option(channel)
+                    page.once("dialog",lambda d:d.accept())
+                    page.get_by_role("button",name="Enregistrer campagne fictive",exact=True).click()
+                    card=page.locator('[data-marketing-kind="campaign"]').filter(has=page.get_by_text(name,exact=True))
+                    expect(card.locator('[data-audience-evidence="unsupported_channel"]')).to_contain_text("Déclarations CRM indisponibles pour ce canal")
+                    expect(card).to_contain_text("Aucun droit d’envoi ni de publication.")
+                    card.screenshot(path=str(out / ("marketing-audience-"+channel+".png")),animations="disabled")
                 live=DB(cfg.db_path)
                 try:
                     assert live.one("SELECT 1 FROM sqlite_master WHERE name='crm_marketing_brands'") is None

@@ -91,6 +91,35 @@ class MarketingTest(unittest.TestCase):
         a=s.board()["campaigns"][0]["audience"]
         self.assertEqual((a["excluded_count"],a["declared_evidence_count"]),(2,0))
 
+    def test_other_channels_never_inherit_email_evidence(self):
+        from datetime import date,timedelta
+        from ai_studio.business.crm import evidence
+        s=self.setup_marketing()
+        cid=self.crm.contact("channel@example.invalid","Fictif")
+        self.crm.tags(cid,1,["demo"])
+        deadline=(date.today()+timedelta(days=10)).isoformat()
+        evidence.record(self.crm,cid,2,purpose="marketing",channel="email",basis="consent",evidence_ref="fixture",review_on=deadline)
+        evidence.record(self.crm,cid,3,purpose="marketing",channel="telephone",basis="consent",evidence_ref="fixture",review_on=deadline)
+        evidence.record(self.crm,cid,4,purpose="marketing",channel="contract",basis="contract",evidence_ref="fixture",review_on=deadline)
+        b=self.change(s,"brand",self.brand(s),"prepared")
+        first=self.campaign(s,b)
+        for channel in ("video","web","social"):
+            s.save("campaign","campaign-"+channel,0,None,"draft",{**first["data"],"channel":channel},True)
+        before=list(self.db.conn.iterdump())
+        data={x["data"]["channel"]:x["audience"] for x in s.board()["campaigns"]}
+        self.assertEqual(set(data),{"email","video","web","social"})
+        self.assertEqual(data["email"]["evidence_status"],"declared_only")
+        self.assertEqual(data["email"]["declared_evidence_count"],1)
+        for channel in ("video","web","social"):
+            a=data[channel]
+            self.assertEqual(a["evidence_status"],"unsupported_channel")
+            self.assertEqual((a["sample_count"],a["not_excluded_count"],a["declared_evidence_count"],a["without_current_evidence_count"]),(1,1,0,1))
+            self.assertFalse(a["authorization"])
+            self.assertNotIn("@example.invalid",str(a))
+        self.assertEqual(list(self.db.conn.iterdump()),before)
+        for table in ("sales","tasks","costs","approvals","objectives"):
+            self.assertEqual(self.db.one("SELECT count(*) FROM "+table)[0],0)
+
     def test_content_review_exact_and_handoff_invalidation(self):
         s=self.setup_marketing();b=self.change(s,"brand",self.brand(s),"prepared")
         c=self.change(s,"campaign",self.campaign(s,b),"prepared")
