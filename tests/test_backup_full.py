@@ -666,3 +666,16 @@ class FullBackupTest(Base):
         with patch.object(backup, "verify_dir", side_effect=PermissionError("accès indisponible")):
             self.assertEqual(backup.prune(self.cfg), [])
         self.assertEqual(backup.verify_dir(old), [])
+
+    def test_retention_never_removes_just_published_local_or_external_copy(self):
+        # Les deux sauvegardes sont saines ; le nom de la seconde se classe avant
+        # celui de la première. La publication doit rendre un chemin utilisable.
+        self.cfg.data["backup"].update(keep=1, external_dir=str(self.dir / "externe"))
+        old = backup.make_backup(self.cfg, self.db, "z")
+        old_external = backup.copy_external(self.cfg, old)
+        new = backup.make_backup(self.cfg, self.db, "a")
+        self.assertEqual(backup.verify_dir(new), [])
+        new_external = backup.copy_external(self.cfg, new)
+        self.assertEqual(backup.verify_dir(new_external), [])
+        self.assertEqual(backup.verify_dir(old), [])
+        self.assertEqual(backup.verify_dir(old_external), [])

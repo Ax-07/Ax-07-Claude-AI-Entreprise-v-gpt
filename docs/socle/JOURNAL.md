@@ -35,3 +35,6 @@ Contrôle final de 9a453fc : 6/7 jobs réussis (387/387 tests sur cinq environne
 
 ## Validation 6ddca79 et correction des deux écarts bloquants
 Run 46410338210 terminé en succès, 7/7 jobs, 394/394 tests dans chacun des six environnements Python ; Chromium réussi. Tous les logs Python vérifiés, aucun échec/annulation. Revue ciblée : rétention pouvait supprimer la dernière copie saine si les copies retenues étaient corrompues ; duplication de outcome dans les événements decide. Correctifs limités à backup.py et approvals.py, cinq tests supplémentaires et mise à jour de l'audit/recette propriétaire. Aucun test affaibli, aucun autre changement fonctionnel/P1. Nouvelle CI requise ; aucune restauration, purge, dépense ou fusion réelle.
+
+## Contrôle CI 983a167 et correction de rétention
+Run 46411826257 terminé en échec : six suites de 399 tests, une erreur identique chacune (test_external_retention_keeps_valid_copy_when_newest_is_corrupt), Chromium réussi. Six logs consultés. Cause : le classement lexical peut supprimer la copie locale à l'instant même de sa publication. Garde du chemin publié passée aux deux rétentions ; suspension si hors quota lexical. Un nouveau test sur noms non chronologiques et deux copies saines ; aucun test existant modifié. Nouvelle CI obligatoire. P0 non clos, P1 non engagé ; aucune autre amélioration ni opération réelle.

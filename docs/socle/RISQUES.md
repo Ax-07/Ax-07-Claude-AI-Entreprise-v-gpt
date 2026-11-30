@@ -40,3 +40,6 @@ Complément : empreinte du fichier de configuration contrôlée pendant la captu
 
 ### Revue de validation 6ddca79
 CI intégralement verte 7/7, six suites de 394 tests. R06 : défaut de rétention local/externe constaté (conservation par nom sans intégrité), garde conservatrice ajoutée, trois tests. R02 : outcome de decide recopié dans events, catégorie fixe substituée, deux tests. R01 : récupération sur arrêt de processus testée sous Windows/Linux ; durabilité électrique et recette réelle distinctes. Risques ouverts jusqu'à CI du correctif et décision de sortie, P1 non lancé. Voir AUDIT_P0.md pour recette propriétaire et limites. Aucun nettoyage de données réel.
+
+### Validation 983a167
+CI 1/7 (Chromium), six suites Python 398/399, unique erreur commune : copie locale nouvellement publiée supprimée par la rétention avant copie externe. R06 : garde du chemin publié local/externe, un test supplémentaire, anciens tests inchangés. R02 : les deux tests de confidentialité du dernier lot passent dans les six suites ; aucun changement de confidentialité supplémentaire. R01 : scénarios déjà testés. Clôture logicielle conditionnée à nouvelle CI complète, recette matérielle distincte, P1 non engagé.

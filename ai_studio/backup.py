@@ -283,7 +283,7 @@ def _make_backup(cfg, db, label: str, *, offline=False) -> Path:
     if _config_fingerprint(conf) != config_digest:
         raise BackupError("Configuration modifiée pendant la sauvegarde : réessayer.")
     _publish_verified(tmp, dest)
-    prune(cfg)
+    prune(cfg, published=dest)
     return dest
 
 
@@ -360,13 +360,18 @@ def _force(func, path, exc_info):
     func(path)
 
 
-def _prune_verified(root: Path, keep: int) -> list[str]:
-    """Ne supprimer aucune ancienne copie si les copies à garder ne sont pas vérifiées."""
+def _prune_verified(root: Path, keep: int, *, published: Path | None = None) -> list[str]:
+    """Ne jamais supprimer la copie publiée, ni les anciennes si les retenues sont douteuses."""
     if not root.exists():
         return []
     dirs = sorted((d for d in root.iterdir() if d.is_dir() and not d.name.endswith(".en-cours")),
                   key=lambda d: d.name)
     if len(dirs) <= keep:
+        return []
+    # Un nom personnalisé, une horloge reculée ou un changement de format peut
+    # classer la copie qui vient d'être publiée parmi les anciennes. Ne jamais
+    # rendre un chemin déjà supprimé, notamment avant sa copie externe.
+    if published is not None and published not in dirs[-keep:]:
         return []
     try:
         # Politique conservatrice : si une copie retenue est douteuse, suspendre la
@@ -388,8 +393,9 @@ def _prune_verified(root: Path, keep: int) -> list[str]:
     return removed
 
 
-def prune(cfg) -> list[str]:
-    return _prune_verified(backup_dir(cfg), max(1, int(cfg.get("backup", "keep", default=14))))
+def prune(cfg, *, published: Path | None = None) -> list[str]:
+    return _prune_verified(backup_dir(cfg), max(1, int(cfg.get("backup", "keep", default=14))),
+                           published=published)
 
 
 def copy_external(cfg, dest: Path) -> Path | None:
@@ -416,7 +422,7 @@ def _copy_external(cfg, dest: Path, root: Path) -> Path:
         shutil.rmtree(tmp, ignore_errors=True)
         raise BackupError("copie externe invalide : " + " ; ".join(problems))
     _publish_verified(tmp, target)
-    _prune_verified(root, max(1, int(cfg.get("backup", "keep", default=14))))
+    _prune_verified(root, max(1, int(cfg.get("backup", "keep", default=14))), published=target)
     return target
 
 
