@@ -201,14 +201,8 @@ class OpenAIClient:
 # ====================================================================== choix du fournisseur
 def resolve_provider(cfg) -> str:
     """'anthropic' | 'openai'. En mode 'auto', choisit selon la clé présente dans l'environnement (.env)."""
-    p = (cfg.get("provider", default="auto") or "auto").lower()
-    if p in ("anthropic", "openai"):
-        return p
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        return "anthropic"
-    if os.environ.get("OPENAI_API_KEY"):
-        return "openai"
-    return "anthropic"
+    from .provider_registry import resolve_llm_provider
+    return resolve_llm_provider(cfg)
 
 
 def models_for(cfg) -> dict:
@@ -227,10 +221,8 @@ def models_for(cfg) -> dict:
 
 
 def make_llm(cfg):
-    timeout = int(cfg["runtime"]["request_timeout_seconds"])
-    if resolve_provider(cfg) == "openai":
-        return OpenAIClient(timeout=timeout, reasoning_effort=cfg.get("openai", "reasoning_effort", default="none"))
-    return AnthropicClient(timeout=timeout)
+    from .provider_registry import create_llm
+    return create_llm(cfg)
 
 
 # ====================================================================== coûts et budget

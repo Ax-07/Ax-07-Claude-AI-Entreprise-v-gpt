@@ -24,6 +24,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from .provider_registry import PROVIDERS as PROVIDER_CATALOG, provider_ids
+
 TTS_URL = "https://api.openai.com/v1/audio/speech"
 DEFAULT_MODEL = "gpt-4o-mini-tts"
 DEFAULT_PROVIDER = "elevenlabs"
@@ -35,7 +37,7 @@ EL_BASE = "https://api.elevenlabs.io/v1"
 EL_MODEL = "eleven_multilingual_v2"
 EL_CONTEXT_MODELS = ("eleven_multilingual", "eleven_turbo", "eleven_flash")   # acceptent previous_text / next_text
 EL_SETTINGS = {"stability": 0.45, "similarity_boost": 0.8, "style": 0.15, "use_speaker_boost": True}
-PROVIDERS = ("openai", "elevenlabs")
+PROVIDERS = provider_ids("tts")
 
 
 class TTSError(RuntimeError):
@@ -119,7 +121,7 @@ def chars_usd(text: str, usd_per_1k: float) -> float:
 
 
 def _key(provider: str) -> str:
-    return os.environ.get("ELEVENLABS_API_KEY" if provider == "elevenlabs" else "OPENAI_API_KEY", "")
+    return os.environ.get(PROVIDER_CATALOG[provider].credential_env, "")
 
 
 def _call(send, url: str, body: dict, headers: dict) -> bytes:

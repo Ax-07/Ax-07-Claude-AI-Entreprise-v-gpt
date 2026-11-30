@@ -13,7 +13,10 @@ from pathlib import Path
 
 ROOT = Path(os.environ.get("AI_STUDIO_HOME", Path(__file__).resolve().parent.parent))
 
+CONFIG_VERSION = 1
+
 DEFAULTS: dict = {
+    "config_version": CONFIG_VERSION,
     "company": {
         "name": "AI Enterprise Studio",
         "owner_name": "Propriétaire",
@@ -133,6 +136,28 @@ def _deep_merge(base: dict, extra: dict) -> dict:
     return out
 
 
+class ConfigVersionError(ValueError):
+    """Format de configuration inconnu ou invalide (sans afficher son contenu)."""
+
+
+def prepare_config(user: dict) -> dict:
+    """Normalise en mémoire ; ni écriture de fichier, ni modification du dict source.
+
+    Version 0 = ancien format sans marqueur (ou 0 explicite). Le schéma métier
+    et les extensions historiques sont conservés. Une version future ne doit
+    jamais être interprétée silencieusement avec les anciens défauts.
+    """
+    if not isinstance(user, dict):
+        raise ConfigVersionError("La configuration doit être un objet JSON.")
+    version = user.get("config_version", 0)
+    if type(version) is not int or not 0 <= version <= CONFIG_VERSION:
+        raise ConfigVersionError("Version de configuration inconnue.")
+    upgraded = copy.deepcopy(user)
+    if version == 0:
+        upgraded["config_version"] = 1
+    return _deep_merge(DEFAULTS, upgraded)
+
+
 def load_env(path: Path | None = None) -> None:
     """Charge un fichier .env simple (CLE=valeur) sans écraser l'environnement existant."""
     path = path or ROOT / ".env"
@@ -193,12 +218,14 @@ def sender_legal(cfg) -> dict:
 
 def load_config(root: Path | None = None) -> Config:
     root = Path(root) if root else ROOT
-    load_env(root / ".env")
     user = {}
     cfg_file = root / "config.json"
     if cfg_file.exists():
         user = json.loads(cfg_file.read_text(encoding="utf-8"))
-    cfg = Config(_deep_merge(DEFAULTS, user), root)
+    # Refus avant chargement des secrets ou création de dossiers.
+    data = prepare_config(user)
+    load_env(root / ".env")
+    cfg = Config(data, root)
     # Ne pas recréer un workspace déplacé par une restauration interrompue.
     from .process_lock import journal_path, acquire
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
