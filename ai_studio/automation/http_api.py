@@ -1,5 +1,6 @@
 """Owner-session-only dashboard adapter. No real or mock-governance dispatch."""
 import sqlite3
+import time
 from .registry import BLOCKS
 from .validation import (parse, canonical, validate, fields, identifier, integer,
                          require, InvalidWorkflow, MAX_EXCHANGE_BYTES)
@@ -28,6 +29,38 @@ def exchange_enabled(cfg):
     options=cfg.data.get("automation",{})
     return type(options) is dict and options.get("exchange_enabled") is True
 
+def discard_rejected_body(handler):
+    """Bounded raw discard only; no JSON, authorization, DB or business effects."""
+    if getattr(handler, "_automation_body_consumed", False):
+        return
+    handler._automation_body_consumed = True
+    headers=handler.headers
+    lengths=headers.get_all("Content-Length") or []
+    if (headers.get("Transfer-Encoding") is not None or len(lengths)!=1
+            or not lengths[0].isascii() or not lengths[0].isdigit() or len(lengths[0])>9):
+        return
+    remaining=int(lengths[0])
+    if not 0<remaining<=MAX_REQUEST:
+        return
+    connection=handler.connection
+    previous=connection.gettimeout()
+    deadline=time.monotonic()+1.0
+    try:
+        while remaining:
+            left=deadline-time.monotonic()
+            if left<=0:
+                break
+            connection.settimeout(left)
+            chunk=handler.rfile.read1(min(8192,remaining))
+            if not chunk:
+                break
+            remaining-=len(chunk)
+    except OSError:
+        # Incomplete/disconnected peer: still deny; never attempt dispatch.
+        pass
+    finally:
+        connection.settimeout(previous)
+
 def read_body(handler, maximum=MAX_REQUEST):
     headers=handler.headers
     if headers.get("Transfer-Encoding") is not None:
@@ -42,6 +75,7 @@ def read_body(handler, maximum=MAX_REQUEST):
     if len(types)!=1 or types[0].split(";")[0].strip().lower()!="application/json":
         fail(415,"JSON requis")
     raw=handler.rfile.read(length)
+    handler._automation_body_consumed=True
     if len(raw)!=length:
         fail(400,"Requête incomplète")
     return parse(raw,max_bytes=maximum)

@@ -675,8 +675,20 @@ def make_handler(cfg):
             return host in ALLOWED_HOSTS
 
         def _send(self, status: int, data, ctype="application/json; charset=utf-8", gzipped: bool = False, etag: str = ""):
+            # Windows may reset an HTTP connection closed with a request body still
+            # unread. Drain only a bounded, well-framed rejected Automation POST;
+            # never parse or dispatch it, and never wait indefinitely.
+            auto_rejection = (status in (401, 403) and self.command == "POST"
+                              and (urlparse(self.path).path.rstrip("/") == "/api/automation"
+                                   or urlparse(self.path).path.startswith("/api/automation/")))
+            if auto_rejection:
+                from .automation.http_api import discard_rejected_body
+                discard_rejected_body(self)
+                self.close_connection = True
             body = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
+            if auto_rejection:
+                self.send_header("Connection", "close")
             if etag:
                 self.send_header("ETag", etag)
             self.send_header("Content-Type", ctype)

@@ -165,3 +165,57 @@ class AutomationHttpTest(ServerBase):
         self.assertEqual(self.req("GET", ROOT + "?offset=-1")[0], 400)
         self.assertEqual(self.req("GET", ROOT + "?offset=0&offset=1")[0], 400)
         self.assertEqual(self.mutation("/workflows/" + wid + "/save", {"document": document(), "expected_version": True})[0], 400)
+
+
+    def test_rejected_post_body_is_discarded_without_effect(self):
+        # The Windows 3.11 failure was a reset before the 401 status was read.
+        # Exercise larger validly framed bodies and exact denial, not a retry.
+        payload={"document":document()}
+        payload["document"]["description"]="é"*2000
+        for _ in range(8):
+            self.assertEqual(self.mutation("/workflows",payload,session=False)[0],401)
+            self.assertEqual(self.mutation("/workflows",payload,{"Origin":"http://evil.example"})[0],403)
+        self.assertEqual(self.req("GET",ROOT)[1]["workflows"]["items"],[])
+        self.assertEqual(self.mutation("/workflows",payload)[0],200)
+
+    def test_rejected_body_discard_bounds(self):
+        import io
+        from email.message import Message
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from ai_studio.automation.http_api import discard_rejected_body, MAX_REQUEST
+
+        def handler(length, raw=b"{}"):
+            headers=Message()
+            if length is not None:
+                headers["Content-Length"]=length
+            connection=Mock()
+            connection.gettimeout.return_value=None
+            return SimpleNamespace(headers=headers,rfile=io.BufferedReader(io.BytesIO(raw)),connection=connection)
+
+        h=handler("2",b"{}next")
+        discard_rejected_body(h)
+        self.assertEqual(h.rfile.read(),b"next")
+        self.assertTrue(h._automation_body_consumed)
+        h.connection.settimeout.assert_called_with(None)
+        for size in (None,"bad","-1",str(MAX_REQUEST+1),"9999999999999"):
+            h=handler(size)
+            discard_rejected_body(h)
+            self.assertEqual(h.rfile.read(),b"{}")
+            h.connection.settimeout.assert_not_called()
+        h=handler("2")
+        h.headers["Transfer-Encoding"]="chunked"
+        discard_rejected_body(h)
+        self.assertEqual(h.rfile.read(),b"{}")
+        h=handler("2")
+        h.headers["Content-Length"]="2"
+        discard_rejected_body(h)
+        self.assertEqual(h.rfile.read(),b"{}")
+        h=handler("2")
+        h._automation_body_consumed=True
+        discard_rejected_body(h)
+        self.assertEqual(h.rfile.read(),b"{}")
+        h=handler("2")
+        with patch("ai_studio.automation.http_api.time.monotonic",side_effect=[0,2]):
+            discard_rejected_body(h)
+        self.assertEqual(h.rfile.read(),b"{}")

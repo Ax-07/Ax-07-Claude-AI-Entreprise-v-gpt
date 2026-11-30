@@ -34,3 +34,6 @@ CI 46442589071 / c241136 : 7/7 jobs, 423 tests par suite Python (68 automation d
 CI 46445261514 / 8729cbd : 7/7 jobs, six suites de 434 tests dont 79 automation (11 scheduler), Chromium success (artefact 15391098111). Sept journaux examinés. G clôturée.
 ## Phase H
 9 nouveaux tests dans test_automation_directory.py : registre fermé et références, historique SQL immuable et CAS, intersection et refus par défaut, limites d'autonomie, chaque portée D, invalidation des approbations par révision H, concurrence entre quatre processus, migration V6, sécurité et concurrence HTTP. Les anciennes fixtures de migration sont adaptées à V7 sans suppression d'assertions. 88 tests Automation et 443 tests par suite Python attendus. Chromium étendu à l'annuaire : profils, équipe, membres, affectations, versions, refus d'une évaluation sans politique fictive, capture automation-directory-1440.png. Syntaxe JS contrôlée en V8 ; pas d'exécution locale complète Python/DOM. CI de tête requise.
+
+## Correction H
+Deux nouveaux tests dans test_automation_http.py : répétition de refus exacts 401/403 avec corps JSON borné sans effet et contrôle de la consommation brute (longueur unique, transfert interdit, plafond, délai, corps déjà lu). 90 tests Automation et 445 tests par environnement Python attendus. La CI 46447871372 ne permet pas la clôture H ; nouvelle CI requise.
