@@ -35,3 +35,6 @@ CI 46442589071 / c24113655dbfc979396e0288ca8f236810b7aaa5 : 7/7 jobs success, si
 
 ## Phase G — planificateur fictif
 8b5e70a : clôture F, migration additive V6, identité immuable des planifications/occurrences et acquisition commune du moteur sous transaction. e0b88f7 : calendrier quotidien IANA, date unique UTC, événements fictifs, pause/désactivation, délai de grâce et saut des échéances manquées, clé de simulation réservée, aucune activation automatique. b1d6405 : routes propriétaire, interface calendrier et historique, aperçu de sept dates, commandes CAS. 8e77982 : tests DST, migration, concurrence, reprise/crash, sécurité et Chromium. Tests supplémentaires de concurrence horaire interprocessus et documentation PHASE_G.md. CI de tête obligatoire avant clôture G. Aucune activation réelle, aucun appel fournisseur.
+
+## Clôture G — 2026-11-30
+CI 46445261514 / 8729cbd012cb5ea7bfec2d64010d1732782c54d4 : 7/7 jobs success, six suites de 434 tests dont 79 automation et 11 scheduler, Chromium success (artefact 15391098111). Sept journaux examinés ; tzdata Windows installé. Audit ciblé V6, DST, échéances manquées, CAS, acquisition atomique, déduplication, arrêt brutal et routes : aucun défaut bloquant démontré dans le périmètre manuel fictif. G clôturée. H : annuaire fictif restrictif, registre commun en lecture seule, aucune délégation réelle.

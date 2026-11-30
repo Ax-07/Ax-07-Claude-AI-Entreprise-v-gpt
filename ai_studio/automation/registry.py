@@ -28,8 +28,8 @@ class Block:
     permissions: tuple = ()
 
 # Port tuples are (name, type); every input must have exactly one source.
-AGENTS = ("pdg", "chef_projet", "finance", "juridique", "rh", "marketing",
-          "ventes", "support", "atelier", "developpement", "video", "recherche", "data", "securite")
+from ..agents import ROLES
+AGENTS = tuple(ROLES)
 BLOCKS = MappingProxyType({
     ("trigger.manual", 1): Block((), (("event", "event"),)),
     ("agent.task", 1): Block((("trigger", "event"),), (("result", "document"),),
