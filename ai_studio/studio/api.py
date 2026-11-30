@@ -72,7 +72,7 @@ def handle(handler, cfg, db, method, parts, q):
             data = body(handler,strict=bool(parts and parts[0]=="arrangements"))
             if parts and parts[0]=="arrangements":
                 from .arrangement.api import post
-                return post(handler,store,parts,data)
+                return post(handler,store,parts,data,cfg)
             if parts and parts[0]=="templates":
                 from .templates.api import post
                 return post(handler,store,parts,data)

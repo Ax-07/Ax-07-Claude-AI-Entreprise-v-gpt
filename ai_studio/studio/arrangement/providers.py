@@ -11,6 +11,9 @@ class ArrangementProvider(Protocol):
 class LocalSimulation:
     """Heuristique déterministe, ni GPT réel ni compréhension sémantique."""
     def propose(self, context):
+        if context.get("mode")=="reorganize":
+            from .edits import simulate_edits
+            return simulate_edits(context)
         position=context["end_ticks"]
         remaining=context["duration_ticks"]
         groups={}

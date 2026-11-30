@@ -12,12 +12,12 @@ def get(handler,store,parts):
     return handler._send(404,{"error":"Route arrangement inconnue"})
 
 
-def post(handler,store,parts,data):
-    service=Arrangement(store)
+def post(handler,store,parts,data,cfg=None):
+    service=Arrangement(store,cfg=cfg)
     if len(parts)==2:
-        fields(data,("expected_revision","brief","duration_ticks","asset_ids"))
+        fields(data,("expected_revision","brief","duration_ticks","asset_ids","mode") if "mode" in data else ("expected_revision","brief","duration_ticks","asset_ids"))
         return handler._send(201,service.propose(parts[1],data["expected_revision"],data["brief"],
-                                                data["duration_ticks"],data["asset_ids"]))
+                                                data["duration_ticks"],data["asset_ids"],data.get("mode","append")))
     if len(parts)==4 and parts[3] in ("approve","reject","apply"):
         fields(data,("expected_revision","digest"))
         token=data["digest"]

@@ -21,7 +21,8 @@ def fingerprint(asset):
 
 
 class Arrangement:
-    def __init__(self,store,provider=None):
+    def __init__(self,store,provider=None,cfg=None):
+        self.cfg=cfg
         self.store=store
         self.provider=provider if provider is not None else LocalSimulation()
 
@@ -93,10 +94,17 @@ class Arrangement:
             verify_path(self.store.blobs/(asset["sha256"]+asset["suffix"]),identity)
         return assets
 
-    def propose(self,pid,revision,brief,duration,ids):
+    def propose(self,pid,revision,brief,duration,ids,mode="append"):
+        require(isinstance(mode,str) and mode in ("append","reorganize"),"Mode inconnu")
+        if mode=="reorganize":
+            from .analysis import analyze,MAX_ANALYSIS_MEDIA,MAX_ANALYSIS_BYTES
+            from .edits import candidates,build_edits
+            require(self.cfg is not None,"Configuration analyse absente")
         brief=label(brief,1000)
         integer(duration,1,MAX_DURATION)
         ids=selected_ids(ids)
+        if mode=="reorganize":
+            require(len(ids)<=MAX_ANALYSIS_MEDIA,"Choisir au plus quatre médias")
         with self.transaction() as conn:
             self.store._expect(self.store.row(conn,pid),revision)
             before=self.store.current(conn,pid)["document"]
@@ -112,17 +120,25 @@ class Arrangement:
                 expected[aid]={"fingerprint":fingerprint(a),"license":rights}
                 analysis.append({k:a[k] for k in ("id","kind","duration_ticks","width","height","codec","size")})
                 analysis[-1]["license_status"]=rights["status"]
+            if mode=="reorganize":
+                require(sum(a["size"] for a in analysis)<=MAX_ANALYSIS_BYTES,"Analyse hors quota")
+                clips=candidates(before,ids)
             require(conn.execute("SELECT COUNT(*) FROM studio_arrangements").fetchone()[0]<MAX_PROPOSALS,
                     "Limite de propositions atteinte")
         with self._verify(expected) as verified:
             # Aucun accès au Store, chemin, fichier brut ou secret transmis.
             context={"brief":brief,"duration_ticks":duration,"end_ticks":end_ticks(before),
                      "settings":copy.deepcopy(before["settings"]),"media":analysis}
+            if mode=="reorganize":
+                metrics=analyze(self.cfg,self.store,verified)
+                for item in analysis:
+                    item["technical"]=metrics[item["id"]]
+                context.update(mode=mode,clips=clips,occupied={t["id"]:[[c["start"],c["start"]+c["duration"],c["id"]] for c in t["clips"]] for t in before["tracks"] if t["id"] in {c["track_id"] for c in clips}})
             try:
                 plan=self.provider.propose(copy.deepcopy(context))
             except Exception:
                 raise Conflict("Fournisseur d’arrangement indisponible") from None
-            after,used=build(before,plan,assets,ids,duration)
+            after,used=(build_edits if mode=="reorganize" else build)(before,plan,assets,ids,duration)
             aid=uid()
             payload=canonical({"proposal_id":aid,"source_project":pid,"source_revision":revision,
                                "provider":"simulation_locale" if type(self.provider) is LocalSimulation else "interface_injectee",
