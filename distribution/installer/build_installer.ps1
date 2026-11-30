@@ -12,8 +12,15 @@ if (Test-Path -LiteralPath $out) { throw 'Installer output already exists' }
 New-Item -ItemType Directory -Path $out | Out-Null
 $compiler = Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Inno Setup 6\ISCC.exe'
 if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'Runner compiler missing; no automatic download' }
-$version = (Get-Item -LiteralPath $compiler).VersionInfo.ProductVersion
-if ($version -notmatch '^6\.7\.1(?:\.|$)') { throw "Unreviewed Inno Setup version: $version" }
+# ISCC.exe may report 0.0.0.0 in PE ProductVersion. Verify the
+# compiler's own banner instead; do not broaden the allowed version.
+$banner = (& $compiler '/?' 2>&1 | Out-String)
+Write-Output $banner
+if ($banner -notmatch '(?im)^\s*Compiler engine version:\s*(?:Inno Setup\s+)?(6\.7\.1)(?![\d.])' -and
+    $banner -notmatch '(?im)^\s*Inno Setup\s+(6\.7\.1)(?![\d.])') {
+ throw 'Compiler banner does not attest reviewed Inno Setup 6.7.1'
+}
+$version = '6.7.1'
 $sig = Get-AuthenticodeSignature -LiteralPath $compiler
 & $compiler (Join-Path $PSScriptRoot 'commandhq-development.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Inno compilation failed' }
