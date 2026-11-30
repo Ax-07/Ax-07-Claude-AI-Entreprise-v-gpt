@@ -27,7 +27,7 @@ def fictional_profile(data):
     return data
 
 
-def dispatch(path, method, query, body):
+def dispatch(path, method, query, body, cfg=None):
     db=DB(path)
     try:
         crm=CRM(db)
@@ -43,6 +43,27 @@ def dispatch(path, method, query, body):
             return {"mode":"demo","contacts":entries(False),"archived_contacts":entries(True),
                     "organizations":crm.organizations(),"limit":200}
         action=body.get("action")
+        if isinstance(action,str) and action.startswith("commercial_"):
+            from .commercial import Commercial
+            from . import quote_pdf
+            operations={"commercial_board","commercial_offer","commercial_offer_decide","commercial_quote","commercial_quote_decide",
+                        "commercial_convert","commercial_pdf","commercial_quality","commercial_mission","commercial_history","commercial_versions"}
+            if action not in operations: raise ValueError("Unknown commercial action")
+            c=Commercial(db,crm)
+            if action=="commercial_board": return c.board()
+            if action=="commercial_offer": return c.propose_offer(body.get("reference"),body.get("fields"),body.get("id"),body.get("revision"),body.get("legacy_id"))
+            if action=="commercial_offer_decide": return c.decide_offer(body.get("id"),body.get("revision"),body.get("digest"),body.get("decision"),body.get("confirm"))
+            if action=="commercial_quote": return c.save_quote(body.get("contact_id"),body.get("contact_revision"),body.get("fields"),body.get("id"),body.get("revision"))
+            if action=="commercial_quote_decide": return c.decide_quote(body.get("id"),body.get("revision"),body.get("digest"),body.get("decision"),body.get("confirm"))
+            if action=="commercial_convert": return c.convert(body.get("id"),body.get("revision"),body.get("digest"),body.get("confirm"))
+            if action=="commercial_mission": return c.mission(body.get("id"))
+            if action=="commercial_history": return c.history(body.get("entity"),body.get("id"),body.get("after",0))
+            if action=="commercial_versions": return {"versions":c.versions(body.get("entity"),body.get("id"))}
+            if action in ("commercial_pdf","commercial_quality"):
+                number,v=c.quote_document(body.get("id"),body.get("version_id"))
+                if action=="commercial_quality": return quote_pdf.inspect(number,v["seq"],v["data"])
+                raw=quote_pdf.render(number,v["seq"],v["data"],cfg)
+                return {"data":base64.b64encode(raw).decode("ascii"),"filename":number+"-v"+str(v["seq"])+".pdf"}
         if isinstance(action,str) and action.startswith("pipeline_"):
             from .pipeline import Pipeline
             operations={"pipeline_board","pipeline_configure","pipeline_create","pipeline_update","pipeline_move","pipeline_reminder","pipeline_resolve","pipeline_history","pipeline_link_document"}

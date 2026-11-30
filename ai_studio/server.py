@@ -771,7 +771,7 @@ def make_handler(cfg, demo_path=None):
                 try:
                     body = self._body() if method == "POST" else {}
                     with demo_lock:
-                        return self._send(200, dispatch(demo_path,method,q("q"),body))
+                        return self._send(200, dispatch(demo_path,method,q("q"),body,cfg))
                 except ApiError as e:
                     return self._send(e.status, {"error":str(e)})
                 except (ValueError, TypeError) as e:
