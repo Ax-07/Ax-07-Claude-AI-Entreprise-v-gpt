@@ -103,3 +103,73 @@ class FullBackupTest(Base):
         self.db = DB(self.cfg.db_path)
         backup.make_backup(self.cfg, self.db, "b")
         self.assertEqual([b["name"] for b in backup.list_backups(self.cfg)], ["b"])
+
+    def test_failed_publication_preserves_previous_backup(self):
+        from unittest.mock import patch
+        d = backup.make_backup(self.cfg, self.db, "sauv")
+        self.report.write_text("Version suivante", encoding="utf-8")
+        replace = os.replace
+
+        def fail_publish(src, dst):
+            if Path(src).name == "sauv.en-cours" and Path(dst) == d:
+                raise OSError("panne simulée")
+            return replace(src, dst)
+
+        with patch.object(backup.os, "replace", side_effect=fail_publish):
+            with self.assertRaises(OSError):
+                backup.make_backup(self.cfg, self.db, "sauv")
+        self.assertEqual(backup.verify(self.cfg, "sauv"), [])
+        with zipfile.ZipFile(d / "livrables.zip") as z:
+            self.assertEqual(z.read("livraisons/rapport.md").decode(), "Rapport V1")
+
+    def test_interrupted_publication_recovers_previous_backup(self):
+        d = backup.make_backup(self.cfg, self.db, "sauv")
+        previous = backup._previous(d)
+        os.replace(d, previous)  # arrêt simulé entre les deux renommages
+        backup._recover_previous(d)
+        self.assertEqual(backup.verify(self.cfg, "sauv"), [])
+        self.assertFalse(previous.exists())
+
+    def test_external_failed_publication_preserves_previous_copy(self):
+        from unittest.mock import patch
+        self.cfg.data["backup"]["external_dir"] = str(self.dir / "externe")
+        d = backup.make_backup(self.cfg, self.db, "sauv")
+        ext = backup.copy_external(self.cfg, d)
+        self.report.write_text("Version suivante", encoding="utf-8")
+        backup.make_backup(self.cfg, self.db, "sauv")
+        replace = os.replace
+
+        def fail_publish(src, dst):
+            if Path(src).name == "sauv.en-cours" and Path(dst) == ext:
+                raise OSError("panne simulée")
+            return replace(src, dst)
+
+        with patch.object(backup.os, "replace", side_effect=fail_publish):
+            with self.assertRaises(OSError):
+                backup.copy_external(self.cfg, d)
+        self.assertEqual(backup.verify_dir(ext), [])
+        with zipfile.ZipFile(ext / "livrables.zip") as z:
+            self.assertEqual(z.read("livraisons/rapport.md").decode(), "Rapport V1")
+
+    def test_restore_refuses_sqlite_sidecars_even_with_force(self):
+        backup.make_backup(self.cfg, self.db, "sauv")
+        self.db.add_objective("Transaction récente")
+        wal = Path(str(self.cfg.db_path) + "-wal")
+        self.assertTrue(wal.exists())
+        with self.assertRaisesRegex(backup.BackupError, "SQLite auxiliaires"):
+            backup.restore(self.cfg, "sauv", force=True)
+        self.assertTrue(wal.exists())
+        self.assertEqual(len(self.db.q("SELECT * FROM objectives")), 2)
+
+    def test_backup_operations_lock(self):
+        with backup._operation_lock(backup.backup_dir(self.cfg)):
+            with self.assertRaises(backup.BackupError):
+                backup.make_backup(self.cfg, self.db, "sauv")
+        self.assertTrue(backup.make_backup(self.cfg, self.db, "sauv").is_dir())
+
+    def test_backup_rejects_paths_outside_root(self):
+        for name in ("../externe", "..", "C:externe", "sauv.en-cours"):
+            with self.assertRaises(backup.BackupError):
+                backup.make_backup(self.cfg, self.db, name)
+            with self.assertRaises(backup.BackupError):
+                backup.restore(self.cfg, name, force=True)

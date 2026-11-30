@@ -15,3 +15,6 @@ Autres points : auth.py:55-60 session persistante ; server.py:934-935 erreurs in
 
 ### Suivi R02
 Première correction : événements d'outils sans arguments/résultats, filtrage de secrets configurés, formats connus et emails avant troncature. Risque résiduel : autres données personnelles dans messages libres, historiques antérieurs, sorties CLI, contenus métier et journaux workers à auditer. Ne pas déclarer R02 clos avant tests et revue complémentaire.
+
+### Suivi R01 / R06
+Première réduction du risque : conservation de l'ancienne copie locale/externe durant publication, récupération contrôlée après interruption avant publication, verrou de sauvegarde/restauration et refus de suppression WAL/SHM/journal. Base de restauration préparée avant remplacement. Tests fictifs ajoutés, CI non encore validée. Le verrou n'exclut pas les processus métier ; l'échange base/dossiers et la reprise après arrêt brutal restent à sécuriser. Périmètre média, cohérence inter-fichiers et durabilité disque à examiner. Ne pas clore ces P0.

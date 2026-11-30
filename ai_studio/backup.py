@@ -24,6 +24,7 @@ import shutil
 import sqlite3
 import stat
 import zipfile
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -50,9 +51,70 @@ def _vault(cfg) -> Path:
     return Path(cfg.data_dir) / "pieces_validees"
 
 
+@contextmanager
+def _operation_lock(root: Path):
+    """Verrou interprocessus des opérations de sauvegarde ; libéré à l'arrêt du processus."""
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / ".operations.lock").open("a+b") as handle:
+        handle.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise BackupError("Une opération de sauvegarde/restauration est déjà en cours ou le verrou est indisponible.") from exc
+        # La fermeture du descripteur libère le verrou, même si l'opération échoue.
+        yield
+
+
+def _safe_name(name: str) -> str:
+    if not name or name in (".", "..") or "/" in name or "\\" in name or ":" in name or name.endswith(".en-cours"):
+        raise BackupError("Nom de sauvegarde invalide.")
+    return name
+
+
+def _previous(dest: Path) -> Path:
+    return dest.with_name(dest.name + ".precedente.en-cours")
+
+
+def _recover_previous(dest: Path):
+    previous = _previous(dest)
+    if previous.exists():
+        if dest.exists():
+            raise BackupError("Deux versions de sauvegarde subsistent : vérifier les copies avant nettoyage.")
+        if verify_dir(previous):
+            raise BackupError("Copie précédente à vérifier manuellement ; aucun fichier supprimé.")
+        os.replace(previous, dest)
+
+
+def _publish_verified(tmp: Path, dest: Path):
+    """Ne supprime l'ancienne copie qu'après publication de la nouvelle."""
+    previous = _previous(dest)
+    _recover_previous(dest)
+    if dest.exists():
+        os.replace(dest, previous)
+    try:
+        os.replace(tmp, dest)
+    except BaseException:
+        if previous.exists() and not dest.exists():
+            os.replace(previous, dest)
+        raise
+    if previous.exists():
+        shutil.rmtree(previous, onerror=_force)
+
+
 def make_backup(cfg, db, label: str | None = None) -> Path:
-    label = label or datetime.now().strftime("%Y-%m-%d")
+    label = _safe_name(label or datetime.now().strftime("%Y-%m-%d"))
+    with _operation_lock(backup_dir(cfg)):
+        return _make_backup(cfg, db, label)
+
+
+def _make_backup(cfg, db, label: str) -> Path:
     dest = backup_dir(cfg) / label
+    _recover_previous(dest)
     tmp = dest.with_name(dest.name + ".en-cours")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
@@ -77,9 +139,7 @@ def make_backup(cfg, db, label: str | None = None) -> Path:
     if problems:
         shutil.rmtree(tmp, ignore_errors=True)
         raise BackupError("sauvegarde invalide : " + " ; ".join(problems))
-    if dest.exists():
-        shutil.rmtree(dest, onerror=_force)
-    os.replace(tmp, dest)
+    _publish_verified(tmp, dest)
     prune(cfg)
     return dest
 
@@ -122,7 +182,7 @@ def verify_dir(d: Path) -> list[str]:
 
 
 def verify(cfg, name: str) -> list[str]:
-    d = backup_dir(cfg) / name
+    d = backup_dir(cfg) / _safe_name(name)
     if not d.is_dir():
         raise FileNotFoundError(f"Sauvegarde introuvable : {name}")
     return verify_dir(d)
@@ -153,7 +213,16 @@ def copy_external(cfg, dest: Path) -> Path | None:
     if not ext:
         return None
     root = Path(os.path.expandvars(os.path.expanduser(ext))) / "AI-Enterprise-Studio"
-    target = root / dest.name
+    if root.resolve() == backup_dir(cfg).resolve():
+        raise BackupError("La copie externe doit utiliser un autre dossier.")
+    with _operation_lock(backup_dir(cfg)):
+        with _operation_lock(root):
+            return _copy_external(cfg, dest, root)
+
+
+def _copy_external(cfg, dest: Path, root: Path) -> Path:
+    target = root / _safe_name(dest.name)
+    _recover_previous(target)
     tmp = target.with_name(target.name + ".en-cours")
     shutil.rmtree(tmp, ignore_errors=True)
     shutil.copytree(dest, tmp)
@@ -161,9 +230,7 @@ def copy_external(cfg, dest: Path) -> Path | None:
     if problems:
         shutil.rmtree(tmp, ignore_errors=True)
         raise BackupError("copie externe invalide : " + " ; ".join(problems))
-    if target.exists():
-        shutil.rmtree(target, onerror=_force)
-    os.replace(tmp, target)
+    _publish_verified(tmp, target)
     keep = max(1, int(cfg.get("backup", "keep", default=14)))
     for d in sorted((d for d in root.iterdir() if d.is_dir() and not d.name.endswith(".en-cours")), key=lambda d: d.name)[:-keep]:
         shutil.rmtree(d, onerror=_force)
@@ -235,7 +302,21 @@ def restore(cfg, name: str, force: bool = False) -> dict:
 
     Vérifie la sauvegarde d'abord (rien n'est touché si elle est abîmée), prépare les dossiers à côté, puis échange.
     L'état actuel est conservé dans data/archives/avant-restauration-<date>/."""
+    name = _safe_name(name)
+    with _operation_lock(backup_dir(cfg)):
+        return _restore(cfg, name, force)
+
+
+def _require_no_sqlite_sidecars(db_path: Path):
+    # Un WAL peut contenir des transactions confirmées absentes du fichier principal.
+    # Même --forcer ne doit jamais autoriser leur suppression.
+    if any(Path(str(db_path) + ext).exists() for ext in ("-wal", "-shm", "-journal")):
+        raise BackupError("Fichiers SQLite auxiliaires présents : arrêter toutes les connexions et vérifier la base avant restauration.")
+
+
+def _restore(cfg, name: str, force: bool) -> dict:
     src = backup_dir(cfg) / name
+    _recover_previous(src)
     if not src.is_dir():
         raise FileNotFoundError(f"Sauvegarde introuvable : {name}")
     problems = verify_dir(src)
@@ -243,10 +324,12 @@ def restore(cfg, name: str, force: bool = False) -> dict:
         raise BackupError(f"Sauvegarde {name} non restaurable : " + " ; ".join(problems))
     if not force and engine_running(cfg):
         raise BackupError("le moteur semble tourner (cycle il y a moins de 3 min) : arrête-le avant de restaurer.")
+    db_path = Path(cfg.db_path)
+    _require_no_sqlite_sidecars(db_path)
     data = Path(cfg.data_dir)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     keep = data / "archives" / f"avant-restauration-{stamp}"
-    keep.mkdir(parents=True, exist_ok=True)
+    keep.mkdir(parents=True, exist_ok=False)
     # 1) préparation à côté (aucun changement visible tant que tout n'est pas prêt)
     staged = {}
     for zname, live in (("livrables.zip", Path(cfg.workspace)), ("pieces_validees.zip", _vault(cfg))):
@@ -263,12 +346,14 @@ def restore(cfg, name: str, force: bool = False) -> dict:
     for f in _vault_files(staged.get(_vault(cfg))):
         os.chmod(f, stat.S_IREAD)                        # coffre à nouveau en lecture seule
     # 2) base
-    db_path = Path(cfg.db_path)
+    _require_no_sqlite_sidecars(db_path)
     if db_path.exists():
         shutil.copy2(db_path, keep / "studio.db")
-    for ext in ("-wal", "-shm"):
-        Path(str(db_path) + ext).unlink(missing_ok=True)
-    shutil.copy2(src / "studio.db", db_path)
+    # Préparer la copie avant remplacement ; une erreur de copie ne tronque pas la base active.
+    staged_db = keep / "studio.db.restauration"
+    shutil.copy2(src / "studio.db", staged_db)
+    _require_no_sqlite_sidecars(db_path)
+    os.replace(staged_db, db_path)
     # 3) dossiers : l'actuel est mis de côté, le restauré prend sa place
     for live, stage in staged.items():
         if live.exists():

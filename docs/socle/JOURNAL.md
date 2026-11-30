@@ -6,3 +6,8 @@ Notes provisoires : revue statique ciblée ; couverture, CVE, performance et val
 
 ## Lot P0 — confidentialité, première correction
 Minimisation des événements d'outils (runner et chat), suppression de la copie du message propriétaire dans events, filtrage avant troncature dans DB.log, réponse HTTP 500 générique. Catégories historiques d'audit conservées. Tests test_log_privacy.py ajoutés ; résultats CI à vérifier. Aucun effacement des journaux existants.
+
+## Lot P0 — sauvegardes et restauration, première correction
+CI PR #3, run 46403842032, tête 672ebdc : Linux 3.10/3.11/3.13 et Chromium réussis ; Windows en cours lors du contrôle initial. Aucun échec observé. Le nouveau push peut annuler les jobs restants (concurrency du workflow) ; validation sur la nouvelle tête obligatoire.
+Remplacement local/externe : renommage de l'ancienne copie avant publication de la nouvelle, retour arrière sur exception, récupération d'une copie précédente vérifiée si cible absente. Verrou interprocessus des opérations de sauvegarde/restauration, refus des noms de chemin. Restauration : refus des sidecars SQLite y compris avec --forcer, copie préparée avant remplacement, archive datée unique. Six tests de régression ajoutés. Pas de restauration réelle. Réseau du conteneur indisponible pour git clone ; tests CI à vérifier.
+Limites : verrou non partagé par le moteur/serveur/CLI ordinaires ; restauration multi-dossiers toujours non transactionnelle ; crash après publication pouvant laisser deux copies à examiner ; fsync et cohérence fichiers/SQLite, périmètre médias à traiter. R01/R06 restent ouverts.
