@@ -18,3 +18,6 @@ I peut produire un dossier de préparation sans déclarer ces portes validées. 
 
 ## Avancement de la préparation (sans validation de production)
 I-01/I-02/I-03/I-05/I-06 : fiches et procédures à blanc dans PROCEDURES_I.md, I-04/I-09 : brouillons non approuvés dans PROJETS_CONTRACTUELS_I.md, I-07/I-08 : inventaire exhaustif du snapshot Git et revue des dépendances, écarts legacy.so, notices et droits dans DEPENDANCES_I.md. I-09 : six scénarios et sensibilité fictifs. Ces livrables rendent la revue possible mais ne ferment aucune porte de droits, de conformité, de décision commerciale ou de composition. I reste ouverte jusqu'à preuve du complément ; J reste verrouillée.
+
+## Décision de sortie du dossier de préparation
+I clôturée **uniquement dans le périmètre de préparation autorisé**, voir CLOTURE_I.md. Toutes les neuf portes ci-dessus conservent leurs états de production (ouvert/bloquant) ; elles ne sont ni levées ni reportées implicitement comme déjà satisfaites. Le dossier contient les preuves disponibles et les tâches de décision restantes ; aucune autorisation de vente, publication, intégration, activation ni budget n'en découle. La prochaine phase J reste strictement verrouillée et n'est pas engagée. K/L non engagées. Les conditions professionnelles d'AUDIT.md restent à satisfaire avant toute commercialisation.
