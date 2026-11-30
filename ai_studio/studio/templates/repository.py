@@ -13,6 +13,17 @@ from .models import (ALLOWED_LICENSES, MAX_TEMPLATES, MAX_VERSIONS, category, fi
 VERIFY_SLOTS=threading.BoundedSemaphore(2)
 
 
+def ensure_schema(conn):
+    conn.execute("""CREATE TABLE IF NOT EXISTS studio_templates(
+        id TEXT PRIMARY KEY, head INTEGER NOT NULL, created TEXT NOT NULL)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS studio_template_versions(
+        template_id TEXT NOT NULL REFERENCES studio_templates(id), version INTEGER NOT NULL,
+        name TEXT NOT NULL, category TEXT NOT NULL, source_project TEXT NOT NULL,
+        source_revision INTEGER NOT NULL, payload TEXT NOT NULL, created TEXT NOT NULL,
+        PRIMARY KEY(template_id,version))""")
+
+
+
 class Catalog:
     def __init__(self,store):
         self.store=store
@@ -21,13 +32,7 @@ class Catalog:
     def transaction(self):
         # Tables additives, contrat de stockage propre à G1. Aucun changement de user_version B.
         with self.store.transaction(True) as conn:
-            conn.execute("""CREATE TABLE IF NOT EXISTS studio_templates(
-                id TEXT PRIMARY KEY, head INTEGER NOT NULL, created TEXT NOT NULL)""")
-            conn.execute("""CREATE TABLE IF NOT EXISTS studio_template_versions(
-                template_id TEXT NOT NULL REFERENCES studio_templates(id), version INTEGER NOT NULL,
-                name TEXT NOT NULL, category TEXT NOT NULL, source_project TEXT NOT NULL,
-                source_revision INTEGER NOT NULL, payload TEXT NOT NULL, created TEXT NOT NULL,
-                PRIMARY KEY(template_id,version))""")
+            ensure_schema(conn)
             yield conn
 
     @staticmethod

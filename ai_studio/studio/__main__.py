@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from .archive import export, import_project, restore_backup
+from .archive import export, import_project, restore_backup, import_template
 from .guard import import_gate
 from .models import StudioError
 from .repository import Store
@@ -20,6 +20,8 @@ def main():
     sub.add_parser("list")
     p = sub.add_parser("export"); p.add_argument("project"); p.add_argument("archive", type=Path)
     p = sub.add_parser("import"); p.add_argument("archive", type=Path)
+    p = sub.add_parser("template-export"); p.add_argument("template"); p.add_argument("archive",type=Path)
+    p = sub.add_parser("template-import"); p.add_argument("archive",type=Path)
     p = sub.add_parser("backup"); p.add_argument("archive", type=Path)
     p = sub.add_parser("restore"); p.add_argument("archive", type=Path); p.add_argument("destination", type=Path)
     sub.add_parser("recover")
@@ -44,6 +46,10 @@ def main():
                 result = [{"id": p["id"], "name": p["document"]["name"], "revision": p["revision"]} for p in store.list()]
             elif args.command == "export":
                 result = export(store, args.archive, args.project)
+            elif args.command == "template-export":
+                result = export(store,args.archive,template_id=args.template)
+            elif args.command == "template-import":
+                result = import_template(cfg,store,args.archive)
             elif args.command == "backup":
                 result = export(store, args.archive)
             elif args.command == "import":

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import tempfile
 from types import SimpleNamespace
 import zipfile
 
@@ -14,6 +15,9 @@ from .media import FORMATS, MAX_BYTES, MAX_TOTAL, filename, import_locked
 from .models import StudioError, fields, ident, integer, label, require, validate
 from .repository import Store, asset_with_license, asset_license, license_document
 from .security import checked, digest, sync_dir
+from .templates import portable
+from .templates.models import ALLOWED_LICENSES
+from .file_identity import OPEN_FLAGS, descriptor_identity, verify_path
 
 MAX_MANIFEST = 64 * 1024 * 1024
 MAX_ASSETS = 5000
@@ -25,10 +29,17 @@ def asset_entry(a):
     return "assets/" + a["sha256"] + a["suffix"]
 
 
-def snapshot(store, pid=None):
+def snapshot(store, pid=None, template_id=None):
+    require(pid is None or template_id is None,"Type d’archive ambigu")
     with store.transaction() as conn:
         assets = store.assets(conn)
-        if pid is not None:
+        catalog=[]
+        if template_id is not None:
+            catalog=portable.snapshot(conn,template_id)
+            ids=sorted(portable.validate_catalog(catalog,assets))
+            projects=[]
+            kind="template"
+        elif pid is not None:
             project = store.current(conn, pid)
             ids = project["document"]["asset_ids"]
             projects = [project["document"]]
@@ -45,40 +56,68 @@ def snapshot(store, pid=None):
                 require(count <= MAX_REVISIONS, "Historique trop volumineux pour cette version")
                 projects.append(data)
             kind = "backup"
+            catalog=portable.snapshot(conn)
+            portable.validate_catalog(catalog,assets)
         require(len(ids) <= MAX_ASSETS, "Trop de médias")
         rows = [{**asset_with_license(conn, assets[aid]), "suffix": assets[aid]["suffix"]}
                 for aid in ids]
-        return {"version": 1, "kind": kind, "assets": rows, "projects": projects}
+        manifest={"version": 1, "kind": kind, "assets": rows, "projects": projects}
+        if catalog:
+            manifest.update(version=2,templates=catalog)
+        return manifest
 
 
-def export(store, path, pid=None):
+def export(store, path, pid=None, template_id=None):
     path = Path(path)
     with import_gate(store):
-        manifest = snapshot(store, pid)
+        manifest = snapshot(store, pid, template_id)
+        validate_manifest(manifest)
         raw = json.dumps(manifest, ensure_ascii=True, allow_nan=False, separators=(",", ":")).encode()
         require(len(raw) <= MAX_MANIFEST, "Manifeste trop volumineux")
         # L'archive ne peut pas être créée dans le stockage actif.
         require(not path.resolve().is_relative_to(store.root.resolve()), "Destination dans le stockage actif")
         checked(path, "file")
-        # Création exclusive ; jamais de remplacement d'une sauvegarde antérieure.
-        with path.open("xb") as output:
-            with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as z:
-                z.writestr("manifest.json", raw)
-                z.writestr("manifest.sha256", hashlib.sha256(raw).hexdigest())
-                for a in manifest["assets"]:
-                    src = checked(store.blobs / Path(asset_entry(a)).name, "file")
-                    require(src.is_file() and src.stat().st_size == a["size"]
-                            and digest(src) == a["sha256"], "Média manquant ou altéré")
-                    z.write(src, asset_entry(a))
-            output.flush()
-            os.fsync(output.fileno())
+        # Fichier provisoire exclusif, publication sans écrasement après validation.
+        if path.exists():
+            raise FileExistsError(path)
+        fd,tmpname=tempfile.mkstemp(prefix=".studio-archive-",suffix=".pending",dir=path.parent)
+        tmp=Path(tmpname)
+        try:
+            with os.fdopen(fd,"wb") as output:
+                with zipfile.ZipFile(output,"w",compression=zipfile.ZIP_STORED,allowZip64=True) as z:
+                    z.writestr("manifest.json",raw)
+                    z.writestr("manifest.sha256",hashlib.sha256(raw).hexdigest())
+                    for a in manifest["assets"]:
+                        src=checked(store.blobs/Path(asset_entry(a)).name,"file")
+                        with os.fdopen(os.open(src,OPEN_FLAGS),"rb") as source:
+                            identity=descriptor_identity(source.fileno())
+                            require(identity[2]==a["size"],"Média manquant ou altéré")
+                            verify_path(src,identity)
+                            h=hashlib.sha256()
+                            remaining=a["size"]
+                            with z.open(asset_entry(a),"w",force_zip64=True) as dest:
+                                while remaining:
+                                    data=source.read(min(remaining,128*1024))
+                                    require(bool(data),"Média tronqué")
+                                    h.update(data);dest.write(data);remaining-=len(data)
+                            require(not source.read(1) and h.hexdigest()==a["sha256"]
+                                    and descriptor_identity(source.fileno())==identity,"Média altéré")
+                            verify_path(src,identity)
+                output.flush()
+                os.fsync(output.fileno())
+            os.link(tmp,path)
+        finally:
+            tmp.unlink(missing_ok=True)  # uniquement le provisoire créé ici
         sync_dir(path.parent)
     return manifest["kind"]
 
 
 def validate_manifest(m):
-    fields(m, ("version", "kind", "assets", "projects"))
-    require(type(m["version"]) is int and m["version"] == 1 and m["kind"] in ("project", "backup"), "Archive incompatible")
+    require(isinstance(m,dict) and type(m.get("version")) is int,"Archive incompatible")
+    version=m["version"]
+    fields(m,("version","kind","assets","projects") if version==1 else ("version","kind","assets","projects","templates"))
+    require((version==1 and m["kind"] in ("project","backup")) or
+            (version==2 and m["kind"] in ("backup","template")),"Archive incompatible")
     require(isinstance(m["assets"], list) and len(m["assets"]) <= MAX_ASSETS, "Catalogue invalide")
     assets, hashes = {}, set()
     for a in m["assets"]:
@@ -101,6 +140,11 @@ def validate_manifest(m):
         hashes.add(a["sha256"])
     require(sum(a["size"] for a in assets.values()) <= MAX_TOTAL, "Archive hors quota")
     require(isinstance(m["projects"], list) and len(m["projects"]) <= MAX_REVISIONS, "Projets invalides")
+    if version==2:
+        used=portable.validate_catalog(m["templates"],assets)
+        if m["kind"]=="template":
+            require(len(m["templates"])==1 and not m["projects"] and used==set(assets),"Archive template incohérente")
+            return assets
     if m["kind"] == "project":
         require(len(m["projects"]) == 1, "Archive de projet invalide")
         doc = m["projects"][0]
@@ -236,7 +280,32 @@ def restore_backup(cfg, path, destination):
                 for row in p["revisions"]:
                     conn.execute("INSERT INTO studio_revisions VALUES(?,?,?,?,?,?,?)",
                                  tuple(row[k] for k in ("project_id","revision","parent_edit","kind","target","document","created")))
+            portable.restore_catalog(conn,m.get("templates",[]))
         sync_dir(store.root)
         sync_dir(dest)
         sync_dir(dest.parent)
-        return {"projects": len(m["projects"]), "assets": len(assets)}
+        result={"projects":len(m["projects"]),"assets":len(assets)}
+        if m["version"]==2:
+            result["templates"]=len(m["templates"])
+            result["template_versions"]=sum(t["head"] for t in m["templates"])
+        return result
+
+
+
+def import_template(cfg,store,path):
+    """Import portable : nouvelle identité, droits importés jamais considérés acquis."""
+    with read_archive(path,"template") as (z,m,assets), import_gate(store), store.transaction(True) as conn:
+        mapping={}
+        review=[]
+        for old,a in assets.items():
+            with z.open(asset_entry(a)) as stream:
+                result=import_locked(cfg,store,stream,a["filename"],a["size"],a["sha256"],conn)
+            for key in ("kind","duration_ticks","width","height","codec","size","sha256"):
+                require(result[key]==a[key],"Métadonnées techniques incompatibles")
+            aid=result["id"]
+            mapping[old]=aid
+            local=asset_license(conn,aid)
+            if local!=a["license"] or local["status"] not in ALLOWED_LICENSES:
+                review.append({"asset_id":aid,"declared":a["license"],"local":local})
+        tid=portable.import_catalog(conn,m["templates"][0],mapping,store.assets(conn))
+        return {"template_id":tid,"versions":m["templates"][0]["head"],"license_review":review}
