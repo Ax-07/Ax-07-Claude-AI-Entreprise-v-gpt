@@ -5,6 +5,7 @@ import {Timeline} from "./timeline.js";
 import {Playhead} from "./playhead.js";
 import {Preview} from "./preview.js";
 import {ExportPanel} from "./exports.js";
+import {ArrangementPanel} from "./arrangement.js";
 import {renderInspector,readInspector} from "./inspector.js";
 import {textTrack} from "./effects.js";
 const el=id=>document.getElementById(id);
@@ -21,10 +22,11 @@ const timeline=new Timeline(el("timeline-grid"),{
 const head=new Playhead(()=>{if(state.document){head.render(el);timeline.head(head.value);preview.sync();}});
 const preview=new Preview(el("monitor"),el("preview-status"),el("play"),head,()=>state);
 const exportsPanel=new ExportPanel(el,()=>state);
+const arrangementPanel=new ArrangementPanel(el,()=>state);
 function renderLibraryOnly(){if(state.document)renderLibrary(el("media-list"),state,el("search").value,el("filter").value,(aid,tid)=>edit((doc,assets)=>insert(doc,assets,aid,tid,snap(doc,head.value))));}
 function render(){
   el("status").textContent=state.message;el("reload").disabled=state.busy;
-  if(state.busy)preview.pause();el("play").disabled=state.busy;exportsPanel.controls();
+  if(state.busy)preview.pause();el("play").disabled=state.busy;exportsPanel.controls();arrangementPanel.controls();
   if(!state.project)return;
   el("workspace").hidden=false;el("project-name").textContent=state.document.name+(state.document.archived?" · Archivé":"");
   for(const key of ["add-track","track-type","file"])el(key).disabled=!state.editable;

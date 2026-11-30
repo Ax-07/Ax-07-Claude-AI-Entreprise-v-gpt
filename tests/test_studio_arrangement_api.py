@@ -1,0 +1,36 @@
+"""H1 : routes authentifiées et approbation séparée, sans fournisseur réseau."""
+import io
+from unittest.mock import patch
+from ai_studio.studio import media
+from ai_studio.studio.models import TICKS
+from ai_studio.studio.repository import Store
+from test_studio_templates import grant
+from test_server import ServerBase
+
+
+class ArrangementApiTest(ServerBase):
+    def test_arrangement_http(self):
+        store=Store(self.cfg)
+        with patch.object(media,"probe",return_value=("audio",2*TICKS,None,None,"pcm_s16le")):
+            a=media.import_stream(self.cfg,store,io.BytesIO(b"fiction"),"h.wav",7)
+        grant(store,a)
+        p=store.create("H API")
+        url="/api/studio-edit/arrangements/"+p["id"]
+        data={"expected_revision":1,"brief":"Fictif","duration_ticks":TICKS,"asset_ids":[a["id"]]}
+        self.assertEqual(self.req("GET",url,session=False)[0],401)
+        self.assertEqual(self.req("POST",url,data)[0],403)
+        self.assertEqual(self.post(url,{**data,"provider":"network"})[0],400)
+        self.assertEqual(self.post(url,{**data,"expected_revision":2})[0],409)
+        code,proposal,_=self.post(url,data)
+        self.assertEqual(code,201)
+        path=url+"/"+proposal["id"]
+        decision={"expected_revision":1,"digest":proposal["digest"]}
+        self.assertEqual(self.req("GET",path)[1],proposal)
+        self.assertEqual(self.post(path+"/apply",decision)[0],409)
+        self.assertEqual(self.req("POST",path+"/approve",decision)[0],403)
+        self.assertEqual(self.post(path+"/approve",{**decision,"approved":True})[0],400)
+        self.assertEqual(self.post(path+"/approve",decision)[1]["status"],"approved")
+        self.assertEqual(store.get(p["id"]),p)
+        self.assertEqual(self.post(path+"/apply",decision)[1]["project"]["revision"],2)
+        self.assertEqual(self.post(path+"/apply",decision)[0],409)
+        self.assertEqual(self.req("GET",path)[1]["status"],"applied")

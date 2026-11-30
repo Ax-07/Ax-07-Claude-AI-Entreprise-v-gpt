@@ -1,0 +1,109 @@
+import {api} from "./state.js";
+import {seconds} from "./commands.js";
+
+const rights=new Set(["owned","licensed","public_domain"]);
+const labels={pending:"En attente d’approbation",approved:"Approuvée",rejected:"Rejetée",applied:"Appliquée"};
+function option(select,value,text){const o=document.createElement("option");o.value=value;o.textContent=text;select.append(o);}
+const duration=doc=>Math.max(0,...doc.tracks.flatMap(t=>t.clips.map(c=>c.start+c.duration)));
+
+export class ArrangementPanel{
+  constructor(el,getState){
+    this.el=el;this.getState=getState;this.current=null;this.signature="";
+    el("arrangement-form").onsubmit=e=>{e.preventDefault();this.generate();};
+    el("arrangement-refresh").onclick=()=>this.action(async()=>{await this.refresh();this.message("Historique actualisé.");});
+    el("arrangement-list").onchange=()=>{
+      const id=el("arrangement-list").value;
+      if(id)this.action(async()=>this.show(await api(this.path()+"/"+id)));
+      else this.show(null);
+    };
+    el("arrangement-confirm").onchange=()=>this.controls();
+    for(const op of ["approve","apply","reject"])el("arrangement-"+op).onclick=()=>this.decide(op);
+  }
+  path(){return "arrangements/"+this.getState().id;}
+  message(s){this.el("arrangement-status").textContent=s;}
+  action(fn){
+    const state=this.getState();
+    return state.run(async()=>{
+      try{await fn();}catch(e){this.message(e.message);throw e;}
+    });
+  }
+  controls(){
+    const e=this.el,s=this.getState(),p=this.current,editable=s.editable;
+    const assets=Array.from(s.assets.values()).filter(a=>rights.has(a.license.status));
+    const signature=JSON.stringify(assets.map(a=>[a.id,a.filename,a.license.status]));
+    if(signature!==this.signature){
+      this.signature=signature;
+      const select=e("arrangement-media"),selected=new Set(Array.from(select.selectedOptions,o=>o.value));
+      select.replaceChildren();
+      for(const a of assets){option(select,a.id,a.filename+" · "+a.kind);select.lastChild.selected=selected.has(a.id);}
+    }
+    for(const input of e("arrangement-form").elements)input.disabled=!editable;
+    e("arrangement-generate").disabled=!editable||!assets.length;
+    e("arrangement-refresh").disabled=s.busy||!s.project||s.conflict;
+    e("arrangement-list").disabled=s.busy||!s.project||s.conflict;
+    const fresh=editable&&p?.revision===s.project?.revision;
+    e("arrangement-confirm").disabled=!(fresh&&p.status==="pending");
+    e("arrangement-approve").disabled=!(fresh&&p.status==="pending"&&e("arrangement-confirm").checked);
+    e("arrangement-apply").disabled=!(fresh&&p.status==="approved");
+    e("arrangement-reject").disabled=!editable||!p||!["pending","approved"].includes(p.status);
+    if(p)e("arrangement-heading").textContent=labels[p.status]+" · Révision source "+p.revision+
+      (p.revision!==s.project?.revision&&["pending","approved"].includes(p.status)?" · Obsolète":"");
+  }
+  async refresh(){
+    const e=this.el,rows=await api(this.path()),select=e("arrangement-list");
+    select.replaceChildren();option(select,"","Sélectionner");
+    for(const row of rows)option(select,row.id,labels[row.status]+" · r"+row.revision+" · "+row.created);
+    if(this.current&&rows.some(r=>r.id===this.current.id)){
+      select.value=this.current.id;this.show(await api(this.path()+"/"+this.current.id));
+    }else this.show(null);
+  }
+  comparison(root,doc,limit){
+    root.replaceChildren();
+    const total=document.createElement("p");total.textContent=doc.tracks.length+" piste(s) · "+seconds(duration(doc))+" s";root.append(total);
+    const assets=this.getState().assets;
+    for(const t of doc.tracks){
+      const section=document.createElement("div");section.className="arrangement-track";
+      const title=document.createElement("strong");title.textContent=t.name+" · "+t.type+(t.locked?" · Verrouillée":"");section.append(title);
+      const bar=document.createElement("div");bar.className="arrangement-bar";section.append(bar);
+      const list=document.createElement("ul");
+      for(const c of t.clips){
+        const name=c.asset_id===null?c.text:assets.get(c.asset_id)?.filename||c.asset_id;
+        const block=document.createElement("span");block.style.left=(100*c.start/limit)+"%";block.style.width=(100*c.duration/limit)+"%";block.title=name;bar.append(block);
+        const item=document.createElement("li");item.textContent=name+" · "+seconds(c.start)+" s · entrée "+seconds(c.source_in)+" s · durée "+seconds(c.duration)+" s";list.append(item);
+      }
+      section.append(list);root.append(section);
+    }
+  }
+  show(p){
+    this.current=p;const e=this.el;e("arrangement-detail").hidden=!p;e("arrangement-confirm").checked=false;
+    if(p){
+      e("arrangement-digest").textContent="Empreinte : "+p.digest;
+      e("arrangement-analysis").textContent=p.analysis.length+" média(s) analysé(s), métadonnées et intégrité vérifiées lors de la proposition. "+p.brief;
+      const limit=Math.max(1,duration(p.before),duration(p.after));
+      this.comparison(e("arrangement-before"),p.before,limit);this.comparison(e("arrangement-after"),p.after,limit);
+    }
+    this.controls();
+  }
+  generate(){
+    const e=this.el,s=this.getState();
+    if(!s.editable)return;
+    const ids=Array.from(e("arrangement-media").selectedOptions,o=>o.value);
+    const duration=Number(e("arrangement-duration").value);
+    if(!Number.isInteger(duration)||duration<1||duration>600||ids.length<1||ids.length>12){this.message("Choisir 1 à 12 médias et une durée de 1 à 600 s.");return;}
+    const data={expected_revision:s.project.revision,brief:e("arrangement-brief").value,duration_ticks:duration*240000,asset_ids:ids};
+    return this.action(async()=>{
+      this.show(await api(this.path(),data));await this.refresh();this.message("Proposition créée · montage inchangé.");
+    });
+  }
+  decide(op){
+    const p=this.current,s=this.getState();
+    if(!p||!s.editable||op==="approve"&&!this.el("arrangement-confirm").checked)return;
+    return this.action(async()=>{
+      const result=await api(this.path()+"/"+p.id+"/"+op,{expected_revision:p.revision,digest:p.digest});
+      if(op==="apply"){s.project=result.project;this.show(result.proposal);}
+      else this.show(result);
+      await this.refresh();
+      this.message(op==="apply"?"Proposition appliquée · nouvelle révision.":op==="approve"?"Approbation enregistrée · montage inchangé.":"Proposition rejetée.");
+    });
+  }
+}
