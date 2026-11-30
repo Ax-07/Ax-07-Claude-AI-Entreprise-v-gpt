@@ -26,7 +26,7 @@ def page(crm, options):
                 clauses.append("c."+key+"=?");args.append(value)
         opposed=options.get("opposed","")
         if opposed not in ("","yes","no"): raise ValueError("Invalid opposition filter")
-        if opposed: clauses.append(("NOT " if opposed=="no" else "")+"EXISTS(SELECT 1 FROM crm_blocked_emails b WHERE b.email=c.email)")
+        if opposed: clauses.append(("NOT " if opposed=="no" else "")+"(EXISTS(SELECT 1 FROM crm_blocked_emails b WHERE b.email=c.email) OR EXISTS(SELECT 1 FROM prospects p WHERE lower(trim(p.email))=c.email AND p.status='stop'))")
         org=options.get("organization","")
         if org=="none": clauses.append("c.organization_id IS NULL")
         elif org!="":

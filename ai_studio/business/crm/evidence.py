@@ -55,10 +55,10 @@ def withdraw(crm,cid,revision,eid):
         return new
 
 def listing(crm,cid):
-    crm._snapshot(cid) if type(cid) is int else _invalid()
+    if type(cid) is not int: raise ValueError("Invalid identity")
+    crm._snapshot(cid)
     return [dict(r) for r in crm.conn.execute("SELECT * FROM crm_legal_evidence WHERE contact_id=? ORDER BY id",(cid,))]
 
-def _invalid(): raise ValueError("Invalid identity")
 
 def review_queue(crm, today=None):
     today=today or date.today().isoformat()
@@ -74,7 +74,7 @@ def references(crm,cid):
         messages=[dict(r) for r in crm.conn.execute(group+"SELECT id,received_at,recorded_at,status FROM inbox WHERE lower(trim(from_addr)) IN (SELECT email FROM identities) ORDER BY id DESC LIMIT 200",(email,))]
         documents=[]
         # Payloads are untrusted; only executed email attachment references with a valid digest.
-        for r in crm.conn.execute("SELECT id,payload,decided_at FROM approvals WHERE action='send_email' AND status='executed' ORDER BY id DESC"):
+        for r in crm.conn.execute("SELECT id,payload,decided_at FROM approvals WHERE action='send_email' AND status='executed' ORDER BY id DESC LIMIT 10000"):
             try: p=json.loads(r["payload"])
             except (ValueError,TypeError): continue
             if not isinstance(p,dict): continue

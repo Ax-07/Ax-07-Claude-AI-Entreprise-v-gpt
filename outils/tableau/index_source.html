@@ -804,12 +804,13 @@ async function openCRM(){
   const pageRows=h("tbody"), pageLabel=h("p",{role:"status","aria-label":"Pagination CRM"},"Recherche non lancée");
   let currentPage=1, canNext=false;
   async function loadPage(n){
-    await action({action:"page",options:{entity:pageEntity.value,page:n,size:25,query:pageQuery.value,archived:pageArchive.value===""?null:pageArchive.value==="archived",sort:pageSort.value}},r=>{
+    const entity=pageEntity.value;
+    await action({action:"page",options:{entity,page:n,size:25,query:pageQuery.value,archived:pageArchive.value===""?null:pageArchive.value==="archived",sort:pageSort.value}},r=>{
       currentPage=r.page;canNext=r.has_next;
       pageLabel.textContent="Page "+r.page+" · "+r.total+" résultat(s)";
       put(pageRows,r.rows.map(c=>h("tr",{},h("td",{},c.name),h("td",{},c.email||c.kind),h("td",{},c.archived?"Archivé":"Actif"),
-        h("td",{},h("button",{class:"btn",onclick:()=>showHistory({action:pageEntity.value==="contact"?"history":"organization_history",id:c.id})},"Historique"),
-          pageEntity.value==="contact"?h("button",{class:"btn",onclick:()=>showReferences(c.id)},"Références"):null))));
+        h("td",{},h("button",{class:"btn",onclick:()=>showHistory({action:entity==="contact"?"history":"organization_history",id:c.id})},"Historique"),
+          entity==="contact"?h("button",{class:"btn",onclick:()=>showReferences(c.id)},"Références"):null))));
     });
   }
   function showReferences(id){return action({action:"references",id},r=>{history.textContent=JSON.stringify(r,null,2);});}
