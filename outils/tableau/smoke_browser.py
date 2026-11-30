@@ -541,7 +541,7 @@ def main():
                 expect(page.locator("[data-order-cohort-count]")).to_have_attribute("data-order-cohort-count","1")
                 expect(page.locator('[data-ageing="future"]')).to_have_attribute("data-value","0")
                 panel=page.get_by_label("Indicateurs commerciaux",exact=True)
-                assert panel.locator(".indicator-table").count()==7
+                assert panel.locator(".indicator-table").count()==8
                 expect(panel.locator(".indicator-cell-label").first).not_to_be_visible()
                 assert panel.locator(".indicator-table table").evaluate_all("(tables)=>tables.every(t=>getComputedStyle(t).display==='table')")
                 panel.screenshot(path=str(out / "business-indicators-complet-1440.png"),animations="disabled")
@@ -624,7 +624,7 @@ def main():
                     expect(page.locator("[data-order-cohort-count]")).to_have_attribute("data-order-cohort-count","1")
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Débordement indicateurs"
                     panel=page.get_by_label("Indicateurs commerciaux",exact=True)
-                    assert panel.locator(".indicator-table").count()==7
+                    assert panel.locator(".indicator-table").count()==8
                     # A zero page overflow check alone allowed unreadable columns.
                     # Verify every visible value has a readable labelled row.
                     assert panel.locator(".indicator-table tbody td:not(.empty)").evaluate_all("""cells=>cells.every(c=>{
