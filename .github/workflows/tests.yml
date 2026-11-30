@@ -13,7 +13,8 @@ permissions:
 
 concurrency:
   group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  # Sur Cloud, préserver les relances de recette en cours lors d’un correctif.
+  cancel-in-progress: ${{ github.head_ref != 'integration-video-cloud' }}
 
 jobs:
   tests:
@@ -45,15 +46,33 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - name: ffmpeg pour le Studio vidéo (Windows, comme sur le PC du propriétaire)
         if: runner.os == 'Windows'
-        run: choco install ffmpeg -y --no-progress > $null
-      - name: Outils du Studio vidéo
-        run: python -c "from ai_studio import video; print(video.tools_status(None))"
+        run: |
+          if (-not $env:ChocolateyInstall) { throw "Chocolatey introuvable" }
+          $bin = Join-Path $env:ChocolateyInstall 'bin'
+          $env:PATH = "$bin;$env:PATH"
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            if ($attempt -eq 1) {
+              choco install ffmpeg -y --no-progress
+            } else {
+              choco install ffmpeg -y --no-progress --force
+            }
+            $installExit = $LASTEXITCODE
+            python outils/tableau/ci_creative_tests.py --check-tools
+            $checkExit = $LASTEXITCODE
+            if ($installExit -in @(0,1641,3010) -and $checkExit -eq 0) { exit 0 }
+            Write-Warning "Installation FFmpeg non vérifiée (tentative $attempt, code $installExit, contrôle $checkExit)"
+            if ($attempt -lt 3) { Start-Sleep -Seconds 5 }
+          }
+          throw "FFmpeg/FFprobe indisponibles après trois tentatives"
+      - name: Exécution obligatoire de FFmpeg et FFprobe
+        run: python outils/tableau/ci_creative_tests.py --check-tools
       - name: Navigateur utilisé pour les PDF
         run: python -c "from ai_studio import pdf; print(pdf.find_browser() or 'aucun (test de conversion réelle ignoré)')"
       - name: Compilation
         run: python -m compileall -q ai_studio tests
-      - name: Tests
-        run: python -m unittest discover -s tests -v
+      - name: Tests (aucun skip média autorisé)
+        run: python outils/tableau/ci_creative_tests.py
 
   browser:
     name: UX · Chromium (données fictives)
@@ -70,6 +89,8 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: FFmpeg pour les médias fictifs Creative
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+      - name: Exécution obligatoire de FFmpeg et FFprobe (Chromium)
+        run: python outils/tableau/ci_creative_tests.py --check-tools
       - name: Parcours UX
         run: python -m outils.tableau.smoke_browser
       - uses: actions/checkout@v4
@@ -132,13 +153,33 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - name: FFmpeg fictif pour la recette de sauvegarde (Windows)
         if: runner.os == 'Windows'
-        run: choco install ffmpeg -y --no-progress > $null
+        run: |
+          if (-not $env:ChocolateyInstall) { throw "Chocolatey introuvable" }
+          $bin = Join-Path $env:ChocolateyInstall 'bin'
+          $env:PATH = "$bin;$env:PATH"
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            if ($attempt -eq 1) {
+              choco install ffmpeg -y --no-progress
+            } else {
+              choco install ffmpeg -y --no-progress --force
+            }
+            $installExit = $LASTEXITCODE
+            python cloud/outils/tableau/ci_creative_tests.py --check-tools
+            $checkExit = $LASTEXITCODE
+            if ($installExit -in @(0,1641,3010) -and $checkExit -eq 0) { exit 0 }
+            Write-Warning "Installation FFmpeg non vérifiée (tentative $attempt, code $installExit, contrôle $checkExit)"
+            if ($attempt -lt 3) { Start-Sleep -Seconds 5 }
+          }
+          throw "FFmpeg/FFprobe indisponibles après trois tentatives"
+      - name: Exécution obligatoire de FFmpeg et FFprobe (contrats)
+        run: python cloud/outils/tableau/ci_creative_tests.py --check-tools
       - name: Sauvegarde commune et restauration Creative sans retour financier
         shell: bash
         run: |
           python -c "import shutil; shutil.copy2('cloud/tests/contracts_finance_backup.py','socle/tests/contracts_finance_backup.py')"
           cd socle
-          python -m unittest discover -s tests -p contracts_finance_backup.py -v
+          python ../cloud/outils/tableau/ci_creative_tests.py --pattern contracts_finance_backup.py
       - name: Commandes communes et récupération sans retour financier
         shell: bash
         run: |

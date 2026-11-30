@@ -71,3 +71,29 @@ texte affiché via noeuds DOM, pas d'injection HTML. Sauvegarde/restauration
 avec contrôle du résultat et de sa référence. Tests de concurrence, retry,
 corruption, idempotence, API et Chromium. 458 tests Python et 34 contrats/OS
 attendus ; clôture G conditionnée à la CI corrective. H non engagée.
+
+## Correction de la préparation CI Windows
+46459057868 / 2943f47, tentative 1 : Linux 3.10/3.11/3.13 à 458/458,
+correction collision WAV et quatre tests transcription réussis ; contrat Linux
+34/34 et Chromium WAV/JSON/PNG/R05 positifs. Windows 3.11 et contrat Windows :
+choco install ffmpeg exit 1. Windows 3.13 : installation apparente mais
+ffmpeg/ffprobe None ; 458 tests lancés, 7 failures, 2 errors et 12 skips média,
+causés par l'absence des exécutables (ffmpeg_unavailable / WinError 2).
+Les recettes audio/transcription passent dans ce job. Aucun code métier changé.
+Reprise du principe de garde CI du Studio 67d4234, lecture seule : PATH
+Chocolatey explicite exporté, trois tentatives maximum, erreurs visibles,
+vérification réelle de FFmpeg et FFprobe, génération H.264 et sondage local,
+refus de skips média dans les suites et la recette de sauvegarde. Même tests,
+aucun mock média, aucune modification du socle ou du Studio. La concurrence CI
+Cloud conserve la relance active plutôt que de l'annuler lors d'un correctif.
+Clôture G uniquement après preuves suffisantes, H conditionnelle.
+
+Bilan définitif tentative 1 : Windows 3.10 également 458/458 ; 6/9 jobs
+verts, trois échecs Windows liés à FFmpeg. Neuf journaux lus. Relance des
+jobs échoués acceptée sur le même SHA, tentative 2 en cours au relevé.
+Studio 67d4234 relu : import_locked, transfer_media et provenance v2 limités
+au transfert d'image socle approuvée ; aucune licence implicite. Socle
+57b09b0 relu : module_coordination en précontrôle, module_maintenance refuse
+les stores dédiés non couverts, require_safe_restore vérifie témoin P2.
+H devra respecter ces frontières ; pas de transfert ni capture globale
+engagés avant clôture G. Aucune écriture sur ces branches.

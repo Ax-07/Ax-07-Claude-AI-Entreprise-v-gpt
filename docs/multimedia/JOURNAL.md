@@ -128,3 +128,13 @@ G : correction collision WAV dialogue/doublage, assertion conservée ;
 transcription fictive JSON canonique et persistante, sources WAV fixes A/B,
 empreintes et segments, même file/consentement, aperçu et sauvegarde.
 458 tests Python et 34 contrats/OS attendus. H conditionnée à CI verte.
+
+CI G 46459057868 : Linux 458/458 sur trois versions, contrat Linux 34/34,
+Chromium WAV/transcription/PNG/R05 verts ; incidents Windows FFmpeg démontrés,
+y compris installation apparente sans exécutables et 12 skips. Correctif CI
+uniquement : PATH, trois tentatives, smoke H.264, garde anti-skip. Aucun code
+métier modifié ; relance de l'ancienne CI à préserver. G ouverte.
+
+Windows 3.10 : 458/458. Tentative 1 : 6/9, neuf journaux. Relance ciblée des
+trois échecs acceptée sur 2943f47 (tentative 2). Audit Studio 67d4234 et socle
+57b09b0 en lecture seule : provenance v2 image, garde P0/P2 maintenu.
