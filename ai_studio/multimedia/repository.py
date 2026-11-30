@@ -63,7 +63,8 @@ class Repository:
     def __init__(self, path: Path):
         self.path = Path(path).resolve()
         # Caller selects a private data directory; never accept paths over HTTP.
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._maintenance():
+            self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._transaction() as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
@@ -80,11 +81,39 @@ class Repository:
             elif version != 3:
                 raise Conflict("unsupported_schema")
 
+    @contextmanager
+    def _maintenance(self):
+        # The canonical production directory participates in common R05 maintenance.
+        # The pre-socle branch still supports the existing simulation without that module.
+        if self.path.name!="jobs.sqlite3" or self.path.parent.name!="multimedia":
+            yield
+            return
+        try:
+            from ai_studio.process_lock import acquire, MaintenanceBusy
+        except ModuleNotFoundError as e:
+            if e.name!="ai_studio.process_lock":
+                raise
+            yield
+            return
+        try:
+            with acquire(self.path.parent.parent/"studio.db"):
+                yield
+        except MaintenanceBusy:
+            raise Conflict("common_maintenance_busy") from None
+
+    @contextmanager
     def operation_lock(self):
-        return operation_lock(self.path.with_name(self.path.name + ".operation.lock"))
+        with self._maintenance(), operation_lock(self.path.with_name(self.path.name + ".operation.lock")):
+            yield
 
     @contextmanager
     def _transaction(self):
+        with self._maintenance():
+            with self._transaction_locked() as db:
+                yield db
+
+    @contextmanager
+    def _transaction_locked(self):
         db = sqlite3.connect(str(self.path), timeout=5, isolation_level=None)
         db.row_factory = sqlite3.Row
         try:

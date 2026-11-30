@@ -225,6 +225,8 @@ def capture(cfg,name):
             _verify(stage,backup)
             if dest.exists() or dest.is_symlink():
                 raise Conflict("backup_already_exists")
+            if _inventory(live,exclude=LOCKS)!=before or _finance_state(common)!=finance:
+                raise Conflict("cloud_backup_changed")
             os.rename(stage,dest)
             return dest
 
@@ -255,3 +257,32 @@ def restore_missing_media(cfg,name):
                 raise Conflict("cloud_restore_changed")
             os.rename(stage,live)
         return live
+
+
+def main(argv=None):
+    """Explicit local owner maintenance command; no HTTP access or automatic restore."""
+    import argparse
+    from ai_studio.config import load_config
+    parser=argparse.ArgumentParser(description="Sauvegarde Creative coordonnée (moteur et serveur arrêtés)")
+    parser.add_argument("action",choices=("capture","verify","restore-missing-media"))
+    parser.add_argument("name")
+    parser.add_argument("--confirm",action="store_true",help="Confirmer la restauration du stockage manquant")
+    args=parser.parse_args(argv)
+    if args.action=="restore-missing-media" and not args.confirm:
+        parser.error("--confirm requis ; vérifier la sauvegarde et l'état financier")
+    cfg=load_config()
+    try:
+        if args.action=="capture":
+            capture(cfg,args.name)
+        elif args.action=="verify":
+            verify(cfg,args.name)
+        else:
+            restore_missing_media(cfg,args.name)
+    except Exception:
+        parser.exit(1,"Opération refusée : vérifier le contrat R05, l'arrêt des accès et les données.\n")
+    print("Opération Creative terminée et vérifiée.")
+    return 0
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

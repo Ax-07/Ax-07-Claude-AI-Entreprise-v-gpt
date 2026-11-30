@@ -44,3 +44,24 @@ class FinanceOwnerRouteTests(ServerBase):
         self.assertEqual(self.req("POST",path.replace("/prepare","/reserve"),{},headers)[0],400)
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM costs")[0],0)
+
+
+class LegacyBackupCreativeTests(unittest.TestCase):
+    def test_legacy_restore_refused_and_backup_scope_explicit(self):
+        import json
+        from ai_studio import backup
+        from ai_studio.multimedia.backup_bridge import capture
+        with tempfile.TemporaryDirectory() as d:
+            cfg=load_config(Path(d))
+            db=DB(cfg.db_path)
+            try:
+                repo=Repository(cfg.data_dir/"multimedia"/"jobs.sqlite3")
+                dest=backup.make_backup(cfg,db,"legacy")
+                self.assertIs(json.loads((dest/"manifeste.json").read_text(encoding="utf-8"))["creative_included"],False)
+                with self.assertRaises(backup.BackupError):
+                    backup.restore(cfg,"legacy",force=True)
+                with self.assertRaisesRegex(PaidDisabled,"r05_backup_contract_required"):
+                    capture(cfg,"unavailable")
+                self.assertTrue(repo.path.is_file())
+            finally:
+                db.conn.close()

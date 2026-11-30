@@ -86,3 +86,7 @@ E2 sauvegarde : pont hors ligne sous verrou commun, capture réelle du socle et
 multimédia vérifié, refus états incertains, restauration média absent uniquement
 si registre R05 inchangé ; garde restauration historique. Tests contractuels ajoutés.
 Pas de clôture E : intégration globale restauration et CI à confirmer.
+
+Complément sauvegarde : garde maintenance du Repository canonique, capture avec
+vrais MP4 FFmpeg, processus concurrent et arrêt brutal avant publication, CLI
+explicite et test du refus historique. CI à vérifier.

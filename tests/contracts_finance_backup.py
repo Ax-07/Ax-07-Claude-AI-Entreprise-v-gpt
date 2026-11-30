@@ -2,6 +2,10 @@
 from pathlib import Path
 import tempfile
 import unittest
+import subprocess
+import sys
+import hashlib
+from unittest.mock import patch
 
 from ai_studio import auth
 from ai_studio.config import load_config
@@ -35,6 +39,19 @@ class RealCloudBackup(unittest.TestCase):
 
     def test_coordinated_capture_restore_preserves_terminal_receipt(self):
         self.settle()
+        from ai_studio.multimedia.service import Service
+        service=Service(self.repo)
+        job=service.create("real-media",Request("demo","demo-video","text_to_video","Fixture",2,"16:9"))
+        self.repo.request_approval(job["id"])
+        self.repo.approve_demo(job["id"],job["request_hash"],"demo-approval")
+        service.submit_next(job["id"])
+        service.poll(job["id"])
+        service.poll(job["id"])
+        media=service.download(job["id"])
+        self.assertEqual(media["state"],"verified")
+        path=self.repo.path.with_name(self.repo.path.name+".media")/media["token"]/"result.mp4"
+        before=path.read_bytes()
+        self.assertEqual(hashlib.sha256(before).hexdigest(),media["sha256"])
         with self.assertRaisesRegex(Conflict,"common_maintenance_busy"):
             capture(self.cfg,"live-refused")
         self.db.conn.close()
@@ -49,6 +66,8 @@ class RealCloudBackup(unittest.TestCase):
         original.rename(saved)
         restored=restore_missing_media(self.cfg,"snapshot")
         self.assertEqual(restored,original)
+        self.assertEqual(path.read_bytes(),before)
+        self.assertEqual(Service(Repository(restored/"jobs.sqlite3")).download(job["id"])["sha256"],media["sha256"])
         reopened=DB(self.cfg.db_path)
         try:
             adapter=FinanceAdapter(self.cfg,reopened,Repository(restored/"jobs.sqlite3"))
@@ -82,11 +101,6 @@ class RealCloudBackup(unittest.TestCase):
         self.adapter.reserve(self.q.job_id,self.q.fingerprint)
         self.adapter.mark_uncertain(self.q.job_id,self.q.fingerprint)
         self.db.conn.close()
-        db=DB(self.cfg.db_path)
-        try:
-            pass
-        finally:
-            db.conn.close()
         with self.assertRaisesRegex(Conflict,"unresolved_finance_backup"):
             capture(self.cfg,"unresolved")
         db=DB(self.cfg.db_path)
@@ -99,3 +113,68 @@ class RealCloudBackup(unittest.TestCase):
         with self.assertRaises(Conflict):
             verify(self.cfg,"valid")
         self.assertTrue(self.repo.path.is_file())
+
+
+    def test_other_process_maintenance_blocks_canonical_repository(self):
+        self.db.conn.close()
+        from ai_studio.process_lock import acquire
+        script = """
+import sys
+from pathlib import Path
+from ai_studio.multimedia.repository import Repository
+from ai_studio.multimedia.contracts import Conflict
+try:
+    Repository(Path(sys.argv[1])).get(sys.argv[2])
+except Conflict as exc:
+    sys.exit(7 if str(exc)=="common_maintenance_busy" else 8)
+sys.exit(0)
+"""
+        with acquire(self.cfg.db_path,exclusive=True):
+            result=subprocess.run([sys.executable,"-c",script,str(self.repo.path),self.q.job_id],
+                                  capture_output=True,timeout=30)
+            self.assertEqual(result.returncode,7)
+        self.assertEqual(self.repo.get(self.q.job_id)["id"],self.q.job_id)
+
+    def test_interrupted_publication_preserves_previous_bundle(self):
+        self.db.conn.close()
+        first=capture(self.cfg,"first")
+        script = """
+import os,sys
+from pathlib import Path
+from ai_studio.config import load_config
+from ai_studio.multimedia import backup_bridge
+cfg=load_config(Path(sys.argv[1]))
+original=os.rename
+def crash(src,dst):
+    if Path(dst).name=="interrupted":
+        os._exit(79)
+    return original(src,dst)
+backup_bridge.os.rename=crash
+backup_bridge.capture(cfg,"interrupted")
+"""
+        result=subprocess.run([sys.executable,"-c",script,str(self.cfg.root)],
+                              capture_output=True,timeout=60)
+        self.assertEqual(result.returncode,79)
+        self.assertFalse((first.parent/"interrupted").exists())
+        self.assertTrue(any(first.parent.glob(".capture-*")))
+        self.assertEqual(verify(self.cfg,"first")["version"],1)
+        self.assertTrue(capture(self.cfg,"after-crash").exists())
+
+    def test_cloud_active_and_verified_media_tampering_refused(self):
+        from ai_studio.multimedia.service import Service
+        service=Service(self.repo)
+        job=service.create("active",Request("demo","demo-video","text_to_video","Fixture",2,"16:9"))
+        self.repo.request_approval(job["id"])
+        self.repo.approve_demo(job["id"],job["request_hash"],"demo-approval")
+        service.submit_next(job["id"])
+        self.db.conn.close()
+        with self.assertRaisesRegex(Conflict,"unresolved_cloud_backup"):
+            capture(self.cfg,"active")
+        service.poll(job["id"])
+        service.poll(job["id"])
+        media=service.download(job["id"])
+        self.assertEqual(media["state"],"verified")
+        final=self.repo.path.with_name(self.repo.path.name+".media")/media["token"]/"result.mp4"
+        final.write_bytes(b"corrupted-fixture")
+        with self.assertRaisesRegex(Conflict,"cloud_backup_media_integrity"):
+            capture(self.cfg,"corrupt-media")

@@ -116,6 +116,12 @@ jobs:
           python -c "import shutil; shutil.copy2('cloud/ai_studio/server.py','socle/ai_studio/server.py'); shutil.copy2('cloud/ai_studio/auth.py','socle/ai_studio/auth.py'); shutil.copy2('cloud/tests/contracts_finance_http.py','socle/tests/contracts_finance_http.py')"
           cd socle
           python -m unittest discover -s tests -p contracts_finance_http.py -v
+      - name: FFmpeg fictif pour la recette de sauvegarde (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+      - name: FFmpeg fictif pour la recette de sauvegarde (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress > $null
       - name: Sauvegarde commune et restauration Creative sans retour financier
         shell: bash
         run: |

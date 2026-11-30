@@ -137,3 +137,18 @@ refusée si le dossier multimédia existe. Les autres branches restent intactes.
 Recette réelle Linux/Windows : capture, restauration non destructive après perte
 simulée, refus de maintenance concurrente, état non résolu, corruption, anti-rejeu
 après restauration et refus de retour en arrière. CI à vérifier.
+
+Le Repository canonique (data/multimedia/jobs.sqlite3) participe désormais à la
+barrière commune de maintenance en lecture partagée pour chaque transaction et
+pour toute opération média ; aucun accès coopératif pendant la capture/restauration.
+L'ancienne branche sans process_lock conserve la simulation (pont backup refusé).
+Tests : vrais MP4 FFmpeg récupérés puis comparés octet pour octet après restauration,
+corruption refusée, processus distinct bloqué par maintenance, os._exit juste
+avant publication (ancienne copie conservée), reprise avec nouvelle capture.
+Commande locale explicite, sur socle compatible :
+python -m ai_studio.multimedia.backup_bridge capture NOM
+python -m ai_studio.multimedia.backup_bridge verify NOM
+python -m ai_studio.multimedia.backup_bridge restore-missing-media NOM --confirm
+Moteur et serveur arrêtés ; ne jamais déplacer le registre commun ni l'utiliser
+pour recréer un ancien historique financier. Ancienne restauration cloud refusée,
+sauvegarde historique explicitement incomplète. Les commandes restent hors HTTP.
