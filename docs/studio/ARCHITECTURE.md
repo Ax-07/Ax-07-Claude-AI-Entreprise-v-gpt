@@ -54,3 +54,6 @@ Port explicite integration.py, contrats opaques versionnés, relecture informati
 
 ## I2
 cooperation.access : barrière P0 existante en composition consolidée, verrous natifs conservés, accès API/CLI/transactions/import/stream/rendu/arrangement/templates couverts. Provenance et versions de licence locales des médias transférés via tables additives, empreinte et version H, ZIP Studio v4 si provenance. Recette multibase du payload Studio dans le store de fixture P2 séparé, aucun contournement du veto global des vrais stores. Voir PHASE_I.md.
+
+## Intégration — restrictions mission, droits et coordination native
+Liaison mission dans KV commun, aucune ACL parallèle ; réconciliation explicite source et historique restrictif v4 ; versions de droits E1 au snapshot et à la publication. native_policy inspecte les résultats terminaux sous P0 exclusif. Candidat 6e50a0a non adopté : collision P0 exclusif/partagé et erreurs Cloud Windows. Contrat de capture/restauration reste au coordinateur socle. Composition HTTP/CLI testée dans copie éphémère avec ancres contrôlées, aucun patch production. Voir PHASE_I.md.

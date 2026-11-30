@@ -48,3 +48,6 @@ register_review(registry,cfg,store), request_review(registry,cfg,store,ctx,pid,a
 
 ## I2 — transfert hôte et licences versionnées
 transfer_media(cfg,store,db,ref) : socle_image v2 (version,kind,id,sha256,updated_at) ; copie locale contrôlée d'image approuvée, hash et marqueur source exacts, provenance atomique, déduplication, aucune licence implicite. Port Python uniquement. set_license(...,expected_version=n) : CAS hôte pour média avec provenance ; anciennes routes documentaires inchangées. provenance.history(conn,aid) : historique local. inspect_offline(cfg) : précontrôle du socle, pas de permission de restauration. Archive Studio backup v4 avec media_provenance, restauration des versions sans réactivation H. Voir PHASE_I.md.
+
+## Missions et droits source (hôte, non HTTP)
+mission.bind_owner(cfg,store,db,pid,objective_id,confirmed=True) : liaison unique à objectif actif, KV commun. request_review : restriction à la mission de la tâche acquise et allowed_tools existant. reconcile_source(cfg,store,db,aid,expected_version=n,confirmed=True) : vérification source, restriction persistante uniquement, aucun droit positif. Plans E1 : license_versions pour sources transférées ; recontrôle avant publication. native-inspect-exports : précontrôle hors ligne, jamais sauvegarde globale. Voir PHASE_I.md.
