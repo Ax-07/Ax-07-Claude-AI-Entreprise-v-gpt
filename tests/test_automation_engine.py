@@ -193,6 +193,28 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(results,["succeeded"]*8)
         self.assertEqual(len(self.steps(ids[0])),len(graph()["nodes"]))
 
+    def test_distinct_requests_compete(self):
+        def start(i):
+            try:
+                return Engine(self.path).start(self.wid,version=1,request_key="distinct"+str(i),mode="simulation")
+            except Conflict:
+                return None
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(start,range(8)))
+        self.assertEqual(sum(r is not None for r in results),1)
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM automation_runs").fetchone()[0],1)
+
+    def test_corrupted_binding_refuses_advance(self):
+        rid = self.start()
+        # Deliberate corruption in a temporary fixture; SQL admin is not a security boundary.
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("DROP TRIGGER automation_run_binding_immutable")
+            db.execute("UPDATE automation_runs SET version_digest='corrupt' WHERE id=?",(rid,))
+        with self.assertRaisesRegex(RuntimeError,"run version integrity"):
+            self.engine.advance(rid)
+        self.assertTrue(all(s["state"]=="pending" for s in self.engine.get(rid)["steps"]))
+
     def test_processes_acquire_and_execute(self):
         script = """
 import sys
