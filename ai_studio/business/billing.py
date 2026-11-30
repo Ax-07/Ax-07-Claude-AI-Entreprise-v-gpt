@@ -184,7 +184,7 @@ class Billing:
             if self.conn.execute("SELECT count(*) FROM crm_billing_documents WHERE original_id=?",(did,)).fetchone()[0]>=100: raise Conflict("Limite avoirs")
             balance=self.balance(did)
             if after_payment:
-                if balance["reserved_cents"] or credit_cents>sum(self.remaining_components(d)): raise Conflict("Avoir payé incompatible ou excessif")
+                if not balance["received_cents"] or balance["reserved_cents"] or credit_cents>sum(self.remaining_components(d)): raise Conflict("Avoir payé incompatible ou excessif")
             elif credit_cents>balance["available_cents"]: raise Conflict("Avoir supérieur au reste disponible")
             data=v["data"];values=allocate(credit_cents,self.remaining_components(d))
             snapshot={**data,**totals(allocated_lines(data["lines"],values)),"original_number":d["number"],"original_digest":v["digest"],"terms":reason,"after_payment":after_payment}
@@ -200,7 +200,7 @@ class Billing:
                 check_digest(v["data"]["original_digest"],orig["version"]["digest"])
                 balance=self.balance(orig["id"])
                 if v["data"].get("after_payment") is True:
-                    if balance["reserved_cents"] or v["data"]["total_cents"]>sum(self.remaining_components(orig)): raise Conflict("Avoir payé incompatible ou excessif")
+                    if not balance["received_cents"] or balance["reserved_cents"] or v["data"]["total_cents"]>sum(self.remaining_components(orig)): raise Conflict("Avoir payé incompatible ou excessif")
                 elif v["data"]["total_cents"]>balance["available_cents"]: raise Conflict("Avoir supérieur au reste disponible")
                 if components(v["data"]["lines"])!=allocate(v["data"]["total_cents"],self.remaining_components(orig)): raise Conflict("Répartition avoir périmée")
             else:
@@ -351,14 +351,17 @@ class Billing:
                 state="authorized"
             else: state="rejected"
             self.conn.execute("UPDATE crm_billing_intents SET state=?,revision=revision+1 WHERE id=?",(state,iid))
-            self.c.event("order",i["data"]["order_id"],revision+1,"billing_payment_"+state,digest)
+            self.c.event("order",i["data"]["order_id"],revision+1,"billing_"+i["data"].get("kind","payment")+"_"+state,digest)
             return self.intent(iid)
 
     def fixture_event(self,iid,kind):
         if kind not in ("processing","succeeded","failed"): raise ValueError("Événement fictif inconnu")
         i=self.intent(iid)
-        return {"version":1,"mode":"fixture","provider":"stripe-fixture","event_key":f"evt-demo-{iid}-{kind}",
+        event={"version":1,"mode":"fixture","provider":"stripe-fixture","event_key":f"evt-demo-{iid}-{kind}",
                 "intent_id":iid,"intent_digest":i["digest"],"type":kind,"amount_cents":i["data"]["amount_cents"],"currency":"EUR"}
+        if i["data"].get("kind")=="refund":
+            event.update(operation="refund",receipt_intent_id=i["data"]["receipt_intent_id"],credit_id=i["data"]["credit_id"])
+        return event
 
     def apply_event(self,iid,event,confirm):
         confirmed(confirm)

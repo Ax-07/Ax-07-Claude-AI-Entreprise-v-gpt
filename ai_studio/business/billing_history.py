@@ -26,8 +26,10 @@ def history(b,kind,after=0,until=None,size=50):
         for r in rows:
             if kind=="documents":
                 d=b.doc(r["id"]);r.update(number=d["number"],total_cents=d["version"]["data"]["total_cents"],currency="EUR")
+            elif kind=="versions":
+                v=b.c.read_version("crm_billing_versions",r["id"]);x=v["data"];r.update(net_cents=x["net_cents"],tax_cents=x["tax_cents"],total_cents=x["total_cents"],currency=x["currency"])
             elif kind=="intents":
-                i=b.intent(r["id"]);x=i["data"];r.update(kind=x.get("kind","payment"),amount_cents=x["amount_cents"],currency="EUR",receipt_intent_id=x.get("receipt_intent_id"),credit_id=x.get("credit_id"))
+                i=b.intent(r["id"]);x=i["data"];r.update(kind=x.get("kind","payment"),amount_cents=x["amount_cents"],currency="EUR",receipt_intent_id=x.get("receipt_intent_id"),credit_id=x.get("credit_id"),receipt_id="hq-demo-payment-"+str(i["id"]) if i["state"]=="succeeded" else None,signed_cents=(-x["amount_cents"] if x.get("kind")=="refund" else x["amount_cents"]) if i["state"]=="succeeded" else None)
         return {"schema_version":1,"mode":"demo","authorization":False,"kind":kind,"after":after,"until":until,"next_after":rows[-1]["id"] if more else None,"rows":rows}
 
 def export_page(page,fmt):

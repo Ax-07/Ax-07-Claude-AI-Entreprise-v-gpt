@@ -200,6 +200,7 @@ class BillingTest(unittest.TestCase):
 
     def test_refund_paid_credit_and_out_of_order_events(self):
         b,o=self.prepare();d=self.issue(b,self.plan(b,o,0)[0]);v=d["version"]["digest"]
+        with self.assertRaises(Conflict): b.credit(d["id"],v,1,"Pas encore payé",True)
         paid=self.pay(b,d,358,"paid")
         b.apply_event(paid["id"],b.fixture_event(paid["id"],"succeeded"),True)
         credit=self.issue(b,b.credit(d["id"],v,120,"Avoir après paiement",True))

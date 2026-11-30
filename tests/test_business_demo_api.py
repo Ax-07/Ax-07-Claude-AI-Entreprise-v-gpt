@@ -207,6 +207,22 @@ class DemoApiTest(ServerBase):
         self.assertEqual(board["documents"][0]["balance"]["received_cents"],358)
         self.assertEqual(board["documents"][0]["balance"]["due_cents"],0)
         self.assertEqual(len(board["events"]),1)
+        paid_credit={"action":"billing_credit_paid","id":d["id"],"digest":d["version"]["digest"],"amount_cents":58,"reason":"Avoir fictif après règlement","confirm":True}
+        self.assertEqual(self.post(path,{**paid_credit,"confirm":False})[0],400)
+        st,credit,_=self.post(path,paid_credit);self.assertEqual(st,200)
+        st,credit,_=self.post(path,{"action":"billing_issue","id":credit["id"],"revision":credit["revision"],"digest":credit["version"]["digest"],"confirm":True});self.assertEqual(st,200)
+        proposal={"action":"billing_propose_refund","id":d["id"],"digest":d["version"]["digest"],"receipt_intent_id":i["id"],"credit_id":credit["id"],"amount_cents":58,"request_key":"refund-api"}
+        self.assertEqual(self.post(path,{**proposal,"credit_id":999})[0],400)
+        st,r,_=self.post(path,proposal);self.assertEqual(st,200)
+        event=self.post(path,{"action":"billing_event_fixture","id":r["id"],"kind":"succeeded"})[1]
+        apply={"action":"billing_event_apply","id":r["id"],"event":event,"confirm":True}
+        self.assertEqual(self.post(path,apply)[0],400)
+        self.assertEqual(self.post(path,{"action":"billing_decide_payment","id":r["id"],"revision":r["revision"],"digest":r["digest"],"decision":"approve","confirm":True})[0],200)
+        self.assertEqual(self.post(path,{**apply,"event":{**event,"receipt_intent_id":999}})[0],400)
+        self.assertEqual(self.post(path,apply)[0],200)
+        self.assertEqual(self.post(path,apply)[0],200)
+        summary=self.post(path,{"action":"billing_reconcile"})[1]["orders"][0]["summary"]
+        self.assertEqual((summary["received_cents"],summary["refunded_cents"],summary["net_received_cents"],summary["due_cents"],summary["refund_due_cents"]),(358,58,300,0,0))
         self.assertEqual(self.post(path,{"action":"billing_pay_real","id":i["id"]})[0],400)
         self.assertEqual(self.post(path,{"action":"billing_pdf","id":d["id"],"version_id":999})[0],400)
         self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_billing_documents'"))
