@@ -199,6 +199,17 @@ def make_backup(cfg, db, label: str | None = None) -> Path:
         raise BackupError("File IA locale occupée : réessayer la sauvegarde à l'arrêt du worker.") from exc
 
 
+def _offline_read_connection(path):
+    # Sous barrière exclusive : sans sidecars, immutable évite que la lecture
+    # d'une base en WAL en crée. Avec sidecars préexistants, lire le WAL réel,
+    # ne jamais les ignorer ni les supprimer.
+    path = Path(path)
+    sidecars = any(Path(str(path) + suffix).exists() or Path(str(path) + suffix).is_symlink()
+                   for suffix in ("-wal", "-shm", "-journal"))
+    uri = path.resolve().as_uri() + "?mode=ro" + ("" if sidecars else "&immutable=1")
+    return sqlite3.connect(uri, uri=True, timeout=5)
+
+
 def make_offline_backup(cfg, label: str | None = None) -> Path:
     """Capture au repos : interdit tous les accès coopératifs pendant la sauvegarde.
     Ne lance aucune migration et n'ouvre pas de connexion DB protégée partagée.
@@ -211,7 +222,7 @@ def make_offline_backup(cfg, label: str | None = None) -> Path:
         with acquire(cfg.db_path, exclusive=True), _operation_lock(backup_dir(cfg)), queue_gate(cfg, exclusive=True):
             if journal_path(cfg.db_path).exists():
                 raise BackupError("Restauration interrompue : récupérer avant sauvegarde.")
-            conn = sqlite3.connect(Path(cfg.db_path).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+            conn = _offline_read_connection(Path(cfg.db_path))
             try:
                 return _make_backup(cfg, SimpleNamespace(conn=conn), label, offline=True)
             finally:
@@ -267,7 +278,8 @@ def _make_backup(cfg, db, label: str, *, offline=False) -> Path:
     except (WitnessError, sqlite3.Error) as exc:
         raise BackupError("Historique P2 incohérent : capture refusée.") from exc
     if queue.exists():
-        source = sqlite3.connect(queue.resolve().as_uri() + "?mode=ro", uri=True)
+        source = (_offline_read_connection(queue) if offline else
+                  sqlite3.connect(queue.resolve().as_uri() + "?mode=ro", uri=True))
         try:
             target = sqlite3.connect(str(tmp / "engine.sqlite"))
             try:

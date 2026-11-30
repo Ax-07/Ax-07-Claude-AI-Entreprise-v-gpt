@@ -1,0 +1,181 @@
+"""Adaptateurs de coordination P2, en lecture seule et refus par défaut.
+
+Le code métier natif n'est pas fusionné. Les précontrôles ne certifient pas
+les références métier, ne remplacent pas les verrous natifs et n'autorisent
+ni capture globale ni restauration d'un store dédié.
+"""
+from collections import Counter
+from contextlib import closing, ExitStack
+import json
+from pathlib import Path
+import re
+import sqlite3
+import stat
+
+from .module_maintenance import CoordinationError
+from .process_lock import acquire, journal_path
+
+# Contrats audités aux têtes indiquées dans docs/socle/MODULES.md.
+STORES = (
+    ("automation", "automation.db", 9, ("automation_runs", "automation_steps")),
+    ("studio", "studio-arrangement/projects.sqlite3", 2,
+     ("studio_projects", "studio_revisions", "studio_assets", "studio_licenses")),
+    ("cloud", "multimedia/jobs.sqlite3", 3, ("jobs", "media_attempts")),
+)
+CREATIVE_KEY = "creative:profile-id"
+CRM_NAME = re.compile(r"crm_[a-z0-9_]{1,80}\Z")
+
+
+def _exists(path):
+    return path.exists() or path.is_symlink()
+
+
+def _regular(path, directory=False):
+    st = path.lstat()
+    if getattr(st, "st_file_attributes", 0) & 0x400 or not (
+            stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode)):
+        raise CoordinationError("Chemin de coordination non ordinaire.")
+    return st
+
+
+def _open(path):
+    _regular(path)
+    if any(_exists(Path(str(path) + suffix)) for suffix in ("-wal", "-shm", "-journal")):
+        raise CoordinationError("Fichiers SQLite auxiliaires : arrêter et vérifier le store.")
+    return sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+
+
+def _tables(conn):
+    if conn is None:
+        return set()
+    return {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+
+def _creative(conn):
+    tables = _tables(conn)
+    return bool(("kv" in tables and conn.execute(
+        "SELECT 1 FROM kv WHERE k=? OR k GLOB 'creative:r05:*' LIMIT 1", (CREATIVE_KEY,)).fetchone())
+        or ("budget_operations" in tables and conn.execute(
+            "SELECT 1 FROM budget_operations WHERE operation_key GLOB 'creative:r05:*' LIMIT 1").fetchone()))
+
+
+def _crm_state(conn, tables):
+    result = {}
+    for table in sorted(tables):
+        if not CRM_NAME.fullmatch(table):
+            raise CoordinationError("Nom de table CRM inconnu.")
+        # Identifiant ASCII vérifié, jamais d'identifiant provenant d'un payload.
+        schema = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+        result[table] = (schema[0], Counter(conn.execute('SELECT * FROM "' + table + '"')))
+    return result
+
+
+def guard_shared_restore(cfg, archived_db):
+    """Sous verrou P0 exclusif : veto pour Cloud, égalité stricte pour CRM.
+    Plus conservateur que le garde CRM natif (aucune divergence acceptée).
+    """
+    live_path = Path(cfg.db_path)
+    root = Path(cfg.data_dir)
+    try:
+        with ExitStack() as stack:
+            live = stack.enter_context(closing(_open(live_path))) if _exists(live_path) else None
+            saved = stack.enter_context(closing(_open(Path(archived_db))))
+            if any(_exists(root / name) for name in ("creative-finance.bound", "creative-snapshots", "multimedia")) \
+                    or _creative(live) or _creative(saved):
+                raise CoordinationError("Historique Cloud : restauration globale interdite, bridge natif requis.")
+            current = {t for t in _tables(live) if t.lower().startswith("crm_")}
+            archived = {t for t in _tables(saved) if t.lower().startswith("crm_")}
+            if not current and not archived:
+                return
+            if _crm_state(live, current) != _crm_state(saved, archived):
+                raise CoordinationError("Preuves CRM divergentes : restauration refusée.")
+            # Identité des références aux services communs, telle que documentée
+            # par le garde CRM de la branche métier.
+            for table, field, target in (("crm_catalog_items", "offer_id", "offers"),
+                                         ("crm_demo_orders", "objective_id", "objectives")):
+                if table not in current:
+                    continue
+                for (ident,) in live.execute(f"SELECT {field} FROM {table}"):
+                    a = live.execute(f"SELECT * FROM {target} WHERE id=?", (ident,)).fetchone()
+                    b = saved.execute(f"SELECT * FROM {target} WHERE id=?", (ident,)).fetchone()
+                    if a is None or a != b:
+                        raise CoordinationError("Référence CRM divergente : restauration refusée.")
+            stop = lambda c: set(c.execute("SELECT lower(trim(email)) FROM prospects WHERE status='stop'"))
+            known = stop(saved)
+            if "crm_suppressions" in archived:
+                known.update((row[0],) for row in saved.execute("SELECT * FROM crm_suppressions"))
+            if not stop(live).issubset(known):
+                raise CoordinationError("Opposition CRM historique absente.")
+    except (sqlite3.Error, OSError) as exc:
+        raise CoordinationError("Historique métier illisible : restauration refusée.") from exc
+
+
+def _binding(cfg, common):
+    marker = Path(cfg.data_dir) / "creative-finance.bound"
+    row = common.execute("SELECT v FROM kv WHERE k=?", (CREATIVE_KEY,)).fetchone() if "kv" in _tables(common) else None
+    if not _exists(marker):
+        if row or _creative(common):
+            raise CoordinationError("Témoin Cloud absent.")
+        return
+    info = _regular(marker)
+    if info.st_size != 33 or not row:
+        raise CoordinationError("Témoin Cloud divergent.")
+    value = marker.read_text(encoding="ascii")
+    if not re.fullmatch(r"[0-9a-f]{32}\n", value) or row[0] != value[:-1]:
+        raise CoordinationError("Témoin Cloud divergent.")
+
+
+def inspect_profile(cfg):
+    """Précontrôle local hors ligne, sans création de store ni migration.
+    Retourne uniquement versions et statuts, aucune donnée métier ni secret.
+    """
+    root = Path(cfg.data_dir)
+    result = {}
+    try:
+        with acquire(cfg.db_path, exclusive=True):
+            if journal_path(cfg.db_path).exists():
+                raise CoordinationError("Restauration interrompue.")
+            with closing(_open(Path(cfg.db_path))) as common:
+                from .module_witness import check
+                check(cfg.db_path, common)
+                _binding(cfg, common)
+                result["crm"] = {"present": any(t.startswith("crm_") for t in _tables(common)),
+                                 "restore": "guarded"}
+                for ident, relative, version, required in STORES:
+                    path = root / relative
+                    store_root = path if ident == "automation" else path.parent
+                    if not _exists(store_root):
+                        result[ident] = {"present": False}
+                        continue
+                    if ident != "automation":
+                        _regular(store_root, directory=True)
+                    with closing(_open(path)) as db:
+                        actual = db.execute("PRAGMA user_version").fetchone()[0]
+                        if actual != version or not set(required) <= _tables(db):
+                            raise CoordinationError("Schéma métier incompatible : " + ident)
+                        if db.execute("PRAGMA integrity_check").fetchone() != ("ok",) or db.execute("PRAGMA foreign_key_check").fetchone():
+                            raise CoordinationError("Intégrité métier invalide : " + ident)
+                        if ident == "automation" and db.execute(
+                                "SELECT 1 FROM automation_runs WHERE state IN ('queued','running','paused') LIMIT 1").fetchone():
+                            raise CoordinationError("Exécution Automation non terminale.")
+                        if ident == "cloud" and (db.execute("SELECT 1 FROM jobs WHERE state IN ('submitting','accepted','running','uncertain') LIMIT 1").fetchone()
+                                or db.execute("SELECT 1 FROM media_attempts WHERE state='downloading' LIMIT 1").fetchone()):
+                            raise CoordinationError("Opération Cloud non terminale.")
+                        result[ident] = {"present": True, "version": actual,
+                                         "restore": "native_adapter_required"}
+        return result
+    except (sqlite3.Error, OSError, UnicodeError) as exc:
+        raise CoordinationError("Précontrôle métier impossible.") from exc
+
+
+def main():
+    from .config import load_config
+    from .process_lock import MaintenanceBusy
+    try:
+        print(json.dumps(inspect_profile(load_config()), ensure_ascii=False, sort_keys=True))
+    except (ValueError, MaintenanceBusy):
+        raise SystemExit("Précontrôle refusé : vérifier les accès et les historiques.")
+
+
+if __name__ == "__main__":
+    main()

@@ -32,3 +32,5 @@
 - ADR-013 (P2, à valider) : autorisation simulée exacte dans approvals, consommation atomique avec réserve R05, refus du dispatch générique et du rejeu, projection du reçu, barrière P0 et refus de restauration divergente. Pas de garantie de restauration multi-store ou d'autorisation réelle.
 
 - ADR-014 (à valider) : témoin hors archive, scellement précommit conservateur, pas de réconciliation automatique du témoin. Adaptateur de sauvegarde P2 limité à une fixture explicite, journal P0 réutilisé. Interface propriétaire fictive distincte. Aucune activation.
+
+- ADR-015 (à valider) : récupération du seul témoin absent depuis une copie terminale indépendante, sans remplacement ; précontrôles natifs en lecture seule, veto Cloud et preuves CRM préservées. Adaptateurs d'échange dédiés non raccordés.

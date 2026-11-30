@@ -12,7 +12,8 @@ from .process_lock import acquire
 
 # Noms réservés aux stores connus; aucun chemin arbitraire fourni par un module.
 DEDICATED = ("automation.db", "automation.db-wal", "automation.db-shm",
-             "studio-arrangement", "multimedia", "business", "business.db", "crm.db")
+             "studio-arrangement", "multimedia", "business", "business.db", "crm.db",
+             "creative-finance.bound", "creative-snapshots")
 
 
 class CoordinationError(ValueError):
@@ -58,8 +59,10 @@ def _snapshot(path):
 def require_safe_restore(cfg, archived_db):
     """Sous verrou P0 exclusif et sans sidecars : pas de retour arrière du ledger P2."""
     require_covered(cfg)
+    from .module_witness import before_open, check, WitnessError
+    from .module_coordination import guard_shared_restore
     try:
-        from .module_witness import before_open, check, WitnessError
+        guard_shared_restore(cfg, archived_db)
         before_open(cfg.db_path)
         for path in (Path(cfg.db_path), Path(archived_db)):
             if path.exists():
