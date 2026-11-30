@@ -33,3 +33,19 @@ class RetentionTest(unittest.TestCase):
         self.db.conn.rollback()
         self.assertEqual(len(retention.listing(self.crm,a)),1)
         self.assertEqual(len(self.crm.search()),2)
+
+    def test_reference_cursor_and_bare_edge_not_authority(self):
+        from ai_studio.db import iso
+        a=self.crm.contact("a@example.invalid")
+        b=self.crm.contact("b@example.invalid")
+        self.db.run("INSERT INTO crm_identity_edges VALUES (?,?)",("a@example.invalid","b@example.invalid"))
+        for i in range(201):
+            self.db.run("INSERT INTO inbox(from_addr,body,recorded_at) VALUES (?,?,?)",("a@example.invalid","fixture",iso()))
+        self.db.run("INSERT INTO inbox(from_addr,body,recorded_at) VALUES (?,?,?)",("b@example.invalid","foreign",iso()))
+        first=evidence.references(self.crm,a)
+        self.assertEqual(len(first["messages"]),200)
+        second=evidence.references(self.crm,a,message_before=first["next_message_before"])
+        self.assertEqual(len(second["messages"]),1)
+        self.assertIsNone(second["next_message_before"])
+        self.assertNotIn("foreign",str(first))
+        with self.assertRaises(ValueError): evidence.references(self.crm,a,message_before=True)

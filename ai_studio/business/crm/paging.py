@@ -51,5 +51,6 @@ def page(crm, options):
         rows=[dict(r) for r in crm.conn.execute("SELECT "+select+where+" ORDER BY "+orders[order]+" LIMIT ? OFFSET ?",[*args,size,(n-1)*size])]
         if entity=="contact":
             rows=[{**crm._snapshot(r["id"]),"opposed":crm.is_suppressed(r["email"]),
-                   "organization_name": crm._org_snapshot(r["organization_id"])["name"] if r["organization_id"] is not None else ""} for r in rows]
+                   "organization_name": crm._org_snapshot(r["organization_id"])["name"] if r["organization_id"] is not None else "",
+                   "organization_archived": bool(crm._org_snapshot(r["organization_id"])["archived"]) if r["organization_id"] is not None else False} for r in rows]
     return {"rows":rows,"page":n,"size":size,"total":total,"has_next":n*size<total}

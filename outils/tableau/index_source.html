@@ -742,12 +742,12 @@ async function openCRM(){
     const old=el.value;put(el,choices.map(([v,t])=>h("option",{value:v},t)));
     if(choices.some(([v])=>String(v)===old))el.value=old;
   }
-  const activeOrgs=()=>[...new Map([...orgs,...lookupOrgs.values()].filter(o=>!o.archived).map(o=>[o.id,o])).values()];
+  const activeOrgs=()=>[...new Map([...lookupOrgs.values(),...orgs].filter(o=>!o.archived).map(o=>[o.id,o])).values()];
   function refreshOrgs(){
     refill(createOrg,[["","Sans entreprise"],...activeOrgs().map(o=>[String(o.id),o.name])]);
     refill(orgFilter,[["","Toutes les entreprises"],["none","Sans entreprise"],...[...new Map([...orgs,...lookupOrgs.values()].map(o=>[o.id,o])).values()].map(o=>[String(o.id),o.name+(o.archived?" (archivée)":"")])]);
   }
-  const company=c=>orgs.find(o=>o.id===c.organization_id)||lookupOrgs.get(c.organization_id)||(c.organization_id?{id:c.organization_id,name:c.organization_name,archived:c.archived}:null);
+  const company=c=>orgs.find(o=>o.id===c.organization_id)||lookupOrgs.get(c.organization_id)||(c.organization_id?{id:c.organization_id,name:c.organization_name,archived:c.organization_archived}:null);
   async function reload(){
     const seq=++requestSeq, isArchived=filterArchived.value==="archived", chosen=orgFilter.value;
     const cOpts={entity:"contact",page:contactPage,size:25,query:query.value,archived:isArchived,kind:filterKind.value,status:filterStatus.value,opposed:filterOpp.value,organization:chosen===""||chosen==="none"?chosen:Number(chosen),sort:sort.value};
@@ -760,7 +760,7 @@ async function openCRM(){
     contactCount.textContent="Page "+c.page+" · "+c.total+" contact(s)";
     orgCount.textContent="Page "+o.page+" · "+o.total+" entreprise(s)";
     for(const o of orgs)if(lookupOrgs.has(o.id))lookupOrgs.set(o.id,o);
-    for(const c of [...contacts,...archived])if(c.organization_id&&!orgs.some(o=>o.id===c.organization_id)&&!lookupOrgs.has(c.organization_id))lookupOrgs.set(c.organization_id,{id:c.organization_id,name:c.organization_name,archived:c.archived});
+    for(const c of [...contacts,...archived])if(c.organization_id&&!orgs.some(o=>o.id===c.organization_id)&&!lookupOrgs.has(c.organization_id))lookupOrgs.set(c.organization_id,{id:c.organization_id,name:c.organization_name,archived:c.organization_archived});
     refreshOrgs();refreshProofContacts();drawOrganizations();draw();
   }
   async function refresh(){try{await reload();}catch(e){if(alive())status.textContent=e.message;}}
@@ -833,7 +833,8 @@ async function openCRM(){
           entity==="contact"?h("button",{class:"btn",onclick:()=>showReferences(c.id)},"Références"):null))));
     });
   }
-  function showReferences(id){return action({action:"references",id},r=>{history.textContent=JSON.stringify(r,null,2);});}
+  let referenceContact=null, referencePage=null;
+  function showReferences(id,cursors={}){return action({action:"references",id,...cursors},r=>{referenceContact=id;referencePage=r;history.textContent=JSON.stringify(r,null,2);});}
   const proofPurpose=h("input",{"aria-label":"Finalité fictive",maxlength:120,placeholder:"Finalité fictive"});
   const proofRef=h("input",{"aria-label":"Référence de preuve fictive",maxlength:300,placeholder:"Référence déclarative"});
   const proofDate=h("input",{type:"date","aria-label":"Date de revue"});
@@ -871,7 +872,7 @@ async function openCRM(){
     h("h3",{},"Contacts"),form,h("div",{class:"topactions"},query,filterKind,filterStatus,filterOpp,orgFilter,filterArchived,sort,h("button",{class:"btn",onclick:()=>{findOrg(orgFilter).then(changeFilters);}},"Chercher filtre entreprise"),contactCount,h("button",{class:"btn",onclick:()=>{if(contactPage>1){contactPage--;refresh();}}},"Contacts précédents"),h("button",{class:"btn",onclick:()=>{if(contactNext){contactPage++;refresh();}}},"Contacts suivants")),
     h("p",{class:"small muted"},"Édition paginée côté serveur (25 fiches par page) ; recherche, filtres et tri globaux. Échanges versionnés, hors sauvegarde exhaustive."),
     h("div",{class:"tablewrap"},h("table",{},h("thead",{},h("tr",{},["Email","Fiche / entreprise","Tags","Opposition","Actions"].map(x=>h("th",{scope:"col"},x)))),table)),
-    h("div",{class:"topactions"},exchangeVersion,file,h("button",{class:"btn",onclick:upload},"Importer"),h("button",{class:"btn",onclick:()=>download("csv")},"Exporter CSV"),h("button",{class:"btn",onclick:()=>download("xlsx")},"Exporter Excel")),pagingPanel,h("h3",{},"Preuves déclaratives et revue de conservation"),h("p",{class:"small muted"},"Aucune preuve déclarée ne donne un droit d’envoi. Aucune suppression automatique."),proofPanel,retentionPanel,status,h("h3",{},"Historique détaillé"),history);
+    h("div",{class:"topactions"},exchangeVersion,file,h("button",{class:"btn",onclick:upload},"Importer"),h("button",{class:"btn",onclick:()=>download("csv")},"Exporter CSV"),h("button",{class:"btn",onclick:()=>download("xlsx")},"Exporter Excel")),pagingPanel,h("h3",{},"Preuves déclaratives et revue de conservation"),h("p",{class:"small muted"},"Aucune preuve déclarée ne donne un droit d’envoi. Aucune suppression automatique."),proofPanel,retentionPanel,h("button",{class:"btn",onclick:()=>action({action:"retention_due"},r=>{history.textContent=JSON.stringify(r,null,2);})},"Revues de conservation échues"),status,h("h3",{},"Historique détaillé"),h("div",{class:"topactions"},h("button",{class:"btn",onclick:()=>{if(referencePage?.next_message_before)showReferences(referenceContact,{message_before:referencePage.next_message_before});}},"Échanges précédents"),h("button",{class:"btn",onclick:()=>{if(referencePage?.next_document_before)showReferences(referenceContact,{document_before:referencePage.next_document_before});}},"Documents précédents")),history);
   modal("Sales Center · CRM démo",root);
   await refresh();
 }

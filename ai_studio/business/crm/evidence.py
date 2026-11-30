@@ -75,23 +75,28 @@ def review_queue(crm, today=None):
     today=today or date.today().isoformat()
     return [dict(r) for r in crm.conn.execute("SELECT id,contact_id,purpose,channel,review_on FROM crm_legal_evidence e WHERE event='record' AND review_on<=? AND NOT EXISTS(SELECT 1 FROM crm_legal_evidence w WHERE w.prior_id=e.id) ORDER BY review_on,id LIMIT 200",(today,))]
 
-def references(crm,cid):
+def references(crm,cid,*,message_before=None,document_before=None):
     if type(cid) is not int: raise ValueError("Invalid identity")
-    email=crm._snapshot(cid)["email"]
-    # Only exact canonical identities in the same DB; never load attachments, paths, bodies or secrets.
-    group="""WITH RECURSIVE identities(email) AS (SELECT ? UNION SELECT e.peer FROM crm_identity_edges e JOIN identities i ON i.email=e.email UNION SELECT e.email FROM crm_identity_edges e JOIN identities i ON i.email=e.peer) """
+    for cursor in (message_before,document_before):
+        if cursor is not None and (type(cursor) is not int or not 1<=cursor<=9223372036854775807):
+            raise ValueError("Invalid reference cursor")
+    # Use only actual merged contact identities for access to metadata, not imported bare edges.
     with crm.transaction():
-        emails={r[0] for r in crm.conn.execute(group+"SELECT email FROM identities",(email,))}
-        messages=[dict(r) for r in crm.conn.execute(group+"SELECT id,received_at,recorded_at,status FROM inbox WHERE lower(trim(from_addr)) IN (SELECT email FROM identities) ORDER BY id DESC LIMIT 200",(email,))]
-        documents=[]
-        # Payloads are untrusted; only executed email attachment references with a valid digest.
-        for r in crm.conn.execute("SELECT id,payload,decided_at FROM approvals WHERE action='send_email' AND status='executed' ORDER BY id DESC LIMIT 10000"):
+        group_ids(crm,cid)
+        emails={r[0] for r in crm.conn.execute(GROUP+"SELECT email FROM crm_contacts WHERE id IN (SELECT id FROM linked)",(cid,))}
+        messages=[dict(r) for r in crm.conn.execute(GROUP+"SELECT id,received_at,recorded_at,status FROM inbox WHERE lower(trim(from_addr)) IN (SELECT email FROM crm_contacts WHERE id IN (SELECT id FROM linked)) AND (? IS NULL OR id<?) ORDER BY id DESC LIMIT 201",(cid,message_before,message_before))]
+        next_message=messages[199]["id"] if len(messages)>200 else None
+        messages=messages[:200]
+        documents=[]; scanned=0; last=None
+        # Bounded scan, resumable even when a batch contains no matching documents.
+        for r in crm.conn.execute("SELECT id,payload,decided_at FROM approvals WHERE action='send_email' AND status='executed' AND (? IS NULL OR id<?) ORDER BY id DESC LIMIT 1000",(document_before,document_before)):
+            scanned+=1;last=r["id"]
             try: p=json.loads(r["payload"])
             except (ValueError,TypeError,RecursionError): continue
             if not isinstance(p,dict): continue
-            recipient=p.get("to")
-            digest=p.get("attachment_sha256")
+            recipient=p.get("to");digest=p.get("attachment_sha256")
             if isinstance(recipient,str) and recipient.strip().lower() in emails and p.get("attachment") and isinstance(digest,str) and re.fullmatch(r"[0-9a-f]{64}",digest):
                 documents.append({"approval_id":r["id"],"sha256":digest,"decided_at":r["decided_at"]})
                 if len(documents)==200: break
-    return {"messages":messages,"documents":documents,"limit":200}
+    return {"messages":messages,"documents":documents,"limit":200,
+            "next_message_before":next_message,"next_document_before":last if scanned==1000 or len(documents)==200 else None}

@@ -45,12 +45,14 @@ def dispatch(path, method, query, body):
         action=body.get("action")
         if action=="retention_decide":
             return retention.decide(crm,body.get("id"),body.get("revision"),body.get("category"),body.get("decision"),body.get("reason"))
+        if action=="retention_due":
+            return {"reviews":retention.due(crm)}
         if action=="retention_list":
             return {"reviews":retention.listing(crm,body.get("id"))}
         if action=="dossier":
             return retention.dossier(crm,body.get("id"))
         if action=="references":
-            return evidence.references(crm,body.get("id"))
+            return evidence.references(crm,body.get("id"),message_before=body.get("message_before"),document_before=body.get("document_before"))
         if action=="legal_list":
             return {"evidence":evidence.listing(crm,body.get("id"))}
         if action=="legal_review_queue":

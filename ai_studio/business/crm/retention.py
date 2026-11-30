@@ -52,3 +52,11 @@ def dossier(crm,cid):
             "history":[h for i in ids for h in crm.history(i)],
             "legal_evidence":evidence.listing(crm,cid),"retention_reviews":listing(crm,cid),
             "references":evidence.references(crm,cid),"authorization":False}
+
+def due(crm,today=None):
+    today=today or date.today().isoformat()
+    return [dict(r) for r in crm.conn.execute(
+        "SELECT id,contact_id,category,decision,next_review_on FROM crm_retention_reviews r "
+        "WHERE next_review_on<=? AND NOT EXISTS(SELECT 1 FROM crm_retention_reviews n "
+        "WHERE n.contact_id=r.contact_id AND n.category=r.category AND n.id>r.id) "
+        "ORDER BY next_review_on,id LIMIT 200",(today,))]
