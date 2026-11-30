@@ -7,7 +7,6 @@ import json
 import os
 import platform
 import shutil
-import stat
 import sys
 import threading
 import urllib.request
