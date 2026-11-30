@@ -1,5 +1,7 @@
 import {api} from "./state.js";
-import {seconds} from "./commands.js";
+import {seconds,TICKS} from "./commands.js";
+import {Preview} from "./preview.js";
+import {Playhead} from "./playhead.js";
 
 const rights=new Set(["owned","licensed","public_domain"]);
 const labels={pending:"En attente d’approbation",approved:"Approuvée",rejected:"Rejetée",applied:"Appliquée"};
@@ -9,6 +11,21 @@ const duration=doc=>Math.max(0,...doc.tracks.flatMap(t=>t.clips.map(c=>c.start+c
 export class ArrangementPanel{
   constructor(el,getState){
     this.el=el;this.getState=getState;this.current=null;this.signature="";
+    this.readers={};
+    for(const side of ["before","after"]){
+      const seek=el("arrangement-seek-"+side),button=el("arrangement-play-"+side);
+      let reader;
+      const head=new Playhead(()=>{seek.value=String(head.value/TICKS);reader.sync();});
+      reader=new Preview(el("arrangement-video-"+side),el("arrangement-preview-"+side),button,head,()=>({document:this.current?.[side],assets:getState().assets,busy:getState().busy}));
+      this.readers[side]=reader;
+      seek.oninput=()=>{reader.pause();head.set(Number(seek.value)*TICKS);};
+      button.onclick=()=>{this.readers[side==="before"?"after":"before"].pause();el("play").textContent==="Pause"&&el("play").click();reader.toggle();};
+    }
+    el("arrangement-panel").addEventListener("toggle",()=>{if(!el("arrangement-panel").open)this.pause();});
+    window.addEventListener("pagehide",()=>this.clearReaders());
+    document.addEventListener("visibilitychange",()=>{if(document.hidden)this.pause();});
+    el("play").addEventListener("click",()=>this.pause());
+    el("arrangement-audit-refresh").onclick=()=>this.action(()=>this.audit());
     el("arrangement-form").onsubmit=e=>{e.preventDefault();this.generate();};
     el("arrangement-refresh").onclick=()=>this.action(async()=>{await this.refresh();this.message("Historique actualisé.");});
     el("arrangement-list").onchange=()=>{
@@ -18,6 +35,13 @@ export class ArrangementPanel{
     };
     el("arrangement-confirm").onchange=()=>this.controls();
     for(const op of ["approve","apply","reject"])el("arrangement-"+op).onclick=()=>this.decide(op);
+  }
+  pause(){for(const reader of Object.values(this.readers))reader.pause();}
+  clearReaders(){for(const reader of Object.values(this.readers))reader.clear();}
+  async audit(){
+    const rows=await api(this.path()+"/audit"),root=this.el("arrangement-audit");root.replaceChildren();
+    for(const r of rows){const li=document.createElement("li");li.textContent=labels[r.status]+" · r"+r.revision+" · "+r.created+" · "+r.digest;root.append(li);}
+    if(!rows.length)root.textContent="Aucun historique.";
   }
   path(){return "arrangements/"+this.getState().id;}
   message(s){this.el("arrangement-status").textContent=s;}
@@ -41,6 +65,9 @@ export class ArrangementPanel{
     e("arrangement-generate").disabled=!editable||!assets.length;
     e("arrangement-refresh").disabled=s.busy||!s.project||s.conflict;
     e("arrangement-list").disabled=s.busy||!s.project||s.conflict;
+    e("arrangement-audit-refresh").disabled=s.busy||!s.project;
+    if(s.busy)this.pause();
+    for(const side of ["before","after"]){const disabled=s.busy||!p||!duration(p[side]);e("arrangement-play-"+side).disabled=disabled;e("arrangement-seek-"+side).disabled=disabled;}
     const fresh=editable&&p?.revision===s.project?.revision;
     e("arrangement-confirm").disabled=!(fresh&&p.status==="pending");
     e("arrangement-approve").disabled=!(fresh&&p.status==="pending"&&e("arrangement-confirm").checked);
@@ -75,12 +102,15 @@ export class ArrangementPanel{
     }
   }
   show(p){
-    this.current=p;const e=this.el;e("arrangement-detail").hidden=!p;e("arrangement-confirm").checked=false;
+    this.clearReaders();this.current=p;const e=this.el;e("arrangement-detail").hidden=!p;e("arrangement-confirm").checked=false;
     if(p){
       e("arrangement-digest").textContent="Empreinte : "+p.digest;
       e("arrangement-analysis").textContent=p.analysis.length+" média(s) analysé(s), métadonnées et intégrité vérifiées lors de la proposition. "+p.brief;
       const limit=Math.max(1,duration(p.before),duration(p.after));
       this.comparison(e("arrangement-before"),p.before,limit);this.comparison(e("arrangement-after"),p.after,limit);
+      for(const side of ["before","after"]){e("arrangement-seek-"+side).max=String(duration(p[side])/TICKS);this.readers[side].head.set(0);}
+      const metrics=p.analysis.filter(a=>a.technical).map(a=>{const t=a.technical;return (this.getState().assets.get(a.id)?.filename||a.id)+" : "+(t.video?.scene_ticks.length??0)+" changement(s), RMS "+(t.audio?.rms??"—")+", "+(t.audio?.silences.length??0)+" silence(s)";});
+      if(metrics.length)e("arrangement-analysis").textContent+=" · "+metrics.join(" ; ");
     }
     this.controls();
   }
@@ -90,7 +120,7 @@ export class ArrangementPanel{
     const ids=Array.from(e("arrangement-media").selectedOptions,o=>o.value);
     const duration=Number(e("arrangement-duration").value);
     if(!Number.isInteger(duration)||duration<1||duration>600||ids.length<1||ids.length>12){this.message("Choisir 1 à 12 médias et une durée de 1 à 600 s.");return;}
-    const data={expected_revision:s.project.revision,brief:e("arrangement-brief").value,duration_ticks:duration*240000,asset_ids:ids};
+    const data={expected_revision:s.project.revision,brief:e("arrangement-brief").value,duration_ticks:duration*240000,asset_ids:ids,mode:e("arrangement-mode").value};
     return this.action(async()=>{
       this.show(await api(this.path(),data));await this.refresh();this.message("Proposition créée · montage inchangé.");
     });

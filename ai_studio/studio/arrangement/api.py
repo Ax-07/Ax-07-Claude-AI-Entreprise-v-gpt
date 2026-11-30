@@ -7,6 +7,8 @@ def get(handler,store,parts):
     service=Arrangement(store)
     if len(parts)==2:
         return handler._send(200,service.list(parts[1]))
+    if len(parts)==3 and parts[2]=="audit":
+        return handler._send(200,service.audit(parts[1]))
     if len(parts)==3:
         return handler._send(200,service.get(parts[1],parts[2]))
     return handler._send(404,{"error":"Route arrangement inconnue"})

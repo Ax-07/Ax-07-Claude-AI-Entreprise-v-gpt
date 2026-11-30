@@ -59,6 +59,12 @@ class Arrangement:
             return [self._public(dict(r),False) for r in conn.execute(
                 "SELECT * FROM studio_arrangements WHERE project_id=? ORDER BY created DESC,id",(pid,))]
 
+    def audit(self,pid):
+        from .audit import snapshot
+        with self.store.transaction() as conn:
+            self.store.row(conn,pid)
+            return snapshot(conn,pid)
+
     def get(self,pid,aid):
         with self.transaction() as conn:
             return self._public(self._row(conn,pid,aid))
@@ -147,6 +153,8 @@ class Arrangement:
             with self.transaction() as conn:
                 self.store._expect(self.store.row(conn,pid),revision)
                 self._recheck(conn,expected,verified)
+                from .audit import snapshot,MAX_AUDIT
+                require(len(snapshot(conn))<MAX_AUDIT,"Limite d’audit atteinte")
                 require(conn.execute("SELECT COUNT(*) FROM studio_arrangements").fetchone()[0]<MAX_PROPOSALS,
                         "Limite de propositions atteinte")
                 conn.execute("INSERT INTO studio_arrangements VALUES(?,?,?,?,?,'pending',?,NULL,NULL,NULL,NULL)",
