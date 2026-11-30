@@ -245,6 +245,9 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 stage = "closed-post-route"
                 assert page.evaluate("async () => (await fetch('/api/chat',{method:'POST',body:'{}'})).status") == 403
                 stage = "first-run-setup"
+                page.locator("#setup-notice[data-state='pending']").wait_for(timeout=15000)
+                assert page.locator("#setup-link").inner_text() == "Commencer la configuration"
+                assert not (data / "setup-state.json").exists()
                 page.locator("#setup-link").click()
                 page.wait_for_url(origin + "/setup", wait_until="domcontentloaded", timeout=15000)
                 page.locator("#setup-status[data-state='ready']").wait_for(timeout=15000)
@@ -256,6 +259,22 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 assert page.locator("#setup-media").inner_text()
                 page.locator("#setup-next").click()
                 assert page.locator("#setup-confirm").is_disabled()
+                # Abandon must not write confirmation, and the next visit starts unconfirmed.
+                page.locator("#setup-ack").check()
+                page.locator("#setup-return").click()
+                page.wait_for_url(origin + "/desktop", wait_until="domcontentloaded", timeout=15000)
+                page.locator("#setup-notice[data-state='pending']").wait_for(timeout=15000)
+                assert not (data / "setup-state.json").exists()
+                assert page.evaluate("async () => (await (await fetch('/api/distribution/setup')).json()).completed") is False
+                page.locator("#setup-link").click()
+                page.wait_for_url(origin + "/setup", wait_until="domcontentloaded", timeout=15000)
+                page.locator("#setup-status[data-state='ready']").wait_for(timeout=15000)
+                assert page.locator("#setup-step-0").is_visible()
+                page.locator("#setup-next").click()
+                page.locator("#setup-next").click()
+                assert not page.locator("#setup-ack").is_checked()
+                assert page.locator("#setup-confirm").is_disabled()
+                print("COMMANDHQ PACKAGED SETUP ABANDON WITHOUT WRITE OK")
                 page.locator("#setup-back").click()
                 assert page.locator("#setup-step-1").is_visible()
                 page.locator("#setup-next").click()
@@ -270,6 +289,8 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 page.locator("#setup-return").click()
                 page.wait_for_url(origin + "/desktop", wait_until="domcontentloaded", timeout=15000)
                 page.locator("#desktop-notice[data-state='running']").wait_for(timeout=15000)
+                page.locator("#setup-notice[data-state='completed']").wait_for(timeout=15000)
+                assert page.locator("#setup-link").inner_text() == "Consulter la configuration"
                 page.set_viewport_size({"width": 1280, "height": 720})
                 print("COMMANDHQ PACKAGED FIRST RUN SETUP OK")
                 stage = "bootstrap-replay"
@@ -384,7 +405,10 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 stage = "setup-persistence-after-restart"
                 setup_status = page.evaluate("async () => { const r = await fetch('/api/distribution/setup'); return [r.status, await r.json()]; }")
                 assert setup_status[0] == 200 and setup_status[1] == {"version": 1, "profile": "development-read-only", "completed": True}
+                page.locator("#setup-notice[data-state='completed']").wait_for(timeout=15000)
+                assert page.locator("#setup-link").inner_text() == "Consulter la configuration"
                 print("COMMANDHQ PACKAGED SETUP PERSISTENCE OK")
+                print("COMMANDHQ PACKAGED SETUP HOME STATUS OK")
                 stage = "dashboard-navigation"
                 with ctx.expect_page() as tab:
                     page.locator("#open-dashboard").click()

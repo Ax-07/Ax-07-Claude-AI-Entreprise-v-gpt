@@ -122,6 +122,7 @@ a{background:#e2e8f0;color:#111827;text-decoration:none}button{background:#1f293
 </style></head><body><main><section><p class="muted">DÉVELOPPEMENT · DONNÉES FICTIVES</p>
 <h1>Command HQ — Lanceur local</h1><p>Interface locale sécurisée, en lecture seule. Aucun moteur IA, fournisseur ou service payant actif.</p>
 <p id="desktop-notice" class="notice" role="status" aria-live="polite">Vérification de la session locale…</p>
+<p id="setup-notice" class="notice" role="status" aria-live="polite" data-state="checking">Vérification de la première configuration…</p>
 <div class="actions"><a href="/" id="open-dashboard" target="_blank" rel="noopener">Ouvrir le tableau de bord</a>
 <a href="/setup" id="setup-link">Assistant de configuration</a>
 <button id="fullscreen-desktop">Plein écran</button>
@@ -130,7 +131,28 @@ a{background:#e2e8f0;color:#111827;text-decoration:none}button{background:#1f293
 </section></main>
 <script>
 const notice=document.querySelector('#desktop-notice'), stop=document.querySelector('#stop-desktop'), dashboard=document.querySelector('#open-dashboard');
-let stopping=false;
+const setupNotice=document.querySelector('#setup-notice'), setupLink=document.querySelector('#setup-link');
+let stopping=false, refreshingSetup=false;
+async function refreshSetup(){
+ if(stopping||refreshingSetup)return;
+ refreshingSetup=true;
+ try{
+  const r=await fetch('/api/distribution/setup',{cache:'no-store'});
+  if(!r.ok)throw Error('refused');
+  const s=await r.json();
+  if(s.version!==1||s.profile!=='development-read-only'||typeof s.completed!=='boolean')throw Error('policy');
+  if(stopping)return;
+  setupNotice.dataset.state=s.completed?'completed':'pending';
+  setupNotice.textContent=s.completed?'Première configuration confirmée. Mode sans dépense maintenu.':'Première configuration à terminer : vérifiez votre profil de démonstration. Vous pouvez aussi consulter le tableau de bord sans confirmer.';
+  setupLink.textContent=s.completed?'Consulter la configuration':'Commencer la configuration';
+ }catch(_){
+  if(!stopping){
+   setupNotice.dataset.state='unavailable';
+   setupNotice.textContent='État de configuration indisponible. Aucun réglage inconnu ne sera remplacé.';
+   setupLink.textContent='Vérifier la configuration';
+  }
+ }finally{refreshingSetup=false;}
+}
 document.querySelector('#fullscreen-desktop').addEventListener('click',async()=>{
  try {
   if(document.fullscreenElement)await document.exitFullscreen();
@@ -157,7 +179,11 @@ stop.addEventListener('click',async()=>{
   if(!r.ok)throw new Error('refused');
   notice.textContent='Arrêt demandé. Le lanceur va fermer le serveur local.';notice.dataset.state='stopping';
   dashboard.removeAttribute('href');
+  setupLink.removeAttribute('href');
+  setupNotice.dataset.state='stopping';
+  setupNotice.textContent='Instance en cours d’arrêt.';
  }catch(_){stopping=false;notice.textContent='Arrêt non confirmé. Vérifiez le lanceur.';notice.dataset.state='unavailable';}
 });
 refresh();setInterval(refresh,2000);
+refreshSetup();setInterval(refreshSetup,2000);
 </script></body></html>""".encode("utf-8")

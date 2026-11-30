@@ -253,3 +253,33 @@ class DesktopLifecycleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             setup.confirm()
         self.assertEqual(other.read_bytes(), before)
+
+    def test_setup_read_only_visit_and_profile_isolation(self):
+        p, origin, client = self.launch()
+        files = [self.root / "data/studio.db", self.root / "data/studio.db.development.sha256"]
+        before = [hashlib.sha256(f.read_bytes()).hexdigest() for f in files]
+        for route in ("/desktop", "/setup", "/desktop"):
+            with client.open(origin + route, timeout=10) as response:
+                self.assertEqual(response.status, 200)
+                page = response.read()
+                if route == "/desktop":
+                    self.assertIn(b'id="setup-notice"', page)
+                    self.assertIn(b"refreshSetup()", page)
+        self.assertFalse(self.setup_status(client, origin)["completed"])
+        self.assertFalse((self.root / SETUP_FILE).exists())
+        self.assertEqual(before, [hashlib.sha256(f.read_bytes()).hexdigest() for f in files])
+        request = urllib.request.Request(origin + "/api/distribution/setup", data=SETUP_REQUEST,
+                                         headers=self.setup_headers(origin))
+        with client.open(request, timeout=10) as response:
+            self.assertTrue(json.load(response)["completed"])
+        self.stop(p, origin, client)
+        self.assertEqual(before, [hashlib.sha256(f.read_bytes()).hexdigest() for f in files])
+        first = self.root
+        first_record = (first / SETUP_FILE).read_bytes()
+        self.root = first.parent / "Autre profil fictif"
+        self.cmd[4] = str(self.root)
+        p2, origin2, client2 = self.launch()
+        self.assertFalse(self.setup_status(client2, origin2)["completed"])
+        self.assertFalse((self.root / SETUP_FILE).exists())
+        self.assertEqual((first / SETUP_FILE).read_bytes(), first_record)
+        self.stop(p2, origin2, client2)
