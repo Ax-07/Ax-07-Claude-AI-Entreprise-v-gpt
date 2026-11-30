@@ -23,6 +23,17 @@ try {
  # Stage the reviewed script as a file, not a long encoded command.
  $script = Join-Path $stage 'test-standard-user.ps1'
  Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'test-standard-user.ps1') -Destination $script
+ # Fail before credential launch if the staged child cannot be parsed.
+ $parseTokens = $null
+ $parseErrors = $null
+ [void][Management.Automation.Language.Parser]::ParseFile($script,[ref]$parseTokens,[ref]$parseErrors)
+ if (@($parseErrors).Count -ne 0) {
+  foreach ($e in $parseErrors) {
+   Write-Output ("Fixture syntax error: line " + $e.Extent.StartLineNumber + " / " + $e.ErrorId)
+  }
+  throw 'Staged standard-user script syntax invalid'
+ }
+ Write-Output 'COMMANDHQ STANDARD USER RECIPE SYNTAX OK'
  $arguments = '-NoLogo -NoProfile -NonInteractive -File "' + $script + '" -Stage "' + $stage + '" -ExpectedSid "' + $sid + '"'
  if ($RequireSetup) { $arguments += ' -RequireSetup' }
  if (($pwsh.Length + $arguments.Length + 4) -ge 1024) { throw 'Credential launch command too long' }

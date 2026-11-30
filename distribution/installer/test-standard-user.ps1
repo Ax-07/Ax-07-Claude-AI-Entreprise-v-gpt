@@ -153,9 +153,7 @@ public static class CommandHQKnownFolder {
   & $exe --self-test
   if ($LASTEXITCODE -ne 0) { throw 'Installed self-test failed' }
  }
- # Use the actual installed executable, in the same standard-user profile.
- # No browser, no provider, no manufactured setup-state.json. Only the
- # already-reviewed redirected CI bootstrap pipe, then authenticated HTTP.
+ # Existing isolated CI pipe and authenticated local HTTP, no synthetic state file.
  function Invoke-InstalledSetup([bool]$FirstRun) {
   $step = 'launch'
   $process = $null
@@ -178,100 +176,7 @@ public static class CommandHQKnownFolder {
    $line = $process.StandardOutput.ReadLineAsync()
    if (-not $line.Wait(30000)) { throw 'Bootstrap timeout' }
    $uri = [Uri]$line.Result
-   if ($uri.Scheme -ne 'http' -or $uri.Host -ne '127.0.0.1' -or $uri.AbsolutePath -ne '/connect' -or $uri.Query -or $uri.UserInfo -or $uri.Fragment -notmatch '^#[A-Za-z0-9_-]+
-  $u = @(Get-ChildItem -LiteralPath $app -Filter 'unins*.exe' -File)
-  if ($u.Count -ne 1) { throw 'Uninstaller missing or ambiguous' }
-  Invoke-Setup $u[0].FullName @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="' + (Join-Path $Stage "$Name.log") + '"'))
-  # Inno's detached cleanup process can outlive the original uninstaller.
-  # Wait for the real removal, never delete residual program files ourselves.
-  $deadline = [Diagnostics.Stopwatch]::StartNew()
-  while ((Test-Path -LiteralPath $app) -or (Test-Path -LiteralPath $lnk1) -or (Test-Path -LiteralPath $lnk2) -or (Test-Path -LiteralPath ("HKCU:\"+$reg))) {
-   if ($deadline.Elapsed.TotalSeconds -ge 30) { throw 'Uninstall incomplete after bounded cleanup wait' }
-   Start-Sleep -Milliseconds 100
-  }
-  $logPath = Join-Path $Stage "$Name.log"
-  if (-not (Select-String -LiteralPath $logPath -SimpleMatch 'Uninstallation process succeeded.' -Quiet)) { throw 'Uninstaller completion log missing' }
-  Progress-Step 'uninstall cleanup verified'
- }
- function Assert-Data([hashtable]$Hashes) {
-  foreach ($rel in $Hashes.Keys) {
-   if ((Get-FileHash -LiteralPath (Join-Path $data $rel)).Hash -ne $Hashes[$rel]) { throw "Data changed: $rel" }
-  }
- }
- if ((Test-Path -LiteralPath $app) -or (Test-Path -LiteralPath $data)) { throw 'Profile not fresh' }
- Install-App 'install-first'
- Assert-Installed
- $checks.install_standard_user_unicode = $true
- $checks.shortcuts_and_hkcu = $true
- $fixture = Join-Path $data 'data\workspace\preuve-é.txt'
- New-Item -ItemType Directory -Path (Split-Path -Parent $fixture) -Force | Out-Null
- [IO.File]::WriteAllText($fixture,'Fictional test data only')
- $hashes = @{}
- $dataNames = @('data\studio.db','data\studio.db.development.sha256','data\workspace\preuve-é.txt')
- if ($RequireSetup) {
-  # Compare original DB/receipt/t witness across the confirmation itself.
-  $beforeConfirmation = @{}
-  foreach ($rel in $dataNames) { $beforeConfirmation[$rel] = (Get-FileHash -LiteralPath (Join-Path $data $rel)).Hash }
-  Invoke-InstalledSetup $true
-  Assert-Data $beforeConfirmation
-  $checks.installed_setup_confirmed = $true
-  $dataNames += 'setup-state.json'
- }
- foreach ($rel in $dataNames) {
-  $hashes[$rel] = (Get-FileHash -LiteralPath (Join-Path $data $rel)).Hash
- }
- Uninstall-App 'uninstall-first'
- Assert-Data $hashes
- $checks.uninstall_preserves_data = $true
- Invoke-Setup $setup @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/LANG=english',('/DIR="' + $data + '"'),('/LOG="' + (Join-Path $Stage 'refused-data.log') + '"')) $false
- Assert-Data $hashes
- if (Test-Path -LiteralPath (Join-Path $data 'CommandHQ-Development.exe')) { throw 'Program in data dir' }
- $checks.refuses_data_directory = $true
- # Exercise the actual fixed program path with an unrelated directory,
- # then a junction to a synthetic target. Never recurse into the junction.
- if (Test-Path -LiteralPath $app) { throw 'Program directory still present' }
- New-Item -ItemType Directory -Path $app -Force | Out-Null
- $unrelated = Join-Path $app 'unrelated-fixture.txt'
- [IO.File]::WriteAllText($unrelated,'Not owned by installer')
- $unrelatedHash = (Get-FileHash -LiteralPath $unrelated).Hash
- Invoke-Setup $setup @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/LANG=english',('/LOG="' + (Join-Path $Stage 'refused-unmarked.log') + '"')) $false
- if ((Get-FileHash -LiteralPath $unrelated).Hash -ne $unrelatedHash -or (Test-Path -LiteralPath (Join-Path $app 'CommandHQ-Development.exe'))) { throw 'Unmarked directory modified' }
- Remove-Item -LiteralPath $unrelated
- [IO.Directory]::Delete($app)
- $target = Join-Path $local 'CommandHQ-CI-Junction-Target'
- New-Item -ItemType Directory -Path $target | Out-Null
- $sentinel = Join-Path $target 'program-marker.txt'
- [IO.File]::WriteAllText($sentinel,'COMMANDHQ-DEVELOPMENT-PROGRAM-V1')
- $targetHash = (Get-FileHash -LiteralPath $sentinel).Hash
- New-Item -ItemType Junction -Path $app -Target $target | Out-Null
- Invoke-Setup $setup @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/LANG=english',('/LOG="' + (Join-Path $Stage 'refused-junction.log') + '"')) $false
- if ((Get-FileHash -LiteralPath $sentinel).Hash -ne $targetHash -or (Test-Path -LiteralPath (Join-Path $target 'CommandHQ-Development.exe'))) { throw 'Junction target modified' }
- [IO.Directory]::Delete($app)
- $checks.refuses_unmarked_directory = $true
- $checks.refuses_junction = $true
- Assert-Data $hashes
- Install-App 'install-again'
- Assert-Installed
- Assert-Data $hashes
- if ($RequireSetup) {
-  # Must observe completed without confirming a second time.
-  Invoke-InstalledSetup $false
-  Assert-Data $hashes
-  $checks.reinstalled_setup_persisted = $true
- }
- $checks.reinstall_preserves_data = $true
- Uninstall-App 'uninstall-again'
- Assert-Data $hashes
- $checks.second_uninstall_preserves_data = $true
- $afterHashes = [ordered]@{}
- foreach ($rel in $dataNames) { $afterHashes[$rel] = (Get-FileHash -LiteralPath (Join-Path $data $rel)).Hash }
- [ordered]@{kind='development-installer-standard-user-test';commit=$expected.commit;recipe_commit=$sm.recipe_commit;standard_user=$true;checks=$checks;installed_files_verified=@($expected.files).Count;data_files_verified=$hashes.Count;data_sha256_before=$hashes;data_sha256_after=$afterHashes;production_approved=$false} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $Stage 'installer-test-report.json') -Encoding utf8
- Write-Output 'COMMANDHQ INSTALLER STANDARD USER OK'
-} catch {
- $_ | Out-String | Set-Content -LiteralPath (Join-Path $Stage 'installer-error.txt') -Encoding utf8
- exit 1
-}
-) {
+   if ($uri.Scheme -ne 'http' -or $uri.Host -ne '127.0.0.1' -or $uri.AbsolutePath -ne '/connect' -or $uri.Query -or $uri.UserInfo -or $uri.Fragment -notmatch '^#[A-Za-z0-9_-]+$') {
     throw 'Unexpected bootstrap target'
    }
    $origin = $uri.GetLeftPart([UriPartial]::Authority)
@@ -370,7 +275,16 @@ public static class CommandHQKnownFolder {
  New-Item -ItemType Directory -Path (Split-Path -Parent $fixture) -Force | Out-Null
  [IO.File]::WriteAllText($fixture,'Fictional test data only')
  $hashes = @{}
- foreach ($rel in @('data\studio.db','data\studio.db.development.sha256','data\workspace\preuve-é.txt')) {
+ $dataNames = @('data\studio.db','data\studio.db.development.sha256','data\workspace\preuve-é.txt')
+ if ($RequireSetup) {
+  $beforeConfirmation = @{}
+  foreach ($rel in $dataNames) { $beforeConfirmation[$rel] = (Get-FileHash -LiteralPath (Join-Path $data $rel)).Hash }
+  Invoke-InstalledSetup $true
+  Assert-Data $beforeConfirmation
+  $checks.installed_setup_confirmed = $true
+  $dataNames += 'setup-state.json'
+ }
+ foreach ($rel in $dataNames) {
   $hashes[$rel] = (Get-FileHash -LiteralPath (Join-Path $data $rel)).Hash
  }
  Uninstall-App 'uninstall-first'
@@ -406,11 +320,18 @@ public static class CommandHQKnownFolder {
  Install-App 'install-again'
  Assert-Installed
  Assert-Data $hashes
+ if ($RequireSetup) {
+  Invoke-InstalledSetup $false
+  Assert-Data $hashes
+  $checks.reinstalled_setup_persisted = $true
+ }
  $checks.reinstall_preserves_data = $true
  Uninstall-App 'uninstall-again'
  Assert-Data $hashes
  $checks.second_uninstall_preserves_data = $true
- [ordered]@{kind='development-installer-standard-user-test';commit=$expected.commit;recipe_commit=$sm.recipe_commit;standard_user=$true;checks=$checks;installed_files_verified=@($expected.files).Count;data_files_verified=$hashes.Count;data_sha256_before=$hashes;data_sha256_after=([ordered]@{'data\studio.db'=(Get-FileHash -LiteralPath (Join-Path $data 'data\studio.db')).Hash;'data\studio.db.development.sha256'=(Get-FileHash -LiteralPath (Join-Path $data 'data\studio.db.development.sha256')).Hash;'data\workspace\preuve-é.txt'=(Get-FileHash -LiteralPath $fixture).Hash});production_approved=$false} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $Stage 'installer-test-report.json') -Encoding utf8
+ $afterHashes = [ordered]@{}
+ foreach ($rel in $dataNames) { $afterHashes[$rel] = (Get-FileHash -LiteralPath (Join-Path $data $rel)).Hash }
+ [ordered]@{kind='development-installer-standard-user-test';commit=$expected.commit;recipe_commit=$sm.recipe_commit;standard_user=$true;checks=$checks;installed_files_verified=@($expected.files).Count;data_files_verified=$hashes.Count;data_sha256_before=$hashes;data_sha256_after=$afterHashes;production_approved=$false} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $Stage 'installer-test-report.json') -Encoding utf8
  Write-Output 'COMMANDHQ INSTALLER STANDARD USER OK'
 } catch {
  $_ | Out-String | Set-Content -LiteralPath (Join-Path $Stage 'installer-error.txt') -Encoding utf8
