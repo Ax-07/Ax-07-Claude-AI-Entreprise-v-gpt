@@ -51,3 +51,6 @@ Le propriétaire peut remplacer une proposition H2 par une nouvelle via revise ;
 
 ## I1 — intégration de recette
 Port explicite integration.py, contrats opaques versionnés, relecture informative par ModuleRegistry/ModuleServices P2, références média via medias.get_approved, barrière P0 et export Studio seul. Pas d'activation, de route, de transfert de média ou de moteur financier parallèle. Recette isolée sur socle épinglé 606904f ; sauvegarde globale refusée par le socle en présence du store Studio. Voir PHASE_I.md.
+
+## I2
+cooperation.access : barrière P0 existante en composition consolidée, verrous natifs conservés, accès API/CLI/transactions/import/stream/rendu/arrangement/templates couverts. Provenance et versions de licence locales des médias transférés via tables additives, empreinte et version H, ZIP Studio v4 si provenance. Recette multibase du payload Studio dans le store de fixture P2 séparé, aucun contournement du veto global des vrais stores. Voir PHASE_I.md.

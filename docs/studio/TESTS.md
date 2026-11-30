@@ -67,3 +67,6 @@ c985093 : 14/14 jobs verts, 425 tests push/430 PR, neuf tests H1 12/12, Chromium
 
 ## H clôturée et I1
 51df2fe : 14/14 jobs, 433/438 tests, 12/12 FFmpeg/FFprobe sans skip média, six H2 et neuf H1 12/12, Chromium 2/2, quatorze journaux lus. I1 : ci_studio_socle.py et recette_studio_socle.py, tests réels isolés sur socle 606904f avec relecture HTTP, permissions, R05 fictif, média, barrière/ZIP/audit, deux classes de tests propriétaire du socle. Nouvelle CI obligatoire ; pas d'exécution croisée locale (DNS). Voir PHASE_I.md.
+
+## I1 validée / I2 publiée
+383ddbd : 14/14, 433/438 tests Studio, six croisés x12, quatorze journaux lus, FFmpeg/FFprobe 12/12 sans skip média, Chromium 2/2. Socle 57b09b0 CI 46457166446 : 7/7, neuf coordination x6 ; Windows 3.10 a 12 skips anciens médias (ne vaut pas validation vidéo). I2 pin actualisé pour ces contrats, garde Studio maintenu. Recette croisée 18 attendus par environnement : transfert PNG réel, provenance/versions/ABA H, ZIP v4 inerte, barrière native, inspect_profile, arrêt brutal P0 sur paire de fixtures avec payload ZIP Studio et récupération ; neuf nouveaux tests du socle non modifiés. CI finale à vérifier. Voir PHASE_I.md.

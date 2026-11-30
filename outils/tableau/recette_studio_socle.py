@@ -289,7 +289,6 @@ class TransferAndCoordinationTest(Base):
         aid=store.media_list()[0]["id"]
         queue=Queue(store)
         catalog=Catalog(store)
-        jid=queue.enqueue(p["id"],1,"draft") if p["document"]["tracks"] else None
         self.db.conn.close()
         try:
             for gate in (store.transaction(),import_gate(store),verified_blob(store,aid),queue.worker_gate()):

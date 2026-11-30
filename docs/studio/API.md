@@ -45,3 +45,6 @@ POST arrangements/{project_id}/{proposal_id}/revise : expected_revision, digest,
 
 ## Port hôte I1 (non HTTP, non activé)
 register_review(registry,cfg,store), request_review(registry,cfg,store,ctx,pid,aid) : module P2 v2, demande informative uniquement. Contrat studio_review v1 (version,kind,project_id,proposal_id,revision,digest), aucun droit H issu de la décision socle. approved_media_reference(cfg,db,ref) : socle_image v1 (version,kind,id,sha256), référence approuvée vérifiée sans chemin ni transfert. backup_preflight(cfg) et export_studio_only(cfg,store,destination) : barrière P0, garde global non contourné. Aucun endpoint ni activation automatique. Voir PHASE_I.md.
+
+## I2 — transfert hôte et licences versionnées
+transfer_media(cfg,store,db,ref) : socle_image v2 (version,kind,id,sha256,updated_at) ; copie locale contrôlée d'image approuvée, hash et marqueur source exacts, provenance atomique, déduplication, aucune licence implicite. Port Python uniquement. set_license(...,expected_version=n) : CAS hôte pour média avec provenance ; anciennes routes documentaires inchangées. provenance.history(conn,aid) : historique local. inspect_offline(cfg) : précontrôle du socle, pas de permission de restauration. Archive Studio backup v4 avec media_provenance, restauration des versions sans réactivation H. Voir PHASE_I.md.
