@@ -387,11 +387,11 @@ def create_server(root, port=0, lifecycle=None, licence_clock=None):
     from .distribution_desktop import DESKTOP_PAGE
     from .distribution_setup import SetupState, SETUP_PAGE, SETUP_REQUEST
     from .distribution_license import read_status as licence_status
-    from .distribution_support import SUPPORT_PAGE, support_report
+    from .distribution_support import SUPPORT_PAGE, support_report, support_diagnostic
     setup = SetupState(root, _regular) if lifecycle is not None else None
     setup_routes = frozenset({"/setup", "/api/distribution/setup"})
     licence_routes = frozenset({"/api/distribution/license", "/api/distribution/export"})
-    support_routes = frozenset({"/support", "/api/distribution/support"})
+    support_routes = frozenset({"/support", "/api/distribution/support", "/api/distribution/support/diagnostic"})
     desktop_routes = (frozenset({"/desktop", "/api/distribution/lifecycle"}) | setup_routes | licence_routes | support_routes
                       if lifecycle is not None else frozenset())
 
@@ -500,6 +500,12 @@ def create_server(root, port=0, lifecycle=None, licence_clock=None):
             if path in desktop_routes and path != "/api/distribution/export":
                 if path == "/support":
                     return self._send(200, SUPPORT_PAGE, "text/html; charset=utf-8")
+                if path == "/api/distribution/support/diagnostic":
+                    try:
+                        value = diagnostics(root)
+                    except (OSError, ValueError):
+                        value = None
+                    return self._send(200, support_diagnostic(value))
                 if path == "/api/distribution/support":
                     try:
                         setup_status = setup.status()

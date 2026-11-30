@@ -29,6 +29,19 @@ def support_report(lifecycle, setup, licence):
     }
 
 
+def support_diagnostic(value):
+    """Project the existing read-only diagnostic; never expose raw inventory."""
+    def present(key):
+        flag = value.get(key) if type(value) is dict else None
+        return ("present" if flag else "missing") if type(flag) is bool else "unavailable"
+
+    return {"version": 1, "kind": "development-support-diagnostic",
+            "ffmpeg": present("ffmpeg_present"), "ffprobe": present("ffprobe_present"),
+            "encoder_execution": "not-tested", "hardware_compatibility": "not-assessed",
+            "network_used": False, "authorizations_granted": False,
+            "commercial_activation": False}
+
+
 SUPPORT_PAGE = """<!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Command HQ — Démonstration et assistance locale</title>
@@ -45,13 +58,19 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid #64748b;border-
 <p class="muted">DÉVELOPPEMENT · DONNÉES FICTIVES · AUCUN SERVICE PAYANT</p>
 <h1>Démonstration et assistance locale</h1>
 <section><h2>Parcours de découverte</h2><ol>
-<li>Vérifiez le profil de démonstration et les limites de fonctionnement. <a href="/setup">Assistant de configuration</a></li>
-<li>Consultez les objectifs, missions et agents fictifs. <a href="/">Tableau de bord</a></li>
-<li>Exportez les projections du tableau de bord, même sans licence active. <a href="/api/distribution/export" download="commandhq-export-developpement.json">Exporter le tableau de bord</a></li>
+<li>Vérifiez le profil de démonstration et les limites de fonctionnement. <a id="demo-setup" href="/setup">Assistant de configuration</a></li>
+<li>Consultez les objectifs, missions et agents fictifs. <a id="demo-dashboard" href="/">Tableau de bord</a></li>
+<li>Exportez les projections du tableau de bord, même sans licence active. <a id="demo-export" href="/api/distribution/export" download="commandhq-export-developpement.json">Exporter le tableau de bord</a></li>
 </ol><p>Le parcours n'exécute aucune mission, ne démarre aucun fournisseur et n'active aucun module. Ne saisissez pas de données réelles dans cette démonstration.</p></section>
 <section><h2>Résoudre un problème</h2><details><summary>Session indisponible</summary><p>Rouvrez le lanceur depuis son raccourci. Ne partagez pas le lien de connexion ni son fragment.</p></details>
 <details><summary>Configuration ou licence indisponible</summary><p>Consultez leur état dans le lanceur. Ne supprimez ni ne remplacez un fichier inconnu. L'export reste indépendant de la licence.</p></details>
 <details><summary>Simulation de mise à jour interrompue</summary><p>Utilisez uniquement le journal fictif dédié. Inspectez son état et son empreinte avant toute récupération. Un journal partiel est conservé et refusé. Ne restaurez pas de données réelles et n'installez rien.</p></details></section>
+<section><h2>Diagnostic de disponibilité locale</h2>
+<p>Vérifiez uniquement la présence de FFmpeg et FFprobe détectée par le diagnostic existant. Aucun encodeur, fournisseur ou test matériel n'est lancé. Aucun téléchargement ni correctif automatique.</p>
+<button id="support-diagnostic-check">Vérifier la disponibilité</button>
+<p id="support-diagnostic-status" role="status" aria-live="polite" data-state="idle">Aucun diagnostic demandé.</p>
+<dl id="support-diagnostic-result" hidden><dt>FFmpeg</dt><dd id="support-ffmpeg"></dd><dt>FFprobe</dt><dd id="support-ffprobe"></dd><dt>Exécution des encodeurs</dt><dd>Non testée</dd><dt>Compatibilité matérielle</dt><dd>Non évaluée</dd></dl>
+<p>Si un outil est absent, consultez votre environnement local. Sa présence ne garantit pas la compatibilité des codecs. Aucune installation ne sera proposée automatiquement.</p></section>
 <section><h2>Rapport d'assistance minimal</h2><p>Prévisualisez un rapport local limité aux états du lanceur, de la configuration et de la licence fictive. Il ne contient pas les journaux bruts, les chemins, les identifiants de licence, les secrets ni les données métier. Aucun envoi automatique. Le téléchargement est facultatif et actualise les états.</p>
 <button id="support-preview">Prévisualiser le rapport</button>
 <p id="support-status" role="status" aria-live="polite" data-state="idle">Aucun rapport demandé.</p>
@@ -60,6 +79,22 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid #64748b;border-
 <a href="/desktop" id="support-return">Retour au lanceur</a></main>
 <script>
 const preview=document.querySelector('#support-preview'), status=document.querySelector('#support-status'), report=document.querySelector('#support-report'), download=document.querySelector('#support-download');
+const diagnosticButton=document.querySelector('#support-diagnostic-check'), diagnosticStatus=document.querySelector('#support-diagnostic-status'), diagnosticResult=document.querySelector('#support-diagnostic-result');
+diagnosticButton.addEventListener('click',async()=>{
+ diagnosticButton.disabled=true;diagnosticResult.hidden=true;
+ diagnosticStatus.dataset.state='checking';diagnosticStatus.textContent='Vérification locale…';
+ try{
+  const response=await fetch('/api/distribution/support/diagnostic',{cache:'no-store'});
+  if(!response.ok)throw Error('refused');
+  const data=await response.json();
+  const labels={present:'Détecté',missing:'Non détecté',unavailable:'Indisponible'};
+  if(Object.keys(data).length!==9||data.kind!=='development-support-diagnostic'||data.version!==1||!Object.hasOwn(labels,data.ffmpeg)||!Object.hasOwn(labels,data.ffprobe)||data.encoder_execution!=='not-tested'||data.hardware_compatibility!=='not-assessed'||data.network_used!==false||data.authorizations_granted!==false||data.commercial_activation!==false)throw Error('policy');
+  document.querySelector('#support-ffmpeg').textContent=labels[data.ffmpeg];
+  document.querySelector('#support-ffprobe').textContent=labels[data.ffprobe];
+  diagnosticResult.hidden=false;diagnosticStatus.dataset.state='ready';diagnosticStatus.textContent='Disponibilité vérifiée, aucun test matériel exécuté.';
+ }catch(_){diagnosticStatus.dataset.state='unavailable';diagnosticStatus.textContent='Diagnostic indisponible. Aucun changement effectué.';}
+ finally{diagnosticButton.disabled=false;}
+});
 preview.addEventListener('click',async()=>{
  preview.disabled=true;report.hidden=true;download.hidden=true;report.textContent='';
  status.dataset.state='checking';status.textContent='Vérification locale…';

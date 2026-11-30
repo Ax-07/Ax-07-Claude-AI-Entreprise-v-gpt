@@ -334,6 +334,11 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 page.set_viewport_size({"width": 1280, "height": 720})
                 print("COMMANDHQ PACKAGED FIRST RUN SETUP OK")
                 stage = "support-local"
+                external_support = []
+                def observe_support_request(request):
+                    if not request.url.startswith(origin + "/"):
+                        external_support.append(True)
+                page.on("request", observe_support_request)
                 support_files = (data / "data/studio.db", data / "data/studio.db.development.sha256",
                                  data / "setup-state.json", licence_file)
                 support_before = {f: f.read_bytes() for f in support_files}
@@ -342,6 +347,31 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 page.set_viewport_size({"width": 375, "height": 900})
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 assert not page.locator("#support-download").is_visible()
+                stage = "support-diagnostic"
+                assert not page.locator("#support-diagnostic-result").is_visible()
+                page.locator("#support-diagnostic-check").click()
+                page.locator("#support-diagnostic-status[data-state='ready']").wait_for(timeout=15000)
+                assert page.locator("#support-diagnostic-result").is_visible()
+                availability = page.evaluate("async () => (await (await fetch('/api/distribution/support/diagnostic')).json())")
+                raw_diagnostic = page.evaluate("async () => (await (await fetch('/api/distribution/diagnostic')).json())")
+                assert set(availability) == {"version", "kind", "ffmpeg", "ffprobe", "encoder_execution", "hardware_compatibility", "network_used", "authorizations_granted", "commercial_activation"}
+                for name in ("ffmpeg", "ffprobe"):
+                    assert availability[name] == ("present" if raw_diagnostic[name + "_present"] else "missing")
+                assert availability["encoder_execution"] == "not-tested" and availability["hardware_compatibility"] == "not-assessed"
+                assert all(availability[key] is False for key in ("network_used", "authorizations_granted", "commercial_activation"))
+                assert page.evaluate("async () => (await fetch('/api/distribution/support/diagnostic?probe=1')).status") == 403
+                assert page.evaluate("async () => (await fetch('/api/distribution/support/diagnostic',{method:'POST',body:'{}'})).status") == 403
+                stage = "support-guided-export"
+                with page.expect_download(timeout=15000) as guided:
+                    page.locator("#demo-export").click()
+                assert json.loads(guided.value.path().read_bytes()) == export_before[1]
+                page.locator("#demo-setup").click()
+                page.wait_for_url(origin + "/setup", wait_until="domcontentloaded", timeout=15000)
+                page.locator("#setup-status[data-state='completed']").wait_for(timeout=15000)
+                page.go_back(wait_until="domcontentloaded")
+                page.wait_for_url(origin + "/support", wait_until="domcontentloaded", timeout=15000)
+                assert page.locator("#demo-dashboard").get_attribute("href") == "/"
+                stage = "support-preview"
                 page.locator("#support-preview").click()
                 page.locator("#support-status[data-state='ready']").wait_for(timeout=15000)
                 preview = json.loads(page.locator("#support-report").inner_text())
@@ -360,8 +390,12 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 try:
                     assert fresh_support.request.get(origin + "/api/distribution/support").status == 401
                     assert fresh_support.request.get(origin + "/support").status == 401
+                    assert fresh_support.request.get(origin + "/api/distribution/support/diagnostic").status == 401
                 finally:
                     fresh_support.close()
+                assert not external_support
+                page.remove_listener("request", observe_support_request)
+                print("COMMANDHQ PACKAGED SUPPORT DIAGNOSTIC GUIDED EXPORT NO EXTERNAL REQUEST OK")
                 page.locator("#support-return").click()
                 page.wait_for_url(origin + "/desktop", wait_until="domcontentloaded", timeout=15000)
                 page.locator("#desktop-notice[data-state='running']").wait_for(timeout=15000)

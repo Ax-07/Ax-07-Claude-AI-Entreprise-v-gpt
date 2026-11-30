@@ -443,3 +443,46 @@ class DesktopLifecycleTests(unittest.TestCase):
             # Only the test's own deliberately injected fixture is removed.
             unknown.unlink()
         self.stop(p, origin, client)
+
+
+    def test_support_diagnostic_projection_no_raw_inventory(self):
+        from ai_studio.distribution_support import support_diagnostic
+        sentinel = "secret-not-for-report"
+        result = support_diagnostic({"ffmpeg_present": True, "ffprobe_present": False,
+                                     "path": sentinel, "runtime_versions": {"python": sentinel},
+                                     "encoders": {"hardware_execution_verified": True},
+                                     "memory_bytes": 123456789})
+        self.assertEqual(result, {"version": 1, "kind": "development-support-diagnostic",
+                                  "ffmpeg": "present", "ffprobe": "missing",
+                                  "encoder_execution": "not-tested", "hardware_compatibility": "not-assessed",
+                                  "network_used": False, "authorizations_granted": False,
+                                  "commercial_activation": False})
+        self.assertEqual(support_diagnostic(None)["ffmpeg"], "unavailable")
+        self.assertEqual(support_diagnostic({"ffprobe_present": sentinel})["ffprobe"], "unavailable")
+        self.assertEqual(support_diagnostic({"ffmpeg_present": 1})["ffmpeg"], "unavailable")
+        self.assertNotIn(sentinel, json.dumps(result))
+
+    def test_support_diagnostic_authenticated_and_read_only(self):
+        p, origin, client = self.launch()
+        path = "/api/distribution/support/diagnostic"
+        fresh = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        for opener, request, status in (
+            (fresh, urllib.request.Request(origin + path), 401),
+            (client, urllib.request.Request(origin + path + "?probe=1"), 403),
+            (client, urllib.request.Request(origin + path, data=b"{}"), 403),
+        ):
+            with self.assertRaises(HTTPError) as err:
+                opener.open(request, timeout=10)
+            self.assertEqual(err.exception.code, status)
+            err.exception.close()
+        db = [self.root / "data/studio.db", self.root / "data/studio.db.development.sha256"]
+        before = [f.read_bytes() for f in db]
+        with client.open(origin + "/api/distribution/diagnostic", timeout=10) as response:
+            diagnostic = json.load(response)
+        with client.open(origin + path, timeout=10) as response:
+            result = json.load(response)
+        from ai_studio.distribution_support import support_diagnostic
+        self.assertEqual(result, support_diagnostic(diagnostic))
+        self.assertEqual(before, [f.read_bytes() for f in db])
+        self.assertFalse((self.root / SETUP_FILE).exists())
+        self.stop(p, origin, client)
