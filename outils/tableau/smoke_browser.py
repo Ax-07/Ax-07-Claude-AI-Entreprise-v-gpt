@@ -363,6 +363,7 @@ def main():
                 pdf2=out / "devis-options-demo.pdf"
                 second_pdf.value.save_as(pdf2)
                 txt2=subprocess.check_output(["pdftotext","-enc","UTF-8",str(pdf2),"-"],timeout=30).decode("utf-8")
+                txt2=" ".join(txt2.split())
                 assert "Variante plus" in txt2 and "Option extra" in txt2 and "5,40 EUR" in txt2
                 assert "Marge prévisionnelle" not in txt2
                 expect(page.get_by_label("État devis")).to_contain_text("Opération fictive enregistrée")
@@ -388,6 +389,23 @@ def main():
                 good.get_by_role("button",name="Valider livrable 2").click()
                 expect(good).to_have_attribute("data-verdict","approve")
                 expect(order).to_contain_text("paused")
+                # Duplicate the approved offer without activating the copy.
+                source=page.locator('[data-commercial-offer="'+oid+'"]')
+                def duplicate_dialog(dialog):
+                    if dialog.type=="prompt": dialog.accept("COPY-CHROMIUM")
+                    else: dialog.accept()
+                page.on("dialog",duplicate_dialog)
+                source.get_by_role("button",name="Dupliquer offre "+oid,exact=True).click()
+                expect(page.locator("[data-commercial-offer]")).to_have_count(2)
+                page.remove_listener("dialog",duplicate_dialog)
+                copy=page.locator("[data-commercial-offer]").filter(has_text="COPY-CHROMIUM")
+                expect(copy).to_contain_text("Aucun tarif validé")
+                copy_id=copy.get_attribute("data-commercial-offer")
+                copy.get_by_role("button",name="Historique offre "+copy_id,exact=True).click()
+                expect(page.get_by_label("Détails commerciaux")).to_contain_text("duplicated_from_")
+                source.get_by_role("button",name="Versions offre "+oid,exact=True).click()
+                expect(page.get_by_label("Détails commerciaux")).to_contain_text('"seq": 2')
+                expect(page.get_by_label("Détails commerciaux")).to_contain_text('"seq": 1')
                 page.screenshot(path=str(out / "commercial-demo-1440.png"), animations="disabled")
                 live=DB(cfg.db_path)
                 try:

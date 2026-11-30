@@ -707,14 +707,15 @@ function openProspect(p){const source=/^https?:\/\//i.test(p.source||"")?h("a",{
 async function openCommercial(){
   const epoch=navEpoch, alive=()=>PAGE==="commercial"&&epoch===navEpoch;
   const root=h("div",{class:"v2stack"}), status=h("p",{role:"status","aria-label":"État devis"},"Chargement…"), content=h("div",{class:"v2stack"}), detail=h("pre",{class:"pre","aria-label":"Détails commerciaux"}), versions=h("div",{class:"topactions"});
-  let board=null,busy=false;
+  let board=null,busy=false,historyCursor=null;
   const path="/api/business/demo",call=p=>api("POST",path,p);
   const money=n=>new Intl.NumberFormat("fr-FR",{style:"currency",currency:"EUR"}).format(n/100);
   const input=(label,value="",attrs={})=>h("input",{"aria-label":label,value,...attrs});
   const select=(label,opts,value)=>{const e=h("select",{"aria-label":label},opts.map(([v,t])=>h("option",{value:String(v)},t)));e.value=String(value??"");return e;};
   const button=(label,fn)=>h("button",{class:"btn",type:"button",onclick:fn},label);
   const number=e=>e.value.trim()===""?null:Number(e.value);
-  const report=r=>{detail.textContent=JSON.stringify(r,null,2);put(versions);};
+  const report=r=>{detail.textContent=JSON.stringify(r,null,2);put(versions);historyCursor=null;};
+  function showHistory(entity,id,after=0){run({action:"commercial_history",entity,id,after},r=>{report(r);historyCursor={entity,id,next:r.next_after};});}
   async function reload(){const r=await call({action:"commercial_board"});if(alive()){board=r;draw();}}
   async function run(payload,after){
     if(busy||!alive())return;busy=true;status.textContent="Opération en cours…";
@@ -803,7 +804,7 @@ async function openCommercial(){
         !i.archived&&!p?h("details",{},h("summary",{},"Modifier offre"),offerForm(i)):null,
         !i.archived&&!p&&v?button("Archiver offre "+i.offer_id,()=>decision("commercial_offer_decide",i.offer_id,i.revision,v.digest,"archive")):null,
         v&&!i.archived?button("Dupliquer offre "+i.offer_id,()=>{const reference=prompt("Nouvelle référence ASCII majuscule");if(reference&&confirm("Créer une copie en brouillon fictif ?"))run({action:"commercial_duplicate",id:i.offer_id,revision:i.revision,digest:v.digest,reference,confirm:true});}):null,
-        button("Versions offre "+i.offer_id,()=>run({action:"commercial_versions",entity:"offer",id:i.offer_id},report)));
+        button("Historique offre "+i.offer_id,()=>showHistory("offer",i.offer_id)),button("Versions offre "+i.offer_id,()=>run({action:"commercial_versions",entity:"offer",id:i.offer_id},report)));
     });
     const quotes=board.quotes.map(q=>{
       const v=q.version,d=v.data;
@@ -818,15 +819,15 @@ async function openCommercial(){
         h("div",{class:"topactions"},...actions.map(([label,choice])=>button(label+" "+q.id,()=>decision("commercial_quote_decide",q.id,q.revision,v.digest,choice)))),
         q.state==="accepted"?button("Convertir en commande "+q.id,()=>{if(confirm("Créer une commande fictive non payée et une mission en pause ?"))run({action:"commercial_convert",id:q.id,revision:q.revision,digest:v.digest,confirm:true});}):null,
         button("Télécharger PDF "+q.id,()=>download(q)),button("Contrôle qualité "+q.id,()=>run({action:"commercial_quality",id:q.id,version_id:v.id},report)),
-        button("Historique devis "+q.id,()=>run({action:"commercial_history",entity:"quote",id:q.id},report)),versionButton);
+        button("Historique devis "+q.id,()=>showHistory("quote",q.id)),versionButton);
     });
     put(content,h("h3",{},"Catalogue fictif versionné"),h("p",{class:"small muted"},"Montants en centimes EUR ; taxes et remises en points de base (2000 = 20 %). Aucune publication ou modification de tarif réel."),
       offerForm(),...board.legacy.map(o=>button("Adopter offre historique "+o.name,()=>run({action:"commercial_offer",legacy_id:o.id}))),...items,
       h("h3",{},"Devis fictifs"),quoteForm(),...quotes,h("h3",{},"Commandes non payées"),
       ...board.orders.map(o=>h("article",{class:"box","data-commercial-order":o.id},h("h3",{},o.number),h("p",{},"En attente de paiement simulé · "+money(o.total_cents)),
-        h("p",{},"Mission "+o.mission.id+" · "+o.mission.status),button("Référence mission "+o.id,()=>run({action:"commercial_mission",id:o.id},report)),reviewPanel(o))));
+        h("p",{},"Mission "+o.mission.id+" · "+o.mission.status),button("Référence mission "+o.id,()=>run({action:"commercial_mission",id:o.id},report)),button("Historique commande "+o.id,()=>showHistory("order",o.id)),reviewPanel(o))));
   }
-  put(root,h("p",{class:"box"},"Démonstration exclusivement fictive — aucun envoi, aucune signature, aucun paiement, aucune mission lancée."),status,content,h("h3",{},"Détails et contrôle qualité"),detail,versions);
+  put(root,h("p",{class:"box"},"Démonstration exclusivement fictive — aucun envoi, aucune signature, aucun paiement, aucune mission lancée."),status,content,h("h3",{},"Détails et contrôle qualité"),button("Historique commercial suivant",()=>{if(historyCursor?.next!=null)showHistory(historyCursor.entity,historyCursor.id,historyCursor.next);}),detail,versions);
   modal("Sales Center · Catalogue et devis démo",root);await reload();if(alive())status.textContent="Données fictives uniquement.";
 }
 
