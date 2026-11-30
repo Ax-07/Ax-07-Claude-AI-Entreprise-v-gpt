@@ -12,9 +12,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
-  # Sur Cloud, préserver les relances de recette en cours lors d’un correctif.
-  cancel-in-progress: ${{ github.head_ref != 'integration-video-cloud' }}
+  # Une file distincte par commit Cloud préserve aussi les jobs en attente :
+  # GitHub annule sinon le pending précédent, même avec cancel-in-progress=false.
+  group: tests-${{ github.ref }}${{ (github.head_ref == 'integration-video-cloud' || github.ref_name == 'integration-video-cloud') && format('-{0}', github.sha) || '' }}
+  cancel-in-progress: ${{ github.head_ref != 'integration-video-cloud' && github.ref_name != 'integration-video-cloud' }}
 
 jobs:
   tests:

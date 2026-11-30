@@ -398,6 +398,10 @@ class NativeUnboundSourceH(Base):
             assert_legacy_restore_allowed(self.cfg)
         self.assertFalse(marker.exists())
         self.assertFalse(cloud.path.parent.exists())
+        with self.assertRaisesRegex(Conflict,"cloud_storage_recovery_required"):
+            Repository(cloud.path)
+        self.assertFalse(cloud.path.parent.exists())
+        self.assertFalse(marker.exists())
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM costs")[0],0)
 
 

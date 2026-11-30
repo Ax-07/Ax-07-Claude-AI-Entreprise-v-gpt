@@ -239,3 +239,14 @@ source subsiste. Neuvième recette native : commande native, premier
 consentement sur profil sans R05, fermeture, révocation, perte simulée
 des deux preuves et du store, refus réinitialisation/restauration, zéro
 coût. 470 principaux, 35 R05 et neuf natives H/OS attendus. H ouverte.
+
+H : 4724094 / 46474323055 9/9, neuf journaux, 470 par suite, 35 R05/OS,
+6 natives/OS, 12/12 contention, zéro skip, Chromium 15403569786.
+87aceba / 46476512997 annulée avant jobs ; b237841 / 46476886645
+Chromium positif 15404789310, autres jobs en cours. Isolation concurrency
+par SHA sur Cloud pour préserver les pending. Constructeur Cloud : refuse
+désormais la recréation lorsque seule la base commune contient l'historique
+source/R05/profil, via garde en lecture seule sous P0. Deux tests principaux
+et extension de la neuvième native sur vraie base commune, 472 + 35 R05
++ neuf natives/OS attendus. Studio 1ea7938, socle 4efbb0f, Automation
+68a5047 relus seulement. H ouverte, aucun transfert forcé ni appel payant.

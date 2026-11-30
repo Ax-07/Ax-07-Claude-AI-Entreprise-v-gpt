@@ -107,6 +107,15 @@ class Repository:
         if any(self._exists(profile / name) for name in
                ("creative-finance.bound", "creative-snapshots")):
             raise Conflict("cloud_storage_recovery_required")
+        # The marker can be missing while the common KV still contains
+        # financial or source evidence. Reuse the read-only recovery guard;
+        # never construct a common DB or treat an unreadable DB as empty.
+        from .recovery_guard import _contains_creative
+        try:
+            if _contains_creative(profile / "studio.db"):
+                raise Conflict("cloud_storage_recovery_required")
+        except (Conflict, OSError):
+            raise Conflict("cloud_storage_recovery_required") from None
         # A native P2 bundle may contain only Studio or Automation. Do not
         # block genuine first use of Cloud in such a profile.
         bundles = profile / "coordination-snapshots"

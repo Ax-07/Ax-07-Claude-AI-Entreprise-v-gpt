@@ -199,3 +199,33 @@ with repo.operation_lock():
             repo = Repository(path)
             row = Service(repo).create("first-cloud", PNG)
             self.assertEqual(Repository(path).get(row["id"]), row)
+
+
+    def test_missing_canonical_store_with_common_history_only(self):
+        for key in ("creative:profile-id", "creative:r05:" + "a"*32,
+                    "creative:source:v1:" + "b"*32):
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as temp:
+                profile = Path(temp)
+                common = profile / "studio.db"
+                with closing(sqlite3.connect(common)) as conn, conn:
+                    conn.execute("CREATE TABLE kv(k TEXT PRIMARY KEY,v TEXT)")
+                    conn.execute("INSERT INTO kv VALUES (?,?)", (key, "fixture historical evidence"))
+                before = common.read_bytes()
+                path = profile / "multimedia" / "jobs.sqlite3"
+                with self.assertRaisesRegex(Conflict, "cloud_storage_recovery_required"):
+                    Repository(path)
+                self.assertFalse(path.parent.exists())
+                self.assertEqual(common.read_bytes(), before)
+
+    def test_first_cloud_use_with_unrelated_common_kv(self):
+        with tempfile.TemporaryDirectory() as temp:
+            profile = Path(temp)
+            common = profile / "studio.db"
+            with closing(sqlite3.connect(common)) as conn, conn:
+                conn.execute("CREATE TABLE kv(k TEXT PRIMARY KEY,v TEXT)")
+                conn.execute("INSERT INTO kv VALUES ('unrelated','fixture')")
+            before = common.read_bytes()
+            repo = Repository(profile / "multimedia" / "jobs.sqlite3")
+            row = Service(repo).create("first-cloud-common", PNG)
+            self.assertEqual(repo.get(row["id"]), row)
+            self.assertEqual(common.read_bytes(), before)

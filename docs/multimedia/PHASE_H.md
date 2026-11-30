@@ -286,3 +286,33 @@ simulée du marqueur et de la clé avec store déplacé, refus de nouvelle
 liaison et restauration commune historique, zéro coût/réservation.
 470 tests principaux, 35 R05 et neuf natives H par OS attendus.
 CI obligatoire ; aucune qualification locale complète revendiquée.
+
+## Qualification des aperçus et protection du store avec seul historique commun
+4724094 / 46474323055 : 9/9 jobs, neuf journaux, 470/470 par environnement
+(2820), 35 R05 et six natives H par OS, 12/12 nouveaux tests de contention,
+zéro skip média. FFmpeg/FFprobe réels, Chromium PNG 200, WAV/MP4 206,
+lecture et réconciliation, artefact 15403569786. Correctif qualifié.
+87aceba / 46476512997 : annulée par GitHub avant tout job, aucun journal
+et aucune qualification. b237841 / 46476886645 : Chromium positif
+(15404789310), huit autres jobs en cours au relevé ; aucune anticipation.
+La file concurrency précédente protégeait les jobs actifs mais GitHub
+remplace le pending du même groupe. Isoler le groupe par SHA uniquement
+pour la branche Cloud, sans annuler les autres workflows en cours.
+
+Défaut démontré par inspection du constructeur : si le store et les
+marqueurs sont absents mais que la base commune contient encore
+creative:profile-id, creative:r05:* ou creative:source:v1:*, la garde
+d'initialisation ne consultait pas cet historique et pouvait créer un
+store neuf. Réutiliser recovery_guard._contains_creative en lecture
+seule sous P0, avant mkdir/connect, sans migration ni nouveau registre.
+Une base commune illisible est refusée ; un KV sans preuve Cloud ne
+bloque pas la première utilisation. Deux nouveaux tests principaux
+sur SQLite temporaire et extension de la neuvième recette native sur
+la vraie base commune sans R05. 472 principaux, 35 R05 et neuf natives
+H par OS attendus ; CI requise. Pas de test local complet revendiqué.
+
+Studio 1ea7938, socle 4efbb0f (P4), Automation 68a5047 relus en lecture
+seule ; validate_source et _studio_sources restent limités à
+socle_image v2. Le port Cloud ne doit pas servir de reçu de publication
+ni de licence. Aucun transfert, mutation Studio, activation réelle ni
+appel payant. H ouverte en attente des contrats natifs et de la CI.
