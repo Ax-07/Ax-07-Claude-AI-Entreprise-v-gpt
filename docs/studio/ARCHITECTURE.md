@@ -33,3 +33,6 @@ Voir PHASE_E.md. Nouveau sous-package render isolé, file SQLite dédiée et wor
 
 ## Phase F1
 Voir PHASE_F.md. Documents v1/v2, pas de réécriture de l'historique ni de migration SQLite. Effets audio/visuels et textes littéraux, inspecteur adapté au type, rendu FFmpeg avec fichiers internes et police locale. Preview simplifiée et rendu font l'objet de recettes distinctes. Pas de modification des protections E1 ni du socle.
+
+## Phase G1
+Sous-package templates et catalogue dans l'écran projets. Deux tables additives dans la base studio dédiée, versions immuables et contrôle CAS, création de projets dans une transaction atomique après vérification des médias/droits. Pas de changement du format projet, de tables communes ou de socle. Le catalogue n'est pas inclus dans les ZIP B ; voir PHASE_G.md.

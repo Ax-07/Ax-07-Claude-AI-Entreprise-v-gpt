@@ -44,3 +44,6 @@ Les deux jobs Chromium réussissent (artefacts 15379913754 et 15378759934). Les 
 
 ## Diagnostic F1 9cf43e3
 46432105111 et 46432116691 : 13/14 jobs verts (400 tests push, 405 PR par environnement, un skip Windows spécifique sur Linux). Tous les tests F1 réussissent dans les douze jobs Python ; Chromium 2/2 (artefacts 15384984157, 15384464959). Un échec PR Windows 3.13 : dossier inputs-* présent après annulation. Correctif cwd stable et nettoyage bloquant, attente bornée et vérification d'absence, tests supplémentaires de refus d'état terminal et de partage transitoire. Aucun affaiblissement du test réel. Voir PHASE_F.md.
+
+## Validation F1 et tests G1
+8895475 : 14/14 jobs verts (46436256918, 46436272582), 402 tests push/407 PR par environnement, annulation et nettoyage 12/12, descendants Windows 6/6, blocage 12/12, Chromium 2/2. F1 clôturée logiciel. G1 : test_studio_templates.py, test_studio_templates_api.py et smoke_studio_templates.py (vrai export, médias synthétiques). CI du SHA final à vérifier, voir PHASE_G.md.

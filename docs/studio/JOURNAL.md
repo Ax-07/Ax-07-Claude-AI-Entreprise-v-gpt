@@ -23,3 +23,5 @@
 2026-11-30 — E1 validée : 7b99408, 14/14 jobs, arrêt FFmpeg Windows 6/6. F1 engagé : format de document v2 rétrocompatible en lecture v1, effets audio/visuels, fondus, titres/sous-titres, inspecteur, rendu et tests. Test ciblé local FFmpeg réussi ; CI F1 à contrôler. Aucune fusion ni intervention sur le socle.
 
 2026-11-30 — F1 : 13/14 jobs verts sur 9cf43e3, effets et archives 12/12, Chromium 2/2. Un défaut de nettoyage après annulation Windows 3.13 : cwd stable, vérification de suppression des temporaires, blocage explicite en cas d’échec ; nouveaux tests. G conditionnée à la CI verte.
+
+2026-11-30 — F1 validée : 8895475, 14/14 jobs, annulation/nettoyage confirmés. G1 engagé : catalogue versionné, duplication, paramètres typés, création indépendante vérifiée, concurrence, tests API, rendu réel et Chromium. Pas de fusion ni modification du socle ; sauvegarde catalogue séparée des ZIP B. CI G1 à vérifier.
