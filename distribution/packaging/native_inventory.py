@@ -45,7 +45,11 @@ def windows_signatures(root, names):
         out = Path(tmp) / "result.json"
         inp.write_text(json.dumps({n: str(root / n) for n in names}), encoding="utf-8")
         script = Path(__file__).with_name("audit_signatures.ps1").resolve()
-        system = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+        # The Windows runner uses PowerShell 7; Windows PowerShell 5.1 cannot
+        # load its Security module in the inherited CI module environment.
+        system = Path(os.environ["ProgramFiles"]) / "PowerShell" / "7" / "pwsh.exe"
+        if not system.is_file():
+            raise RuntimeError("PowerShell 7 required for the Windows audit harness")
         # Run the audited, checked-in command body in a new PowerShell process.
         # Avoid changing execution policy or trusting executable files in PATH.
         command = ("& {\n" + script.read_text(encoding="utf-8") +

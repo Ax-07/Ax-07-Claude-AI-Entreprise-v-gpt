@@ -1,6 +1,8 @@
 param([Parameter(Mandatory=$true)][string]$InputJson,
       [Parameter(Mandatory=$true)][string]$OutputJson)
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
 $paths = Get-Content -LiteralPath $InputJson -Raw -Encoding UTF8 | ConvertFrom-Json
 $result = @{}
 foreach ($p in $paths.PSObject.Properties) {
