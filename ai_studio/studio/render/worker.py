@@ -46,6 +46,8 @@ def copy_inputs(queue,job,temp):
             remaining=asset["size"]
             with dest.open("xb") as target:
                 while remaining:
+                    if remaining%(8*1024*1024)<CHUNK and queue.progress(job["id"],0):
+                        raise StudioError("Export annulé")
                     require(descriptor_identity(source.fileno())==identity,"Source modifiée")
                     block=source.read(min(CHUNK,remaining))
                     require(bool(block),"Source tronquée")
@@ -106,14 +108,22 @@ def run_one(cfg,queue):
             output=folder/"result.mp4"
             with tempfile.TemporaryDirectory(prefix="inputs-",dir=folder) as temp:
                 paths=copy_inputs(queue,job,Path(temp))
-                has_audio=[audio_present(cfg,c,paths[c["asset_id"]]) for c in job["plan"]["clips"]]
+                has_audio=[]
+                audio_cache={}
+                for c in job["plan"]["clips"]:
+                    if queue.progress(jid,0):
+                        raise StudioError("Export annulé")
+                    aid=c["asset_id"]
+                    if aid not in audio_cache:
+                        audio_cache[aid]=audio_present(cfg,c,paths[aid])
+                    has_audio.append(audio_cache[aid])
                 if queue.progress(jid,0):
                     raise StudioError("Export annulé")
                 run_process(queue,job,command(cfg,job["plan"],paths,has_audio,output),folder)
                 if queue.progress(jid,99):
                     raise StudioError("Export annulé")
                 result=validate_output(cfg,job["plan"],output)
-                with output.open("rb") as f:
+                with output.open("r+b") as f:
                     os.fsync(f.fileno())
                 sync_dir(folder)
             sync_dir(queue.root)

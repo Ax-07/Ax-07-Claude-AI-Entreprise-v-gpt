@@ -73,10 +73,13 @@ class Queue:
         with self.transaction() as conn:
             return self.public(self.row(conn,jid))
 
-    def list(self):
+    def list(self,pid=None):
         with self.transaction() as conn:
-            return [self.public(self.row(conn,r["id"])) for r in conn.execute(
-                "SELECT id FROM export_jobs ORDER BY created DESC,id LIMIT 200")]
+            if pid is None:
+                rows=conn.execute("SELECT id FROM export_jobs ORDER BY created DESC,id LIMIT 200")
+            else:
+                rows=conn.execute("SELECT id FROM export_jobs WHERE project_id=? ORDER BY created DESC,id LIMIT 200",(ident(pid),))
+            return [self.public(self.row(conn,r["id"])) for r in rows]
 
     @contextmanager
     def worker_gate(self):

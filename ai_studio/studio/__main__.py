@@ -14,6 +14,7 @@ def main():
     parser = argparse.ArgumentParser(description="Archives locales Command HQ Studio")
     parser.add_argument("--data-dir", required=True, type=Path, help="Répertoire data existant de Command HQ")
     parser.add_argument("--ffprobe", type=Path, help="Exécutable FFprobe local facultatif")
+    parser.add_argument("--ffmpeg", type=Path, help="Exécutable FFmpeg local facultatif")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("list")
     p = sub.add_parser("export"); p.add_argument("project"); p.add_argument("archive", type=Path)
@@ -21,9 +22,16 @@ def main():
     p = sub.add_parser("backup"); p.add_argument("archive", type=Path)
     p = sub.add_parser("restore"); p.add_argument("archive", type=Path); p.add_argument("destination", type=Path)
     sub.add_parser("recover")
+    p = sub.add_parser("render-enqueue"); p.add_argument("project"); p.add_argument("revision",type=int); p.add_argument("profile",choices=["draft","standard","high","uhd"])
+    sub.add_parser("render-list")
+    p = sub.add_parser("render-status"); p.add_argument("job")
+    p = sub.add_parser("render-cancel"); p.add_argument("job")
+    sub.add_parser("render-next")
+    p = sub.add_parser("render-recover"); p.add_argument("--confirmed-stopped",action="store_true")
     args = parser.parse_args()
     # Aucun chargement de .env ni création du socle métier.
-    cfg = SimpleNamespace(data_dir=args.data_dir, get=lambda *keys, default=None: str(args.ffprobe) if args.ffprobe and keys == ("video", "ffprobe") else default)
+    binaries = {("video","ffprobe"):args.ffprobe, ("video","ffmpeg"):args.ffmpeg}
+    cfg = SimpleNamespace(data_dir=args.data_dir, get=lambda *keys, default=None: str(binaries[keys]) if binaries.get(keys) else default)
     try:
         if args.command == "restore":
             result = restore_backup(cfg, args.archive, args.destination)
@@ -39,10 +47,28 @@ def main():
                 result = export(store, args.archive)
             elif args.command == "import":
                 result = import_project(cfg, store, args.archive)
+            elif args.command.startswith("render-"):
+                from .render.jobs import Queue
+                queue = Queue(store)
+                if args.command == "render-enqueue":
+                    result = queue.enqueue(args.project,args.revision,args.profile)
+                elif args.command == "render-list":
+                    result = queue.list()
+                elif args.command == "render-status":
+                    result = queue.get(args.job)
+                elif args.command == "render-cancel":
+                    result = queue.cancel(args.job)
+                elif args.command == "render-recover":
+                    result = {"interrupted":queue.recover(args.confirmed_stopped)}
+                else:
+                    from .render.worker import run_one
+                    result = run_one(cfg,queue)
             else:
                 with import_gate(store):
                     result = "Temporaires récupérés en quarantaine"
         print(json.dumps(result, ensure_ascii=False))
+        if args.command == "render-next" and result and result["status"] != "succeeded":
+            raise SystemExit(1)
     except (StudioError, OSError) as e:
         parser.exit(1, "Studio : " + str(e) + "\n")
 

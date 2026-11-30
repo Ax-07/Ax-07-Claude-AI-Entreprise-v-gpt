@@ -38,6 +38,10 @@ def handle(handler, cfg, db, method, parts, q):
     try:
         store = Store(cfg)
         if method == "GET":
+            if parts == ["exports"] or (len(parts) == 2 and parts[0] == "exports"):
+                from .render.jobs import Queue
+                queue = Queue(store)
+                return handler._send(200,queue.list(q("project") or None) if len(parts)==1 else queue.get(parts[1]))
             if len(parts) == 3 and parts[0] == "assets" and parts[2] == "stream":
                 from .stream import serve
                 return serve(handler, store, parts[1])
@@ -56,6 +60,14 @@ def handle(handler, cfg, db, method, parts, q):
                 length = content_length(handler, MAX_BYTES)
                 return handler._send(200, import_stream(cfg, store, handler.rfile, q("name"), length))
             data = body(handler)
+            if parts == ["exports"]:
+                from .render.jobs import Queue
+                fields(data,("project_id","expected_revision","profile"))
+                return handler._send(201,Queue(store).enqueue(data["project_id"],data["expected_revision"],data["profile"]))
+            if len(parts)==3 and parts[0]=="exports" and parts[2]=="cancel":
+                from .render.jobs import Queue
+                fields(data,())
+                return handler._send(200,Queue(store).cancel(parts[1]))
             if parts == ["assets", "legacy"]:
                 fields(data, ("id",))
                 return handler._send(200, import_approved(cfg, store, db, data["id"]))
