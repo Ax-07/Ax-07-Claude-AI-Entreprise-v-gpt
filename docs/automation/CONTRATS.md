@@ -32,3 +32,6 @@ BusinessExchange est une répétition de contrats, exclusivement locale et post�
 
 ## Phase J
 Design est un assistant de conception hors ligne distinct de l'exécution : aucun port LLM ni transport réel. Fournisseur fixe fixture-design-v1, instructions reconnues strictement, aucune permission accordée. Validation via Repository._prepare et registre fermé ; une décision propriétaire explicite, liée à la révision et au digest exacts, peut enregistrer uniquement un brouillon désactivé. Repository._save_tx réutilise le CAS existant dans la même transaction que le reçu de décision. Aucun appel Engine/Scheduler/Governance, aucune réservation ou action métier. Voir PHASE_J.md.
+
+## Phase K
+Library réutilise le générateur fermé de J et Repository._prepare/_create dans une transaction. Les paramètres typés modifient seulement le nom et la limite de durée ; autonomie 1, budget zéro, enabled=false. Aucun droit ni exécution. Connectors réutilise BusinessExchange._receipt et ses vérifications de version, étape, intégrité et référence ; les quatre adaptateurs sont des répétitions de métadonnées sans transport, avec reçu K non exécutable. Aucun appel vers un compte, registre d'autorisation, agent, moteur, SDK ou ledger réel. Voir PHASE_K.md.
