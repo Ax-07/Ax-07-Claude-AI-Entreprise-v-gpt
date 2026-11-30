@@ -96,6 +96,32 @@ jobs:
           persist-credentials: false
       - name: Capture et restauration natives Studio E1 (fixtures)
         run: python -m outils.tableau.ci_studio_socle --socle _socle_native_roundtrip --native-roundtrip
+      - name: Candidat multibase P2 étendu (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 7e714b45ac0c1a68dae3f1456f0faa60b060e40e
+          path: _socle_multibase
+          persist-credentials: false
+      - name: Source automation native (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: f51433c99926d530b975ccfdb6efc04546571dfc
+          path: _native_automation
+          persist-credentials: false
+      - name: Source multimedia native (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 05ecf7c28542e627fd7b277e1daaacb265526d1a
+          path: _native_multimedia
+          persist-credentials: false
+      - name: Source business native (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 74ab7b468187671fae3a0ef519bedcd58be59634
+          path: _native_business
+          persist-credentials: false
+      - name: Recette multibase étendue avec Studio courant (fixtures)
+        run: python -m outils.tableau.ci_studio_socle --socle _socle_multibase --native-multibase --automation _native_automation --multimedia _native_multimedia --business _native_business
 
   browser:
     name: UX · Chromium (données fictives)

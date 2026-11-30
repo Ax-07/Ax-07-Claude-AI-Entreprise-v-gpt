@@ -54,3 +54,6 @@ mission.bind_owner(cfg,store,db,pid,objective_id,confirmed=True) : liaison uniqu
 
 ### Qualification du coordinateur P2 natif
 Le candidat 33071c8 appelle le validateur E1 interne sous sa propre barrière exclusive et crée le ZIP Studio depuis une copie isolée. Aucun nouveau point d'entrée de production, aucun droit de sauvegarde ou restauration ajouté par Studio. Les recettes invoquent capture, verify, restore_missing et recover_restore du socle uniquement sur profils fictifs ; le pin de référence reste inchangé jusqu'aux preuves CI.
+
+### Port hôte de restriction par mission et contrôle source
+bind_order_owner(cfg,store,db,pid,order_ref,confirmed=True) lie à la commande native non terminale ; bind_media_owner(cfg,store,db,pid,aid,confirmed=True) restreint au même périmètre. Aucun endpoint ni outil agent ajouté. La relecture P2 exige tâche acquise et permission existante, références projet et médias exactes ; sans liaison aucun média lié n'est accessible par ce port. source_scope(store,ids) est interne : vérifie la source native, écrit uniquement une restriction CAS et refuse H/E1 si la preuve source n'est plus valable. Aucune autorisation positive ni surveillance automatique.

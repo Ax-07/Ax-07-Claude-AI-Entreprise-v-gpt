@@ -391,7 +391,7 @@ backup.restore(cfg,'coordinated',force=True)
 
 class MissionAndRightsTest(Base):
     def test_mission_reference_restricts_existing_p2_permissions(self):
-        from ai_studio.studio.mission import bind_owner
+        from ai_studio.studio.mission import bind_owner,bind_media_owner
         from ai_studio.tools import ToolContext
         store,service,p,q=project(self.cfg)
         first=self.db.add_objective("Mission fictive A")
@@ -413,6 +413,10 @@ class MissionAndRightsTest(Base):
             with self.assertRaises(ModuleContractError):
                 integration.request_review(registry,self.cfg,store,denied,p["id"],q["id"])
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM approvals")[0],0)
+        with self.assertRaises(ModuleContractError):
+            integration.request_review(registry,self.cfg,store,ctx,p["id"],q["id"])
+        for item in q["analysis"]:
+            bind_media_owner(self.cfg,store,self.db,p["id"],item["id"],confirmed=True)
         integration.request_review(registry,self.cfg,store,ctx,p["id"],q["id"])
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM approvals")[0],1)
         self.db.run("UPDATE objectives SET status='paused' WHERE id=?",(first,))
@@ -507,6 +511,101 @@ class MissionAndRightsTest(Base):
                 inspect_exports(self.cfg)
         finally:
             self.db=DB(self.cfg.db_path)
+
+
+    def test_order_scope_media_exact_and_no_reassignment(self):
+        from ai_studio.studio.mission import bind_order_owner,bind_media_owner
+        from ai_studio.tools import ToolContext
+        from ai_studio import commerce
+        from ai_studio.db import iso
+        store,service,p,q=project(self.cfg)
+        for key in ("fiction-order-a","fiction-order-b"):
+            self.db.run("INSERT INTO sales(id,created_at,amount,currency,livemode,recorded_at,stage) VALUES (?,?,0,'EUR',0,?,'a_livrer')",
+                        (key,iso(),iso()))
+        first=commerce.order_number(self.db,"fiction-order-a")
+        other=commerce.order_number(self.db,"fiction-order-b")
+        def context(order):
+            tid=self.db.add_task("Commande fictive","pdg",order_ref=order)
+            return ToolContext(self.cfg,self.db,"pdg",self.db.claim_task(tid,0),["pdg"])
+        ctx=context(first);wrong=context(other)
+        registry=ModuleRegistry();integration.register_review(registry,self.cfg,store)
+        with self.assertRaises(ModuleContractError):
+            integration.request_review(registry,self.cfg,store,ctx,p["id"],q["id"])
+        with self.assertRaises(StudioError):
+            bind_order_owner(self.cfg,store,self.db,p["id"],first,confirmed=False)
+        binding=bind_order_owner(self.cfg,store,self.db,p["id"],first,confirmed=True)
+        self.assertEqual(binding,{"version":2,"order_ref":first,"sale_id":"fiction-order-a"})
+        with self.assertRaises(ModuleContractError):
+            integration.request_review(registry,self.cfg,store,ctx,p["id"],q["id"])
+        aid=q["analysis"][0]["id"]
+        self.assertEqual(bind_media_owner(self.cfg,store,self.db,p["id"],aid,confirmed=True),binding)
+        other_project=store.create("Autre commande fictive")
+        bind_order_owner(self.cfg,store,self.db,other_project["id"],other,confirmed=True)
+        with self.assertRaises(Conflict):
+            bind_media_owner(self.cfg,store,self.db,other_project["id"],aid,confirmed=True)
+        with self.assertRaises(ModuleContractError):
+            integration.request_review(registry,self.cfg,store,wrong,p["id"],q["id"])
+        integration.request_review(registry,self.cfg,store,ctx,p["id"],q["id"])
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM approvals")[0],1)
+        self.db.run("UPDATE sales SET stage='livree' WHERE rowid=?",(first,))
+        with self.assertRaises(ModuleContractError):
+            integration.request_review(registry,self.cfg,store,ctx,p["id"],q["id"])
+        self.assertEqual(service.get(p["id"],q["id"])["status"],"pending")
+
+    def test_source_revocation_at_h_use_persists_without_explicit_reconciliation(self):
+        ref,_=image_fixture(self.cfg,self.db)
+        store=Store(self.cfg)
+        aid=integration.transfer_media(self.cfg,store,self.db,ref)["asset"]["id"]
+        owned={**EMPTY_LICENSE,"status":"owned"}
+        store.set_license(aid,owned,EMPTY_LICENSE,expected_version=1)
+        p=store.create("Droits automatiques fictifs")
+        service=Arrangement(store,FakeProvider(),cfg=self.cfg)
+        q=service.propose(p["id"],1,"Image",TICKS,[aid])
+        medias.decide(self.db,{"media_id":ref["id"]},False)
+        with self.assertRaisesRegex(StudioError,"Source révoquée"):
+            service.approve(*decision(p,q))
+        self.assertEqual(service.get(p["id"],q["id"])["status"],"pending")
+        with store.transaction() as conn:
+            record=provenance.history(conn,aid)
+        self.assertEqual(record["versions"][-1]["version"],3)
+        self.assertEqual(record["versions"][-1]["license"]["reference"],provenance.REVOKED_REFERENCE)
+        medias.decide(self.db,{"media_id":ref["id"]},True)
+        with self.assertRaises(StudioError):
+            Store(self.cfg).set_license(aid,owned,record["versions"][-1]["license"],expected_version=3)
+        with self.assertRaises(StudioError):
+            service.approve(*decision(p,q))
+
+    def test_source_revocation_during_real_e1_render_blocks_publication(self):
+        from ai_studio.studio.render import worker
+        ref,_=image_fixture(self.cfg,self.db)
+        store=Store(self.cfg)
+        aid=integration.transfer_media(self.cfg,store,self.db,ref)["asset"]["id"]
+        owned={**EMPTY_LICENSE,"status":"owned"}
+        store.set_license(aid,owned,EMPTY_LICENSE,expected_version=1)
+        p=store.create("Rendu révocation fictif")
+        service=Arrangement(store,FakeProvider(),cfg=self.cfg)
+        q=service.propose(p["id"],1,"Image",TICKS,[aid])
+        service.approve(*decision(p,q))
+        current=service.apply(*decision(p,q))["project"]
+        queue=Queue(store)
+        job=queue.enqueue(p["id"],current["revision"],"draft")
+        original=worker.run_process
+        def render_then_revoke(*args,**kwargs):
+            original(*args,**kwargs)
+            medias.decide(self.db,{"media_id":ref["id"]},False)
+        # Exécuter FFmpeg réel ; injecter seulement la décision concurrente
+        # après le rendu, avant la publication définitive.
+        with patch.object(worker,"run_process",side_effect=render_then_revoke) as run:
+            result=run_one(self.cfg,queue)
+        self.assertEqual(run.call_count,1)
+        self.assertEqual(result["status"],"failed")
+        self.assertIn("Source révoquée",result["error"])
+        self.assertFalse((queue.root/job["id"]/"result.mp4").exists())
+        with store.transaction() as conn:
+            record=provenance.history(conn,aid)
+        self.assertEqual(record["versions"][-1]["license"]["status"],"restricted")
+        with self.assertRaises(StudioError):
+            queue.enqueue(p["id"],current["revision"],"draft")
 
 
 class NativeCandidateProbe(Base):

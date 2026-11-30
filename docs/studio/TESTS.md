@@ -76,3 +76,6 @@ c985093 : 14/14 jobs verts, 425 tests push/430 PR, neuf tests H1 12/12, Chromium
 
 ### Recette candidate native additionnelle
 Deux tests NativeCandidateRoundtrip sur 33071c8, exécutés dans chacune des six matrices Python (push et PR) en plus des 22 tests de référence et du refus historique. Rendu réel, empreinte du manifeste, droits versionnés, historique E1, refus d'écrasement et récupération P0 v2 après arrêt de processus. 25 tests croisés par suite attendus, sans skip média ; résultats à constater. Les 14 jobs précédents restent obligatoires et ne sont pas annulés par changement de SHA.
+
+### Qualification étendue de I
+Trois recettes supplémentaires : commande/média hors périmètre, refus H avec révocation persistée sans réconciliation explicite, révocation après un vrai FFmpeg et avant publication. Les anciens tests de mission exigent maintenant une liaison média explicite. Le candidat multibase 7e714b4 exécute les neuf tests natifs d'origine (seul montage des imports adapté à la copie de test), sur les trois vrais stores et le CRM. Total attendu par suite : 25 référence + 1 refus + 2 Studio natif + 9 multibase = 37, 444 sur les deux matrices. Aucun skip média accepté. Résultats à constater.

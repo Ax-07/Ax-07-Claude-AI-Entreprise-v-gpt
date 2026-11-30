@@ -127,7 +127,9 @@ def run_one(cfg,queue):
             return None
         jid=job["id"]
         try:
-            with queue.store.transaction() as conn:
+            from ..integration import source_scope
+            ids={clip["asset_id"] for clip in job["plan"]["clips"] if clip["asset_id"] is not None}
+            with source_scope(queue.store,ids),queue.store.transaction() as conn:
                 require_render_rights(conn,job["plan"])
             folder=queue.root/jid
             folder.mkdir(mode=0o700)  # jamais réutiliser un dossier existant
@@ -175,7 +177,7 @@ def run_one(cfg,queue):
                 output.unlink()  # seulement le fichier temporaire créé pour cet export
                 sync_dir(folder)
             # La publication est sérialisée avec les changements de droits locaux.
-            with queue.store.transaction(True) as conn:
+            with source_scope(queue.store,ids),queue.store.transaction(True) as conn:
                 require_render_rights(conn,job["plan"])
                 return queue.finish(jid,result=result,publish=publish)
         except (ProcessUnconfirmed,CleanupUnconfirmed) as exc:

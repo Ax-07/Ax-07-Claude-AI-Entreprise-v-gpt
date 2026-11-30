@@ -44,3 +44,6 @@
 
 ### 30/11/2026 — réaudit et qualification native
 CI 655089a : 14 journaux indisponibles (BlobNotFound), aucun succès nouveau attesté. Candidat socle 33071c8 relu ; corrections de composition P0, inventaire Cloud et couverture E1 dans les sources. Ajout de deux recettes de capture/restauration native Studio, dont arrêt brutal et preuve indépendante, sur candidat séparé. Pin stable conservé, aucune fusion, aucun déploiement, aucun appel payant, phase I ouverte.
+
+### 30/11/2026 — droits à l'usage et composition multibase
+33071c8 : 7/7 jobs, 42/42 recettes natives et 3180 tests socle, FFmpeg réel sans skip. 812958f : premier relevé 9/14 et 175/300 exécutions croisées, cinq logs encore indisponibles. Ajout des restrictions de commande/média sur les permissions P2 existantes, contrôle et réconciliation restrictive à l'usage H/E1, trois recettes ciblées et réexécution des neuf tests natifs du candidat 7e714b4 sur Studio courant et vrais namespaces métier. Pas de changement du pin de référence, aucun droit positif, aucune surveillance en arrière-plan, aucune fusion ni activation. Phase I ouverte en attente de CI.

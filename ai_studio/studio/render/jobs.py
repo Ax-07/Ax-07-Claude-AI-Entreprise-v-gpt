@@ -64,14 +64,18 @@ class Queue:
 
     @store_operation
     def enqueue(self,pid,expected,profile):
+        from ..integration import source_scope
         data=snapshot(self.store,pid,expected,profile)
-        with self.transaction() as conn:
-            require(conn.execute("SELECT COUNT(*) FROM export_jobs WHERE status IN ('queued','running','cancelling')").fetchone()[0]<32,
-                    "File d'export pleine")
-            jid=uid()
-            conn.execute("INSERT INTO export_jobs VALUES(?,?,?,?,?,'queued',0,?,NULL,NULL,NULL,NULL)",
-                         (jid,pid,expected,profile,json.dumps(data,separators=(",",":")),stamp()))
-            return self.public(self.row(conn,jid))
+        ids={clip["asset_id"] for clip in data["clips"] if clip["asset_id"] is not None}
+        with source_scope(self.store,ids):
+            data=snapshot(self.store,pid,expected,profile)
+            with self.transaction() as conn:
+                require(conn.execute("SELECT COUNT(*) FROM export_jobs WHERE status IN ('queued','running','cancelling')").fetchone()[0]<32,
+                        "File d'export pleine")
+                jid=uid()
+                conn.execute("INSERT INTO export_jobs VALUES(?,?,?,?,?,'queued',0,?,NULL,NULL,NULL,NULL)",
+                             (jid,pid,expected,profile,json.dumps(data,separators=(",",":")),stamp()))
+                return self.public(self.row(conn,jid))
 
     def get(self,jid):
         with self.transaction() as conn:

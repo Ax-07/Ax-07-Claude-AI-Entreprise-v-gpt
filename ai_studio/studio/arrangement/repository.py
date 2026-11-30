@@ -71,6 +71,10 @@ class Arrangement:
         with self.transaction() as conn:
             return self._public(self._row(conn,pid,aid))
 
+    def _sources(self,ids):
+        from ..integration import source_scope
+        return source_scope(self.store,ids)
+
     def _check(self,conn,expected):
         assets=self.store.assets(conn)
         for aid,record in expected.items():
@@ -130,7 +134,7 @@ class Arrangement:
         ids=selected_ids(ids)
         if mode=="reorganize":
             require(len(ids)<=MAX_ANALYSIS_MEDIA,"Choisir au plus quatre médias")
-        with self.transaction() as conn:
+        with self._sources(ids),self.transaction() as conn:
             self.store._expect(self.store.row(conn,pid),revision)
             if replacement is not None:
                 self._decision(conn,pid,replacement[0],revision,replacement[1],("pending","approved"))
@@ -181,7 +185,7 @@ class Arrangement:
             if replacement is not None:
                 document["replaces"]={"id":replacement[0],"digest":replacement[1]}
             payload=canonical(document)
-            with self.transaction() as conn:
+            with self._sources(expected),self.transaction() as conn:
                 self.store._expect(self.store.row(conn,pid),revision)
                 self._recheck(conn,expected,verified)
                 from .audit import snapshot,MAX_AUDIT
@@ -208,7 +212,8 @@ class Arrangement:
         return row,payload
 
     def approve(self,pid,aid,revision,token):
-        with self.transaction() as conn:
+        ids=self.get(pid,aid)["media"]
+        with self._sources(ids),self.transaction() as conn:
             row,payload=self._decision(conn,pid,aid,revision,token,("pending",))
             self.store._expect(self.store.row(conn,pid),revision)
             self._check(conn,payload["media"])
@@ -223,12 +228,13 @@ class Arrangement:
 
     @store_operation
     def apply(self,pid,aid,revision,token):
-        with self.transaction() as conn:
+        ids=self.get(pid,aid)["media"]
+        with self._sources(ids),self.transaction() as conn:
             row,payload=self._decision(conn,pid,aid,revision,token,("approved",))
             self.store._expect(self.store.row(conn,pid),revision)
             self._check(conn,payload["media"])
         with self._verify(payload["media"]) as verified:
-            with self.transaction() as conn:
+            with self._sources(payload["media"]),self.transaction() as conn:
                 row,current=self._decision(conn,pid,aid,revision,token,("approved",))
                 self.store._expect(self.store.row(conn,pid),revision)
                 assets=self._recheck(conn,current["media"],verified)

@@ -61,11 +61,14 @@ def register_review(registry,cfg,store):
     def handle(services,payload):
         try:
             ref=validate_review(payload)
-            if _REVIEW_CALL.get()!=(registry,cfg,store,ref):
+            call=_REVIEW_CALL.get()
+            if call is None or call[:4]!=(registry,cfg,store,ref):
                 raise ModuleContractError("Passage par le port hôte requis")
             with module_access(cfg):
                 if review_reference(store,ref["project_id"],ref["proposal_id"])!=ref:
                     raise StudioError("Proposition modifiée")
+                from .mission import require_review_scope
+                require_review_scope(call[4],store,ref["project_id"],ref["proposal_id"])
                 # Texte construit uniquement à partir d'identifiants validés.
                 context=("Relecture informative Studio v1 ; projet "+ref["project_id"]+
                          " ; proposition "+ref["proposal_id"]+" ; révision "+str(ref["revision"])+
@@ -88,12 +91,12 @@ def request_review(registry,cfg,store,ctx,pid,aid):
     _same_store(cfg,store)
     if ctx.cfg is not cfg or Path(ctx.db.path).resolve()!=Path(cfg.db_path).resolve():
         raise ModuleContractError("Contexte de socle incohérent")
-    from .mission import require_scope
+    from .mission import require_review_scope
     current_task(ctx)
     with module_access(cfg):
-        require_scope(ctx,pid)
+        require_review_scope(ctx,store,pid,aid)
         ref=review_reference(store,pid,aid)
-        token=_REVIEW_CALL.set((registry,cfg,store,dict(ref)))
+        token=_REVIEW_CALL.set((registry,cfg,store,dict(ref),ctx))
         try:
             return registry.run(MODULE_ID,ctx,ref)
         finally:
@@ -134,32 +137,82 @@ def _approved_source(cfg,db,ref,*,transfer=False):
         # Le transfert fige aussi les écritures concurrentes de la base commune.
         db.conn.execute("BEGIN IMMEDIATE" if transfer else "BEGIN")
         try:
-            row=db.one("SELECT file FROM medias WHERE id=? AND status='approved'",(ref["id"],))
-            require(row is not None,"Média non approuvé")
-            root=checked(Path(cfg.data_dir),"dir")/"medias"
-            root=checked(root,"dir")
-            path=Path(row["file"])
-            # Refus avant lecture du service historique : pas de chemin externe,
-            # lien, reparse point, fichier excessif ou chemin relatif.
-            require(path.is_absolute() and ".." not in path.parts,"Chemin média invalide")
-            try:
-                relative=path.relative_to(root)
-            except ValueError:
-                raise StudioError("Média hors médiathèque") from None
-            require(bool(relative.parts) and path.suffix.lower() in medias.IMAGE_EXT,"Image invalide")
-            parent=root
-            for part in relative.parts[:-1]:
-                parent=checked(parent/part,"dir")
-            path=checked(path,"file")
-            require(path.is_file() and 0<path.stat().st_size<=MEDIA_LIMIT,"Image absente ou hors quota")
-            item=medias.get_approved(db,ref["id"])
-            require(item is not None and item["file"]==str(path) and item["sha256"]==ref["sha256"],
-                    "Image modifiée ou référence obsolète")
-            if ref["version"]==2:
-                require(item["updated_at"]==ref["updated_at"],"Version source obsolète")
-            yield item,path
+            yield _checked_source(cfg,db,ref)
         finally:
             db.conn.rollback()
+
+
+def _checked_source(cfg,db,ref):
+    """Validation native historique ; l'appelant possède la transaction commune."""
+    from .. import medias
+    row=db.one("SELECT file FROM medias WHERE id=? AND status='approved'",(ref["id"],))
+    require(row is not None,"Média non approuvé")
+    root=checked(Path(cfg.data_dir),"dir")/"medias"
+    root=checked(root,"dir")
+    path=Path(row["file"])
+    # Refus avant lecture du service historique : pas de chemin externe,
+    # lien, reparse point, fichier excessif ou chemin relatif.
+    require(path.is_absolute() and ".." not in path.parts,"Chemin média invalide")
+    try:
+        relative=path.relative_to(root)
+    except ValueError:
+        raise StudioError("Média hors médiathèque") from None
+    require(bool(relative.parts) and path.suffix.lower() in medias.IMAGE_EXT,"Image invalide")
+    parent=root
+    for part in relative.parts[:-1]:
+        parent=checked(parent/part,"dir")
+    path=checked(path,"file")
+    require(path.is_file() and 0<path.stat().st_size<=MEDIA_LIMIT,"Image absente ou hors quota")
+    item=medias.get_approved(db,ref["id"])
+    require(item is not None and item["file"]==str(path) and item["sha256"]==ref["sha256"],
+            "Image modifiée ou référence obsolète")
+    if ref["version"]==2:
+        require(item["updated_at"]==ref["updated_at"],"Version source obsolète")
+    return item,path
+
+
+@contextmanager
+def source_scope(store,ids):
+    """Contrôle d'usage, sans droit positif ni surveillance active.
+
+    Ordre commun -> Studio identique au transfert. La réservation commune
+    reste détenue jusqu'à la fin de la décision locale, jamais pendant FFmpeg
+    ou l'appel au fournisseur fictif. Un refus constaté est persisté par CAS.
+    """
+    from .provenance import history,REVOKED_REFERENCE
+    from .repository import asset_license
+    from importlib.util import find_spec
+    with store.access():
+        with store.transaction() as conn:
+            records=[record for aid in sorted(set(ids)) if (record:=history(conn,aid)) is not None]
+        if not records:
+            yield
+            return
+        cfg=store.cfg
+        path=checked(Path(getattr(cfg,"db_path",Path(cfg.data_dir)/"studio.db")),"file")
+        require(path.is_file() and find_spec("ai_studio.module_maintenance") is not None,
+                "Preuve source commune indisponible : usage refusé")
+        from ..db import DB
+        db=DB(path)
+        try:
+            db.conn.execute("BEGIN IMMEDIATE")
+            for record in records:
+                aid=record["asset_id"]
+                try:
+                    _checked_source(cfg,db,record["source"])
+                except StudioError:
+                    with store.transaction() as conn:
+                        latest=history(conn,aid)
+                        old=asset_license(conn,aid)
+                    require(latest is not None and latest["source"]==record["source"],"Provenance modifiée")
+                    restricted={"status":"restricted","holder":"","reference":REVOKED_REFERENCE,
+                                "notes":"Référence source révoquée ou différente ; aucune réactivation automatique."}
+                    store.set_license(aid,restricted,old,expected_version=latest["versions"][-1]["version"])
+                    raise StudioError("Source révoquée ou différente : droits restreints") from None
+            yield
+        finally:
+            db.conn.rollback()
+            db.conn.close()
 
 
 def backup_preflight(cfg):

@@ -60,3 +60,6 @@ Liaison mission dans KV commun, aucune ACL parallèle ; réconciliation explicit
 
 ### Composition native candidate
 33071c8 ne réouvre plus le Store vivant sous P0 exclusif. Le coordinateur fige les bases et valide E1, puis construit l'archive Studio sur une copie à barrière indépendante. Le journal global et la restauration sans écrasement restent exclusivement sous contrôle du socle. Le nouveau parcours de qualification est isolé et ne modifie aucun fichier du checkout du socle.
+
+### Ordre des verrous et qualification multibase
+P0 partagé, réservation commune SQLite, puis transaction Studio pour décision locale H/E1. La réservation commune n'est jamais conservée pendant FFmpeg ; nouveau contrôle sous réservation avant publication. Le coordinateur P0 exclusif est seul propriétaire du bundle/journal/restauration ; la recette reprend les neuf tests du socle 7e714b4 en copie jetable avec les namespaces courants épinglés, aucun changement de validateur. Le KV commun porte les restrictions mission/commande/média ; l'archive portable ne leur confère aucun droit.
