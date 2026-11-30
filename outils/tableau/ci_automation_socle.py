@@ -37,7 +37,8 @@ def main():
         result=subprocess.run([sys.executable,"-B","-m","unittest","-v",
             "recette_automation_socle","test_module_authorization.OwnerHTTPTest",
             "test_module_services.OwnerBoundaryTest","test_module_coordination.WitnessRecoveryTest",
-            "test_budget_reconciliation","test_task_concurrency","test_maintenance"],
+            "test_budget_reconciliation","test_task_concurrency","test_maintenance",
+            "test_approval_authorization","test_schema_migrations","test_backup_full"],
             cwd=root,env=env,timeout=420)
         subprocess.run(["git","-C",str(core),"diff","--quiet","HEAD","--"],check=True)
         return result.returncode

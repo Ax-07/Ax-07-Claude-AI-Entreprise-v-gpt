@@ -177,6 +177,46 @@ os._exit(17)
         restored=self.workspace.restore(archive,expected_digest=digest,confirmed=True)
         self.assertEqual(inspect_offline(restored)["workflows"],1)
 
+    def test_ready_schedule_and_uncertain_mock_refused(self):
+        from ai_studio.automation.governance import MockGovernance
+        from test_automation_governance import graph, grants, limits
+        wid=self.repo.create(graph(),author="owner")
+        scheduler=Scheduler(self.path)
+        schedule=scheduler.create(wid,version=1,request_key="s",definition={"kind":"event","topic":"demo"},mode="simulation")
+        schedule=scheduler.control(schedule["id"],action="resume",expected_revision=schedule["revision"])
+        with self.assertRaises(OfflineRefusal):
+            self.workspace.capture()
+        scheduler.control(schedule["id"],action="pause",expected_revision=schedule["revision"])
+        owner=MockGovernance(self.path,actor="owner",role="owner")
+        operator=MockGovernance(self.path,actor="operator")
+        owner.configure(grants(wid),limits(100),expected_revision=0)
+        rid=operator.start(wid,version=1,request_key="mock",activity="activity",team="team",agent="agent",mode="simulation")
+        engine=Engine(self.path)
+        engine.advance(rid)
+        op=operator.prepare(rid,maximum_microusd=60)
+        oid,h=op["id"],op["digest"]
+        owner.decide(oid,h,approve=True)
+        operator.reserve(oid,h)
+        operator.claim(oid,h)
+        operator.uncertain(oid,h)
+        engine.cancel(rid)
+        with self.assertRaises(OfflineRefusal):
+            self.workspace.capture()
+        owner.reconcile(oid,h,outcome="settled",actual_microusd=30)
+        archive,digest=self.workspace.capture()
+        restored=self.workspace.restore(archive,expected_digest=digest,confirmed=True)
+        self.assertEqual(inspect_offline(restored)["unresolved_mock_operations"],0)
+
+    def test_separate_fixture_profiles_do_not_share_references(self):
+        from ai_studio.automation.workflows import NotFound
+        source=sources(self.path)["core.mission"]
+        with FixtureArchive() as other:
+            with self.assertRaises(NotFound):
+                Connectors(other.path).submit(connector(source["id"]))
+            self.assertEqual(inspect_offline(other.path)["workflows"],0)
+            self.assertEqual(inspect_offline(other.path)["connector_receipts"],0)
+        self.assertEqual(inspect_offline(self.path)["workflows"],1)
+
     def test_active_writer_blocks_capture(self):
         with closing(sqlite3.connect(self.path,isolation_level=None)) as gate:
             gate.execute("BEGIN IMMEDIATE")
