@@ -50,6 +50,24 @@ raise SystemExit(74)
                 acquire(self.cfg.db_path,exclusive=True).close()
         self.assertEqual(repo.get(wid)["document"],candidate("research",None))
 
+    def test_missing_native_store_with_sidecar_never_initialized(self):
+        path=self.cfg.data_dir/"automation.db"
+        self.assertFalse(path.exists())
+        self.db.conn.close()
+        for suffix in ("-journal","-wal","-shm"):
+            sidecar=Path(str(path)+suffix)
+            evidence=b"fixture orphan SQLite evidence"
+            sidecar.write_bytes(evidence)
+            try:
+                with self.assertRaises(HostMaintenance):
+                    Repository(path)
+                self.assertFalse(path.exists())
+                self.assertEqual(sidecar.read_bytes(),evidence)
+            finally:
+                # Only this disposable test's own synthetic sidecar.
+                sidecar.unlink()
+        self.assertFalse(path.exists())
+
     def test_v10_callback_under_native_freeze_and_v9_veto(self):
         path=self.cfg.data_dir/"automation.db"
         repo=Repository(path)

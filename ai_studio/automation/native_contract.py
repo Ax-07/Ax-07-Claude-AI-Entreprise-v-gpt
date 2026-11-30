@@ -67,8 +67,14 @@ def access(path, *, require_common=False):
             _ordinary(common)
             if _present(path):
                 _ordinary(path)
-            elif _present(root / "coordination-snapshots"):
-                raise HostMaintenance("missing native store: owner recovery required")
+            else:
+                # A missing SQLite database plus orphan sidecars must never
+                # enter sqlite3.connect(): SQLite can consume the journal and
+                # silently initialize a fresh database.
+                if any(_present(Path(str(path) + suffix)) for suffix in ("-wal", "-shm", "-journal")):
+                    raise HostMaintenance("missing native store with SQLite sidecar")
+                if _present(root / "coordination-snapshots"):
+                    raise HostMaintenance("missing native store: owner recovery required")
             yield
     except host.MaintenanceBusy as exc:
         raise HostMaintenance("native maintenance or recovery in progress") from exc
