@@ -13,3 +13,9 @@ La CI s'exécute aussi sur push integration-studio-arrangement, même si la PR n
 
 ## Diagnostic CI 243457b
 Les workflows 46413111228 (push) et 46413122821 (PR) : chacun 5/7 jobs réussis. Les deux erreurs Windows 3.11/3.13 sont WinError 32 pendant TemporaryDirectory.cleanup dans test_migration_from_v1_is_additive et test_unknown_schema_refused. Le context manager sqlite3.Connection valide/annule une transaction mais ne ferme pas la connexion. Correctif : contextlib.closing autour des connexions directes des fixtures, assertions inchangées. Aucun contournement du nettoyage ou des tests. Les tests de restauration avec historique simulé et WAV réel ont réussi dans les journaux consultés. Nouveau test de restauration avec MP4 CPU, WAV, deux pistes, licence et rétablissement de l'historique. Valider le nouveau SHA avant phase C.
+
+
+## Validation B et recette C1
+60500eb : 14/14 jobs verts sur les workflows 46414862709 et 46414873189. Les journaux des douze jobs Python confirment test_real_complete_backup_restore_with_history_and_video, test_real_ffprobe_backup_and_restore, test_migration_from_v1_is_additive et test_unknown_schema_refused en ok. Phase B clôturée logiciel dans son périmètre, recette propriétaire et socle global séparés.
+
+Le parcours Chromium existant appelle smoke_studio_timeline.check_timeline : création de pistes, recherche, glisser-déposer catalogue et clip, zoom, tête de lecture, scission, inspecteur, refus de durée hors source, insertion par bouton, verrou, undo/redo, réouverture et conflit concurrent. Médias synthétiques et probe simulée dans cette recette UX ; API, SQLite et navigateur réels. Captures bureau et mobile. Les tests FFmpeg/FFprobe réels restent ceux de la matrice Python. Ne pas déclarer la CI C1 verte avant résultats du SHA final.

@@ -134,6 +134,8 @@ def main():
                 expect(page.get_by_label("Nom du projet", exact=True)).to_have_value("Montage sauvegardé")
                 expect(page.locator("#status")).to_contain_text("Révision 4")
                 page.screenshot(path=str(out / "studio-projets-1440.png"), animations="disabled")
+                from outils.tableau.smoke_studio_timeline import check_timeline
+                check_timeline(page, cfg, out)
                 page.goto(base + "/#home", wait_until="domcontentloaded")
                 expect(page.locator("#urgenttext")).to_contain_text("à décider", timeout=20000)
                 page.locator('[data-page="objectives"]').click()

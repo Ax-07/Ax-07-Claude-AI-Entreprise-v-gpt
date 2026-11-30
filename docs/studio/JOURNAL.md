@@ -5,3 +5,6 @@
 2026-11-30 — lot complémentaire : CI indépendante sur push studio, migration licences v2, verrou d'import, quarantaine non destructive et quota physique, archives portables et sauvegarde logique complète avec restauration dans un nouveau dossier. Le chevauchement avec V2 sur la ligne modal("Studio vidéo", ...) a été supprimé en déplaçant notre lien vers les onglets ; aucune fusion. Reste à vérifier la CI, les conflits effectifs, les conditions matérielles et l'intégration P0. Les sauvegardes globales et la planification ne sont pas modifiées.
 
 2026-11-30 — diagnostic CI : deux fixtures SQLite laissaient leurs connexions ouvertes sous Windows. Fermeture explicite et ajout d'une recette complète avec médias synthétiques réels. Aucune modification du code métier ou des protections ; phase C conditionnée à la nouvelle validation.
+
+
+2026-11-30 — phase B validée logiciel : 60500eb, 14/14 jobs, restauration réelle complète 12/12. Démarrage phase C1 : écran autonome, édition de pistes et clips, recherche/filtre, glisser-déposer, zoom, tête de lecture, inspecteur, sauvegarde transactionnelle. Moniteur de repérage seulement. Recette Chromium ajoutée. Aucune fusion ni modification du socle.
