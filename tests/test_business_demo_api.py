@@ -86,3 +86,20 @@ class DemoApiTest(ServerBase):
         self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_contacts'"))
         self.assertEqual(self.req("POST",path,{"action":"rights_export","id":1},session=False)[0],401)
         self.assertEqual(self.req("POST",path,{"action":"rights_export","id":1})[0],403)
+
+    def test_pipeline_demo_lifecycle_and_isolation(self):
+        path="/api/business/demo"
+        fields={"title":"Fixture","agent":"ventes","amount_cents":10000,"close_on":"","priority":3,"next_action":"","notes":""}
+        self.assertEqual(self.req("POST",path,{"action":"pipeline_board"},session=False)[0],401)
+        self.assertEqual(self.req("POST",path,{"action":"pipeline_board"})[0],403)
+        self.assertEqual(len(self.post(path,{"action":"pipeline_board"})[1]["stages"]),12)
+        st,r,_=self.post(path,{"action":"pipeline_create","contact_id":1,"stage_id":1,"board_revision":1,"fields":fields})
+        self.assertEqual(st,200);oid=r["id"]
+        move={"action":"pipeline_move","id":oid,"revision":1,"stage_id":2,"board_revision":1}
+        self.assertEqual(self.post(path,move)[0],200)
+        self.assertEqual(self.post(path,move)[0],400)
+        self.assertEqual(self.post(path,{"action":"pipeline_board"})[1]["stats"]["weighted_cents"],1500)
+        self.assertEqual(self.post(path,{"action":"pipeline_send","id":oid})[0],400)
+        self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_opportunities'"))
+        for table in ("sales","approvals","costs","tasks"):
+            self.assertEqual(self.db.one("SELECT count(*) FROM "+table)[0],0)
