@@ -210,3 +210,24 @@ réelles et diagnostic audio Chromium, assertions historiques intactes.
 appelle le port Cloud groupé en lecture seule sous mission, sans droits
 ni transfert ; provenance native toujours incompatible. Socle 6c3fdf0,
 Automation 95a61cb relus, pins qualifiés maintenus. H ouverte.
+
+H : c9fe1da / 46473245427, 8/9, neuf journaux, 468 par suite,
+35 R05/OS, six natives H/OS, zéro skip média. Studio 446b111 /
+46473389180 7/7 et sept journaux, 40 croisées/suite, preuve Creative
+groupée 6/6, Chromium 15402384949 ; Job Object spécifique Windows
+ignoré seulement sous Linux. Cloud 4724094 / 46474323055 : Chromium
+15403569786 positif, PNG 200 et WAV/MP4 206, deux contrats OS et
+première suite 470/470 positifs, autres suites en cours au relevé.
+Studio 1ea7938, socle 6c3fdf0, Automation 1e66508 relus.
+
+H autorisation source propriétaire native : KV commun, référence exacte
+et projet/mission ou commande native, CAS version 0->1->2 révoquée
+terminale, session explicite, témoin de profil existant sans coût,
+R09/P2, réservation commune et mutex Cloud, octets bornés et vérifiés.
+Aucun droit positif, import, route HTTP/agent ou moteur parallèle.
+Contrôle des consentements dans le vrai validateur Cloud d'archives,
+pas de changement digest financier. Deux recettes H sur Studio 446b111
+qualifié : refus, octets exacts et révocation, ancien bundle refusé,
+restauration courante, R05 intact. 470 principaux, 35 R05 et huit natives
+H/OS attendus. Provenance destination et coordinateur encore incompatibles,
+H ouverte, CI requise, aucun appel payant.

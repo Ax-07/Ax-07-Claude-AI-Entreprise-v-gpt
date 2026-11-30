@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 REFS = {
-    "studio": ("studio", "812958fb44689ad86e571c6076d87bfe0cc25128"),
+    "studio": ("studio", "446b1110fbcb9e49e812ad11a9c73fd3ca1909ff"),
     "automation": ("automation", "f51433c99926d530b975ccfdb6efc04546571dfc"),
     "business": ("crm", "74ab7b468187671fae3a0ef519bedcd58be59634"),
 }
@@ -57,8 +57,8 @@ from ai_studio.db import DB
 from ai_studio.module_maintenance import CoordinationError
 from ai_studio.process_lock import MaintenanceBusy
 from ai_studio.studio.repository import Store, EMPTY_LICENSE
-from ai_studio.studio.integration import transfer_media
-from ai_studio.studio.mission import bind_owner
+from ai_studio.studio.integration import transfer_media, inspect_creative_bundle
+from ai_studio.studio.mission import bind_owner, bind_order_owner
 from ai_studio.studio.models import StudioError
 from ai_studio.studio.provenance import history
 from ai_studio.automation.workflows import Repository as AutomationRepository
@@ -69,6 +69,7 @@ from ai_studio.multimedia.contracts import Request, Conflict, InvalidRequest
 from ai_studio.multimedia.finance import FinanceAdapter
 from ai_studio.multimedia.studio_source import (verified_media_reference, revalidate_reference,
     verify_native_bundle_reference, verify_native_bundle_references)
+from ai_studio.multimedia.source_authorization import authorize_source, revoke_source, authorized_source
 from test_core import Base
 
 
@@ -259,6 +260,73 @@ class NativeCreativeH(Base):
         self.assertEqual(backup._sha256(self.cfg.db_path), common_hash)
         self.verify_restored()
 
+    def test_owner_source_authorization_exact_scope_and_bytes(self):
+        import hashlib
+        pid = self.project["id"]
+        session = auth.get_key(self.cfg)
+        other = self.store.create("Autre mission")
+        bind_owner(self.cfg, self.store, self.db, other["id"], self.db.add_objective("Autre"), confirmed=True)
+        before = self.store.media_list(), self.store.get(pid)
+        for ref in self.refs:
+            with self.assertRaisesRegex(Conflict, "source_owner_confirmation_required"):
+                authorize_source(self.cfg, self.store, self.db, self.cloud, pid, ref,
+                                 expected_version=0, session="invalid", confirmed=True)
+            record = authorize_source(self.cfg, self.store, self.db, self.cloud, pid, ref,
+                                      expected_version=0, session=session, confirmed=True)
+            self.assertEqual((record["version"],record["state"],record["rights_granted"]), (1,"authorized",False))
+            with self.assertRaisesRegex(Conflict, "source_authorization_already_exists"):
+                authorize_source(self.cfg, self.store, self.db, self.cloud, pid, ref,
+                                 expected_version=0, session=session, confirmed=True)
+            for wrong_pid, wrong_ref, version in ((other["id"],ref,1),(pid,dict(ref,sha256="a"*64),1),(pid,ref,2)):
+                with self.assertRaises(Conflict):
+                    with authorized_source(self.cfg,self.store,self.db,self.cloud,wrong_pid,wrong_ref,
+                                           expected_version=version,session=session):
+                        self.fail("Unexpected bytes")
+            with authorized_source(self.cfg,self.store,self.db,self.cloud,pid,ref,expected_version=1,session=session) as (proof,data):
+                self.assertEqual(proof,record)
+                self.assertEqual(hashlib.sha256(data).hexdigest(),ref["sha256"])
+                self.assertEqual(len(data),ref["size_bytes"])
+            with self.assertRaises(StudioError):
+                transfer_media(self.cfg,self.store,self.db,ref)
+        self.assertEqual((self.store.media_list(),self.store.get(pid)),before)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM costs")[0],1)
+        dest,digest=self.snapshot()
+        self.db=DB(self.cfg.db_path)
+        self.assertEqual(inspect_creative_bundle(self.cfg,self.store,self.db,pid,"bundle",digest,self.refs,
+                         confirmed=True)["transfer_allowed"],False)
+        self.assertEqual(verify_native_bundle_references(self.cfg,"bundle",digest,self.refs),self.refs)
+
+    def test_revocation_terminal_and_old_bundle_cannot_restore(self):
+        pid=self.project["id"]
+        ref=self.refs[1]
+        session=auth.get_key(self.cfg)
+        authorize_source(self.cfg,self.store,self.db,self.cloud,pid,ref,
+                         expected_version=0,session=session,confirmed=True)
+        _,old_digest=self.snapshot()
+        self.db=DB(self.cfg.db_path)
+        self.db.run("UPDATE objectives SET status='paused' WHERE id=?",(self.objective,))
+        with self.assertRaisesRegex(Conflict,"source_mission_scope_required"):
+            with authorized_source(self.cfg,self.store,self.db,self.cloud,pid,ref,expected_version=1,session=session):
+                self.fail("Paused mission")
+        revoked=revoke_source(self.cfg,self.db,ref,expected_version=1,session=session,confirmed=True)
+        self.assertEqual((revoked["version"],revoked["state"]),(2,"revoked"))
+        self.db.run("UPDATE objectives SET status='active' WHERE id=?",(self.objective,))
+        with self.assertRaises(Conflict):
+            authorize_source(self.cfg,self.store,self.db,self.cloud,pid,ref,
+                             expected_version=0,session=session,confirmed=True)
+        self.db.conn.close()
+        _,new_digest=native.capture(self.cfg,"revoked")
+        self.move_stores()
+        with self.assertRaisesRegex(CoordinationError,"Historique commun divergent"):
+            native.restore_missing(self.cfg,"bundle",old_digest,confirmed=True)
+        self.assertFalse(any((self.cfg.data_dir/k).exists() for k in native.TARGETS))
+        self.assertEqual(native.restore_missing(self.cfg,"revoked",new_digest,confirmed=True),list(native.TARGETS))
+        self.verify_restored()
+        with self.assertRaisesRegex(Conflict,"stale_source_authorization"):
+            with authorized_source(self.cfg,Store(self.cfg),self.db,Repository(self.cloud.path),pid,ref,
+                                   expected_version=1,session=session):
+                self.fail("Revoked bytes")
+
     def test_tampered_bundle_refused_without_restoration(self):
         dest, digest = self.snapshot()
         ref = self.refs[1]
@@ -285,6 +353,6 @@ if __name__ == "__main__":
         raise SystemExit(84)
     program = unittest.main(argv=[sys.argv[0]], verbosity=2, exit=False)
     result = program.result
-    if result.testsRun != 6 or result.skipped:
-        raise SystemExit("Native Creative H: six tests required without skips")
+    if result.testsRun != 8 or result.skipped:
+        raise SystemExit("Native Creative H: eight tests required without skips")
     raise SystemExit(0 if result.wasSuccessful() else 1)

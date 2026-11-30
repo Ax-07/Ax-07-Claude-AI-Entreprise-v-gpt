@@ -159,6 +159,8 @@ def _validate_cloud(root,common):
         for key, in common.execute("SELECT operation_key FROM budget_operations WHERE operation_key GLOB 'creative:r05:*'"):
             if common.execute("SELECT 1 FROM kv WHERE k=?",(key,)).fetchone() is None:
                 raise Conflict("cloud_backup_receipt_integrity")
+    from .source_authorization import validate_archived_authorizations
+    validate_archived_authorizations(root, common)
     return inv
 
 

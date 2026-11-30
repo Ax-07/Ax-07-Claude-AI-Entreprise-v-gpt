@@ -220,3 +220,54 @@ socle_image v2 ; pas d'import Creative ni permission source. Socle
 Studio n'est pas encore qualifiée au relevé, pins P2/R05 maintenus.
 Aucune phase artificielle, aucune attribution de licence, pas de
 contournement ni appel payant. H reste ouverte.
+
+## Autorisation source propriétaire H — contrat natif Cloud
+c9fe1da / 46473245427 : 8/9 jobs, neuf journaux, 468/468 dans les six
+suites (2808), 35 R05 et six natives H par OS, aucun skip média. Chromium
+échec WAV historique. Studio 446b111 / 46473389180 : 7/7 jobs et sept
+journaux, 438 tests principaux par suite (un Job Object Windows ignoré
+dans chacune des trois suites Linux), 40 recettes croisées par suite
+(240/240), preuve grouped native avec mission et refus de transfert
+6/6. Chromium 15402384949. Dernière tête Studio 1ea7938 précise le contrat
+source requis ; socle 6c3fdf0 et Automation 1e66508 lus en lecture seule.
+Cloud 4724094 / 46474323055 : Chromium positif (15403569786), PNG 200,
+WAV/MP4 206, lecture et R05 positifs ; les deux contrats OS réussis,
+première suite Windows 470/470 avec les deux tests HTTP concurrentiels.
+Autres journaux encore en cours au relevé. Aucun résultat anticipé.
+
+Développement du véritable critère source H demandé par Studio :
+source_authorization.authorize_source, revoke_source, authorized_source.
+Contrat v1 fermé, référence Creative exacte, un seul projet natif et sa
+liaison mission/commande existante, consentement propriétaire/session
+réelle, CAS version 0 -> 1 authorized -> 2 revoked terminal, jamais de
+réattribution ou de réactivation silencieuse. Registre KV commun
+creative:source:v1:<job_id>, pas de table ni moteur parallèle. Réutilise
+le témoin de profil Cloud existant (bind_profile), sans créer de coût,
+réservation ni autorisation fournisseur. Vérification R09 et témoin P2
+sous réservation SQLite commune puis mutex Cloud ; pas de migration,
+pas de constructeur de destination. Les octets bornés (4 MiB max) et
+l'empreinte sont revérifiés sous verrous ; flux hôte seulement, pas de
+route HTTP/agent, aucun droit d'usage/ licence positive. Une lecture
+exacte dans le même périmètre n'est pas un reçu d'import ; l'anti-rejeu
+de publication doit rester dans le vrai importateur Studio.
+Révocation possible sans source vivante ni mission active ; version
+terminalement restrictive. Limite 5000 consentements.
+Le validateur natif Cloud de sauvegarde vérifie les enregistrements et
+la référence active dans le store archivé immutable ; les révocations
+restent historiques. P2 compare déjà l'intégralité du commun avant
+restauration ; aucun nouveau moteur, aucun changement du digest R05.
+La garde historique de restauration commune voit le marqueur Cloud
+existant ; la restauration Cloud seule vérifie les références actives
+contre le commun courant.
+
+Deux recettes natives H ajoutées sur socle P2 7e714b45, Studio 446b111
+qualifié, autres pins inchangés : trois formats, session, périmètre,
+versions et empreintes exactes, refus de réattribution, inspect_creative_bundle
+et veto transfer_media, reçu R05 préservé ; révocation après pause,
+refus de réactivation, ancien bundle refusé après révocation et
+restauration du bundle courant sans retour des droits. 470 principaux,
+35 R05 et huit natives H par OS attendus. Aucune exécution complète
+locale revendiquée. Le code est source seulement : Studio et socle
+doivent encore accepter la nouvelle provenance et le scope au moment
+de l'import et de l'usage, aucune importation brute ou licence locale
+de substitution. H reste ouverte ; qualification CI requise.
