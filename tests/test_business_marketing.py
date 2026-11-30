@@ -68,3 +68,64 @@ class MarketingTest(unittest.TestCase):
         self.assertEqual(s.board()["items"][0]["data"]["planned_on"],"2026-12-01")
         with self.assertRaises(ValueError):check(self.path,saved)
         self.assertEqual(s.history("item",row["entity_key"])["versions"][0]["digest"],row["digest"])
+
+    def test_exhaustive_segment_and_declared_evidence(self):
+        from datetime import date,timedelta
+        from ai_studio.business.crm import evidence
+        s=self.setup_marketing()
+        ids=[]
+        for i in range(205):
+            cid=self.crm.contact("m"+str(i)+"@example.invalid","Fictif")
+            self.crm.tags(cid,1,["demo"]);ids.append(cid)
+        deadline=(date.today()+timedelta(days=10)).isoformat()
+        eid=evidence.record(self.crm,ids[-1],2,purpose="marketing",channel="email",basis="consent",evidence_ref="fixture",review_on=deadline)
+        evidence.record(self.crm,ids[-2],2,purpose="autre",channel="email",basis="consent",evidence_ref="fixture",review_on=deadline)
+        self.crm.suppress("m0@example.invalid")
+        b=self.change(s,"brand",self.brand(s),"prepared");c=self.campaign(s,b)
+        a=s.board()["campaigns"][0]["audience"]
+        self.assertEqual((a["sample_count"],a["excluded_count"],a["not_excluded_count"],a["declared_evidence_count"]),(205,1,204,1))
+        self.assertTrue(a["complete"]);self.assertFalse(a["authorization"])
+        self.assertEqual(a["without_current_evidence_count"],203)
+        self.assertNotIn("@example.invalid",str(a))
+        evidence.withdraw(self.crm,ids[-1],3,eid)
+        a=s.board()["campaigns"][0]["audience"]
+        self.assertEqual((a["excluded_count"],a["declared_evidence_count"]),(2,0))
+
+    def test_content_review_exact_and_handoff_invalidation(self):
+        s=self.setup_marketing();b=self.change(s,"brand",self.brand(s),"prepared")
+        c=self.change(s,"campaign",self.campaign(s,b),"prepared")
+        a=self.change(s,"item",self.item(s,c),"prepared")
+        key=a["entity_key"]
+        def save(revision,digest,state,text,reason=""):
+            return s.review(key,a["revision"],a["digest"],revision,digest,state,text,reason,True)
+        with self.assertRaises(Conflict):s.handoff(key)
+        d=save(0,None,"draft","Texte fictif")
+        with self.assertRaises(Conflict):save(1,d["digest"],"approved","Texte modifié","Validation")
+        p=save(1,d["digest"],"approved","Texte fictif","Validation")
+        with self.assertRaises(Conflict):save(1,d["digest"],"approved","Texte fictif","Rejeu")
+        h=s.handoff(key)
+        self.assertEqual(h["review"]["digest"],p["digest"])
+        self.assertFalse(h["authorization"]);self.assertEqual(h["media_references"],[])
+        self.assertEqual(len(s.review_history(key)["versions"]),2)
+        self.change(s,"brand",b,"archived")
+        self.assertFalse(s.board()["items"][0]["content_review"]["current"])
+        with self.assertRaises(Conflict):s.handoff(key)
+        for table in ("sales","tasks","costs","approvals","objectives"):
+            self.assertEqual(self.db.one("SELECT count(*) FROM "+table)[0],0)
+
+    def test_filtered_calendar_and_review_restore_guard(self):
+        s=self.setup_marketing();b=self.change(s,"brand",self.brand(s),"prepared")
+        c=self.change(s,"campaign",self.campaign(s,b),"prepared")
+        a=self.change(s,"item",self.item(s,c),"prepared")
+        self.assertEqual(len(s.calendar("2026-12-01","2026-12-01",c["entity_key"],"prepared")["items"]),1)
+        self.assertEqual(s.calendar("2026-12-02","2026-12-31",None,None)["items"],[])
+        with self.assertRaises(ValueError):s.calendar("2026-12-31","2026-12-01",None,None)
+        saved=self.path.parent/"marketing-review-before.db"
+        dest=sqlite3.connect(saved)
+        try:self.db.conn.backup(dest)
+        finally:dest.close()
+        check(self.path,saved)
+        s.review(a["entity_key"],a["revision"],a["digest"],0,None,"draft","Fixture","",True)
+        with self.assertRaises(ValueError):check(self.path,saved)
+        with self.assertRaises(sqlite3.IntegrityError):self.db.conn.execute("DELETE FROM crm_marketing_content_reviews")
+        self.db.conn.rollback()

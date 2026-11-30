@@ -9,6 +9,7 @@ import unittest
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"tests"))
 from test_business_support import SupportTest
+from test_business_marketing import MarketingTest
 
 def snapshot(db,path):
     with sqlite3.connect(path) as dest:
@@ -57,7 +58,46 @@ else:
                 self.assertFalse(any(Path(str(p)+s).exists() for s in ("-wal","-shm","-journal")))
         finally:fixture.doCleanups()
 
+    def test_marketing_review_native_guard(self):
+        fixture=MarketingTest()
+        fixture.setUp()
+        try:
+            s=fixture.setup_marketing()
+            b=fixture.change(s,"brand",fixture.brand(s),"prepared")
+            c=fixture.change(s,"campaign",fixture.campaign(s,b),"prepared")
+            item=fixture.change(s,"item",fixture.item(s,c),"prepared")
+            review=s.review(item["entity_key"],item["revision"],item["digest"],0,None,"draft","Texte fictif","",True)
+            old=fixture.path.parent/"old.db"
+            live=fixture.path.parent/"current.db"
+            same=fixture.path.parent/"same.db"
+            snapshot(fixture.db,old)
+            s.review(item["entity_key"],item["revision"],item["digest"],1,review["digest"],"approved","Texte fictif","Validation",True)
+            snapshot(fixture.db,live);snapshot(fixture.db,same)
+            code="""
+import sys
+from pathlib import Path
+import ai_studio
+from ai_studio.module_native_backup import _crm_check
+from ai_studio.module_maintenance import CoordinationError
+ai_studio.__path__.insert(0,str(Path(sys.argv[1])/"ai_studio"))
+live,saved=map(Path,sys.argv[2:4])
+try:
+    _crm_check(live,saved)
+except CoordinationError as exc:
+    if sys.argv[4]!="refuse" or "Preuves CRM divergentes" not in str(exc): raise
+else:
+    if sys.argv[4]!="accept": raise AssertionError("Historique marketing divergent accepté")
+"""
+            hashes={p:hashlib.sha256(p.read_bytes()).hexdigest() for p in (old,live,same)}
+            for target,expected in ((same,"accept"),(old,"refuse")):
+                subprocess.run([sys.executable,"-c",code,str(ROOT),str(live),str(target),expected],
+                               cwd=ROOT/".native-support-p2"/"socle",check=True)
+            self.assertEqual({p:hashlib.sha256(p.read_bytes()).hexdigest() for p in hashes},hashes)
+            for p in hashes:
+                self.assertFalse(any(Path(str(p)+s).exists() for s in ("-wal","-shm","-journal")))
+        finally:fixture.doCleanups()
+
 if __name__=="__main__":
     suite=unittest.defaultTestLoader.loadTestsFromTestCase(NativeSupport)
     result=unittest.TextTestRunner(verbosity=2).run(suite)
-    raise SystemExit(0 if result.wasSuccessful() and result.testsRun==1 and not result.skipped else 1)
+    raise SystemExit(0 if result.wasSuccessful() and result.testsRun==2 and not result.skipped else 1)

@@ -47,11 +47,19 @@ def dispatch(path, method, query, body, cfg=None):
             from .marketing import Marketing
             fields={"marketing_board":{"action"},
                     "marketing_history":{"action","kind","key"},
-                    "marketing_save":{"action","kind","key","revision","digest","state","data","confirm"}}
+                    "marketing_save":{"action","kind","key","revision","digest","state","data","confirm"},
+                    "marketing_calendar":{"action","start","end","campaign_key","state"},
+                    "marketing_review":{"action","key","item_revision","item_digest","revision","digest","state","text","reason","confirm"},
+                    "marketing_review_history":{"action","key"},
+                    "marketing_handoff":{"action","key"}}
             if action not in fields or set(body)!=fields[action]: raise ValueError("Action ou paramètres marketing invalides")
             service=Marketing(db,crm)
             if action=="marketing_board": return service.board()
             if action=="marketing_history": return service.history(body["kind"],body["key"])
+            if action=="marketing_calendar": return service.calendar(body["start"],body["end"],body["campaign_key"],body["state"])
+            if action=="marketing_review": return service.review(body["key"],body["item_revision"],body["item_digest"],body["revision"],body["digest"],body["state"],body["text"],body["reason"],body["confirm"])
+            if action=="marketing_review_history": return service.review_history(body["key"])
+            if action=="marketing_handoff": return service.handoff(body["key"])
             return service.save(body["kind"],body["key"],body["revision"],body["digest"],body["state"],body["data"],body["confirm"])
         if isinstance(action,str) and action.startswith("support_"):
             from .support import Support

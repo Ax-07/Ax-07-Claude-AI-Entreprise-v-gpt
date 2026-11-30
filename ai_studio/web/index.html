@@ -756,15 +756,35 @@ async function openMarketing(){
       run({action:"marketing_save",kind,key,revision:row?.revision||0,digest:row?.digest||null,state:"draft",data});}
     return h("div",{class:"box"},h("h3",{},(row?"Modifier ":"Créer ")+title[kind]),h("div",{class:"topactions"},...controls,btn("Enregistrer "+title[kind].toLowerCase()+" fictive",save),row?btn("Annuler modification "+title[kind],()=>{delete editing[kind];draw();}):null));
   }
+  function reviewPanel(row){
+    const r=row.content_review,body=h("textarea",{"aria-label":"Texte éditorial fictif",maxlength:12000,rows:5},r?.body||""),reason=field("Motif décision éditoriale","","text",500);
+    const out=h("pre",{class:"pre","aria-label":"Dossier transfert marketing"});
+    const save=(state,text)=>run({action:"marketing_review",key:row.entity_key,item_revision:row.revision,item_digest:row.digest,revision:r?.revision||0,digest:r?.digest||null,state,text,reason:state==="draft"?"":reason.value});
+    const can=row.state==="prepared"&&row.references_current;
+    return h("div",{class:"v2stack"},h("h4",{},"Validation du contenu fictif"),
+      h("p",{"data-content-state":r?.state||"none"},r?("Texte "+({draft:"brouillon",approved:"approuvé localement",rejected:"refusé"}[r.state])+" · v"+r.revision+(r.current?"":" · Périmé")):"Aucun texte validé."),
+      can?wrap("Texte éditorial fictif",body):null,
+      can?btn("Enregistrer texte fictif",()=>save("draft",body.value)):null,
+      can&&r?.current&&r.state==="draft"?h("div",{class:"v2stack"},h("p",{class:"small"},"Décider le texte enregistré, pas les modifications non sauvegardées."),h("pre",{class:"pre"},r.body),wrap("Motif décision éditoriale",reason),btn("Approuver texte local",()=>save("approved",r.body)),btn("Refuser texte local",()=>save("rejected",r.body))):null,
+      r?btn("Historique validation texte",async()=>{try{const x=await call({action:"marketing_review_history",key:row.entity_key});if(alive())out.textContent=x.versions.map(v=>"v"+v.revision+" · "+v.state+" · "+v.reason+" · "+v.digest).join("\n");}catch(e){if(alive())status.textContent=e.message;}}):null,
+      can&&r?.current&&r.state==="approved"?btn("Prévisualiser dossier transfert",async()=>{try{const x=await call({action:"marketing_handoff",key:row.entity_key});if(alive())out.textContent=JSON.stringify(x,null,2);}catch(e){if(alive())status.textContent=e.message;}}):null,out);
+  }
+  function calendarControls(){
+    const a=field("Début filtre calendrier","", "date"),z=field("Fin filtre calendrier","","date");
+    const c=select("Campagne filtre calendrier",[["","Toutes"],...board.campaigns.map(x=>[x.entity_key,x.data.name])],"");
+    const s=select("État filtre calendrier",[["","Tous"],...Object.entries(labels)],"");
+    const results=h("div",{class:"v2stack","aria-label":"Résultats calendrier filtré"});
+    return h("div",{class:"box v2stack"},h("h4",{},"Filtrer le calendrier"),h("div",{class:"topactions"},wrap("Début filtre calendrier",a),wrap("Fin filtre calendrier",z),wrap("Campagne filtre calendrier",c),wrap("État filtre calendrier",s),btn("Filtrer calendrier",async()=>{try{const r=await call({action:"marketing_calendar",start:a.value,end:z.value,campaign_key:c.value||null,state:s.value||null});if(alive())put(results,h("p",{"data-calendar-count":r.items.length},r.items.length+" contenus"),...r.items.map(x=>h("p",{},x.data.planned_on+" · "+x.data.title+" · "+labels[x.state])));}catch(e){if(alive()){put(results);status.textContent=e.message;}}})),results);
+  }
   function card(kind,row){const d=row.data,history=h("div",{class:"v2stack"}),change=state=>run({action:"marketing_save",kind,key:row.entity_key,revision:row.revision,digest:row.digest,state,data:d});
     return h("div",{class:"box","data-marketing-kind":kind,"data-marketing-state":row.state},h("strong",{},d.name||d.title),h("p",{class:"small"},labels[row.state]+" · version "+row.revision+(row.references_current?"":" · Référence périmée")),
       h("p",{},d.positioning||d.objective||d.brief),kind==="brand"?h("p",{class:"small"},d.tone+" · "+d.language):kind==="campaign"?h("p",{class:"small"},d.start_on+" → "+d.end_on+" · "+d.channel+" · tag "+(d.segment_tag||"—")):h("p",{class:"small"},d.planned_on),
-      row.audience?h("p",{"data-audience":row.audience.not_excluded_count,class:"small"},row.audience.sample_count+" contacts examinés, "+row.audience.excluded_count+" exclus ; "+row.audience.not_excluded_count+" non exclus dans l’échantillon (aucun droit d’envoi)."+(row.audience.possibly_truncated?" Échantillon plafonné.":"")):null,
+      row.audience?h("p",{"data-audience":row.audience.not_excluded_count,class:"small"},row.audience.sample_count+" contacts examinés (segment exhaustif), "+row.audience.excluded_count+" exclus ; "+row.audience.not_excluded_count+" non exclus. Déclarations CRM courantes : "+row.audience.declared_evidence_count+" ; aucun droit d’envoi."):null,
       h("div",{class:"topactions"},row.state!=="archived"?btn("Modifier "+title[kind].toLowerCase(),()=>{editing[kind]=row;draw();forms.scrollIntoView({block:"start"});}):null,
         row.state==="draft"?btn("Préparer "+title[kind].toLowerCase(),()=>change("prepared")):null,row.state!=="archived"?btn("Archiver "+title[kind].toLowerCase(),()=>change("archived")):null,
-        btn("Historique "+title[kind].toLowerCase(),async()=>{try{const r=await call({action:"marketing_history",kind,key:row.entity_key});if(alive())put(history,...r.versions.map(v=>h("p",{class:"small"},"v"+v.revision+" · "+labels[v.state]+" · "+v.created_at+" · "+v.digest)));}catch(e){if(alive())status.textContent=e.message;}})),history);
+        btn("Historique "+title[kind].toLowerCase(),async()=>{try{const r=await call({action:"marketing_history",kind,key:row.entity_key});if(alive())put(history,...r.versions.map(v=>h("p",{class:"small"},"v"+v.revision+" · "+labels[v.state]+" · "+v.created_at+" · "+v.digest)));}catch(e){if(alive())status.textContent=e.message;}})),history,kind==="item"?reviewPanel(row):null);
   }
-  function draw(){put(forms,...["brand","campaign","item"].map(form));put(content,...["brand","campaign","item"].flatMap(kind=>[h("h3",{},kind==="item"?"Calendrier éditorial fictif":title[kind]+"s"),...board[plural[kind]].map(row=>card(kind,row))]));}
+  function draw(){put(forms,...["brand","campaign","item"].map(form));put(content,...["brand","campaign","item"].flatMap(kind=>[h("h3",{},kind==="item"?"Calendrier éditorial fictif":title[kind]+"s"),kind==="item"?calendarControls():null,...board[plural[kind]].map(row=>card(kind,row))]));}
   put(root,h("p",{class:"box"},"Marketing Hub — préparation fictive locale. Aucun envoi, achat, publication, planificateur ni activation. Un état préparé ne confère aucune autorisation."),status,forms,content);
   modal("Marketing Hub · Démo",root);try{await load();if(alive())status.textContent="Données fictives uniquement.";}catch(e){if(alive())status.textContent=e.message;}
 }

@@ -6,6 +6,7 @@ from .crm import Conflict
 from .crm.store import clean
 from .pipeline import integer, day
 from ..db import iso
+from . import marketing_content, marketing_audience
 
 TABLES={"brand":"crm_marketing_brands","campaign":"crm_marketing_campaigns","item":"crm_marketing_editorial_items"}
 CHANNELS=("email","social","web","video")
@@ -63,6 +64,8 @@ class Marketing:
                     self.conn.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_no_{op.lower()} BEFORE {op} ON {table} BEGIN SELECT RAISE(ABORT,'Immutable marketing evidence'); END")
                 self.conn.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_no_replace BEFORE INSERT ON {table} WHEN EXISTS(SELECT 1 FROM {table} WHERE id=NEW.id OR (entity_key=NEW.entity_key AND revision=NEW.revision)) BEGIN SELECT RAISE(ABORT,'Immutable marketing identity'); END")
             self.conn.execute("INSERT OR IGNORE INTO crm_schema_features VALUES ('marketing-g1',1)")
+            marketing_content.install(self.conn)
+            self.conn.execute("INSERT OR IGNORE INTO crm_schema_features VALUES ('marketing-g2-content',1)")
 
     def _history(self,kind,key):
         identity(kind,key)
@@ -129,18 +132,28 @@ class Marketing:
             for row in rows:self._reference(kind,row["data"])
             return {"mode":"demo","authorization":False,"kind":kind,"versions":rows}
 
-    def _audience(self,tag):
-        # The existing CRM segment is bounded to 200; never expose recipients.
-        rows=self.crm.segment(tag) if tag else []
-        excluded=0
-        for r in rows:
-            org=r["organization_id"]
-            if (not r["email"].endswith(".invalid") or self.crm.is_suppressed(r["email"])
-                    or (org is not None and self.crm._org_snapshot(org)["archived"])):
-                excluded+=1
-        return {"sample_count":len(rows),"excluded_count":excluded,
-                "not_excluded_count":len(rows)-excluded,"limit":200,
-                "possibly_truncated":len(rows)==200,"authorization":False}
+    def calendar(self,start,end,campaign_key,state):
+        start,end=day(start),day(end)
+        if start>end:raise ValueError("Intervalle calendrier inversé")
+        if campaign_key is not None:identity("campaign",campaign_key)
+        if state is not None and state not in STATES:raise ValueError("État calendrier invalide")
+        board=self.board()
+        if campaign_key is not None and not any(r["entity_key"]==campaign_key for r in board["campaigns"]):
+            raise Conflict("Campagne inconnue")
+        return {"mode":"demo","authorization":False,"start":start,"end":end,
+                "items":[r for r in board["items"] if start<=r["data"]["planned_on"]<=end
+                         and (campaign_key is None or r["data"]["campaign_key"]==campaign_key)
+                         and (state is None or r["state"]==state)]}
+
+    def review(self,*args):
+        return marketing_content.save(self,*args)
+
+    def review_history(self,key):
+        with self.crm.transaction():
+            return {"mode":"demo","authorization":False,"versions":marketing_content.history(self,key)}
+
+    def handoff(self,key):
+        return marketing_content.handoff(self,key)
 
     def board(self):
         with self.crm.transaction():
@@ -157,7 +170,8 @@ class Marketing:
                         row["references_current"]=True
                     except Conflict:
                         row["references_current"]=False
-                    if kind=="campaign":row["audience"]=self._audience(row["data"]["segment_tag"])
+                    if kind=="campaign":row["audience"]=marketing_audience.audience(self,row["data"]["segment_tag"],row["data"]["channel"])
+                    if kind=="item":row["content_review"]=marketing_content.current(self,row)
                     result[{"brand":"brands","campaign":"campaigns","item":"items"}[kind]].append(row)
             result["items"].sort(key=lambda r:(r["data"]["planned_on"],r["entity_key"]))
             return result

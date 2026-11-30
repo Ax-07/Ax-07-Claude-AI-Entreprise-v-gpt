@@ -29,6 +29,20 @@ class DemoApiTest(ServerBase):
         for table in ("sales","tasks","costs","approvals","objectives"):
             self.assertEqual(self.db.one("SELECT count(*) FROM "+table)[0],0)
 
+    def test_marketing_calendar_and_review_boundary(self):
+        path="/api/business/demo"
+        request={"action":"marketing_calendar","start":"2026-11-01","end":"2026-12-31","campaign_key":None,"state":None}
+        self.assertEqual(self.req("POST",path,request,session=False)[0],401)
+        self.assertEqual(self.req("POST",path,request)[0],403)
+        self.assertEqual(self.req("POST",path,request,{"X-AI-Studio":"1","Origin":"https://foreign.invalid"})[0],403)
+        st,result,_=self.post(path,request)
+        self.assertEqual(st,200);self.assertEqual(result["items"],[])
+        self.assertEqual(self.post(path,{**request,"state":"live"})[0],400)
+        self.assertEqual(self.post(path,{**request,"start":"2027-01-01"})[0],400)
+        self.assertEqual(self.post(path,{"action":"marketing_handoff","key":"item-missing"})[0],400)
+        self.assertEqual(self.post(path,{"action":"marketing_attach_media","path":"outside"})[0],400)
+        self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_marketing_content_reviews'"))
+
     def test_isolation_and_protection(self):
         path="/api/business/demo"
         self.assertEqual(self.req("GET",path,session=False)[0],401)
