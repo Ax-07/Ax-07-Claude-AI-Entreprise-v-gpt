@@ -27,9 +27,11 @@ def module_access(cfg):
         yield
 
 
-def require_covered(cfg):
+def require_covered(cfg, *, covered=()):
     root = Path(cfg.data_dir)
     for name in DEDICATED:
+        if name in covered:
+            continue
         path = root / name
         if path.exists() or path.is_symlink():
             raise CoordinationError("Store métier dédié non couvert : recette de sauvegarde commune requise.")

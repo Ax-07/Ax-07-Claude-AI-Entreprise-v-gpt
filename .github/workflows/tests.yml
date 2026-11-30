@@ -45,15 +45,46 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - name: ffmpeg pour le Studio vidéo (Windows, comme sur le PC du propriétaire)
         if: runner.os == 'Windows'
-        run: choco install ffmpeg -y --no-progress > $null
-      - name: Outils du Studio vidéo
-        run: python -c "from ai_studio import video; print(video.tools_status(None))"
+        shell: pwsh
+        run: |
+          choco install ffmpeg -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Installation FFmpeg échouée" }
+          $bins = Get-ChildItem "$env:ChocolateyInstall\lib\ffmpeg\tools" -Recurse -Filter ffmpeg.exe -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.DirectoryName "ffprobe.exe") }
+          if ($bins) { $bins[0].DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8 }
+      - name: Outils du Studio vidéo (exécution obligatoire)
+        run: python -c "import subprocess; from ai_studio import video; t=video.tools_status(None); print(t); assert t['ffmpeg'] and t['ffprobe']; [subprocess.run([t[k],'-version'],check=True) for k in ('ffmpeg','ffprobe')]"
       - name: Navigateur utilisé pour les PDF
         run: python -c "from ai_studio import pdf; print(pdf.find_browser() or 'aucun (test de conversion réelle ignoré)')"
       - name: Compilation
         run: python -m compileall -q ai_studio tests
       - name: Tests
         run: python -m unittest discover -s tests -v
+      - name: Source native studio (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 383ddbd1c8e2b0c8fa9d510538d5f1da760b1e40
+          path: .native-p2/studio
+          persist-credentials: false
+      - name: Source native automation (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 7b7f1610ea11224db573b5fb518a660bd17e3625
+          path: .native-p2/automation
+          persist-credentials: false
+      - name: Source native cloud (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 09f697f0d2d030f10e6f3e57196f6028b65f5553
+          path: .native-p2/cloud
+          persist-credentials: false
+      - name: Source native crm (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 7c8d514ee481dde993e2b6556f4b63a77ade7494
+          path: .native-p2/crm
+          persist-credentials: false
+      - name: Recettes natives P2 obligatoires (quatre branches épinglées)
+        run: python -m outils.recette_native_p2
 
   browser:
     name: UX · Chromium (données fictives)

@@ -231,16 +231,21 @@ def make_offline_backup(cfg, label: str | None = None) -> Path:
         raise BackupError("Sauvegarde hors ligne : arrêter le moteur, le serveur et les workers.") from exc
 
 
-def _make_backup(cfg, db, label: str, *, offline=False) -> Path:
+def _make_backup(cfg, db, label: str, *, offline=False, native_coverage=(), native_destination=None) -> Path:
     if db.conn.in_transaction:
         raise BackupError("Transaction SQLite ouverte : terminer la transaction avant sauvegarde.")
+    if native_coverage or native_destination is not None:
+        # Appel interne du coordinateur, sous barrières exclusives. Jamais de
+        # proxy de cfg : le témoin et les chemins R05 restent ceux du profil.
+        from .module_native_backup import validate_capture_scope
+        validate_capture_scope(cfg, native_coverage, native_destination, offline)
     from .module_maintenance import require_covered, CoordinationError
     try:
-        require_covered(cfg)
+        require_covered(cfg, covered=native_coverage)
     except CoordinationError as exc:
         raise BackupError(str(exc)) from exc
     changes = db.conn.total_changes
-    dest = backup_dir(cfg) / label
+    dest = Path(native_destination) if native_destination is not None else backup_dir(cfg) / label
     _recover_previous(dest)
     tmp = dest.with_name(dest.name + ".en-cours")
     shutil.rmtree(tmp, ignore_errors=True)
@@ -325,11 +330,12 @@ def _make_backup(cfg, db, label: str, *, offline=False) -> Path:
     if _config_fingerprint(conf) != config_digest:
         raise BackupError("Configuration modifiée pendant la sauvegarde : réessayer.")
     try:
-        require_covered(cfg)
+        require_covered(cfg, covered=native_coverage)
     except CoordinationError as exc:
         raise BackupError(str(exc)) from exc
     _publish_verified(tmp, dest)
-    prune(cfg, published=dest)
+    if native_destination is None:
+        prune(cfg, published=dest)
     return dest
 
 
@@ -673,6 +679,9 @@ def _rollback(cfg):
         return None
     state = json.loads(marker.read_text(encoding="utf-8"))
     name = state["archive"]
+    if state.get("version") == 2:
+        from .module_native_backup import rollback_missing
+        return rollback_missing(cfg, state, marker)
     if state.get("version") != 1 or not name.startswith("avant-restauration-"):
         raise BackupError("Journal de restauration inconnu : intervention manuelle requise.")
     keep = Path(cfg.data_dir) / "archives" / _safe_name(name)
