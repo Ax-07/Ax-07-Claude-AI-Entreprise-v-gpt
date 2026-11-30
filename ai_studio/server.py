@@ -313,16 +313,13 @@ def agents(cfg, db) -> list[dict]:
         "SELECT t.agent,t.id,t.title FROM tasks t JOIN "
         "(SELECT agent,MIN(id) AS id FROM tasks WHERE status='running' GROUP BY agent) r ON r.id=t.id")}
     last_by = {row["agent"]: {k:row[k] for k in ("id","title","status","updated_at")} for row in db.q(
-        "SELECT agent,id,title,status,updated_at FROM ("
-        "SELECT agent,id,title,status,updated_at,ROW_NUMBER() OVER "
-        "(PARTITION BY agent ORDER BY updated_at DESC,id ASC) AS pos FROM tasks) WHERE pos=1")}
-    # Retain exact SUM semantics and row order for each agent's displayed cost,
-    # even with floating-point legacy entries; no change to R05 accounting.
-    names = tuple(r.name for r in ROLES.values())
-    values = ",".join("(?)" for _ in names)
-    costs = dict(db.q("WITH roles(agent) AS (VALUES "+values+") "
-        "SELECT agent,(SELECT COALESCE(SUM(usd),0) FROM costs WHERE costs.agent=roles.agent AND month=?) FROM roles",
-        (*names,month))) if names else {}
+        "SELECT t.agent,t.id,t.title,t.status,t.updated_at FROM tasks t JOIN "
+        "(SELECT MIN(x.id) AS id FROM tasks x JOIN "
+        "(SELECT agent,MAX(updated_at) AS latest FROM tasks GROUP BY agent) m "
+        "ON x.agent=m.agent AND x.updated_at IS m.latest GROUP BY x.agent) k ON t.id=k.id")}
+    # Reuse the closed distribution SQL authorizer without granting new functions.
+    # No change to the financial expression or persisted ledger.
+    costs = dict(db.q("SELECT agent,COALESCE(SUM(usd),0) FROM costs WHERE month=? GROUP BY agent",(month,)))
     decisions_by = dict(db.q("SELECT agent,COUNT(*) FROM approvals WHERE status IN ('pending','uncertain') GROUP BY agent"))
     out = []
     for r in ROLES.values():

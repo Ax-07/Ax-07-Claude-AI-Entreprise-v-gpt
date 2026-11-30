@@ -1,0 +1,70 @@
+name: Socle P4 · distribution composée
+on:
+  push:
+    branches: [consolidation-socle-v3]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: socle-distribution-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.ref == 'refs/heads/consolidation-socle-v3'
+    name: P4 executable · ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            python: '3.14.10'
+            build-lock: requirements-build-windows.txt
+          - os: ubuntu-24.04
+            python: '3.11.18'
+            build-lock: requirements-build.txt
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      COMMANDHQ_HEAD_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: 6af61d2a29a8a6649d5dba1e06d808fa3b84d5a0
+          path: .p4-distribution
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: ${{ matrix.python }}
+          architecture: x64
+      - name: Compose exact native distribution
+        run: python -m outils.tableau.compose_distribution_p4
+      - name: Cross-contract native tests
+        run: python -m outils.tableau.recette_distribution_p4
+      - name: Install native hash-locked build dependencies
+        run: python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r distribution/packaging/${{ matrix.build-lock }}
+      - name: Native one-folder build
+        run: python -m PyInstaller --noconfirm --clean distribution/packaging/commandhq.spec
+      - name: Native executable smoke and licence inventory
+        run: python distribution/packaging/smoke_build.py dist/CommandHQ-Development
+      - name: Verify native manifest and SBOM
+        run: python distribution/packaging/verify_inventory.py dist ${{ github.sha }}
+      - name: Verify Windows executable icon
+        if: runner.os == 'Windows'
+        run: python distribution/packaging/verify_windows_icon.py dist/CommandHQ-Development/CommandHQ-Development.exe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: P4-DEVELOPMENT-NOT-FOR-PRODUCTION-${{ matrix.os }}-${{ github.sha }}
+          path: |
+            dist/CommandHQ-Development/
+            dist/build-manifest.json
+            dist/build-sbom.cdx.json
+            p4-composition.json
+          retention-days: 7
+          if-no-files-found: error
