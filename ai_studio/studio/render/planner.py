@@ -40,4 +40,33 @@ def snapshot(store, pid, expected, name):
         row = store.row(conn, pid)
         store._expect(row, expected)
         document = json.loads(store.revision(conn, pid, expected)["document"])
-        return plan(document, store.assets(conn), name)
+        result=plan(document, store.assets(conn), name)
+        from ..provenance import history
+        from ..templates.models import ALLOWED_LICENSES
+        versions={}
+        for aid in sorted({c["asset_id"] for c in result["clips"] if c["asset_id"] is not None}):
+            record=history(conn,aid)
+            if record is not None:
+                head=record["versions"][-1]
+                require(head["license"]["status"] in ALLOWED_LICENSES,"Droits du média transféré insuffisants")
+                versions[aid]=head["version"]
+        if versions:
+            result["license_versions"]=versions
+        return result
+
+
+def require_render_rights(conn,render_plan):
+    """Les plans E1 existants sans provenance restent rétrocompatibles."""
+    from ..provenance import history
+    from ..templates.models import ALLOWED_LICENSES
+    versions=render_plan.get("license_versions",{})
+    require(isinstance(versions,dict),"Versions de droits E1 invalides")
+    current={}
+    for aid in {c["asset_id"] for c in render_plan["clips"] if c["asset_id"] is not None}:
+        record=history(conn,aid)
+        if record is not None:
+            head=record["versions"][-1]
+            require(head["license"]["status"] in ALLOWED_LICENSES,"Droits du média transféré insuffisants")
+            current[aid]=head["version"]
+    require(all(type(v) is int for v in versions.values()) and current==versions,
+            "Version de licence E1 modifiée : nouvel export requis")

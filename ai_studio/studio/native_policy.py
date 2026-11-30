@@ -37,7 +37,20 @@ def _inspect(cfg,root):
                                  (row["project_id"],row["revision"])).fetchone()
             require(rev is not None,"Révision d'export absente")
             expected=plan(json.loads(rev[0]),assets,row["profile"])
-            require(json.loads(row["plan"])==expected,"Plan E1 divergent")
+            stored=json.loads(row["plan"])
+            versions=stored.pop("license_versions",{})
+            require(stored==expected and isinstance(versions,dict),"Plan E1 divergent")
+            # Les résultats terminaux restent des preuves historiques. Ne pas
+            # exiger que leurs anciennes licences soient encore utilisables.
+            from .provenance import history
+            from .templates.models import ALLOWED_LICENSES
+            used={c["asset_id"] for c in expected["clips"] if c["asset_id"] is not None}
+            for aid,v in versions.items():
+                require(aid in used and type(v) is int and v>0,"Version E1 invalide")
+                record=history(projects,aid)
+                require(record is not None and v<=len(record["versions"])
+                        and record["versions"][v-1]["license"]["status"] in ALLOWED_LICENSES,
+                        "Preuve historique E1 absente")
             folder=checked(exports/jid,"dir")
             if folder.exists():
                 for path in folder.iterdir():

@@ -18,6 +18,7 @@ def main():
     parser.add_argument("--font", type=Path, help="Police TTF locale facultative pour les textes")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("list")
+    sub.add_parser("native-inspect-exports",help="Précontrôle E1 hors ligne, socle installé")
     p = sub.add_parser("export"); p.add_argument("project"); p.add_argument("archive", type=Path)
     p = sub.add_parser("import"); p.add_argument("archive", type=Path)
     p = sub.add_parser("template-export"); p.add_argument("template"); p.add_argument("archive",type=Path)
@@ -37,9 +38,17 @@ def main():
     cfg = SimpleNamespace(data_dir=args.data_dir, get=lambda *keys, default=None: str(binaries[keys]) if binaries.get(keys) else default)
     from .cooperation import access
     try:
+        if args.command=="native-inspect-exports":
+            from importlib.util import find_spec
+            if find_spec("ai_studio.module_coordination") is None:
+                raise StudioError("Socle consolidé requis pour le précontrôle natif")
+            from .native_policy import inspect_exports
+            cfg.db_path=cfg.data_dir/"studio.db"
+            print(json.dumps(inspect_exports(cfg),ensure_ascii=False))
+            return
         with access(cfg):
             return execute(cfg,args,parser)
-    except (StudioError, OSError) as e:
+    except (StudioError, OSError, RuntimeError) as e:
         parser.exit(1, "Studio : " + str(e) + "\n")
 
 

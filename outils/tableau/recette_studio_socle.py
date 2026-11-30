@@ -453,6 +453,34 @@ class MissionAndRightsTest(Base):
         with self.assertRaises(StudioError):
             restored.set_license(aid,owned,restricted,expected_version=3)
 
+    def test_queued_export_cannot_publish_after_license_aba_or_source_restriction(self):
+        ref,path=image_fixture(self.cfg,self.db)
+        store=Store(self.cfg)
+        aid=integration.transfer_media(self.cfg,store,self.db,ref)["asset"]["id"]
+        owned={**EMPTY_LICENSE,"status":"owned"}
+        store.set_license(aid,owned,EMPTY_LICENSE,expected_version=1)
+        p=store.create("Montage E1 droits")
+        service=Arrangement(store,FakeProvider(),cfg=self.cfg)
+        q=service.propose(p["id"],1,"Image",TICKS,[aid])
+        service.approve(*decision(p,q))
+        current=service.apply(*decision(p,q))["project"]
+        queue=Queue(store)
+        first=queue.enqueue(p["id"],current["revision"],"draft")
+        store.set_license(aid,EMPTY_LICENSE,owned,expected_version=2)
+        store.set_license(aid,owned,EMPTY_LICENSE,expected_version=3)
+        result=run_one(self.cfg,queue)
+        self.assertEqual(result["status"],"failed")
+        self.assertIn("Version de licence",result["error"])
+        self.assertFalse((queue.root/first["id"]/"result.mp4").exists())
+        second=queue.enqueue(p["id"],current["revision"],"draft")
+        medias.decide(self.db,{"media_id":ref["id"]},False)
+        integration.reconcile_source(self.cfg,store,self.db,aid,expected_version=4,confirmed=True)
+        result=run_one(self.cfg,queue)
+        self.assertEqual(result["status"],"failed")
+        self.assertFalse((queue.root/second["id"]/"result.mp4").exists())
+        with self.assertRaises(StudioError):
+            queue.enqueue(p["id"],current["revision"],"draft")
+
     def test_terminal_exports_policy_real_render_and_residue_refusal(self):
         from ai_studio.studio.native_policy import inspect_exports
         store,service,p,q=project(self.cfg)

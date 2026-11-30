@@ -9,6 +9,7 @@ from ..stream import verified_blob, CHUNK
 from ..file_identity import descriptor_identity
 from .ffmpeg import command, audio_present, validate_output, MAX_OUTPUT
 from .process import managed_process, ProcessUnconfirmed
+from .planner import require_render_rights
 import shutil
 
 MAX_DISK=8*1024*1024*1024
@@ -126,6 +127,8 @@ def run_one(cfg,queue):
             return None
         jid=job["id"]
         try:
+            with queue.store.transaction() as conn:
+                require_render_rights(conn,job["plan"])
             folder=queue.root/jid
             folder.mkdir(mode=0o700)  # jamais réutiliser un dossier existant
             output=folder/"result.pending.mp4"
@@ -171,7 +174,10 @@ def run_one(cfg,queue):
                 os.link(output,final)
                 output.unlink()  # seulement le fichier temporaire créé pour cet export
                 sync_dir(folder)
-            return queue.finish(jid,result=result,publish=publish)
+            # La publication est sérialisée avec les changements de droits locaux.
+            with queue.store.transaction(True) as conn:
+                require_render_rights(conn,job["plan"])
+                return queue.finish(jid,result=result,publish=publish)
         except (ProcessUnconfirmed,CleanupUnconfirmed) as exc:
             # Aucun statut terminal sans preuve d’arrêt ET de nettoyage.
             queue.block(jid,str(exc))
