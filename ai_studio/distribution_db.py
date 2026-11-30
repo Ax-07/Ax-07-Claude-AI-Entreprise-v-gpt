@@ -12,6 +12,7 @@ from pathlib import Path
 from .db import DB
 
 MAX_FIXTURE_BYTES = 16 * 1024 * 1024
+TABLES = frozenset({"tasks", "objectives", "costs", "approvals", "sales", "events", "kv", "activities"})
 FUNCTIONS = frozenset({"count", "sum", "coalesce", "substr", "lower", "trim",
                        "round", "max", "min", "ifnull", "total", "upper",
                        "length", "abs", "group_concat", "avg"})
@@ -80,8 +81,10 @@ def authorize(action, a, b, database, source):
         return sqlite3.SQLITE_DENY
     if action == sqlite3.SQLITE_SELECT:
         return sqlite3.SQLITE_OK
-    if action == sqlite3.SQLITE_READ and database == "main" and a not in {"sqlite_master", "sqlite_schema"}:
-        return sqlite3.SQLITE_OK
+    if action == sqlite3.SQLITE_READ and a in TABLES:
+        # SQLite reports database=None, column="" for COUNT(*) with no column read.
+        if database == "main" or (database is None and b == ""):
+            return sqlite3.SQLITE_OK
     if action == sqlite3.SQLITE_FUNCTION and (b or "").lower() in FUNCTIONS:
         return sqlite3.SQLITE_OK
     return sqlite3.SQLITE_DENY
