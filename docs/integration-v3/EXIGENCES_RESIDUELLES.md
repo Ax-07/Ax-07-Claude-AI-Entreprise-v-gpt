@@ -11,3 +11,30 @@
 | Installation PC, validation utilisateur, matériel/GPU | non autorisées/non qualifiées | H |
 | Conformité, prix, vente, appels payants | non approuvés, hors préparation | décision distincte |
 Ne pas assimiler maturité indicative à couverture mesurée. Aucun droit ou effet réel dérivé des preuves simulées. Les cahiers des charges complets et critères non couverts seront rapprochés de l'inventaire avant clôture A.
+
+## Traçabilité détaillée des exigences disponibles
+Sources de référence exactes : REFERENCES.md et les fichiers suivants sur leurs SHA. Rapprochement des critères documentés, pas équivalence automatique à un cahier original exhaustif.
+| ID | Source | Critère de convergence / limite | Porte |
+|---|---|---|---|
+| S-P0 | socle/ROADMAP.md, CONTRATS.md, RISQUES.md, AUDIT_FINAL.md | R01/R02/R06 : barrière coopérative, journal v2, refus sidecars/divergence, rétention et minimisation, récupération avant/après publication sur fixtures | B,F |
+| S-P1 | mêmes | R03 claim_task CAS ; R04 plafonds atomiques micro-USD ; R05 active/uncertain/settled/released, aucun rejeu aveugle ; R07 décision exacte et usage unique ; R08 reprise contrôlée ; R09 registre et migrations versionnées atomiques | B,C,D,F |
+| S-P2 | socle/CONTRATS.md, ROADMAP.md | configuration versionnée, registre fournisseurs, ModuleManifest/Registry/Services, services fermés et témoin, sauvegarde commune ; aucun chargement dynamique | B,C,D,F |
+| S-P3 | socle/ROADMAP.md | réponses SQL égales, mesure comparative, UX 375/768/1440, pas de garantie PC | E,F,H |
+| S-P4 | socle/ROADMAP.md, PHASE_P4.md | vrai binaire Windows/Linux, profil isolé, Chromium, Setup, notices/SBOM, refus et provenance. P4 historique ne couvre pas produit intégré | A,G |
+| ST-B/C | studio/ARCHITECTURE.md, TESTS.md | store natif dédié, CAS et undo/redo historique, média immuable SHA-256, quota et chemins bornés, timeline ticks rationnels, interface éditoriale ; préserver droits déclaratifs | B,E,F |
+| ST-D/E/F/G | studio/ARCHITECTURE.md, TESTS.md, PHASE_I.md | aperçu, rendu FFmpeg réel et contrôles FFprobe, audio, titres/transitions, templates, portabilité ZIP et restauration séparée ; coordonner P0 et préserver exports historiques | B,F |
+| ST-H/I | studio/PHASE_I.md | propositions/approbations exactes H/E1, refus après révocation, mission/commande/projet actifs, registre de provenance Creative distinct de socle_image v2, vérification native multibase ; aucun droit positif implicite | B |
+| CR-A/G | multimedia/PHASE_A.md, PHASE_G.md | catalogue et adaptateurs multifournisseurs, Request borné/estimé, états incertains, vidéo/image/audio/transcription, MP4/PNG/WAV/JSON et Range ; transport de démonstration ; pas d'appel payant | B,F |
+| CR-H | multimedia/PHASE_H.md | source exacte consentie et versionnée, CAS concurrent, revalidation des octets sous verrou, révocation, refus de replay, provenance vérifiable par Studio et coordinateur ; assistance GPT complète non démontrée | B, après convergence |
+| AU-A/K | automation/ROADMAP.md, CONTRATS.md, FORMAT_WORKFLOW.md | workflows versionnés, éditeur, blocs fermés, simulation pure, budgets et approbations, scheduler désactivé, création agents, templates, connecteurs, supervision, assistant ; aucune exécution réelle | C,E,F |
+| AU-L | automation/INTEGRATION_NATIVE.md, ROADMAP.md | 32 sources et trois raccordements, worker existant borné, reprise et CAS, pas de boucle automatique, témoin P2 et contrat commercial explicite distinct licence | C,G |
+| CO-B/C/D | business/ROADMAP.md, CONTRACTS.md | CRM organisations/contacts/opposition, imports/exports/fusion et projections ; pipeline/cohortes ; catalogue/devis PDF versionnés, commande non payée et mission en pause | D |
+| CO-E/F/I essentiel | business/ROADMAP.md | factures/acomptes/avoirs/règlement et remboursement fictifs, rapprochement exact, indicateurs, 303 métriques, livraison/livrable qualité, tickets et satisfaction fictive ; aucune facture/paiement réels | D,F |
+| CO-G | business/MARKETING_HOST_ACCEPTANCE.md, PHASE_G.md | calendrier/marque/campagne/segment, approbation dossier exact, compose_linked email avec reçu simulé, compose_media web/social/video sans reçu ; profils isolés, refus et preuve native | D,G |
+| CO-H/I avancé/J/K/L | business/ROADMAP.md | emails/social simulés avancés, support avancé, e-commerce, GPT/workflows et audit intégré : restent à inventorier/développer selon ordre officiel, H non engagée dans branche source | après D, autorisation distincte |
+| DI-B/C/D | commercialisation/AUDIT.md, clôtures B/C/D | diagnostic, runtime et paquet, Setup per-user, cycle de vie, unicité et préservation de données ; référence séparée, aucune installation PC | G,H |
+| DI-E/F/G/H | commercialisation/clôtures E/F/G/H | onboarding, licence Ed25519 distincte des permissions, mise à jour signée simulée, démo et assistance ; ne pas déduire une autorisation métier | G |
+| DI-I/J/K/L | commercialisation/CLOTURE_I.md, PORTES_I.md | dossier I préparatoire seulement, 9 portes production ouvertes/bloquantes, droit/licence/signature et décisions métier non approuvés ; J verrouillée, K PC distinct, L commercialisation distincte | G,H, décisions séparées |
+| X-UI | état fonctionnel historique et matrice des conflits | préserver ville interactive, bâtiments, navigation, agents, outils, écrans historiques, source/généré concordants et parcours historiques | E,F |
+
+Le périmètre exact des cahiers originaux n'a pas été retrouvé par deux recherches dans les fichiers du projet ; ne pas déclarer une couverture exhaustive. Les sources Git utilisées sont les critères disponibles de pilotage et doivent être rapprochées des documents originaux si ceux-ci sont fournis. Les fonctions avancées non engagées ne deviennent pas qualifiées par convergence. Ne pas modifier le périmètre autorisé ou les portes existantes.

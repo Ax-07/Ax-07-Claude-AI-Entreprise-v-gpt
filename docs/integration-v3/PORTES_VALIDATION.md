@@ -8,3 +8,6 @@ F : matrice complète, garanties socle, vrais outils, sauvegarde/restauration de
 G : autorisation distincte de 06 J, contrat produit explicite, build Windows/Linux et Setup intégré, preuve de provenance, SBOM/notices, refus licence et autorisation ; pas de publication.
 H : autorisation utilisateur, recette sur PC isolé et preuve réelle. Jamais de migration/restauration de données réelles sans autorisation.
 Chaque porte a état ouvert tant qu'une preuve obligatoire manque. Aucune clôture métier globale déduite d'une recette isolée.
+
+## Relevé du premier candidat A
+7fe1f3e : 46531511411, 3264 réussites et Chromium, P4 skipped pour filtre de branche ; une archive UX vérifiée. Le correctif du filtre ne change pas les tests ni les pins historiques. Les 62 journaux historiques et 26 archives ont été vérifiés (PREUVES_A.md). La porte A exige encore neuf jobs effectifs sur le commit correctif, les sept archives de cette CI et leur vérification indépendante, et revue des limites documentaires. Les cahiers originaux ne sont pas retrouvés dans les fichiers disponibles, ne pas annoncer un inventaire exhaustif. La clôture de préparation A ne pourra pas valider une exigence métier non fournie. B demeure interdite avant décision A.
