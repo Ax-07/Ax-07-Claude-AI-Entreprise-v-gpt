@@ -387,3 +387,111 @@ backup.restore(cfg,'coordinated',force=True)
         self.assertEqual(store.get(p["id"]),applied)
         with self.assertRaises(mm.CoordinationError):
             integration.backup_preflight(self.cfg)
+
+
+class MissionAndRightsTest(Base):
+    def test_mission_reference_restricts_existing_p2_permissions(self):
+        from ai_studio.studio.mission import bind_owner
+        from ai_studio.tools import ToolContext
+        store,service,p,q=project(self.cfg)
+        first=self.db.add_objective("Mission fictive A")
+        other=self.db.add_objective("Mission fictive B")
+        def context(oid):
+            tid=self.db.add_task("Tâche fictive","pdg",objective_id=oid)
+            return ToolContext(self.cfg,self.db,"pdg",self.db.claim_task(tid,0),["pdg"])
+        ctx=context(first);wrong=context(other)
+        registry=ModuleRegistry();integration.register_review(registry,self.cfg,store)
+        with self.assertRaises(ModuleContractError):
+            integration.request_review(registry,self.cfg,store,ctx,p["id"],q["id"])
+        with self.assertRaises(StudioError):
+            bind_owner(self.cfg,store,self.db,p["id"],first,confirmed=False)
+        self.assertEqual(bind_owner(self.cfg,store,self.db,p["id"],first,confirmed=True),
+                         {"version":1,"objective_id":first})
+        with self.assertRaises(Conflict):
+            bind_owner(self.cfg,store,self.db,p["id"],other,confirmed=True)
+        for denied in (wrong,acquired(self.cfg,self.db),replace(ctx,allowed=frozenset())):
+            with self.assertRaises(ModuleContractError):
+                integration.request_review(registry,self.cfg,store,denied,p["id"],q["id"])
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM approvals")[0],0)
+        integration.request_review(registry,self.cfg,store,ctx,p["id"],q["id"])
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM approvals")[0],1)
+        self.db.run("UPDATE objectives SET status='paused' WHERE id=?",(first,))
+        with self.assertRaises(ModuleContractError):
+            integration.request_review(registry,self.cfg,store,ctx,p["id"],q["id"])
+        self.assertEqual(service.get(p["id"],q["id"])["status"],"pending")
+
+    def test_source_revocation_is_restrictive_and_persistent(self):
+        ref,path=image_fixture(self.cfg,self.db)
+        store=Store(self.cfg)
+        aid=integration.transfer_media(self.cfg,store,self.db,ref)["asset"]["id"]
+        owned={**EMPTY_LICENSE,"status":"owned"}
+        store.set_license(aid,owned,EMPTY_LICENSE,expected_version=1)
+        p=store.create("Montage droits fictifs")
+        service=Arrangement(store,FakeProvider(),cfg=self.cfg)
+        q=service.propose(p["id"],1,"Image",TICKS,[aid])
+        service.approve(*decision(p,q))
+        self.assertEqual(integration.reconcile_source(self.cfg,store,self.db,aid,expected_version=2,confirmed=True),
+                         {"status":"source_exact","version":2})
+        medias.decide(self.db,{"media_id":ref["id"]},False)
+        with self.assertRaises(StudioError):
+            integration.reconcile_source(self.cfg,store,self.db,aid,expected_version=2,confirmed=False)
+        self.assertEqual(integration.reconcile_source(self.cfg,store,self.db,aid,expected_version=2,confirmed=True),
+                         {"status":"restricted","version":3})
+        with self.assertRaises(StudioError):
+            service.apply(*decision(p,q))
+        restricted=store.media_list()[0]["license"]
+        self.assertEqual(restricted["status"],"restricted")
+        with self.assertRaises(Conflict):
+            integration.reconcile_source(self.cfg,store,self.db,aid,expected_version=2,confirmed=True)
+        medias.decide(self.db,{"media_id":ref["id"]},True)
+        with self.assertRaises(StudioError):
+            Store(self.cfg).set_license(aid,owned,restricted,expected_version=3)
+        dest=self.dir/"revoked-restored";target=self.dir/"revoked.zip"
+        archive.export(store,target)
+        archive.restore_backup(self.cfg,target,dest)
+        restored=Store(SimpleNamespace(data_dir=dest,get=self.cfg.get))
+        with self.assertRaises(StudioError):
+            restored.set_license(aid,owned,restricted,expected_version=3)
+
+    def test_terminal_exports_policy_real_render_and_residue_refusal(self):
+        from ai_studio.studio.native_policy import inspect_exports
+        store,service,p,q=project(self.cfg)
+        service.approve(*decision(p,q))
+        current=service.apply(*decision(p,q))["project"]
+        queue=Queue(store)
+        job=queue.enqueue(p["id"],current["revision"],"draft")
+        self.db.conn.close()
+        try:
+            with self.assertRaisesRegex(StudioError,"non terminal"):
+                inspect_exports(self.cfg)
+            result=run_one(self.cfg,queue)
+            self.assertEqual(result["status"],"succeeded")
+            self.assertEqual(inspect_exports(self.cfg),{"version":1,"jobs":1,"results":1})
+            extra=queue.root/job["id"]/"result.pending.mp4"
+            extra.write_bytes(b"fictif")
+            with self.assertRaisesRegex(StudioError,"Résidu E1"):
+                inspect_exports(self.cfg)
+            extra.unlink()  # uniquement le faux résidu créé par ce test
+            output=queue.root/job["id"]/"result.mp4"
+            data=output.read_bytes()
+            output.write_bytes(data+b"fictif")
+            with self.assertRaises(StudioError):
+                inspect_exports(self.cfg)
+        finally:
+            self.db=DB(self.cfg.db_path)
+
+
+class NativeCandidateProbe(Base):
+    def test_native_capture_refuses_nested_p0_in_current_candidate(self):
+        from ai_studio import module_native_backup as native
+        store,service,p,q=project(self.cfg)
+        service.reject(*decision(p,q))
+        self.db.conn.close()
+        try:
+            self.assertEqual(integration.inspect_offline(self.cfg)["studio"]["version"],2)
+            with self.assertRaisesRegex(Conflict,"Maintenance P0"):
+                native.capture(self.cfg,"studio-candidate")
+            self.assertFalse((self.cfg.data_dir/native.ROOT/"studio-candidate").exists())
+            self.assertEqual(store.get(p["id"]),p)
+        finally:
+            self.db=DB(self.cfg.db_path)

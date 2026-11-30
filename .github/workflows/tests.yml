@@ -12,8 +12,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  group: tests-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   tests:
@@ -80,6 +80,14 @@ jobs:
           persist-credentials: false
       - name: Recette croisée Studio / socle (données fictives, sans fusion)
         run: python -m outils.tableau.ci_studio_socle --socle _socle_fixture
+      - name: Candidat socle natif (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 6e50a0a145834aee84781c5a8c26cd14ec05f6c5
+          path: _socle_native_candidate
+          persist-credentials: false
+      - name: Recette du refus natif P0 (candidat non adopté)
+        run: python -m outils.tableau.ci_studio_socle --socle _socle_native_candidate --native-probe
 
   browser:
     name: UX · Chromium (données fictives)
@@ -98,6 +106,14 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - name: Parcours UX
         run: python -m outils.tableau.smoke_browser
+      - name: Socle de référence P2 (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 57b09b00c257293f26c44e359bd4cc2a1a7d521a
+          path: _socle_fixture
+          persist-credentials: false
+      - name: Chromium intégré et CLI (composition fictive)
+        run: python -m outils.tableau.ci_studio_socle --socle _socle_fixture --browser artifacts/ux-smoke/integrated
       - name: Captures de démonstration
         if: always()
         uses: actions/upload-artifact@v4
