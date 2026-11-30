@@ -17,3 +17,5 @@ E1 validé sur CI 46461618653 / eac4156 (7/7, 455 tests par matrice, PDF indépe
 E clôturée logiciel fictif local : CI 46464408563 (459 x6, 7/7) et qualification native du commit exact par CI socle 46468569586 (539 x6, 7/7). F engagé : indicateurs transversaux sur copie mémoire, rapprochement exact, API/UI et recettes, voir PHASE_F.md. F non clôturée.
 
 F compléments : périodes comparables, cohortes, ventilation offres, estimations et couverture, coûts réalisés non disponibles, exports agrégés CSV/JSON et UI. Nouvelle CI requise, F ouverte.
+
+Qualification F1 : CI 46472746961 / f4f2cc01db7cda2bd3fa601d1687cc083139f943, 7/7 jobs et sept journaux vérifiés, six suites de 463 tests (2778/2778, zéro skip signalé), 24/24 nouveaux tests F1, Chromium artefact 15402469830 (téléchargement indépendant non effectué). F1 validé, E et B/C/D non rouvertes. Compléments F v2 à qualifier. Socle PR #3 eb0ed97e61f369e052251844a392bccfc880554a relevé en lecture seule ; pas de modification des contrats P0/R05/R07/R09/P2.
