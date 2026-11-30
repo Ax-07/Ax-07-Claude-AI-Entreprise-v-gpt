@@ -107,6 +107,12 @@ def main():
             subprocess.run([sys.executable,"-B","-m","smoke_automation_composed",
                             str(output)],cwd=root,env=env,timeout=240,check=True)
             export_handoff(core,root,output,pin,args.automation_sha)
+            subprocess.run([sys.executable,"-B",str(ROOT/"outils"/"tableau"/"verify_automation_handoff.py"),
+                            "--host",str(core),"--automation",str(ROOT),"--host-sha",pin,
+                            "--automation-sha",args.automation_sha,
+                            "--manifest",str(output/"automation-handoff.json"),
+                            "--patch",str(output/"automation-handoff.patch")],
+                           cwd=root,env=env,timeout=60,check=True)
         finally:
             for path,sha in checks:
                 check_checkout(path,sha)

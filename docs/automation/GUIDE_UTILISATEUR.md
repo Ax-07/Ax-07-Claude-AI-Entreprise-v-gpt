@@ -36,3 +36,6 @@ Dans la copie composée uniquement, `python -m ai_studio automation-native --pro
 
 ### Transfert au chantier socle
 Les smoke composés relisent désormais le run créé par l’interface via la CLI commune et refusent le rejeu direct. Le dossier de preuve contient un diff et des empreintes destinés à la revue du responsable du socle, jamais à l'installation automatique. La confirmation du profil E de développement reste limitée à la lecture seule et ne débloque pas Automation.
+
+### Vérifier le transfert natif
+Voir INTEGRATION_NATIVE.md et le vérificateur indépendant verify_automation_handoff.py. Le diff est appliqué et inversé uniquement dans un répertoire temporaire contenant trois fichiers extraits de Git. Aucun profil ni checkout hôte modifié ; aucune autorisation dérivée du Setup.

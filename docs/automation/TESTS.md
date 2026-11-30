@@ -88,3 +88,6 @@ Conserver les 632 tests historiques par environnement et ajouter les neuf recett
 
 ## 04.1 — composition réutilisable et onboarding E
 649 x6 vérifiés ; 654 x5 au relevé. Nouveau lot : 655 tests attendus par environnement, 3930 pour six matrices ; recettes historiques conservées, une recette de frontière E supplémentaire, trois Chromium dont deux avec CLI commune et refus du rejeu direct, deux manifestes et deux diff vérifiés en lecture seule. Pas de qualification anticipée.
+
+## 04.1 — vérification indépendante du transfert
+CI 46481843750 : 655 attendus, quatre suites et trois Chromium positifs au relevé ; 20 PNG, deux diff et deux manifestes contrôlés, 64 sources déclarées et 12 empreintes hôtes conformes. Vérificateur indépendant après chacun des deux exports Chromium : objets Git, périmètre, SHA, application et inversion temporaires. Test local sur Git fictif : cas valide et quatre refus, sources intactes. Couverture Python maintenue à 655 par environnement et trois Chromium, pins candidats actualisés ; nouvelle CI obligatoire.

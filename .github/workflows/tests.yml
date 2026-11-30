@@ -130,10 +130,10 @@ jobs:
       - name: Contrat actualisé et composition HTTP CLI worker (9 + 10)
         run: python outils/tableau/ci_automation_integrated.py --socle _socle_composed --studio _studio_composed --cloud _cloud_composed --crm _crm_composed --automation-sha "${{ github.sha }}" --new-contract
 
-      - name: Candidat Socle P3 (lecture seule)
+      - name: Candidat Socle P4 (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: 4efbb0f0dd6004db2b3dc3128714ac49622ea811
+          ref: 25fe9f223c578e9210f1780dbb2ee553ed29eca2
           path: _socle_candidate
           persist-credentials: false
       - name: Candidat Studio (lecture seule)
@@ -145,19 +145,19 @@ jobs:
       - name: Candidat Cloud (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: 8abd1e5d4d791326dc67f47f64990756c019a891
+          ref: 1c6ea6398257778d2aaed0adf8cb5590378894f6
           path: _cloud_candidate
           persist-credentials: false
       - name: Candidat CRM (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: ff77ec59c3ed4de7cc6c01fd9b7c82c170741c94
+          ref: ef5f881879a5787f2e83bf95795e3100dd25d321
           path: _crm_candidate
           persist-credentials: false
       - name: Distribution native (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: e01586efe109cd18d8185005f3e928d35ee99372
+          ref: 3ee5eba07445ac6490988cf5f881d9912d78a50a
           path: _distribution_candidate
           persist-credentials: false
       - name: Qualification candidate distincte (9 + 10 + 2 recettes)
@@ -186,10 +186,10 @@ jobs:
           persist-credentials: false
       - name: Chromium sur serveur commun composé
         run: python -m outils.tableau.ci_automation_browser --socle _socle_browser --automation-sha "${{ github.sha }}"
-      - name: Socle P3 candidat pour Chromium (lecture seule)
+      - name: Socle P4 candidat pour Chromium (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: 4efbb0f0dd6004db2b3dc3128714ac49622ea811
+          ref: 25fe9f223c578e9210f1780dbb2ee553ed29eca2
           path: _socle_browser_candidate
           persist-credentials: false
       - name: Chromium composé candidat

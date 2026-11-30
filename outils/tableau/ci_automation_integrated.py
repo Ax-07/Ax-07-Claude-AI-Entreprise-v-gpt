@@ -30,15 +30,15 @@ NEXT_ORIGINAL={
     "business":("crm","74ab7b468187671fae3a0ef519bedcd58be59634"),
 }
 
-CANDIDATE_CORE="4efbb0f0dd6004db2b3dc3128714ac49622ea811"
+CANDIDATE_CORE="25fe9f223c578e9210f1780dbb2ee553ed29eca2"
 CANDIDATE_REFS={
     "studio": "1ea79384df4c3581407ce39901c950066e959e9d",
-    "multimedia": "8abd1e5d4d791326dc67f47f64990756c019a891",
-    "business": "ff77ec59c3ed4de7cc6c01fd9b7c82c170741c94",
+    "multimedia": "1c6ea6398257778d2aaed0adf8cb5590378894f6",
+    "business": "ef5f881879a5787f2e83bf95795e3100dd25d321",
 }
 
 
-DISTRIBUTION="e01586efe109cd18d8185005f3e928d35ee99372"
+DISTRIBUTION="3ee5eba07445ac6490988cf5f881d9912d78a50a"
 DISTRIBUTION_FILES=("distribution_acl.py","distribution_db.py","distribution_desktop.py",
                     "distribution_network.py","distribution_runtime.py","distribution_setup.py","distribution_tray.py")
 

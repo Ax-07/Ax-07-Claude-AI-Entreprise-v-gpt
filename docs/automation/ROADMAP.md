@@ -21,3 +21,5 @@ L : worker borné CAS ajouté, recette de crash et reprise interprocessus et Chr
 
 ## Validation intégrale de la composition HTTP/CLI précédente
 CI 46471707157 / 95a61cbc7b017b1925a151df1e84b00cabd7dde1 : sept jobs success et sept journaux récupérés ; six suites 489/489 (134 Automation/14 L), six fois 112/112 + 4/4 + 7/7 + 3/3 + 9/9 + 5/5, soit 629 par environnement et 3774 exécutions Python réussies. Aucun skip. FFmpeg/FFprobe effectivement exécutés 8.0.1 Linux et 9.1 Windows. Chromium 15402024064. Composition HTTP/CLI sur socle 7e714b4, contrôle R09, témoin P2, refus P0, CAS concurrent, absence de migration et isolation validés sur les pins. Aucune régression bloquante démontrée. Le worker borné et Chromium composé du nouveau lot restent à qualifier ; L ouverte.
+
+L : 649 et 654 intégralement qualifiés, 655 en qualification au relevé. Dossier de transfert natif produit et contrôlé indépendamment (INTEGRATION_NATIVE.md) ; l'adoption effective relève du socle, et le mode commercial lecture seule reste bloquant pour un Setup Automation. Aucun nouveau moteur, aucune activation. L ouverte.
