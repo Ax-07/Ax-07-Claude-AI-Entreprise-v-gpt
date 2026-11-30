@@ -737,6 +737,8 @@ def main(argv=None):
     p.add_argument("--diagnostic", action="store_true")
     p.add_argument("--probe-ffmpeg", type=Path, help="Explicit trusted local FFmpeg binary; diagnostic only")
     p.add_argument("--self-test", action="store_true")
+    p.add_argument("--update-check", type=Path, help="Verify a local signed inert development update manifest only")
+    p.add_argument("--update-payload", type=Path, help="Exact local fixture payload; never executed")
     p.add_argument("--license-action", choices=("inspect", "install", "remove"),
                    help="Offline development fixture only; existing sealed profile")
     p.add_argument("--license-expect", help="Exact prior fixture SHA-256 or absent")
@@ -753,6 +755,12 @@ def main(argv=None):
         p.error("CI pipe requires explicit data directory and redirected stdout")
     if args.probe_ffmpeg and not args.diagnostic:
         p.error("--probe-ffmpeg requires --diagnostic")
+    if args.update_check is not None or args.update_payload is not None:
+        if (args.update_check is None or args.update_payload is None or args.data_dir is not None
+                or args.diagnostic or args.probe_ffmpeg or args.self_test or args.license_action
+                or args.license_expect is not None or args.license_confirm or args.no_browser
+                or args.ci_browser_pipe or args.ci_native_tray):
+            p.error("Update fixture verification is a separate offline read-only action")
     if args.license_action:
         if not args.data_dir or args.diagnostic or args.self_test or args.ci_browser_pipe or args.ci_native_tray:
             p.error("Licence fixture management requires an explicit stopped profile and no other action")
@@ -770,6 +778,12 @@ def main(argv=None):
     install()
     acquired = False
     try:
+        if args.update_check is not None:
+            from .distribution_update import verify_update, read_local, local_target, MAX_MANIFEST, MAX_PAYLOAD
+            raw = read_local(args.update_check, MAX_MANIFEST, _check_path, _regular)
+            payload = read_local(args.update_payload, MAX_PAYLOAD, _check_path, _regular)
+            print(json.dumps(verify_update(raw, payload, local_target()), ensure_ascii=True), flush=True)
+            return 0
         if args.license_action:
             # Management is never a way to initialize or adopt a profile.
             raw_root = args.data_dir

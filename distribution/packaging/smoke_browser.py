@@ -611,3 +611,35 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
         if guarded.poll() is None:
             guarded.kill()
         guarded.communicate(timeout=15)
+
+
+    # G: separate signed fixture verifier on the actual executable; no profile access.
+    from update_fixture import LINUX, WINDOWS, OLD_LINUX, OLD_WINDOWS, PAYLOAD
+    manifest = Path(tmp) / "update-manifest.json"
+    payload = Path(tmp) / "update-payload.txt"
+    current = WINDOWS if os.name == "nt" else LINUX
+    old = OLD_WINDOWS if os.name == "nt" else OLD_LINUX
+    wrong = LINUX if os.name == "nt" else WINDOWS
+    payload.write_bytes(PAYLOAD)
+    update_cmd = [str(exe), "--update-check", str(manifest), "--update-payload", str(payload)]
+    manifest.write_bytes(current)
+    result = subprocess.run(update_cmd, capture_output=True, timeout=30)
+    assert result.returncode == 0
+    verified = json.loads(result.stdout)
+    assert verified["state"] == "verified_fixture" and verified["sequence"] == 2
+    assert verified["payload_sha256"] == hashlib.sha256(PAYLOAD).hexdigest()
+    assert all(verified[key] is False for key in ("installation_allowed", "applied", "network_used", "authorizations_granted"))
+    for raw, body in ((old, PAYLOAD), (wrong, PAYLOAD), (current, PAYLOAD + b"x"),
+                      (current + b"\n", PAYLOAD)):
+        manifest.write_bytes(raw)
+        payload.write_bytes(body)
+        result = subprocess.run(update_cmd, capture_output=True, timeout=30)
+        assert result.returncode != 0
+        assert manifest.read_bytes() == raw and payload.read_bytes() == body
+    manifest.write_bytes(current)
+    payload.write_bytes(PAYLOAD)
+    result = subprocess.run(update_cmd + ["--data-dir", str(data)], capture_output=True, timeout=30)
+    assert result.returncode != 0
+    assert before == [hashlib.sha256(f.read_bytes()).hexdigest() for f in db_files]
+    assert setup_digest == hashlib.sha256((data / "setup-state.json").read_bytes()).hexdigest()
+    print("COMMANDHQ PACKAGED SIGNED UPDATE FIXTURE VERIFY ONLY OK")

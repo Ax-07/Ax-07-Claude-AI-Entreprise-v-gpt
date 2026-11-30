@@ -126,6 +126,7 @@ a{background:#e2e8f0;color:#111827;text-decoration:none}button{background:#1f293
 <p id="license-notice" class="notice" role="status" aria-live="polite" data-state="checking">Vérification de la licence fictive…</p>
 <details><summary>Gérer une licence de démonstration hors ligne</summary><p>Arrêtez Command HQ avant toute modification. Le lanceur local propose <code>--license-action inspect</code>, puis <code>install</code> ou <code>remove</code> avec dossier explicite, empreinte attendue et confirmation. Seules les licences fictives signées sont acceptées ; aucun module ni droit métier n’est activé. Aucun serveur de licence n’est contacté.</p></details>
 <div class="actions"><a href="/" id="open-dashboard" target="_blank" rel="noopener">Ouvrir le tableau de bord</a>
+<details><summary>Vérifier une mise à jour de démonstration</summary><p>Le lanceur propose <code>--update-check</code> (manifeste signé local) et <code>--update-payload</code> (fichier local). Vérification seulement : aucun téléchargement, installation, extraction ni changement des données. Une preuve valide ne donne aucun droit d’installation.</p></details>
 <a href="/setup" id="setup-link">Assistant de configuration</a>
 <a href="/api/distribution/export" download="commandhq-export-developpement.json" id="export-link">Exporter le tableau de bord</a>
 <button id="fullscreen-desktop">Plein écran</button>
