@@ -996,12 +996,13 @@ async function openCreative(offset=0){
   const root=h("div",{class:"v2stack"}), result=h("p",{role:"status",id:"creative-result"},"");
   const field=(label,control)=>h("label",{class:"box",style:{gap:"5px"}},h("span",{class:"small"},label),control);
   const options=(values)=>values.map(v=>h("option",{value:String(v)},String(v)));
-  const provider=h("select",{id:"creative-provider","aria-label":"Fournisseur Creative"},options(["demo","runway"]));
+  const provider=h("select",{id:"creative-provider","aria-label":"Fournisseur Creative"},options([...new Set(d.catalog.filter(x=>x.simulation_available).map(x=>x.provider))]));
   provider.value=d.settings.preferred_provider;
-  const mode=h("select",{id:"creative-mode","aria-label":"Mode de génération"},options(["text_to_video","image_to_video"]));
+  const mode=h("select",{id:"creative-mode","aria-label":"Mode de génération"});
   const model=h("select",{id:"creative-model","aria-label":"Modèle Creative"});
   const duration=h("select",{id:"creative-duration","aria-label":"Durée Creative"});
   const ratio=h("select",{id:"creative-ratio","aria-label":"Format Creative"});
+  const durationField=field("Durée (secondes)",duration);
   const prompt=h("textarea",{id:"creative-prompt","aria-label":"Prompt Creative",maxlength:"1000",rows:"4",placeholder:"Décris une scène fictive"});
   const ref=h("select",{"aria-label":"Image de référence fictive"},h("option",{value:"fixture-image"},"Image de démonstration (aucun fichier envoyé)"));
   const refField=field("Référence image",ref);
@@ -1009,17 +1010,21 @@ async function openCreative(offset=0){
   const live=h("p",{class:"box",role:"note"},"SIMULATION UNIQUEMENT — Génération réelle verrouillée. Aucun débit API.");
   const fmt=n=>money(n/1000000);
   const req=()=>({provider:provider.value,model:model.value,mode:mode.value,prompt:prompt.value,
-                  duration:Number(duration.value),ratio:ratio.value,reference_id:mode.value==="image_to_video"?ref.value:null});
+                  duration:Number(duration.value),ratio:ratio.value,reference_id:mode.value.startsWith("image_to_")?ref.value:null});
   const updateQuote=()=>{const m=d.catalog.find(x=>x.provider===provider.value&&x.mode===mode.value&&x.model===model.value);
-    quote.textContent=m?"Estimation indicative : "+fmt(m.microusd_per_second*Number(duration.value))+" · payable : 0,00 $":"Modèle indisponible";};
+    quote.textContent=m?"Estimation indicative : "+fmt((m.unit==="image"?m.microusd_per_image:m.microusd_per_second)*Number(duration.value))+" · payable : 0,00 $"+(m.unit==="image"?" · PNG fictif "+(m.dimensions[ratio.value]||[]).join(" × "):""):"Modèle indisponible";};
   function updateParams(){
     const m=d.catalog.find(x=>x.provider===provider.value&&x.mode===mode.value&&x.model===model.value);
     put(duration,...options(m?m.durations:[]));put(ratio,...options(m?m.ratios:[]));
-    refField.hidden=mode.value!=="image_to_video";refField.style.display=refField.hidden?"none":"flex";updateQuote();
+    const image=m&&m.unit==="image";durationField.querySelector("span").textContent=image?"Nombre d’images":"Durée (secondes)";
+    duration.setAttribute("aria-label",image?"Nombre d’images Creative":"Durée Creative");
+    refField.hidden=!mode.value.startsWith("image_to_");refField.style.display=refField.hidden?"none":"flex";updateQuote();
   }
   function updateModels(){const previous=model.value;put(model,...options(d.catalog.filter(x=>x.provider===provider.value&&x.mode===mode.value).map(x=>x.model)));
     if([...model.options].some(o=>o.value===previous))model.value=previous;updateParams();}
-  provider.onchange=mode.onchange=updateModels;model.onchange=updateParams;duration.onchange=ratio.onchange=ref.onchange=prompt.oninput=updateQuote;updateModels();
+  function updateModes(){const previous=mode.value;put(mode,...options([...new Set(d.catalog.filter(x=>x.provider===provider.value&&x.simulation_available).map(x=>x.mode))]));
+    if([...mode.options].some(o=>o.value===previous))mode.value=previous;updateModels();}
+  provider.onchange=updateModes;mode.onchange=updateModels;model.onchange=updateParams;duration.onchange=ratio.onchange=ref.onchange=prompt.oninput=updateQuote;updateModes();
   const preference=h("select",{"aria-label":"Fournisseur préféré"},options(["demo","runway"]));preference.value=d.settings.preferred_provider;
   let busy=false, pendingKey=null, pendingPayload=null;
   async function act(fn,refresh=true){if(busy)return;busy=true;const buttons=[...root.querySelectorAll("button,input,select,textarea")], prior=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);
@@ -1032,8 +1037,8 @@ async function openCreative(offset=0){
     const r=req(), serialized=JSON.stringify(r);if(serialized!==pendingPayload){pendingKey=crypto.randomUUID();pendingPayload=serialized;}
     await api("POST","/api/creative/jobs",{...r,request_key:pendingKey});pendingKey=null;pendingPayload=null;
   })},"Préparer la demande");
-  const form=h("div",{class:"box"},h("h3",{},"Nouvelle vidéo"),field("Fournisseur",provider),field("Mode",mode),field("Modèle",model),field("Prompt",prompt),
-    field("Durée (secondes)",duration),field("Ratio",ratio),refField,quote,
+  const form=h("div",{class:"box"},h("h3",{},"Nouvelle génération multimédia"),field("Fournisseur",provider),field("Mode",mode),field("Modèle",model),field("Prompt",prompt),
+    durationField,field("Ratio",ratio),refField,quote,
     h("button",{class:"btn",onclick:()=>act(async()=>{const snapshot=req(), q=await api("POST","/api/creative/estimate",snapshot);if(JSON.stringify(snapshot)===JSON.stringify(req()))quote.textContent="Devis vérifié : "+fmt(q.estimated_microusd)+" · payable : 0,00 $";},false)},"Vérifier le devis"),create);
   const stateNames={draft:"Brouillon",awaiting_approval:"À valider",ready:"Prêt",submitting:"Soumission interrompue ou active",accepted:"Accepté",running:"En cours",succeeded:"Terminé",failed:"Échec",cancelled:"Annulé",uncertain:"Incertain"};
   function financePanel(j){
@@ -1083,7 +1088,7 @@ async function openCreative(offset=0){
     const route="/api/creative/jobs/"+j.id+"/";
     const button=(label,action,body={})=>h("button",{class:"btn",onclick:()=>act(()=>api("POST",route+action,body))},label);
     const card=h("div",{class:"box","data-creative-job":j.id},h("b",{},j.request.model+" · "+stateNames[j.state]),h("p",{class:"pre",style:{overflowWrap:"anywhere"}},j.request.prompt),
-      h("span",{class:"small muted"},j.request.mode+" · "+j.request.duration+" s · "+j.request.ratio+" · "+fmt(j.estimated_microusd)+" indicatifs · 0,00 $ débités"),
+      h("span",{class:"small muted"},j.request.mode+" · "+j.request.duration+(j.media_kind==="image"?" image":" s")+" · "+j.request.ratio+" · "+fmt(j.estimated_microusd)+" indicatifs · 0,00 $ débités"),
       j.error_code?h("p",{class:"small"},j.error_code):null,j.media_state?h("p",{class:"small"},"Média : "+j.media_state+(j.media_error?" · "+j.media_error:"")):null);
     const actions=h("div",{class:"topactions"});
     if(j.state==="awaiting_approval"){
@@ -1098,7 +1103,8 @@ async function openCreative(offset=0){
     if(["draft","awaiting_approval","ready","accepted","running"].includes(j.state))actions.append(h("button",{class:"btn",onclick:()=>{if(confirm("Confirmer l’annulation de cette simulation ?"))act(()=>api("POST",route+"cancel",{confirmed:true}));}},"Annuler"));
     if(j.state==="uncertain"||j.state==="submitting")actions.append(h("button",{class:"btn",onclick:()=>{if(confirm("Confirmer la récupération fictive sans nouvelle soumission ?"))act(()=>api("POST",route+(j.state==="submitting"?"recover":"resolve"),{confirmed:true}));}},"Résoudre l’incertitude"));
     if(j.state==="succeeded"&&!j.preview_url)actions.append(button("Récupérer le média","download"));
-    if(j.preview_url){const warning=h("p",{class:"small muted",role:"status"},"");const player=h("video",{controls:true,preload:"metadata",src:j.preview_url,"aria-label":"Aperçu vidéo fictif",style:{width:"100%",maxWidth:"480px",maxHeight:"280px",background:"#000"},onerror:()=>warning.textContent="Lecture indisponible dans ce navigateur. Ouvre le MP4 vérifié."}, "Aperçu vidéo fictif");card.append(player,warning,h("a",{class:"link",href:j.preview_url,target:"_blank",rel:"noopener"},"Ouvrir le MP4 vérifié"));}
+    if(j.preview_url&&j.media_kind==="image"){const warning=h("p",{class:"small muted",role:"status"},"");const img=h("img",{src:j.preview_url,alt:"Aperçu PNG fictif vérifié",style:{width:"100%",maxWidth:"480px",height:"auto",objectFit:"contain"},onerror:()=>warning.textContent="Aperçu indisponible ou intégrité refusée."});card.append(img,warning,h("a",{class:"link",href:j.preview_url,target:"_blank",rel:"noopener"},"Ouvrir le PNG vérifié"));}
+    else if(j.preview_url){const warning=h("p",{class:"small muted",role:"status"},"");const player=h("video",{controls:true,preload:"metadata",src:j.preview_url,"aria-label":"Aperçu vidéo fictif",style:{width:"100%",maxWidth:"480px",maxHeight:"280px",background:"#000"},onerror:()=>warning.textContent="Lecture indisponible dans ce navigateur. Ouvre le MP4 vérifié."}, "Aperçu vidéo fictif");card.append(player,warning,h("a",{class:"link",href:j.preview_url,target:"_blank",rel:"noopener"},"Ouvrir le MP4 vérifié"));}
     const history=h("details",{},h("summary",{},"Historique de la tâche"));history.addEventListener("toggle",async()=>{if(!history.open||history.dataset.loaded)return;try{const x=await api("GET",route+"history");history.dataset.loaded="1";history.append(h("div",{class:"small"},x.events.map(e=>h("p",{},stateNames[e.state]||e.state," · ",new Date(e.at).toLocaleString("fr-FR")))));}catch(e){history.append(h("p",{},e.message));}});
     card.append(actions,history);
     if(j.request.provider==="runway")card.append(financePanel(j));
