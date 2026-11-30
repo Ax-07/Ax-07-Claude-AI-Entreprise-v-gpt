@@ -33,3 +33,7 @@ Les deux jobs Chromium réussissent (artefacts 15379913754 et 15378759934). Les 
 
 ## Validation D1 et tests E1
 1010928 : 14/14 jobs verts, workflows 46425005729 et 46425015856. 383 tests push / 388 PR par environnement, correction Windows 3.13 confirmée, Range, identité, restauration réelle et Chromium synchronisé réussis. E1 ajoute test_studio_render.py (tests transactionnels et FFmpeg réel), test_studio_render_api.py, et la recette Chromium de file/export réel. Aucun GPU, tests synthétiques CPU, résultats du SHA final à vérifier.
+
+
+## Diagnostic E1 e8e78c3
+46427629655 et 46427638374 : 8/14 jobs verts, six échecs Windows (392 tests push, 397 PR, une erreur chacun), tous sur test_real_cancellation_does_not_publish au nettoyage WinError 32. Les 12 jobs Python réussissent composition réelle, mixage, audio embarqué, masquage, intégrité, persistance, API et publication. Annulation réelle : 6/12 (Linux). Chromium 2/2 (artefacts 15383995014 et 15384060022). Correctif cycle de vie Windows par Job Object et test de descendants, voir PHASE_E.md. Nouveau test Windows spécifique ignoré uniquement sur Linux. Aucun changement de critères de succès.

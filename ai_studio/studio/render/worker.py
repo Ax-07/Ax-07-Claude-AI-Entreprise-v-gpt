@@ -10,6 +10,8 @@ from ..security import checked, directory, sync_dir
 from ..stream import verified_blob, CHUNK
 from ..file_identity import descriptor_identity
 from .ffmpeg import command, audio_present, validate_output, MAX_OUTPUT
+from .process import managed_process, ProcessUnconfirmed
+import shutil
 
 MAX_DISK=8*1024*1024*1024
 MAX_SECONDS=1800
@@ -65,8 +67,7 @@ def run_process(queue,job,args,folder):
     started=time.monotonic()
     value=0
     with progress_path.open("xb") as progress,errors_path.open("xb") as errors:
-        proc=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=progress,stderr=errors)
-        try:
+        with managed_process(args,progress,errors) as proc:
             while proc.poll() is None:
                 if progress_path.stat().st_size>4*1024*1024 or errors_path.stat().st_size>4*1024*1024:
                     raise StudioError("Journal FFmpeg hors quota")
@@ -85,14 +86,6 @@ def run_process(queue,job,args,folder):
                     raise StudioError("Délai de rendu dépassé")
                 time.sleep(.2)
             require(proc.returncode==0,"FFmpeg : échec du rendu (journal local)")
-        finally:
-            if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
 
 
 def run_one(cfg,queue):
@@ -106,8 +99,10 @@ def run_one(cfg,queue):
             folder=queue.root/jid
             folder.mkdir(mode=0o700)  # jamais réutiliser un dossier existant
             output=folder/"result.pending.mp4"
-            with tempfile.TemporaryDirectory(prefix="inputs-",dir=folder) as temp:
-                paths=copy_inputs(queue,job,Path(temp))
+            temp=Path(tempfile.mkdtemp(prefix="inputs-",dir=folder))
+            confirmed=True
+            try:
+                paths=copy_inputs(queue,job,temp)
                 has_audio=[]
                 audio_cache={}
                 for c in job["plan"]["clips"]:
@@ -126,6 +121,12 @@ def run_one(cfg,queue):
                 with output.open("r+b") as f:
                     os.fsync(f.fileno())
                 sync_dir(folder)
+            except ProcessUnconfirmed:
+                confirmed=False
+                raise
+            finally:
+                if confirmed:
+                    shutil.rmtree(temp)  # seulement les copies créées pour ce job
             sync_dir(queue.root)
             result["filename"]=jid+"/result.mp4"
             def publish():
@@ -135,6 +136,9 @@ def run_one(cfg,queue):
                 output.unlink()  # seulement le fichier temporaire créé pour cet export
                 sync_dir(folder)
             return queue.finish(jid,result=result,publish=publish)
+        except ProcessUnconfirmed:
+            # Ne jamais annoncer une annulation ou libérer la file sans preuve d’arrêt.
+            raise
         except Exception as exc:
             # Aucun chemin ni commande brute dans le statut HTTP ; logs dans le dossier privé.
             message=str(exc) if isinstance(exc,StudioError) else "Erreur locale de rendu"

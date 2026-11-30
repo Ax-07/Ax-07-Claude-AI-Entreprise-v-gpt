@@ -18,6 +18,7 @@ from ai_studio.studio import media
 from ai_studio.studio.models import Conflict, StudioError, TICKS
 from ai_studio.studio.repository import Store, uid
 from ai_studio.studio.render import worker
+from ai_studio.studio.render.process import ProcessUnconfirmed, managed_process
 from ai_studio.studio.render.jobs import Queue
 from ai_studio.studio.render.profiles import profile
 from ai_studio.video import _which
@@ -233,12 +234,23 @@ class RealRenderTest(unittest.TestCase):
             while not progress.exists() and not future.done() and time.monotonic()<deadline:
                 time.sleep(.05)
             self.assertTrue(progress.exists(),"Le processus de rendu n'a pas démarré")
+            # Attendre une preuve d’encodage, pas seulement la création du fichier par le parent.
+            while b"progress=" not in progress.read_bytes() and not future.done() and time.monotonic()<deadline:
+                time.sleep(.05)
+            self.assertIn(b"progress=",progress.read_bytes(),"FFmpeg n’a pas démarré l’encodage")
             self.assertEqual(self.queue.cancel(job["id"])["status"],"cancelling")
             result=future.result(timeout=15)
         self.assertEqual(result["status"],"cancelled")
         self.assertIsNone(result["result"])
         self.assertLess(result["progress"],100)
-        self.assertFalse((self.queue.root/job["id"]/"result.mp4").exists())
+        folder=self.queue.root/job["id"]
+        self.assertFalse((folder/"result.mp4").exists())
+        self.assertEqual(list(folder.glob("inputs-*")),[])
+        # Vérifier que les fichiers ne sont plus verrouillés, sans retry ni ignore_errors.
+        for path in (folder/"progress.txt",folder/"errors.txt"):
+            moved=path.with_suffix(".closed")
+            path.rename(moved)
+            moved.rename(path)
         self.assertEqual(self.store.get(p["id"]),p)
 
 
@@ -259,3 +271,40 @@ class RealRenderTest(unittest.TestCase):
         self.assertGreater(rgb[2],200)
         self.assertLess(rgb[0],50)
         self.assertGreater(self.amplitudes(output,.5)[0],500)
+
+
+    def test_unconfirmed_stop_blocks_queue_and_preserves_inputs(self):
+        tone=self.tone(440)
+        p=self.project([track("audio",tone,duration=3)],[tone])
+        j=self.queue.enqueue(p["id"],2,"draft")
+        with patch.object(worker,"run_process",side_effect=ProcessUnconfirmed("arrêt non confirmé")):
+            with self.assertRaises(ProcessUnconfirmed):
+                worker.run_one(self.cfg,self.queue)
+        self.assertEqual(self.queue.get(j["id"])["status"],"running")
+        folder=self.queue.root/j["id"]
+        self.assertTrue(list(folder.glob("inputs-*")))
+        self.assertFalse((folder/"result.mp4").exists())
+        with self.assertRaises(Conflict):
+            worker.run_one(self.cfg,self.queue)
+        self.assertEqual(self.queue.recover(True),1)
+
+
+class ProcessTreeTest(unittest.TestCase):
+    @unittest.skipUnless(os.name=="nt","Job Object spécifique à Windows")
+    def test_windows_descendant_releases_file_on_cancel(self):
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            held=root/"held.bin"
+            ready=root/"ready"
+            child="import sys,time; from pathlib import Path; f=open(sys.argv[1],'wb'); Path(sys.argv[2]).touch(); time.sleep(60)"
+            relay="import subprocess,sys; raise SystemExit(subprocess.call(sys.argv[1:]))"
+            with (root/"out").open("wb") as out,(root/"err").open("wb") as err:
+                with self.assertRaisesRegex(StudioError,"annulation test"):
+                    with managed_process([sys.executable,"-c",relay,sys.executable,"-c",child,str(held),str(ready)],out,err):
+                        deadline=time.monotonic()+15
+                        while not ready.exists() and time.monotonic()<deadline:
+                            time.sleep(.05)
+                        self.assertTrue(ready.exists(),"Le descendant n’a pas ouvert le fichier")
+                        raise StudioError("annulation test")
+            held.rename(root/"released.bin")

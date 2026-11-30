@@ -17,3 +17,5 @@
 
 
 2026-11-30 — D1 validée : 1010928, 14/14 jobs. E1 engagé : moteur FFmpeg CPU modulaire, composition et mixage, file persistante, worker local explicite, progression et annulation, profils, validation FFprobe, tests et interface. Aucun changement des agents ou du socle, aucune fusion. Sauvegarde de la file et recette matérielle restent séparées.
+
+2026-11-30 — E1 : CI e8e78c3, 8/14 jobs ; défaut d’arrêt Windows lors de l’annulation. Superviseur confiné par Job Object avant démarrage du descendant, arrêt confirmé avant nettoyage ; blocage si incertitude. Tests renforcés. Phase F non engagée avant validation.
