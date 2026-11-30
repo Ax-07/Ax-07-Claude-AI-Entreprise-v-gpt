@@ -42,3 +42,6 @@ Le ZIP de sauvegarde inclut désormais le catalogue lorsqu'il existe (manifeste 
 
 ## H1
 Sous-package arrangement, fournisseur simulé local, plan fermé, snapshots et états persistants, digest, application CAS et consommation atomiques avec les révisions existantes. Interface dans montage.html. Aucun fournisseur réseau, aucune modification du socle ; audit H hors ZIP B/G2 (autorisations non restaurées). Voir PHASE_H.md.
+
+## H2
+Analyse échantillonnée FFmpeg sous verrou interprocessus dans workspace privé, opérations move/split bornées sur clips non verrouillés, deux lecteurs de snapshots sans mutation. Audit v3 dans le ZIP B/G2, restauration des traces dans une table inerte séparée. Aucune autorisation restaurée ; anciens ZIP lus. Voir PHASE_H.md.

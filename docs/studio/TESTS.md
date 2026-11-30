@@ -58,3 +58,6 @@ G2 : ajout de cas de clés JSON dupliquées (manifeste et payload) et de portabi
 
 ## Validation G et recettes H1
 6fcb583 : 14/14 jobs verts ; 416 tests push/421 PR, sept recettes G2 12/12, Chromium 2/2, dernier job Windows 141937113671 OK. H1 : test_studio_arrangement.py, test_studio_arrangement_api.py, smoke_studio_arrangement.py (concurrence spawn, rollback, anti-rejeu, droits, backup des révisions, vrai navigateur et export synthétique). CI H1 à contrôler ; clonage local indisponible (DNS). Voir PHASE_H.md.
+
+## Validation H1 et recettes H2
+c985093 : 14/14 jobs verts, 425 tests push/430 PR, neuf tests H1 12/12, Chromium 2/2. Dernier job 141949253164 : OK. H2 ajoute test_studio_arrangement_h2.py, audit API et smoke_studio_arrangement_h2.py : analyse réelle, opérations, concurrence, audit et restauration v3, décodage vidéo avant/après, rendu réel. Contrôle ciblé local positif (scène à 1 s, crête 3000, RMS 1500, silence 1–2 s), suite intégrale non exécutée localement (DNS). CI du nouveau SHA à contrôler. Voir PHASE_H.md.
