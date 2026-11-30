@@ -188,7 +188,7 @@ def verify(cfg, db, kind: str, mid: int, verdict: str, note: str = "") -> str:
     col = "objective_id" if kind == "objectif" else "order_ref"
     db.run(f"UPDATE tasks SET outcome=? WHERE {col}=? AND status='done' AND COALESCE(outcome,'') NOT IN ('verified','rejected')",
            ("verified" if verdict == "ok" else "rejected", mid))
-    db.log("proprietaire", "mission", f"{m['title']} : " + ("vérifiée, terminée." if verdict == "ok" else f"à reprendre — {note}"))
+    db.log("proprietaire", "mission", f"Mission {kind} #{mid} : " + ("vérifiée, terminée." if verdict == "ok" else "à reprendre"))
     if verdict == "ok":
         return "Mission confirmée comme terminée."
     lines = "\n".join(f"- #{t['id']} [{t['status']}] {t['agent']} : {t['title']}" + (f" → {t['result'][:160]}" if t["result"] else "")
@@ -214,7 +214,7 @@ def archive(db, kind: str, mid: int, title: str, note: str = "") -> str:
     n = db.conn.execute(f"UPDATE tasks SET status='blocked', result='Annulée : mission archivée par le propriétaire' "
                         f"WHERE {col}=? AND status IN ('pending','blocked')", (mid,)).rowcount
     db.conn.commit()
-    db.log("proprietaire", "mission", f"{title} : archivée{' — ' + note if note else ''} ({n} tâche(s) en attente annulée(s))")
+    db.log("proprietaire", "mission", f"Mission {kind} #{mid} : archivée ({n} tâche(s) en attente annulée(s))")
     return f"Mission archivée ({n} tâche(s) en attente annulée(s))."
 
 
@@ -275,7 +275,7 @@ def assign_pm(db, kind: str, mid: int, brief: str = "", by: str = "pdg") -> int 
     else:
         db.run("UPDATE sales SET project_manager=? WHERE rowid=?", (PM, mid))
     title = detail(db, kind, mid)["title"]
-    db.log(by, "mission", f"{title} : confiée à un chef de projet")
+    db.log(by, "mission", f"Mission {kind} #{mid} : confiée à un chef de projet")
     return db.add_task(f"Piloter : {title}"[:120], PM,
                        (f"Consignes de lancement : {brief}\n\n" if brief else "") +
                        "Tu es le chef de projet de cette mission. Lance mission_status, établis le plan, délègue les premières "
@@ -331,7 +331,7 @@ def close(db, kind: str, mid: int, summary: str, by: str = PM) -> str:
         db.run("UPDATE sales SET stage_note=? WHERE rowid=?", (summary[:300], mid))
     else:
         db.run("UPDATE objectives SET status='done', done_at=?, pm_summary=?, owner_check=NULL WHERE id=?", (iso(), summary[:2000], mid))
-    db.log(by, "mission", f"{m['title']} : clôturée par le chef de projet — {summary[:200]}")
+    db.log(by, "mission", f"Mission {kind} #{mid} : clôturée par le chef de projet")
     return "Mission clôturée : elle passe dans « À vérifier » pour le propriétaire."
 
 
@@ -384,10 +384,10 @@ def relaunch_mission(db, kind: str, mid: int, request: str = "") -> int | None:
                                          "chef de projet :\n" + ((last_pm["result"] or "")[:1500] if last_pm else "—") +
                                          "\n\nRéponds avec une consigne (elle relance la mission) ou refuse pour l'abandonner.")},
                             f"Mission bloquée : {d['title']}"[:200])
-            db.log("systeme", "mission", f"{d['title']} : bloquée malgré les relances et l'arbitrage du PDG — ta décision est nécessaire")
+            db.log("systeme", "mission", f"Mission {kind} #{mid} : bloquée malgré les relances et l'arbitrage du PDG — ta décision est nécessaire")
         return None
     if stalls >= 2 and not request:         # une consigne explicite (PDG, propriétaire) relance toujours le chef de projet
-        db.log("systeme", "mission", f"{d['title']} : à l'arrêt malgré 2 relances du chef de projet → arbitrage du PDG")
+        db.log("systeme", "mission", f"Mission {kind} #{mid} : à l'arrêt malgré 2 relances du chef de projet → arbitrage du PDG")
         return db.add_task(f"Arbitrage : mission à l'arrêt — {d['title']}"[:120], "pdg",
                            "Le chef de projet a été relancé deux fois sans faire avancer la mission. Lance mission_status, "
                            "identifie le blocage (étape manquante, avis bloquant, agent qui échoue) et décide : relancer le "

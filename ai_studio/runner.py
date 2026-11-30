@@ -111,7 +111,7 @@ def run_task(cfg, db, llm, guard, task) -> str:
         return "blocked"
     model = _model_for(cfg, role)
     db.set_task(task["id"], status="running", attempts=task["attempts"] + 1)
-    db.log(role.name, "start", f"Début : {task['title']}", task["id"])
+    db.log(role.name, "start", f"Début : tâche #{task['id']}", task["id"])
 
     ctx = ToolContext(cfg, db, role.name, task, list(ROLES.keys()))
     from .commerce import UNTRUSTED_START
@@ -204,7 +204,7 @@ def run_task(cfg, db, llm, guard, task) -> str:
     if outcome == "partial":
         result += "\n\n[Arrêt : limite d'étapes atteinte. Résultat partiel.]"
     db.set_task(task["id"], status="done", outcome=outcome, result=result, cost_usd=cost)
-    db.log(role.name, "done", f"Terminé : {task['title']} ({cost:.4f} $)", task["id"])
+    db.log(role.name, "done", f"Terminé : tâche #{task['id']} ({cost:.4f} $)", task["id"])
     wake_pm(db, task)                      # mission pilotée : le chef de projet relit l'étape et enchaîne
     from .missions import relaunch_if_stalled
     relaunch_if_stalled(db, task)          # le chef de projet a fini sa tâche mais la mission n'avance plus

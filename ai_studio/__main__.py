@@ -722,7 +722,8 @@ def main(argv=None):
     s = sub.add_parser("memoire"); s.add_argument("recherche", nargs="?", default=""); s.add_argument("-n", type=int, default=30)
     s = sub.add_parser("oublier"); s.add_argument("ids", type=int, nargs="+")
     s = sub.add_parser("retenir"); s.add_argument("sujet"); s.add_argument("texte")
-    sub.add_parser("notifier-test"); sub.add_parser("sauvegarder"); sub.add_parser("sauvegardes"); sub.add_parser("lien")
+    sub.add_parser("notifier-test"); sub.add_parser("sauvegardes"); sub.add_parser("lien")
+    s = sub.add_parser("sauvegarder"); s.add_argument("--hors-ligne", action="store_true", help="capture exclusive, moteur et serveur arrêtés")
     sub.add_parser("recuperer-restauration")
     s = sub.add_parser("restaurer"); s.add_argument("nom"); s.add_argument("--forcer", action="store_true", help="même si le moteur semble tourner")
     s = sub.add_parser("verifier-sauvegarde"); s.add_argument("nom", nargs="?")
@@ -738,6 +739,14 @@ def main(argv=None):
     a = p.parse_args(argv)
 
     cfg = load_config()
+    if a.cmd == "sauvegarder" and a.hors_ligne:
+        from .backup import make_offline_backup
+        try:
+            _out(f"Sauvegarde hors ligne créée : {make_offline_backup(cfg)}")
+        except Exception as e:
+            _out(f"Erreur : {e}")
+            sys.exit(1)
+        return
     if a.cmd in ("restaurer", "recuperer-restauration"):
         from .backup import restore, recover_restore
         try:

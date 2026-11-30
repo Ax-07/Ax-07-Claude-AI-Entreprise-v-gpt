@@ -554,3 +554,64 @@ class FullBackupTest(Base):
             os.replace(moved, original)
             backup.recover_restore(self.cfg)
             self.db = DB(self.cfg.db_path)
+
+    def test_offline_backup_refuses_live_connections_and_captures_at_rest(self):
+        from ai_studio.process_lock import MaintenanceBusy, acquire
+        from unittest.mock import patch
+        with self.assertRaisesRegex(backup.BackupError, "arrêter"):
+            backup.make_offline_backup(self.cfg, "hors-ligne")
+        self.db.conn.close()
+        original = backup._file_inventory
+        def check_gate(root):
+            with self.assertRaises(MaintenanceBusy):
+                acquire(self.cfg.db_path)
+            return original(root)
+        try:
+            with patch.object(backup, "_file_inventory", side_effect=check_gate):
+                d = backup.make_offline_backup(self.cfg, "hors-ligne")
+            self.assertEqual(backup.verify_dir(d), [])
+            self.assertEqual(json.loads((d / "manifeste.json").read_text(encoding="utf-8"))["capture"], "offline")
+            con = sqlite3.connect(d / "studio.db")
+            try:
+                self.assertEqual(con.execute("SELECT text FROM objectives").fetchone()[0], "Objectif d'origine")
+            finally:
+                con.close()
+        finally:
+            self.db = DB(self.cfg.db_path)
+
+    def test_backup_refuses_open_transaction_without_losing_previous(self):
+        d = backup.make_backup(self.cfg, self.db, "sauv")
+        self.db.conn.execute("BEGIN")
+        try:
+            with self.assertRaisesRegex(backup.BackupError, "Transaction SQLite ouverte"):
+                backup.make_backup(self.cfg, self.db, "sauv")
+        finally:
+            self.db.conn.rollback()
+        self.assertEqual(backup.verify_dir(d), [])
+
+    def test_same_connection_write_during_capture_refused(self):
+        from unittest.mock import patch
+        d = backup.make_backup(self.cfg, self.db, "sauv")
+        archive = shutil.make_archive
+        def changed(*args, **kwargs):
+            result = archive(*args, **kwargs)
+            if Path(args[0]).name == "livrables":
+                self.db.add_objective("Écriture sur la même connexion")
+            return result
+        with patch.object(backup.shutil, "make_archive", side_effect=changed):
+            with self.assertRaisesRegex(backup.BackupError, "Base modifiée"):
+                backup.make_backup(self.cfg, self.db, "sauv")
+        self.assertEqual(backup.verify_dir(d), [])
+
+    def test_change_during_verification_prevents_publication(self):
+        from unittest.mock import patch
+        d = backup.make_backup(self.cfg, self.db, "sauv")
+        verify = backup.verify_dir
+        def changed(path):
+            result = verify(path)
+            self.report.write_text("Modifié pendant vérification", encoding="utf-8")
+            return result
+        with patch.object(backup, "verify_dir", side_effect=changed):
+            with self.assertRaisesRegex(backup.BackupError, "Fichiers modifiés"):
+                backup.make_backup(self.cfg, self.db, "sauv")
+        self.assertEqual(backup.verify_dir(d), [])

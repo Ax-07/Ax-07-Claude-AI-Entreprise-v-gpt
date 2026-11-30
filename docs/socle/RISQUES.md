@@ -32,3 +32,6 @@ File IA locale et outputs capturés ensemble sous verrou exclusif spécifique ; 
 
 ### Revue de clôture complémentaire
 R01 : tests d'arrêt réel de processus (os._exit), reprise via CLI et blocage si archive d'origine manque, à confirmer par CI. R02 : contrat notifications locales historique maintenu, option private_previews pour aperçus email/validation ; journaux persistants minimisés, autres notifications et événements libres (titres tâches/objectif/missions, chemins, alertes sécurité) à revoir. R06 : cohérence globale optimiste et durabilité électrique non démontrées ; aucune clôture définitive. P1 reporté tant que critères P0 non satisfaits.
+
+### Revue P0 — capture exclusive et événements
+R06 : option hors ligne exclusive pour processus coopératifs ; capture normale reste optimiste, contrôles total_changes et après vérification, refus des liens/jonctions/fichiers spéciaux. Pas de promesse de snapshot physique ni de protection des accès externes. R02 : minimisation des titres, notes et chemins dans événements ciblés ; historiques et alertes métier restant à examiner. R01 : CI Linux de 9a453fc réussie, validation Windows et nouvelle tête requises. P0 reste ouvert, P1 conditionné.

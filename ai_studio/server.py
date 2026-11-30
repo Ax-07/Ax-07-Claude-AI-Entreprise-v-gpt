@@ -635,7 +635,7 @@ def add_objective(cfg, db, body: dict) -> dict:
     if act and not exists(db, act):
         raise ApiError(400, "Activité inconnue")
     oid = db.add_objective(text[:1000], act)
-    db.log("proprietaire", "objective", f"Nouvel objectif #{oid} : {text[:300]}")
+    db.log("proprietaire", "objective", f"Nouvel objectif #{oid}")
     return {"ok": True, "id": oid}
 
 

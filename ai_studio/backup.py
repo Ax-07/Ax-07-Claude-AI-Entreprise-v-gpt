@@ -60,15 +60,19 @@ def _backup_sources(cfg):
 
 
 def _file_inventory(root):
-    """Empreintes des fichiers ordinaires ; pas de suivi de liens symboliques."""
+    """Empreintes des fichiers ordinaires ; refuse liens, jonctions et fichiers spéciaux."""
+    def inspect(path):
+        info = path.lstat()
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
+            raise BackupError("Lien symbolique ou jonction refusé dans la sauvegarde.")
+        if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+            raise BackupError("Fichier spécial refusé dans la sauvegarde.")
+        return info
     result = {}
-    if root.is_symlink():
-        raise BackupError("Lien symbolique refusé dans la sauvegarde.")
-    if root.exists():
+    if root.exists() or root.is_symlink():
+        inspect(root)
         for path in root.rglob("*"):
-            if path.is_symlink():
-                raise BackupError("Lien symbolique refusé dans la sauvegarde.")
-            if path.is_file():
+            if stat.S_ISREG(inspect(path).st_mode):
                 result[path.relative_to(root).as_posix()] = _sha256(path)
     return result
 
@@ -174,7 +178,31 @@ def make_backup(cfg, db, label: str | None = None) -> Path:
         raise BackupError("File IA locale occupée : réessayer la sauvegarde à l'arrêt du worker.") from exc
 
 
-def _make_backup(cfg, db, label: str) -> Path:
+def make_offline_backup(cfg, label: str | None = None) -> Path:
+    """Capture au repos : interdit tous les accès coopératifs pendant la sauvegarde.
+    Ne lance aucune migration et n'ouvre pas de connexion DB protégée partagée.
+    """
+    from types import SimpleNamespace
+    from .local_ai import queue_gate
+    from .process_lock import acquire, MaintenanceBusy, journal_path
+    label = _safe_name(label or datetime.now().strftime("%Y-%m-%d_%H%M%S"))
+    try:
+        with acquire(cfg.db_path, exclusive=True), _operation_lock(backup_dir(cfg)), queue_gate(cfg, exclusive=True):
+            if journal_path(cfg.db_path).exists():
+                raise BackupError("Restauration interrompue : récupérer avant sauvegarde.")
+            conn = sqlite3.connect(Path(cfg.db_path).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+            try:
+                return _make_backup(cfg, SimpleNamespace(conn=conn), label, offline=True)
+            finally:
+                conn.close()
+    except MaintenanceBusy as exc:
+        raise BackupError("Sauvegarde hors ligne : arrêter le moteur, le serveur et les workers.") from exc
+
+
+def _make_backup(cfg, db, label: str, *, offline=False) -> Path:
+    if db.conn.in_transaction:
+        raise BackupError("Transaction SQLite ouverte : terminer la transaction avant sauvegarde.")
+    changes = db.conn.total_changes
     dest = backup_dir(cfg) / label
     _recover_previous(dest)
     tmp = dest.with_name(dest.name + ".en-cours")
@@ -215,18 +243,26 @@ def _make_backup(cfg, db, label: str) -> Path:
     if any(_zip_inventory(tmp / (name + ".zip")) != inventories[name] or
            _file_inventory(src) != inventories[name] for name, src in sources.items()):
         raise BackupError("Fichiers modifiés pendant la sauvegarde : réessayer.")
-    if db.conn.execute("PRAGMA data_version").fetchone()[0] != version:
+    if (db.conn.in_transaction or db.conn.total_changes != changes or
+            db.conn.execute("PRAGMA data_version").fetchone()[0] != version):
         raise BackupError("Base modifiée pendant la sauvegarde : réessayer.")
     conf = Path(cfg.root) / "config.json" if hasattr(cfg, "root") else None
     if conf and conf.is_file():
         shutil.copy2(conf, tmp / "config.json")
-    manifest = {"version": 3, "local_ai_included": queue.exists(), "created_at": datetime.now().isoformat(timespec="seconds"), "files": {
+    manifest = {"version": 3, "capture": "offline" if offline else "optimistic",
+                "local_ai_included": queue.exists(), "created_at": datetime.now().isoformat(timespec="seconds"), "files": {
         f.name: {"sha256": _sha256(f), "size": f.stat().st_size} for f in sorted(tmp.iterdir()) if f.is_file()}}
     (tmp / "manifeste.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
     problems = verify_dir(tmp)
     if problems:
         shutil.rmtree(tmp, ignore_errors=True)
         raise BackupError("sauvegarde invalide : " + " ; ".join(problems))
+    # Retester après la vérification, qui peut prendre du temps pour les vidéos.
+    if (db.conn.in_transaction or db.conn.total_changes != changes or
+            db.conn.execute("PRAGMA data_version").fetchone()[0] != version):
+        raise BackupError("Base modifiée pendant la sauvegarde : réessayer.")
+    if any(_file_inventory(src) != inventories[name] for name, src in sources.items()):
+        raise BackupError("Fichiers modifiés pendant la sauvegarde : réessayer.")
     _publish_verified(tmp, dest)
     prune(cfg)
     return dest
@@ -242,14 +278,14 @@ def verify_dir(d: Path) -> list[str]:
     if not isinstance(manifest, dict) or not isinstance(manifest.get("files"), dict):
         return ["manifeste invalide"]
     version = manifest.get("version", 1)
-    if version not in (1, 2, 3):
+    if type(version) is not int or version not in (1, 2, 3):
         return ["version de manifeste inconnue"]
     for name, info in manifest["files"].items():
         if name not in FILES or not isinstance(info, dict) or not {"size", "sha256"} <= info.keys():
             return ["entrée de manifeste invalide"]
         p = d / name
-        if not p.is_file():
-            problems.append(f"{name} manquant")
+        if p.is_symlink() or not p.is_file():
+            problems.append(f"{name} manquant ou lien refusé")
         elif p.stat().st_size != info["size"] or _sha256(p) != info["sha256"]:
             problems.append(f"{name} modifié ou abîmé (empreinte différente)")
     required = ("studio.db", "livrables.zip", "pieces_validees.zip")
@@ -266,14 +302,16 @@ def verify_dir(d: Path) -> list[str]:
             problems.append(f"{name} absent du manifeste")
     if problems:
         return problems
-    con = sqlite3.connect((d / "studio.db").resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+    con = None
     try:
+        con = sqlite3.connect((d / "studio.db").resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
         if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             problems.append("base SQLite corrompue")
-    except sqlite3.DatabaseError as e:
-        problems.append(f"base SQLite illisible ({e})")
+    except (sqlite3.Error, OSError):
+        problems.append("base SQLite illisible")
     finally:
-        con.close()
+        if con is not None:
+            con.close()
     for name in (n for n in manifest["files"] if n.endswith(".zip")):
         try:
             with zipfile.ZipFile(d / name) as z:
@@ -356,18 +394,18 @@ def daily(cfg, db) -> Path | None:
     try:
         dest = make_backup(cfg, db, today)
     except Exception as e:
-        db.log("systeme", "sauvegarde", f"Sauvegarde impossible : {e}")
-        _alert(cfg, db, f"Sauvegarde du jour impossible : {e}")
+        db.log("systeme", "sauvegarde", "Sauvegarde impossible : vérifier l'état des fichiers et des processus")
+        _alert(cfg, db, "Sauvegarde du jour impossible : vérifier le tableau de bord.")
         return None
     db.kv_set("last_backup_day", today)
-    db.log("systeme", "sauvegarde", f"Sauvegarde du jour vérifiée : {dest}")
+    db.log("systeme", "sauvegarde", "Sauvegarde du jour vérifiée")
     try:
         ext = copy_external(cfg, dest)
         if ext:
-            db.log("systeme", "sauvegarde", f"Copie externe vérifiée : {ext}")
+            db.log("systeme", "sauvegarde", "Copie externe vérifiée")
     except Exception as e:
-        db.log("systeme", "sauvegarde", f"Copie externe impossible : {e}")
-        _alert(cfg, db, f"Copie externe de la sauvegarde impossible : {e}")
+        db.log("systeme", "sauvegarde", "Copie externe impossible")
+        _alert(cfg, db, "Copie externe de la sauvegarde impossible : vérifier la destination.")
     return dest
 
 
