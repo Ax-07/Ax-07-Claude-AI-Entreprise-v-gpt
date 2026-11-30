@@ -1,0 +1,101 @@
+"""Lifecycle state and local browser controls for the isolated development launcher.
+
+Called only under the existing per-profile instance lock. No business data,
+credentials, session tokens, port, PID or external notifications are persisted.
+"""
+import json
+import os
+import secrets
+import threading
+
+STATE_FILE = "desktop-state.json"
+
+
+class DesktopLifecycle:
+    def __init__(self, root, regular_file):
+        self.root = root
+        self.path = root / STATE_FILE
+        self.regular_file = regular_file
+        self.stop_requested = threading.Event()
+        self.recovered = False
+        if self.path.exists() or self.path.is_symlink():
+            regular_file(self.path)
+            if self.path.stat().st_size > 256:
+                raise ValueError("Invalid desktop state; retained")
+            try:
+                previous = json.loads(self.path.read_text(encoding="ascii"))
+            except (UnicodeError, ValueError):
+                raise ValueError("Invalid desktop state; retained") from None
+            if (not isinstance(previous, dict) or set(previous) != {"version", "state"}
+                    or type(previous["version"]) is not int or previous["version"] != 1
+                    or previous["state"] not in ("running", "stopped")):
+                raise ValueError("Unknown desktop state; retained")
+            self.recovered = previous["state"] == "running"
+
+    def record(self, state):
+        if state not in ("running", "stopped"):
+            raise ValueError("Invalid lifecycle transition")
+        if self.path.exists() or self.path.is_symlink():
+            self.regular_file(self.path)
+        temporary = self.root / (".desktop-state-" + secrets.token_hex(16) + ".tmp")
+        content = json.dumps({"version": 1, "state": state}, separators=(",", ":")).encode("ascii")
+        fd = os.open(temporary, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0), 0o600)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(content)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self.path)
+        finally:
+            # Only the temporary file created by this invocation is removed.
+            if temporary.exists():
+                temporary.unlink()
+
+    def status(self):
+        return {"state": "stopping" if self.stop_requested.is_set() else "running",
+                "recovered": self.recovered, "mode": "development-read-only"}
+
+
+DESKTOP_PAGE = """<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Command HQ — Lanceur local</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111827;color:#f8fafc;font:16px system-ui,sans-serif}
+main{max-width:680px;margin:9vh auto;padding:24px}section{border:1px solid #475569;background:#1f2937;border-radius:12px;padding:24px}
+h1{font-size:28px;margin:8px 0 16px}p{line-height:1.55}.muted{color:#cbd5e1}.notice{padding:14px;border:1px solid #64748b;border-radius:8px}
+.actions{display:flex;flex-wrap:wrap;gap:12px;margin:22px 0}a,button{font:inherit;border:1px solid #94a3b8;border-radius:8px;padding:12px 16px;cursor:pointer}
+a{background:#e2e8f0;color:#111827;text-decoration:none}button{background:#1f2937;color:#f8fafc}button:disabled{opacity:.5;cursor:default}
+</style></head><body><main><section><p class="muted">DÉVELOPPEMENT · DONNÉES FICTIVES</p>
+<h1>Command HQ — Lanceur local</h1><p>Interface locale sécurisée, en lecture seule. Aucun moteur IA, fournisseur ou service payant actif.</p>
+<p id="desktop-notice" class="notice" role="status" aria-live="polite">Vérification de la session locale…</p>
+<div class="actions"><a href="/" id="open-dashboard" target="_blank" rel="noopener">Ouvrir le tableau de bord</a>
+<button id="stop-desktop" disabled>Arrêter Command HQ</button></div>
+<p class="muted">Fermer le navigateur ne termine pas le programme. Utilisez le bouton Arrêter ou Ctrl+C dans le lanceur. Gardez cette page pour revenir au contrôle de l'instance.</p>
+</section></main>
+<script>
+const notice=document.querySelector('#desktop-notice'), stop=document.querySelector('#stop-desktop'), dashboard=document.querySelector('#open-dashboard');
+let stopping=false;
+async function refresh(){
+ if(stopping)return;
+ try{
+  const response=await fetch('/api/distribution/lifecycle',{cache:'no-store'});
+  if(!response.ok)throw new Error('session');
+  const status=await response.json();
+  if(status.state!=='running')throw new Error('stopping');
+  notice.textContent=status.recovered?'Reprise après arrêt inattendu : profil vérifié, aucune opération rejouée.':'Command HQ est démarré. Instance locale prête.';
+  notice.dataset.state=status.recovered?'recovered':'running';
+  stop.disabled=false;
+ }catch(_){notice.textContent='Instance indisponible ou session expirée. Rouvrez le lanceur après son arrêt.';notice.dataset.state='unavailable';stop.disabled=true;}
+}
+stop.addEventListener('click',async()=>{
+ if(stopping)return;
+ stopping=true;stop.disabled=true;
+ try{
+  const r=await fetch('/api/distribution/stop',{method:'POST',headers:{'X-CommandHQ-Control':'stop'},body:''});
+  if(!r.ok)throw new Error('refused');
+  notice.textContent='Arrêt demandé. Le lanceur va fermer le serveur local.';notice.dataset.state='stopping';
+  dashboard.removeAttribute('href');
+ }catch(_){stopping=false;notice.textContent='Arrêt non confirmé. Vérifiez le lanceur.';notice.dataset.state='unavailable';}
+});
+refresh();setInterval(refresh,2000);
+</script></body></html>""".encode("utf-8")

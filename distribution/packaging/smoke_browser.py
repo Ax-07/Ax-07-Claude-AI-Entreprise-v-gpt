@@ -38,6 +38,9 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 page.goto(url, wait_until="domcontentloaded")
                 stage = "session-exchange"
                 page.wait_for_function("location.hash === '' && document.title !== 'Command HQ - connexion locale'", timeout=15000)
+                stage = "desktop-notification"
+                page.wait_for_function("document.querySelector('#desktop-notice')?.dataset.state === 'running'", timeout=15000)
+                assert page.locator("#open-dashboard").get_attribute("href") == "/"
                 stage = "authenticated-status"
                 status = page.evaluate("async () => { const r = await fetch('/api/status'); return [r.status, await r.json()]; }")
                 assert status[0] == 200 and status[1]["provider"] == "disabled"
@@ -54,7 +57,11 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 stage = "fresh-context"
                 fresh = browser.new_context()
                 assert fresh.request.get(origin + "/api/status").status == 401
+                assert fresh.request.post(origin + "/api/distribution/stop", headers={"Origin": origin, "X-CommandHQ-Control": "stop"}, data="").status == 403
                 fresh.close()
+                stage = "cross-origin-stop"
+                assert page.evaluate("async () => (await fetch('/api/distribution/stop',{method:'POST',body:''})).status") == 403
+                assert proc.poll() is None
             except Exception as exc:
                 # Log only fixed stage and exception class; never the URL, token or body.
                 raise RuntimeError("Packaged Chromium security smoke failed at " + stage + " (" + type(exc).__name__ + ")") from None
@@ -65,8 +72,51 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
     finally:
         proc.kill()
         proc.communicate(timeout=15)
-    restarted = subprocess.run([str(exe), "--data-dir", str(data), "--self-test"],
-                               capture_output=True, timeout=60)
-    if restarted.returncode:
-        raise RuntimeError("Packaged restart after abrupt termination failed")
-    print("COMMANDHQ PACKAGED CRASH RECOVERY OK")
+    import hashlib
+    import json
+    state = data / "desktop-state.json"
+    assert json.loads(state.read_bytes())["state"] == "running"
+    db_files = [data / "data/studio.db", data / "data/studio.db.development.sha256"]
+    before = [hashlib.sha256(f.read_bytes()).hexdigest() for f in db_files]
+    restarted = subprocess.Popen(cmd + ["--ci-browser-pipe"], stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, text=True, encoding="utf-8")
+    lines = queue.Queue()
+    threading.Thread(target=lambda: lines.put(restarted.stdout.readline()), daemon=True).start()
+    try:
+        url2 = lines.get(timeout=30).strip()
+        parsed2 = urlsplit(url2)
+        assert parsed2.scheme == "http" and parsed2.hostname == "127.0.0.1" and parsed2.fragment
+        origin2 = "http://" + parsed2.netloc
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel="chrome", headless=True, chromium_sandbox=True)
+            ctx = browser.new_context(service_workers="block")
+            ctx.route("**/*", lambda route: route.continue_() if route.request.url.startswith(origin2 + "/") else route.abort())
+            page = ctx.new_page()
+            stage = "recovered-launcher"
+            try:
+                page.goto(url2, wait_until="domcontentloaded")
+                page.wait_for_function("document.querySelector('#desktop-notice')?.dataset.state === 'recovered'", timeout=15000)
+                stage = "dashboard-navigation"
+                with ctx.expect_page() as tab:
+                    page.locator("#open-dashboard").click()
+                dashboard = tab.value
+                dashboard.wait_for_load_state("domcontentloaded")
+                assert dashboard.url == origin2 + "/"
+                dashboard.close()
+                stage = "authenticated-clean-stop"
+                page.locator("#stop-desktop").click()
+                page.wait_for_function("document.querySelector('#desktop-notice')?.dataset.state === 'stopping'", timeout=15000)
+            except Exception as exc:
+                raise RuntimeError("Packaged desktop smoke failed at " + stage + " (" + type(exc).__name__ + ")") from None
+            finally:
+                ctx.close()
+                browser.close()
+        assert restarted.wait(timeout=20) == 0
+        assert json.loads(state.read_bytes())["state"] == "stopped"
+        assert before == [hashlib.sha256(f.read_bytes()).hexdigest() for f in db_files]
+        print("COMMANDHQ PACKAGED CRASH RECOVERY OK")
+        print("COMMANDHQ PACKAGED DESKTOP LIFECYCLE OK")
+    finally:
+        if restarted.poll() is None:
+            restarted.kill()
+        restarted.communicate(timeout=15)

@@ -16,6 +16,7 @@ import platform
 import shutil
 import sys
 import threading
+import signal
 import urllib.request
 import webbrowser
 from contextlib import contextmanager
@@ -337,7 +338,7 @@ class Session:
                     and hmac.compare_digest(self.token, candidate))
 
 
-def create_server(root, port=0):
+def create_server(root, port=0, lifecycle=None):
     from .config import Config, DEFAULTS
     from .distribution_db import initialize_fixture, QueryDB
     from . import server as legacy
@@ -354,6 +355,8 @@ def create_server(root, port=0):
     initialize_fixture(cfg.db_path)
     session = Session()
     base = legacy.make_handler(cfg)
+    from .distribution_desktop import DESKTOP_PAGE
+    desktop_routes = frozenset({"/desktop", "/api/distribution/lifecycle"}) if lifecycle is not None else frozenset()
 
     class Handler(base):
         def setup(self):
@@ -418,12 +421,26 @@ def create_server(root, port=0):
                 return self._send(400, {"error": "Unsupported request encoding or size"})
             if method == "POST" and path == "/session" and not url.query:
                 return self._bootstrap()
-            if method != "GET" or path not in READ_ROUTES | STATIC_ROUTES:
+            if lifecycle is not None and method == "POST" and path == "/api/distribution/stop" and not url.query:
+                if (not self._session_valid()
+                        or self.headers.get_all("Origin") != [self.server.origin]
+                        or self.headers.get_all("X-CommandHQ-Control") != ["stop"]
+                        or self.headers.get_all("Content-Length", []) != ["0"]):
+                    return self._send(403, {"error": "Desktop control refused"})
+                self._send(202, {"state": "stopping"})
+                lifecycle.stop_requested.set()
+                return
+            if method != "GET" or path not in READ_ROUTES | STATIC_ROUTES | desktop_routes:
                 return self._send(403, {"error": "Development build: operation disabled"})
             if not self._session_valid():
                 if path == "/" and not url.query:
-                    return self._send(200, BOOT_PAGE, "text/html; charset=utf-8")
+                    page = BOOT_PAGE if lifecycle is None else BOOT_PAGE.replace(b'location.replace("/")', b'location.replace("/desktop")')
+                    return self._send(200, page, "text/html; charset=utf-8")
                 return self._send(401, {"error": "Local session required"})
+            if path in desktop_routes:
+                if path == "/desktop":
+                    return self._send(200, DESKTOP_PAGE, "text/html; charset=utf-8")
+                return self._send(200, lifecycle.status())
             if path in STATIC_ROUTES:
                 return self._static(path)
             if path == "/api/distribution/diagnostic":
@@ -530,6 +547,61 @@ def smoke(root):
         srv.server_close()
 
 
+def run_desktop(root, args):
+    from .distribution_desktop import DesktopLifecycle
+    lifecycle = DesktopLifecycle(root, _regular)
+    srv, _ = create_server(root, lifecycle=lifecycle)
+    worker = threading.Thread(target=srv.serve_forever, daemon=True)
+    old_handlers = {}
+    started = False
+    orderly = False
+
+    def request_shutdown(signum, frame):
+        # The main thread owns shutdown. Avoid signal-time lock acquisition.
+        raise KeyboardInterrupt
+
+    try:
+        if threading.current_thread() is threading.main_thread():
+            for sig in (signal.SIGTERM, getattr(signal, "SIGBREAK", None)):
+                if sig is not None:
+                    old_handlers[sig] = signal.signal(sig, request_shutdown)
+        lifecycle.record("running")
+        worker.start()
+        started = True
+        if args.ci_browser_pipe:
+            print(srv.bootstrap_url, flush=True)
+        else:
+            print("Command HQ: " + ("recovered after unexpected stop" if lifecycle.recovered else "local instance ready")
+                  + "; read-only; Ctrl+C to stop.", flush=True)
+            print("Local launcher (requires existing session): " + srv.origin + "/desktop", flush=True)
+            if not args.no_browser and not webbrowser.open(srv.bootstrap_url):
+                orderly = True
+                print("Command HQ: browser unavailable; instance stopped.", file=sys.stderr)
+                return 1
+        while worker.is_alive():
+            if lifecycle.stop_requested.wait(0.2):
+                orderly = True
+                break
+        if not orderly:
+            print("Command HQ: local server ended unexpectedly.", file=sys.stderr)
+            return 1
+        return 0
+    except KeyboardInterrupt:
+        orderly = started
+        return 0 if started else 1
+    finally:
+        try:
+            if started:
+                srv.shutdown()
+                worker.join(timeout=10)
+            srv.server_close()
+            if orderly and not worker.is_alive():
+                lifecycle.record("stopped")
+        finally:
+            for sig, previous in old_handlers.items():
+                signal.signal(sig, previous)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description="Command HQ development distribution (read-only)")
     p.add_argument("--data-dir", type=Path)
@@ -560,21 +632,7 @@ def main(argv=None):
             if args.self_test:
                 smoke(root)
                 return 0
-            srv, _ = create_server(root)
-            try:
-                if args.ci_browser_pipe:
-                    # Explicit test-only IPC, consumed by private subprocess pipe.
-                    # Never log or persist the bootstrap URL.
-                    print(srv.bootstrap_url, flush=True)
-                elif not args.no_browser:
-                    webbrowser.open(srv.bootstrap_url)
-                if not args.ci_browser_pipe:
-                    print("Command HQ development dashboard: read-only; Ctrl+C to stop.")
-                srv.serve_forever()
-            except KeyboardInterrupt:
-                pass
-            finally:
-                srv.server_close()
+            return run_desktop(root, args)
         return 0
     except (OSError, ValueError, sqlite3.DatabaseError, subprocess.SubprocessError):
         print("Command HQ: data directory, fixture or instance unavailable; existing data retained. Use a new development directory if unsealed.", file=sys.stderr)
