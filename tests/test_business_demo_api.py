@@ -142,3 +142,29 @@ class DemoApiTest(ServerBase):
         self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_quotes'"))
         for table in ("sales","tasks","costs","approvals","objectives"):
             self.assertEqual(self.db.one("SELECT count(*) FROM "+table)[0],0)
+
+    def test_commercial_extended_api_and_quality(self):
+        from test_business_commercial_extended import extended_offer
+        from test_business_commercial import quote
+        path="/api/business/demo"
+        p=self.post(path,{"action":"commercial_offer","reference":"EXTENDED","fields":extended_offer()})[1]
+        i=self.post(path,{"action":"commercial_offer_decide","id":p["offer_id"],"revision":p["revision"],"digest":p["pending_version"]["digest"],"decision":"approve","confirm":True})[1]
+        d=quote(i["offer_id"],i["current_version"]["id"],fee_cents=0,fee_tax_bps=0)
+        d["lines"]=[{"offer_id":i["offer_id"],"version_id":i["current_version"]["id"],"quantity":2,"discount_bps":0,"variant":"PLUS","options":["EXTRA"],"promotion":"DEMO10"}]
+        st,q,_=self.post(path,{"action":"commercial_quote","contact_id":1,"contact_revision":1,"fields":d})
+        self.assertEqual(st,200);self.assertEqual(q["version"]["data"]["estimated_margin_cents"],210)
+        for decision in ("submit","validate","accept"):
+            st,q,_=self.post(path,{"action":"commercial_quote_decide","id":q["id"],"revision":q["revision"],"digest":q["version"]["digest"],"decision":decision,"confirm":True})
+            self.assertEqual(st,200)
+        st,o,_=self.post(path,{"action":"commercial_convert","id":q["id"],"revision":q["revision"],"digest":q["version"]["digest"],"confirm":True})
+        self.assertEqual(st,200)
+        payload={"action":"commercial_deliverable","id":o["id"],"previous":0,"title":"Fixture","text":"# Rapport fictif"}
+        self.assertEqual(self.req("POST",path,payload)[0],403)
+        st,r,_=self.post(path,payload);self.assertEqual(st,200)
+        self.assertEqual(self.post(path,payload)[0],400)
+        self.assertEqual(self.post(path,{"action":"commercial_deliverable_read","id":999,"deliverable_id":r["id"]})[0],400)
+        decision={"action":"commercial_deliverable_decide","id":o["id"],"deliverable_id":r["id"],"digest":r["digest"],"verdict":"approve","reason":"Fixture","confirm":True}
+        self.assertEqual(self.post(path,{**decision,"confirm":False})[0],400)
+        self.assertEqual(self.post(path,decision)[0],200)
+        self.assertEqual(self.post(path,decision)[0],400)
+        self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_demo_deliverables'"))
