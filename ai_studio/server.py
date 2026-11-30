@@ -436,12 +436,14 @@ def activities(cfg, db) -> list[dict]:
 
 
 def objectives(cfg, db) -> list[dict]:
-    out = []
-    for o in db.q("SELECT * FROM objectives ORDER BY id DESC"):
-        tot = db.one("SELECT COUNT(*) FROM tasks WHERE objective_id=?", (o["id"],))[0]
-        fin = db.one("SELECT COUNT(*) FROM tasks WHERE objective_id=? AND status='done'", (o["id"],))[0]
-        out.append({**_row(o), "tasks_total": tot, "tasks_done": fin})
-    return out
+    # P3: one read snapshot instead of two scans per objective. A LEFT JOIN
+    # retains objectives without tasks and every historical status.
+    return [_row(row) for row in db.q(
+        "SELECT o.*, COALESCE(t.n,0) AS tasks_total, COALESCE(t.done,0) AS tasks_done "
+        "FROM objectives o LEFT JOIN ("
+        "SELECT objective_id, COUNT(*) n, COUNT(CASE WHEN status='done' THEN 1 END) done "
+        "FROM tasks WHERE objective_id IS NOT NULL GROUP BY objective_id"
+        ") t ON t.objective_id=o.id ORDER BY o.id DESC")]
 
 
 def _workspace_path(cfg, rel: str) -> Path:
@@ -492,17 +494,26 @@ def insights(cfg, db, days: int = 7) -> dict:
     days = 30 if int(days) >= 30 else 7
     today = now().date()
     labels, done, cost, rate, verified_rate, evaluated, partial, failed, verified = [], [], [], [], [], [], [], [], []
+    start = (today - timedelta(days=days - 1)).isoformat()
+    # P3: keep the original UTC date-prefix and outcome definitions, but
+    # aggregate all five task counters in a single read. Costs still use
+    # the existing per-day query (no change to financial aggregation).
+    series = {row[0]: tuple(row)[1:] for row in db.q(
+        "SELECT substr(updated_at,1,10) AS day, "
+        "COUNT(CASE WHEN status='done' THEN 1 END), "
+        "COUNT(CASE WHEN status='failed' THEN 1 END), "
+        "COUNT(CASE WHEN status='done' AND outcome IN ('partial','rejected') THEN 1 END), "
+        "COUNT(CASE WHEN status='done' AND outcome='verified' THEN 1 END), "
+        "COUNT(CASE WHEN status='done' AND outcome='rejected' THEN 1 END) "
+        "FROM tasks WHERE status IN ('done','failed') AND substr(updated_at,1,10) BETWEEN ? AND ? "
+        "GROUP BY substr(updated_at,1,10)", (start, today.isoformat()))}
     for i in range(days - 1, -1, -1):
         d = (today - timedelta(days=i)).isoformat()
-        n_done = db.one("SELECT COUNT(*) FROM tasks WHERE status='done' AND substr(updated_at,1,10)=?", (d,))[0]
-        n_fail = db.one("SELECT COUNT(*) FROM tasks WHERE status='failed' AND substr(updated_at,1,10)=?", (d,))[0]
-        n_part = db.one("SELECT COUNT(*) FROM tasks WHERE status='done' AND outcome IN ('partial','rejected') AND substr(updated_at,1,10)=?", (d,))[0]
+        n_done, n_fail, n_part, n_verified, n_rejected = series.get(d, (0,0,0,0,0))
         usd = db.one("SELECT COALESCE(SUM(usd),0) FROM costs WHERE day=?", (d,))[0]
         labels.append(d); done.append(n_done); cost.append(round(float(usd), 4))
         # tâches abouties : ni échec, ni résultat partiel, ni travail renvoyé par le propriétaire (audit IA-02)
         rate.append(round(100 * (n_done - n_part) / (n_done + n_fail)) if n_done + n_fail else None)
-        n_verified = db.one("SELECT COUNT(*) FROM tasks WHERE status=\x27done\x27 AND outcome=\x27verified\x27 AND substr(updated_at,1,10)=?", (d,))[0]
-        n_rejected = db.one("SELECT COUNT(*) FROM tasks WHERE status=\x27done\x27 AND outcome=\x27rejected\x27 AND substr(updated_at,1,10)=?", (d,))[0]
         total = n_verified + n_rejected + n_fail
         verified_rate.append(round(100 * n_verified / total) if total else None)
         evaluated.append(total); partial.append(n_part); failed.append(n_fail); verified.append(n_verified)

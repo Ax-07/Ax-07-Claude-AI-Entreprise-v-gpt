@@ -9,6 +9,7 @@ import os
 import json
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -17,6 +18,50 @@ from ai_studio.auth import login_url
 from ai_studio.config import load_config
 from ai_studio.db import DB, iso
 from ai_studio.server import make_server
+
+
+def measure_responsive(page, base, out):
+    """P3 : mêmes parcours fonctionnels aux trois largeurs, timings descriptifs."""
+    report=[]
+    for width in (375,768,1440):
+        page.set_viewport_size({"width":width,"height":900})
+        page.goto(base+"/#home",wait_until="domcontentloaded")
+        start=time.perf_counter()
+        page.reload(wait_until="domcontentloaded")
+        expect(page.locator("#urgenttext")).to_contain_text("à décider",timeout=20000)
+        expect(page.locator("#map svg")).to_be_visible(timeout=20000)
+        expect(page.locator("#kpis .kpi")).to_have_count(6)
+        row={"width":width,"home_ready_ms":round((time.perf_counter()-start)*1000,3),"routes":{}}
+        row["navigation_ms"]=page.evaluate("""() => {
+            const n=performance.getEntriesByType('navigation')[0];
+            return {dom_content_loaded:n.domContentLoadedEventEnd,
+                    response_end:n.responseEnd,transfer_size:n.transferSize};
+        }""")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), f"Vue d'ensemble {width} px"
+        for key,title,ready in (
+            ("objectives","Objectifs",'#workbody textarea[aria-label="Nouvel objectif"]'),
+            ("missions","Missions — avancement et vérification","#workbody table"),
+            ("agents","Équipe IA","#workbody .teamcard"),
+            ("decisions","Centre de décisions",'#workbody select[aria-label="Type de décision"]'),
+        ):
+            nav=page.locator(f'[data-page="{key}"]')
+            if width<=1020:
+                page.locator("#navtoggle").click()
+                expect(nav).to_be_visible()
+            start=time.perf_counter()
+            nav.click()
+            expect(page.locator("#worktitle")).to_have_text(title,timeout=20000)
+            expect(page.locator(ready).first).to_be_visible(timeout=20000)
+            row["routes"][key]=round((time.perf_counter()-start)*1000,3)
+            expect(nav).to_have_attribute("aria-current","page")
+            if width<=1020:
+                expect(page.locator("#navtoggle")).to_have_attribute("aria-expanded","false")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), f"{key} {width} px"
+            expect(page.locator('#workbody [role="alert"]')).to_have_count(0)
+            page.screenshot(path=str(out/f"p3-{key}-{width}.png"),animations="disabled")
+        report.append(row)
+    (out/"p3-ux-performance.json").write_text(json.dumps({"viewports":report},indent=2),encoding="utf-8")
+    print("P3 responsive:",json.dumps(report,ensure_ascii=True))
 
 
 def main():
@@ -133,6 +178,7 @@ def main():
                     expect(page.locator("#toast")).not_to_be_visible()
                     page.screenshot(path=str(out / f"cockpit-{width}.png"), animations="disabled")
                     page.screenshot(path=str(out / f"cockpit-{width}-complet.png"), full_page=True, animations="disabled")
+                measure_responsive(page,base,out)
                 # Recette dédiée : aucune demande fictive créée avant les assertions historiques.
                 from ai_studio.module_authorization import propose, fixture_reference, receipt
                 from ai_studio.tools import ToolContext
