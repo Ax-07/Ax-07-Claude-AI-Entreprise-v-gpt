@@ -50,6 +50,9 @@ jobs:
         run: python -c "from ai_studio import video; print(video.tools_status(None))"
       - name: Navigateur utilisé pour les PDF
         run: python -c "from ai_studio import pdf; print(pdf.find_browser() or 'aucun (test de conversion réelle ignoré)')"
+      - name: Données IANA pour le calendrier (Windows)
+        if: runner.os == 'Windows'
+        run: python -m pip install --no-deps tzdata==2025.2
       - name: Compilation
         run: python -m compileall -q ai_studio tests
       - name: Tests
