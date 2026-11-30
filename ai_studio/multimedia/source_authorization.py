@@ -10,10 +10,11 @@ import hashlib
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
 
 from .backup_bridge import _regular, _open
 from .contracts import Conflict, InvalidRequest
-from .media import TOKEN, MAX_FILE
+from .media import TOKEN, MAX_FILE, MediaError
 from .recovery_guard import bind_profile, check_binding
 from .studio_source import validate_reference, _read_source, _read_locked, _identity
 
@@ -139,7 +140,14 @@ def _repo(cfg, repository):
 
 
 def _exact(repository, ref):
-    if _read_locked(repository, ref["id"]) != ref:
+    # The low-level probe can raise MediaError or a subprocess exception.
+    # This host port must report a refusal, not leak a technical exception.
+    try:
+        actual = _read_locked(repository, ref["id"])
+    except (OSError, sqlite3.Error, MediaError, subprocess.SubprocessError,
+            ValueError, TypeError, KeyError, OverflowError, InvalidRequest):
+        raise Conflict("creative_source_integrity") from None
+    if actual != ref:
         raise Conflict("stale_creative_reference")
 
 
@@ -219,13 +227,17 @@ def authorized_source(cfg, store, db, repository, project_id, ref, *, expected_v
             _exact(repository, ref)
             folder = repository.path.with_name(repository.path.name + ".media") / ref["token"]
             path = folder / ("result." + EXTENSIONS[ref["mime"]])
-            _regular(folder, True)
-            before = _identity(path)
-            with path.open("rb") as stream:
-                data = stream.read(MAX_FILE + 1)
-            if (len(data) != ref["size_bytes"] or hashlib.sha256(data).hexdigest() != ref["sha256"]
-                    or _identity(path) != before):
-                raise Conflict("creative_source_integrity")
+            try:
+                _regular(folder, True)
+                before = _identity(path)
+                with path.open("rb") as stream:
+                    data = stream.read(MAX_FILE + 1)
+                if (len(data) != ref["size_bytes"] or hashlib.sha256(data).hexdigest() != ref["sha256"]
+                        or _identity(path) != before):
+                    raise Conflict("creative_source_integrity")
+            except OSError:
+                raise Conflict("creative_source_integrity") from None
+            # Keep destination errors outside the source integrity handler.
             yield record, data
 
 
@@ -248,5 +260,6 @@ def validate_archived_authorizations(root, common):
                 raise ValueError()
             if record["state"] == "authorized" and _read_source(root / "jobs.sqlite3", ref["id"], immutable=True) != ref:
                 raise ValueError()
-        except (ValueError, TypeError, KeyError, InvalidRequest, OSError, sqlite3.Error):
+        except (ValueError, TypeError, KeyError, InvalidRequest, Conflict, OSError,
+                sqlite3.Error, MediaError, subprocess.SubprocessError, OverflowError):
             raise Conflict("source_authorization_archive_integrity") from None

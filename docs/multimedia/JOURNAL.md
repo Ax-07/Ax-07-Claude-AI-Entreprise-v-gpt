@@ -250,3 +250,17 @@ source/R05/profil, via garde en lecture seule sous P0. Deux tests principaux
 et extension de la neuvième native sur vraie base commune, 472 + 35 R05
 + neuf natives/OS attendus. Studio 1ea7938, socle 4efbb0f, Automation
 68a5047 relus seulement. H ouverte, aucun transfert forcé ni appel payant.
+
+H : b237841 / 46476886645 et 8abd1e5 / 46478324729 18/18 jobs,
+18 journaux, 470 puis 472 par suite, 140 R05 et 36 natives H cumulés,
+zéro skip, Chromium 15404789310 et 15407047471. Consentement/révocation
+et récupération qualifiés ; chevauchement CI sans annulation constaté.
+Défaut de frontière _inspect : MediaError/subprocess hors CloudError.
+Normalisation ciblée des refus live/archive, OSError de lecture,
+sans intercepter consommateur ni modifier les droits. Deux nouvelles
+recettes natives (corruption trois formats et révocation, consentements
+CAS concurrents et verrou commun pendant flux), 472 + 35 R05 + 11
+natives/OS attendus. Studio 1ea7938, socle 25fe9f2, Automation 2b0b285
+relus : provenance toujours incompatible, transaction de destination
+à composer explicitement, pas d'import ou de licence artificiels.
+H ouverte, CI requise, aucun appel payant.

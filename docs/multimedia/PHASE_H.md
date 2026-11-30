@@ -316,3 +316,57 @@ seule ; validate_source et _studio_sources restent limités à
 socle_image v2. Le port Cloud ne doit pas servir de reçu de publication
 ni de licence. Aucun transfert, mutation Studio, activation réelle ni
 appel payant. H ouverte en attente des contrats natifs et de la CI.
+
+## Qualification intégrale de la source H et refus contractuels
+46476886645 / b237841 et 46478324729 / 8abd1e5 : 18/18 jobs,
+18 journaux, 470 puis 472 tests par environnement (5652), 35 R05 et neuf
+natives H par OS et par workflow (140 R05, 36 natives), zéro skip.
+FFmpeg/FFprobe réels, Chromium PNG 200, WAV 206, H.264, transcription
+et R05 réussis ; artefacts 15404789310 et 15407047471 identifiés dans
+les journaux. Les deux tests de garde supplémentaires passent dans
+les six environnements. Les deux workflows se sont exécutés avec
+chevauchement sans annulation du précédent : protection CI confirmée
+pour ce cas. L'ancien workflow 46476512997 reste annulé et non relançable
+(403), aucune qualification autonome de son commit.
+Source v1, consentement, CAS, mission/commande, révocation, refus ancien
+bundle, restauration native et garde d'historique commun qualifiés
+sur le périmètre épinglé, sans régression G ni changement R05/P0/P2.
+
+Défaut de frontière démontré par inspection du code : _exact appelle
+_read_locked, qui appelle _inspect ; pour un PNG/WAV invalide _inspect
+lève MediaError (RuntimeError, non CloudError) et pour un MP4 invalide
+subprocess.run(check=True) lève CalledProcessError. Ces exceptions
+échappaient à authorize_source/authorized_source et au contrôle
+d'autorisation archivée. Le refus reste restrictif mais n'est pas
+contractuel et peut faire échouer un consommateur de provenance.
+Normalisation des seules erreurs de vérification attendues en
+Conflict creative_source_integrity (live) et
+source_authorization_archive_integrity (archive) ; lecture des octets
+protégée contre OSError, sans intercepter les exceptions du consommateur
+après yield ni relancer une mutation. Aucun changement de permission.
+Deux recettes natives supplémentaires : corruption réelle des trois
+formats avant consentement et après consentement, refus typed, copie
+offline et validateur d'autorisation, preuve/état inchangés, révocation
+sans média valide ; deux consentements concurrents sur DB natives,
+un seul CAS réussi, réservation commune observée sur deuxième
+connexion pendant lecture des octets, révocation unique puis refus
+de rejeu. 472 principaux, 35 R05 et onze natives H par OS attendus.
+CI requise ; pas de reproduction locale complète revendiquée.
+
+### Frontière de composition restante — pas de transfert simulé
+Studio 1ea7938, socle 25fe9f2 (P4), Automation 2b0b285 relus uniquement.
+Studio validate_source et socle _studio_sources restent limités à
+socle_image v2. Le Studio inspect_creative_bundle est historique et
+transfer_allowed=false. Les services bind_media_owner et transfer_media
+actuels ouvrent eux-mêmes BEGIN IMMEDIATE : ils ne doivent pas être
+appelés en imbriquant la réservation d'authorized_source. La future
+destination doit composer explicitement le verrou commun déjà détenu,
+son import_gate et sa transaction native de provenance/liaison ;
+la vérification du projet dans la transaction Studio de publication
+est indispensable (un projet peut être archivé indépendamment de la
+base commune). Le Cloud ne peut pas garantir cette publication ou
+une révocation d'usage Studio en l'absence de ce contrat natif.
+Ne pas appeler import_locked seul, copier un moteur ou attribuer
+une licence locale pour contourner ce refus. Le coordinateur doit
+résoudre la provenance dans le vrai store Cloud du même bundle et
+la preuve commune versionnée. Pas de modification externe. H ouverte.
