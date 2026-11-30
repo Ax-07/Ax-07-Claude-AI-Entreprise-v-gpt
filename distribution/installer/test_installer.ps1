@@ -4,6 +4,8 @@ $out = Join-Path $repo 'dist-installer'
 $name = 'chqci' + ([Guid]::NewGuid().ToString('N').Substring(0,10))
 $stage = Join-Path $env:PUBLIC ('CommandHQ-Installer-CI-' + [Guid]::NewGuid().ToString('N'))
 $created = $false
+$task = 'CommandHQ-CI-' + [Guid]::NewGuid().ToString('N')
+$taskCreated = $false
 try {
  New-Item -ItemType Directory -Path $stage | Out-Null
  Copy-Item -Path (Join-Path $out '*') -Destination $stage
@@ -17,17 +19,32 @@ try {
  if (Get-LocalGroupMember -SID $admins | Where-Object { $_.SID.Value -eq $sid }) { throw 'Fixture user is admin' }
  & (Join-Path $env:SystemRoot 'System32\icacls.exe') $stage /grant ("*" + $sid + ':(OI)(CI)M') | Out-Null
  if ($LASTEXITCODE -ne 0) { throw 'Stage ACL failure' }
- $cred = [Management.Automation.PSCredential]::new("$env:COMPUTERNAME\$name",$password)
  $pwsh = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
  $body = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'test-standard-user.ps1') -Raw -Encoding utf8
  $command = "& { " + $body + " } -Stage '" + $stage.Replace("'","''") + "' -ExpectedSid '" + $sid + "'"
  $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
- $p = Start-Process -FilePath $pwsh -Credential $cred -LoadUserProfile -WorkingDirectory $stage -ArgumentList @('-NoProfile','-NonInteractive','-EncodedCommand',$encoded) -PassThru
- if (-not $p.WaitForExit(600000)) { $p.Kill(); throw 'Standard user recipe timeout' }
- if ($p.ExitCode -ne 0) {
-  if (Test-Path -LiteralPath (Join-Path $stage 'installer-error.txt')) { Get-Content -LiteralPath (Join-Path $stage 'installer-error.txt') }
-  throw "Standard user recipe failed ($($p.ExitCode))"
- }
+ # Start-Process -Credential is rejected by this CI runner. Use a
+ # temporary password-logon task with Limited run level, never SYSTEM.
+ $action = New-ScheduledTaskAction -Execute $pwsh -Argument ("-NoProfile -NonInteractive -EncodedCommand " + $encoded) -WorkingDirectory $stage
+ $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+ $credential = [Management.Automation.PSCredential]::new("$env:COMPUTERNAME\$name",$password)
+ $plain = $credential.GetNetworkCredential().Password
+ try {
+  Register-ScheduledTask -TaskName $task -Action $action -Settings $settings -User $credential.UserName -Password $plain -RunLevel Limited | Out-Null
+  $taskCreated = $true
+ } finally { Remove-Variable plain -ErrorAction SilentlyContinue }
+ Start-ScheduledTask -TaskName $task
+ $deadline = [DateTime]::UtcNow.AddMinutes(10)
+ $reportPath = Join-Path $stage 'installer-test-report.json'
+ $errorPath = Join-Path $stage 'installer-error.txt'
+ do {
+  Start-Sleep -Seconds 2
+  $state = (Get-ScheduledTask -TaskName $task).State
+  if (Test-Path -LiteralPath $errorPath) { Get-Content -LiteralPath $errorPath; throw 'Standard user recipe failed' }
+  if ((Test-Path -LiteralPath $reportPath) -and $state -ne 'Running') { break }
+ } while ([DateTime]::UtcNow -lt $deadline)
+ $info = Get-ScheduledTaskInfo -TaskName $task
+ if (-not (Test-Path -LiteralPath $reportPath) -or $state -eq 'Running' -or $info.LastTaskResult -ne 0) { throw "Standard user task failed or timed out: $($info.LastTaskResult)" }
  $report = Join-Path $stage 'installer-test-report.json'
  $r = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
  if ($r.standard_user -ne $true -or $r.production_approved -ne $false -or @($r.checks.PSObject.Properties).Count -ne 6 -or ($r.checks.PSObject.Properties | Where-Object { $_.Value -ne $true })) { throw 'Incomplete report' }
@@ -41,5 +58,9 @@ try {
  $m | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $mp -Encoding utf8
  Write-Output 'COMMANDHQ INSTALLER STANDARD USER OK'
 } finally {
+ if ($taskCreated) {
+  Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
+  Unregister-ScheduledTask -TaskName $task -Confirm:$false
+ }
  if ($created) { Remove-LocalUser -Name $name }
 }
