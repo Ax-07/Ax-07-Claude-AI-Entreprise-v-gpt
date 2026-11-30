@@ -2,7 +2,7 @@
 
 Nouveau paquet ai_studio.multimedia, sans changement aux routes, à la configuration,
 aux agents, à la base métier ni au frontend. Bibliothèque Python uniquement.
-Le chemin de base est fourni par un appelant local de confiance. SQLite user_version=1,
+Le chemin de base est fourni par un appelant local de confiance. SQLite user_version=2 (migration additive depuis v1),
 BEGIN IMMEDIATE, synchronous FULL, transactions courtes et journal d'états append-only.
 Ne pas ouvrir ce fichier via une route HTTP ; les données et le répertoire doivent être privés.
 Pas de suppression de données ou de migration destructive. Version inconnue refusée.
@@ -22,8 +22,8 @@ draft -> awaiting_approval -> ready -> submitting -> accepted -> running -> succ
 une réutilisation avec un contenu différent est refusée. Acquisition atomique,
 jeton de possession, une génération active maximum (y compris incertaine), CAS des polls.
 Le réseau et le paiement ne sont pas implémentés. Après crash en submitting, aucun
-rejeu ; recover_submission exige l'arrêt effectif des workers par l'opérateur (le
-booléen n'est pas un verrou OS). Une tâche acceptée reprend par poll après redémarrage.
+rejeu ; recover_submission exige confirmation explicite ET acquisition du verrou OS
+commun à la soumission complète (flock Linux, msvcrt Windows). Une tâche acceptée reprend par poll après redémarrage.
 La résolution démo explicite ferme la tâche en failed, ne la renvoie jamais. Annulation
 locale avant soumission seulement ; une annulation distante démo est un scénario.
 Le statut n'est pas une progression en pourcentage.
@@ -45,19 +45,42 @@ Le statut n'est pas une progression en pourcentage.
 Utiliser une nouvelle clé pour une nouvelle demande. Réexécuter uniquement les étapes
 adaptées à l'état courant. Aucun secret ni SDK ni requête réseau. Les scénarios auth,
 balance, limit, rate_limit, network, lost_response, slow, queued, failed, unknown,
-cancel sont des fixtures déterministes. download_failure est réservé au futur
-pipeline de téléchargement (aucune simulation de téléchargement effective ici).
-Le résultat succeeded désigne un état simulé, PAS un fichier vidéo disponible.
-Les états de finance et de média seront séparés à leur intégration ; pas de deuxième
-comptabilité. Aucune réservation réelle, aucune lecture de média ni FFprobe.
+cancel sont des fixtures déterministes. download_failure simule une coupure au premier transfert ; un second appel explicite
+peut récupérer le résultat sans soumission. succeeded reste un état distant simulé,
+indépendant du résultat vérifié localement. Aucune réservation réelle ni comptabilité parallèle.
 Pas de webhooks, ni worker de fond, ni progression fictive, ni interface publique.
 
 ## Tests et limites
 python -m unittest discover -s tests -p test_multimedia.py -v
 Le workflow Tests existant découvre le module (push main seulement, PR toutes branches).
 Recette Chromium existante : non-régression de V2 uniquement, aucun écran cloud.
-À compléter : verrou interprocessus/maintenance commun, sauvegarde globale,
-gestion des données sensibles (prompts), droits de référence, quotas de stockage,
-erreurs normalisées plus complètes, résultat média et scénario de téléchargement,
+À compléter : coordination avec le verrou de maintenance du socle, sauvegarde globale,
+gestion des données sensibles (prompts), droits de référence, quotas communs de stockage,
+erreurs normalisées plus complètes, import studio,
 contrat financier réel et autorisation propriétaire. Ne pas utiliser en production.
 Phase C : adaptateur Runway testé par transport simulé et jamais activé par défaut.
+
+## Lot B2 — transfert local et reprise
+Le verrou <base>.operation.lock est persistant et ne doit jamais être supprimé.
+Le service tient ce verrou de l'acquisition SQLite jusqu'au retour de soumission ;
+recover_submission refuse une opération active même avec confirmation. Un arrêt brutal
+libère le verrou OS mais laisse submitting, sans rejeu. Les méthodes basses du dépôt
+(claim/finish_submission/begin_media) sont internes : elles ne constituent pas une
+frontière d'autorisation ; ne pas les appeler hors du service sauf tests.
+Les anciennes versions ne coopèrent pas : arrêter tous les anciens processus avant migration.
+
+Service.download(job_id) après succeeded : FFmpeg CPU produit un MP4 H.264 fictif
+(2/5/10 s, petit format correspondant au ratio, sans son), transfert en flux local,
+FFprobe avec protocole file et références externes désactivées, taille, durée, codec,
+dimensions et SHA-256 contrôlés. Aucun prompt ni fichier de référence envoyé à FFmpeg.
+Aucune URL, aucun transport réseau, aucun modèle IA. Métadonnées de résultat dans
+media_attempts (downloading/failed/verified), trois tentatives maximum, fichier <=4 Mio,
+quota physique dédié 128 Mio (sources/partiels inclus), chemins opaques générés localement.
+Répertoire de stockage privé adjacent à la base ; ne pas exposer les chemins ou les tokens.
+Les fichiers partiels et orphelins restent conservés ; après interruption, une nouvelle
+tentative explicite est nécessaire. Le fichier vérifié n'est jamais écrasé et son hash
+est revérifié à chaque récupération ; corruption => blocage. Pas de nettoyage automatique.
+Pas de durabilité garantie après coupure électrique, ni sandbox OS FFprobe, ni intégration
+à la médiathèque ou aux sauvegardes globales. Pas de téléchargement réseau sécurisé en B.
+Les tests exigent FFmpeg/FFprobe avec libx264 (installés par la CI), sans génération payante.
+Commande : python -m unittest discover -s tests -p "test_multimedia*.py" -v.

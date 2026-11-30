@@ -10,6 +10,7 @@ import uuid
 
 from .catalog import SAFE_ID, VERSION, estimate
 from .contracts import Conflict, InvalidRequest, Request, State
+from .locking import operation_lock
 
 _SCHEMA = (
     """CREATE TABLE jobs (
@@ -29,6 +30,17 @@ _SCHEMA = (
 )
 
 
+_MEDIA_SCHEMA = (
+    """CREATE TABLE media_attempts (
+        job_id TEXT NOT NULL REFERENCES jobs(id), attempt INTEGER NOT NULL,
+        token TEXT NOT NULL UNIQUE, state TEXT NOT NULL, error_code TEXT,
+        sha256 TEXT, size_bytes INTEGER, width INTEGER, height INTEGER, duration_ms INTEGER,
+        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+        PRIMARY KEY(job_id, attempt)
+    )""",
+)
+
+
 def _now():
     return time.time_ns() // 1_000_000
 
@@ -40,7 +52,7 @@ def _identifier(value):
 
 class Repository:
     def __init__(self, path: Path):
-        self.path = Path(path)
+        self.path = Path(path).resolve()
         # Caller selects a private data directory; never accept paths over HTTP.
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._transaction() as db:
@@ -48,9 +60,16 @@ class Repository:
             if version == 0:
                 for sql in _SCHEMA:
                     db.execute(sql)
-                db.execute("PRAGMA user_version=1")
-            elif version != 1:
+                version = 1
+            if version == 1:
+                for sql in _MEDIA_SCHEMA:
+                    db.execute(sql)
+                db.execute("PRAGMA user_version=2")
+            elif version != 2:
                 raise Conflict("unsupported_schema")
+
+    def operation_lock(self):
+        return operation_lock(self.path.with_name(self.path.name + ".operation.lock"))
 
     @contextmanager
     def _transaction(self):
@@ -175,10 +194,10 @@ class Repository:
             return self._move(db,row,state,code=code,remote_id=remote_id)
 
     def recover_submission(self, job_id, *, worker_stopped: bool):
-        """Explicit offline recovery only; never called automatically at startup."""
+        """Explicit recovery, mutually exclusive with the complete service submission."""
         if worker_stopped is not True:
             raise Conflict("stop_worker_first")
-        with self._transaction() as db:
+        with self.operation_lock(), self._transaction() as db:
             row = self._get(db,job_id)
             if row["state"] != State.SUBMITTING.value:
                 raise Conflict("invalid_transition")
@@ -217,3 +236,47 @@ class Repository:
             if request.provider != "demo":
                 raise Conflict("demo_only")
             return self._move(db,row,State.FAILED,code="demo_reconciled")
+
+    def media_history(self, job_id):
+        with self._transaction() as db:
+            self._get(db, job_id)
+            return [dict(row) for row in db.execute(
+                "SELECT * FROM media_attempts WHERE job_id=? ORDER BY attempt", (job_id,))]
+
+    def begin_media(self, job_id):
+        """Internal: caller must hold operation_lock throughout transfer."""
+        with self._transaction() as db:
+            row = self._get(db, job_id)
+            request = Request(**json.loads(row["request_json"]))
+            if row["state"] != "succeeded" or request.provider != "demo":
+                raise Conflict("media_not_available")
+            old = db.execute("SELECT * FROM media_attempts WHERE job_id=? ORDER BY attempt DESC LIMIT 1",
+                             (job_id,)).fetchone()
+            if old and old["state"] == "verified":
+                return dict(old)
+            if old and old["state"] == "downloading":
+                db.execute("UPDATE media_attempts SET state='failed',error_code='interrupted_download',updated_at=? WHERE token=?",
+                           (_now(),old["token"]))
+            attempt = old["attempt"] + 1 if old else 1
+            if attempt > 3:
+                # Do not roll back the preceding interruption record.
+                return None
+            token = uuid.uuid4().hex
+            now = _now()
+            db.execute("INSERT INTO media_attempts(job_id,attempt,token,state,created_at,updated_at) VALUES (?,?,?,'downloading',?,?)",
+                       (job_id,attempt,token,now,now))
+            return dict(db.execute("SELECT * FROM media_attempts WHERE token=?", (token,)).fetchone())
+
+    def finish_media(self, token, *, metadata=None, code=None):
+        with self._transaction() as db:
+            if metadata is None:
+                db.execute("UPDATE media_attempts SET state='failed',error_code=?,updated_at=? WHERE token=? AND state='downloading'",
+                           (code,_now(),token))
+            else:
+                db.execute("""UPDATE media_attempts SET state='verified',sha256=?,size_bytes=?,width=?,height=?,
+                    duration_ms=?,updated_at=? WHERE token=? AND state='downloading'""",
+                    (metadata["sha256"],metadata["size_bytes"],metadata["width"],metadata["height"],
+                     metadata["duration_ms"],_now(),token))
+            if db.execute("SELECT changes()").fetchone()[0] != 1:
+                raise Conflict("stale_media_attempt")
+            return dict(db.execute("SELECT * FROM media_attempts WHERE token=?", (token,)).fetchone())

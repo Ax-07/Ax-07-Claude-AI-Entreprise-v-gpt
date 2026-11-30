@@ -5,6 +5,7 @@ from .catalog import estimate
 from .contracts import DefinitiveRefusal, PaidDisabled, Request, State, UncertainSubmission
 from .demo import DemoProvider
 from .repository import Repository
+from .media import download_demo
 
 
 class Service:
@@ -17,6 +18,10 @@ class Service:
         return self.repository.create(request_key, request)
 
     def submit_next(self):
+        with self.repository.operation_lock():
+            return self._submit_locked()
+
+    def _submit_locked(self):
         row = self.repository.claim()
         if row is None:
             return None
@@ -48,3 +53,7 @@ class Service:
             raise PaidDisabled("paid_generation_disabled")
         status = DemoProvider().status(row["remote_id"],request,row["polls"])
         return self.repository.record_poll(job_id,row["revision"],status.state,status.error_code)
+
+    def download(self, job_id):
+        """Explicit local transfer, independent of provider submission."""
+        return download_demo(self.repository, job_id)
