@@ -8,6 +8,7 @@ import hmac
 import json
 import os
 import platform
+import sysconfig
 import re
 import stat
 import time
@@ -25,6 +26,12 @@ FIELDS = frozenset({"version", "kind", "key_id", "channel", "sequence", "target"
 
 
 def local_target():
+    if os.name == "nt":
+        # CPython 3.10/3.11 platform.machine can consult environment variables
+        # deliberately removed by the launcher. Use the compiled interpreter ABI.
+        if sysconfig.get_platform() != "win-amd64":
+            raise ValueError("Unsupported fixture architecture")
+        return "windows-x86_64"
     system = platform.system().lower()
     machine = platform.machine().lower()
     if machine not in ("amd64", "x86_64"):

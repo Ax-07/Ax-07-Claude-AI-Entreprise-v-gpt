@@ -643,3 +643,36 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
     assert before == [hashlib.sha256(f.read_bytes()).hexdigest() for f in db_files]
     assert setup_digest == hashlib.sha256((data / "setup-state.json").read_bytes()).hexdigest()
     print("COMMANDHQ PACKAGED SIGNED UPDATE FIXTURE VERIFY ONLY OK")
+
+
+    # G isolated simulation: each operation is a new process; no actual install.
+    sandbox = Path(tmp) / "commandhq-update-simulation-packaged"
+    sim = [str(exe), "--update-sandbox", str(sandbox)]
+    def simulation(action, expected=None, extra=(), ok=True):
+        args = sim + ["--update-simulate", action]
+        if expected is not None:
+            args += ["--update-expect", expected]
+        result = subprocess.run(args + list(extra), capture_output=True, timeout=30)
+        if not ok:
+            assert result.returncode != 0
+            return
+        assert result.returncode == 0
+        value = json.loads(result.stdout)
+        assert all(value[key] is False for key in ("installation_allowed", "applied", "authorizations_granted", "network_used"))
+        return value
+    pair = ["--update-check", str(manifest), "--update-payload", str(payload)]
+    staged = simulation("stage", "absent", pair)
+    assert staged["state"] == "staged"
+    assert simulation("inspect") == staged
+    simulation("resume", "0" * 64, ok=False)
+    committed = simulation("resume", staged["record_sha256"])
+    assert committed["state"] == "simulated_committed"
+    assert committed["current_sha256"] == hashlib.sha256(PAYLOAD).hexdigest()
+    rolled = simulation("rollback", committed["record_sha256"])
+    assert rolled["current_sha256"] == staged["preimage_sha256"]
+    assert rolled["high_water"] == 2
+    simulation("stage", rolled["record_sha256"], pair, ok=False)
+    assert simulation("inspect") == rolled
+    assert before == [hashlib.sha256(f.read_bytes()).hexdigest() for f in db_files]
+    assert setup_digest == hashlib.sha256((data / "setup-state.json").read_bytes()).hexdigest()
+    print("COMMANDHQ PACKAGED UPDATE SIMULATION RESTART ROLLBACK OK")

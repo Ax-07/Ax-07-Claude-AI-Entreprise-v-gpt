@@ -86,3 +86,84 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual({p.name for p in root.iterdir()}, {"manifest.json", "payload.txt"})
             self.assertEqual(manifest.read_bytes(), raw)
             self.assertEqual(payload.read_bytes(), PAYLOAD)
+
+    def test_simulation_restart_rollback_and_replay(self):
+        from ai_studio.distribution_update_simulation import run_simulation, BASE
+        target = local_target()
+        raw = WINDOWS if target.startswith("windows") else LINUX
+        old = OLD_WINDOWS if target.startswith("windows") else OLD_LINUX
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve() / "commandhq-update-simulation-cycle"
+            first = run_simulation(root, "stage", target, "absent", raw, PAYLOAD)
+            self.assertEqual(first["state"], "staged")
+            self.assertEqual(first["current_sha256"], hashlib.sha256(BASE).hexdigest())
+            self.assertEqual(run_simulation(root, "inspect", target), first)
+            with self.assertRaises(ValueError):
+                run_simulation(root, "resume", target, "0" * 64)
+            committed = run_simulation(root, "resume", target, first["record_sha256"])
+            self.assertEqual(committed["current_sha256"], hashlib.sha256(PAYLOAD).hexdigest())
+            self.assertFalse(committed["applied"])
+            rolled = run_simulation(root, "rollback", target, committed["record_sha256"])
+            self.assertEqual(rolled["current_sha256"], first["current_sha256"])
+            self.assertEqual(rolled["high_water"], 2)
+            for candidate in (raw, old):
+                with self.assertRaises(ValueError):
+                    run_simulation(root, "stage", target, rolled["record_sha256"], candidate, PAYLOAD)
+            self.assertEqual(run_simulation(root, "inspect", target), rolled)
+
+    def test_simulation_interrupted_write_recovery(self):
+        from ai_studio.distribution_update_simulation import run_simulation, JOURNAL, NEXT
+        target = local_target()
+        raw = WINDOWS if target.startswith("windows") else LINUX
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve() / "commandhq-update-simulation-interrupt"
+            first = run_simulation(root, "stage", target, "absent", raw, PAYLOAD)
+            before = (root / JOURNAL).read_bytes()
+            with patch("ai_studio.distribution_update_simulation.os.replace", side_effect=OSError("interruption")):
+                with self.assertRaises(OSError):
+                    run_simulation(root, "resume", target, first["record_sha256"])
+            self.assertEqual((root / JOURNAL).read_bytes(), before)
+            self.assertTrue((root / NEXT).exists())
+            self.assertTrue(run_simulation(root, "inspect", target)["pending_recovery"])
+            with self.assertRaises(ValueError):
+                run_simulation(root, "resume", target, first["record_sha256"])
+            result = run_simulation(root, "recover", target, first["record_sha256"])
+            self.assertEqual(result["state"], "simulated_committed")
+            self.assertFalse((root / NEXT).exists())
+            self.assertFalse(result["installation_allowed"])
+
+    def test_simulation_unknown_preimage_and_sandbox_preserved(self):
+        from ai_studio.distribution_update_simulation import run_simulation, JOURNAL, NEXT
+        target = local_target()
+        raw = WINDOWS if target.startswith("windows") else LINUX
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve() / "commandhq-update-simulation-unknown"
+            root.mkdir(mode=0o700)
+            witness = root / "studio.db"
+            witness.write_bytes(b"unknown")
+            with self.assertRaises((ValueError, OSError)):
+                run_simulation(root, "stage", target, "absent", raw, PAYLOAD)
+            self.assertEqual(witness.read_bytes(), b"unknown")
+            self.assertEqual(list(root.iterdir()), [witness])
+            root = root.with_name("commandhq-update-simulation-tamper")
+            first = run_simulation(root, "stage", target, "absent", raw, PAYLOAD)
+            old = (root / JOURNAL).read_bytes()
+            record = json.loads(old)
+            record["current"] = PAYLOAD.hex()
+            changed = canonical(record)
+            (root / JOURNAL).write_bytes(changed)
+            with self.assertRaises(ValueError):
+                run_simulation(root, "resume", target, first["record_sha256"])
+            self.assertEqual((root / JOURNAL).read_bytes(), changed)
+            (root / JOURNAL).write_bytes(old)
+            (root / NEXT).write_bytes(b"partial")
+            with self.assertRaises(ValueError):
+                run_simulation(root, "recover", target, first["record_sha256"])
+            self.assertEqual((root / NEXT).read_bytes(), b"partial")
+            self.assertEqual((root / JOURNAL).read_bytes(), old)
+
+    def test_target_after_environment_isolation(self):
+        from ai_studio.distribution_runtime import isolated_environment
+        expected = local_target()
+        with patch.dict(os.environ, isolated_environment(os.environ), clear=True):
+            self.assertEqual(local_target(), expected)
