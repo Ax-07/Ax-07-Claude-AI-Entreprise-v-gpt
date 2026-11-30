@@ -11,7 +11,7 @@ import uuid
 
 from .contracts import Conflict, InvalidRequest
 from .locking import operation_lock
-from .media import _tool, _quota, MAX_FILE
+from .media import _tool, _quota, MAX_FILE, TOKEN
 from .runway import FixtureTransport, RATIOS
 
 # Exact documented example host, NOT a production CDN allowlist.
@@ -79,7 +79,7 @@ def _probe(path, request):
     return w,h,duration
 
 
-def download_fixture(transport,url,request,storage_root):
+def download_fixture(transport,url,request,storage_root,*,token=None):
     if type(transport) is not FixtureTransport:
         raise Conflict("live_download_disabled")
     validate_url(url)
@@ -93,7 +93,9 @@ def download_fixture(transport,url,request,storage_root):
             r = transport.download(url)
             _validate_response(r)
             _quota(root)
-            token = uuid.uuid4().hex
+            token = uuid.uuid4().hex if token is None else token
+            if type(token) is not str or not TOKEN.fullmatch(token):
+                raise InvalidRequest("invalid_media_token")
             folder = root/token
             folder.mkdir(mode=0o700)
             partial = folder/"transfer.part"

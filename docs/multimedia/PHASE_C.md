@@ -59,13 +59,33 @@ et pinning avant connexion, contrôle du pair et du certificat, délais, taille
 et redirections, sandbox FFprobe, limite totale de stockage et restauration commune.
 
 ## Limites / suite
-C1 est une bibliothèque contractuelle isolée, pas encore intégrée à la file SQLite B :
-les IDs et états Runway sont en mémoire de l'adaptateur ; pas de persistance,
-pas de reprise durable, pas de déduplication des appels explicites submit ni
-download, pas de cache durable des URL. Ne pas exposer l'adaptateur aux agents.
-Prochain lot C2 : raccorder une simulation Runway à la file persistante avec
-devis séparé, idempotence, stockage des états et récupération après crash,
-puis raccordement de la politique réseau au transport sécurisé (toujours désactivé).
+C1 est la bibliothèque contractuelle ; C2 raccorde explicitement la simulation
+à la file B (voir ci-dessous). Ne pas exposer aux agents.
+Les URL ne sont pas persistées, une nouvelle lecture GET est nécessaire.
+Le futur transport sécurisé réel reste désactivé et non implémenté.
 Aucune génération réelle avant E, validation humaine et autorisation explicite.
 Pas de frais API, pas de facture observée, pas de validation production.
 Tests : python -m unittest discover -s tests -p "test_multimedia*.py" -v.
+
+## C2 — simulation persistante, migration additive v3
+RunwaySimulationService accepte exactement RunwayAdapter à transport fixture.
+create_runway_simulation est une entrée locale explicite ; Service.create continue
+de refuser Runway et le worker démo ne peut acquérir les tâches Runway.
+Même jobs/events et même verrou OS que B ; table runway_simulations (FK) pour
+devis indicatif, version, progression, horodatage du dernier GET et annulation.
+upper_microusd reste zéro (aucun montant payable). Aucun solde ni comptabilité.
+Validation démo obligatoire, identité propriétaire non authentifiée à ce stade.
+Une seule tâche active ou incertaine pour les deux workers ; aucun POST rejoué
+après interruption. Les appels explicites submit de l'adaptateur sont aussi
+dédupliqués en mémoire ; la vraie frontière persistante est le service.
+Le délai de 5 s est conservé en SQLite, refus si horloge recule. Après redémarrage,
+le transport simulé doit être réinjecté ; les réponses fixtures ne sont pas persistées.
+Annulation : marque uncertain avant lecture/DELETE, une seule tentative durable,
+204 n'indique ni arrêt ni remboursement ; résolution explicite de simulation
+uniquement via resolve_demo_uncertain. Aucun DELETE réel.
+Téléchargement : refresh GET du résultat, mêmes media_attempts, trois essais,
+token opaque de la tentative, quota partagé, vérification du média déjà publié
+sans re-téléchargement ; fichiers partiels conservés. Une coupure ne rejoue pas POST.
+Les URL signées et données d'erreur brutes restent hors SQLite. Pas de cache durable
+des URL ; actual_microusd reste inconnu/non applicable. Arrêter anciennes versions
+avant migration ; sauvegarde, finance, auth et transport réel restent bloquants.

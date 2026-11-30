@@ -90,6 +90,19 @@ class RunwayTests(unittest.TestCase):
                 a.submit("job",self.request)
             self.assertEqual(len(t.calls),1)
 
+    def test_explicit_duplicate_submission_never_replays(self):
+        a,t = self.adapter({("POST","/v1/text_to_video"):[Reply(200,{"id":ID})]})
+        self.assertEqual(a.submit("job",self.request),ID)
+        self.assertEqual(a.submit("job",self.request),ID)
+        self.assertEqual(len(t.calls),1)
+        with self.assertRaises(Conflict):
+            a.submit("job",replace(self.request,prompt="Changed"))
+        a,t = self.adapter({("POST","/v1/text_to_video"):[OSError("lost")]})
+        for _ in range(2):
+            with self.assertRaises(UncertainSubmission):
+                a.submit("job",self.request)
+        self.assertEqual(len(t.calls),1)
+
     def test_poll_retry_and_invalid_id(self):
         a,t = self.adapter({("GET",TASK):[Reply(429),status("RUNNING",progress=True)]})
         with self.assertRaisesRegex(Conflict,"poll_unavailable"):

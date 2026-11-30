@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import math
 import time
+from threading import RLock
 from uuid import UUID
 
 from .catalog import MODELS, SAFE_ID
@@ -157,6 +158,9 @@ class RunwayAdapter:
         self._tasks = {}
         self._outputs = {}
         self._cancel_attempted = set()
+        self._submissions = {}
+        self._requests = {}
+        self._lock = RLock()
 
     def list_models(self):
         return ("gen4.5","gen4_turbo")
@@ -171,10 +175,22 @@ class RunwayAdapter:
             return False
 
     def submit(self, job_id, request):
+        with self._lock:
+            return self._submit(job_id,request)
+
+    def _submit(self, job_id, request):
         if type(job_id) is not str or not SAFE_ID.fullmatch(job_id):
             raise InvalidRequest("invalid_job_id")
         # No POST retry, even for malformed success or lost response.
         path,body = build_request(request)
+        if job_id in self._submissions:
+            previous,remote = self._submissions[job_id]
+            if previous != request:
+                raise Conflict("request_key_reused")
+            if remote is None:
+                raise UncertainSubmission("submission_unconfirmed")
+            return remote
+        self._submissions[job_id] = (request,None)
         try:
             r = self._transport.request("POST",path,body)
             if r.status != 200 or type(r.payload) is not dict:
@@ -182,15 +198,30 @@ class RunwayAdapter:
             remote = _id(r.payload.get("id"))
         except Exception:
             raise UncertainSubmission("submission_unconfirmed") from None
+        if remote in self._requests:
+            raise UncertainSubmission("submission_unconfirmed")
+        self._submissions[job_id] = (request,remote)
+        self._requests[remote] = request
         self._tasks[remote] = Task(remote,State.ACCEPTED)
         return remote
 
     def poll(self, remote_id):
+        with self._lock:
+            return self._poll(remote_id)
+
+    def refresh_result(self, remote_id):
+        """Explicit GET for a fresh ephemeral URL; never POST."""
+        with self._lock:
+            return self._poll(remote_id,refresh=True)
+
+    def _poll(self, remote_id, refresh=False):
         remote = _id(remote_id)
         now = self._clock()
         old = self._tasks.get(remote)
-        if old is not None and old.state not in ACTIVE:
+        if old is not None and old.state not in ACTIVE and not refresh:
             return old
+        if refresh and old is not None and old.state not in (State.SUCCEEDED,State.UNCERTAIN):
+            raise Conflict("media_not_available")
         if remote in self._last_poll and now-self._last_poll[remote] < 5:
             raise Conflict("poll_too_soon")
         self._last_poll[remote] = now
@@ -209,7 +240,7 @@ class RunwayAdapter:
                 task = Task(remote,State.ACCEPTED)
             elif status == "RUNNING":
                 progress = p.get("progress")
-                if type(progress) not in (int,float) or not math.isfinite(progress) or not 0 <= progress <= 1:
+                if type(progress) not in (int,float) or not 0 <= progress <= 1 or not math.isfinite(progress):
                     progress = None
                 task = Task(remote,State.RUNNING,progress)
             elif status == "SUCCEEDED":
@@ -236,11 +267,21 @@ class RunwayAdapter:
         self._tasks[remote] = task
         return task
 
-    def cancel(self, remote_id):
+    def cancel(self, remote_id, *, prior_state=None):
+        with self._lock:
+            return self._cancel(remote_id,prior_state)
+
+    def _cancel(self, remote_id, prior_state):
         remote = _id(remote_id)
         old = self._tasks.get(remote)
+        if old is None and prior_state in ACTIVE:
+            old = Task(remote,prior_state)
         if old is None or old.state not in ACTIVE or remote in self._cancel_attempted:
             raise Conflict("cancellation_not_allowed")
+        now = self._clock()
+        if remote in self._last_poll and now-self._last_poll[remote] < 5:
+            raise Conflict("poll_too_soon")
+        self._last_poll[remote] = now
         self._cancel_attempted.add(remote)
         # DELETE can delete completed tasks: require a fresh provider poll first.
         # Simulation still cannot eliminate the race between GET and DELETE.
@@ -262,11 +303,13 @@ class RunwayAdapter:
         self._tasks[remote] = Task(remote,State.UNCERTAIN,error_code="cancellation_unreconciled")
         return Cancellation(acknowledged,State.UNCERTAIN)
 
-    def download(self, remote_id, request, storage_root):
+    def download(self, remote_id, request, storage_root, *, token=None):
         remote = _id(remote_id)
         _validate(request)
+        if remote in self._requests and self._requests[remote] != request:
+            raise Conflict("request_mismatch")
         task = self._tasks.get(remote)
         if task is None or task.state != State.SUCCEEDED or remote not in self._outputs:
             raise Conflict("media_not_available")
         from .runway_download import download_fixture
-        return download_fixture(self._transport,self._outputs[remote],request,storage_root)
+        return download_fixture(self._transport,self._outputs[remote],request,storage_root,token=token)

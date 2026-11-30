@@ -41,6 +41,15 @@ _MEDIA_SCHEMA = (
 )
 
 
+_RUNWAY_SCHEMA = """CREATE TABLE runway_simulations (
+    job_id TEXT PRIMARY KEY REFERENCES jobs(id), price_version TEXT NOT NULL,
+    estimated_microusd INTEGER NOT NULL CHECK(estimated_microusd>0),
+    last_poll_ms INTEGER, progress REAL,
+    cancel_started INTEGER NOT NULL DEFAULT 0 CHECK(cancel_started IN (0,1)),
+    cancel_acknowledged INTEGER CHECK(cancel_acknowledged IN (0,1))
+)"""
+
+
 def _now():
     return time.time_ns() // 1_000_000
 
@@ -64,8 +73,11 @@ class Repository:
             if version == 1:
                 for sql in _MEDIA_SCHEMA:
                     db.execute(sql)
-                db.execute("PRAGMA user_version=2")
-            elif version != 2:
+                version = 2
+            if version == 2:
+                db.execute(_RUNWAY_SCHEMA)
+                db.execute("PRAGMA user_version=3")
+            elif version != 3:
                 raise Conflict("unsupported_schema")
 
     def operation_lock(self):
@@ -118,6 +130,16 @@ class Repository:
         quote = estimate(request)
         if request.provider != "demo" or quote.upper_microusd != 0:
             raise InvalidRequest("demo_only")
+        return self._create(request_key, request, quote.catalog_version)
+
+    def create_runway_simulation(self, request_key, request: Request):
+        """Explicit offline route; zero payable amount, separate indicative quote."""
+        from .runway import estimate_runway
+        _identifier(request_key)
+        quote = estimate_runway(request)
+        return self._create(request_key, request, quote.version, quote.microusd)
+
+    def _create(self, request_key, request, version, estimate_microusd=None):
         payload = json.dumps(asdict(request), ensure_ascii=True, sort_keys=True, separators=(",", ":"))
         digest = hashlib.sha256(payload.encode("ascii")).hexdigest()
         with self._transaction() as db:
@@ -130,7 +152,10 @@ class Repository:
             now = _now()
             db.execute("""INSERT INTO jobs(id,request_key,request_json,request_hash,catalog_version,
                 upper_microusd,state,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)""",
-                (job_id,request_key,payload,digest,quote.catalog_version,0,State.DRAFT.value,now,now))
+                (job_id,request_key,payload,digest,version,0,State.DRAFT.value,now,now))
+            if estimate_microusd is not None:
+                db.execute("INSERT INTO runway_simulations(job_id,price_version,estimated_microusd) VALUES (?,?,?)",
+                           (job_id,version,estimate_microusd))
             self._event(db, job_id, State.DRAFT)
             return self._get(db, job_id)
 
@@ -157,7 +182,14 @@ class Repository:
         _identifier(approval_id)
         with self._transaction() as db:
             row = self._get(db,job_id)
-            if row["request_hash"] != expected_hash or row["catalog_version"] != VERSION:
+            sim = db.execute("SELECT price_version FROM runway_simulations WHERE job_id=?", (job_id,)).fetchone()
+            version = VERSION
+            if sim:
+                from .runway import PRICE_VERSION
+                version = PRICE_VERSION
+                if sim["price_version"] != version:
+                    raise Conflict("stale_approval")
+            if row["request_hash"] != expected_hash or row["catalog_version"] != version:
                 raise Conflict("stale_approval")
             if row["approval_id"] == approval_id and row["state"] != State.AWAITING_APPROVAL.value:
                 return row
@@ -167,15 +199,18 @@ class Repository:
                 raise Conflict("approval_reused")
             return self._move(db,row,State.READY,approval_id=approval_id)
 
-    def claim(self):
+    def claim(self, *, runway_only=False):
+        if type(runway_only) is not bool:
+            raise InvalidRequest("invalid_worker_kind")
         with self._transaction() as db:
             # One outstanding demo generation, even across processes.
             busy = db.execute("SELECT 1 FROM jobs WHERE state IN (?,?,?,?) LIMIT 1",
                               ("submitting","accepted","running","uncertain")).fetchone()
             if busy:
                 return None
-            row = db.execute("SELECT * FROM jobs WHERE state=? ORDER BY created_at,id LIMIT 1",
-                             (State.READY.value,)).fetchone()
+            row = db.execute("""SELECT jobs.* FROM jobs LEFT JOIN runway_simulations s ON jobs.id=s.job_id
+                WHERE jobs.state=? AND (s.job_id IS NOT NULL)=? ORDER BY jobs.created_at,jobs.id LIMIT 1""",
+                (State.READY.value,int(runway_only))).fetchone()
             if row is None:
                 return None
             return self._move(db,row,State.SUBMITTING,claim_token=uuid.uuid4().hex)
@@ -233,9 +268,10 @@ class Repository:
             if row["state"] != State.UNCERTAIN.value:
                 raise Conflict("invalid_transition")
             request = Request(**json.loads(row["request_json"]))
-            if request.provider != "demo":
+            sim = db.execute("SELECT 1 FROM runway_simulations WHERE job_id=?", (job_id,)).fetchone()
+            if request.provider != "demo" and not (request.provider == "runway" and sim):
                 raise Conflict("demo_only")
-            return self._move(db,row,State.FAILED,code="demo_reconciled")
+            return self._move(db,row,State.FAILED,code="runway_sim_reconciled" if sim else "demo_reconciled")
 
     def media_history(self, job_id):
         with self._transaction() as db:
@@ -243,12 +279,15 @@ class Repository:
             return [dict(row) for row in db.execute(
                 "SELECT * FROM media_attempts WHERE job_id=? ORDER BY attempt", (job_id,))]
 
-    def begin_media(self, job_id):
+    def begin_media(self, job_id, *, runway_simulated=False):
         """Internal: caller must hold operation_lock throughout transfer."""
         with self._transaction() as db:
             row = self._get(db, job_id)
             request = Request(**json.loads(row["request_json"]))
-            if row["state"] != "succeeded" or request.provider != "demo":
+            sim = db.execute("SELECT 1 FROM runway_simulations WHERE job_id=?", (job_id,)).fetchone()
+            permitted = (request.provider == "demo" and not sim and not runway_simulated
+                         or request.provider == "runway" and sim and runway_simulated is True)
+            if row["state"] != "succeeded" or not permitted:
                 raise Conflict("media_not_available")
             old = db.execute("SELECT * FROM media_attempts WHERE job_id=? ORDER BY attempt DESC LIMIT 1",
                              (job_id,)).fetchone()
@@ -280,3 +319,72 @@ class Repository:
             if db.execute("SELECT changes()").fetchone()[0] != 1:
                 raise Conflict("stale_media_attempt")
             return dict(db.execute("SELECT * FROM media_attempts WHERE token=?", (token,)).fetchone())
+
+    @staticmethod
+    def _simulation(db, job_id):
+        row = db.execute("SELECT * FROM runway_simulations WHERE job_id=?", (job_id,)).fetchone()
+        if row is None:
+            raise Conflict("runway_simulation_required")
+        return dict(row)
+
+    def runway_simulation(self, job_id):
+        with self._transaction() as db:
+            return self._simulation(db, job_id)
+
+    def _runway_cooldown(self, db, sim):
+        now = _now()
+        if sim["last_poll_ms"] is not None and now-sim["last_poll_ms"] < 5000:
+            raise Conflict("poll_too_soon")
+        db.execute("UPDATE runway_simulations SET last_poll_ms=? WHERE job_id=?",
+                   (now,sim["job_id"]))
+
+    def begin_runway_poll(self, job_id, *, result_refresh=False):
+        """Internal: must hold operation_lock across this and the simulated GET."""
+        with self._transaction() as db:
+            row = self._get(db,job_id)
+            sim = self._simulation(db,job_id)
+            if sim["cancel_started"]:
+                raise Conflict("cancellation_unreconciled")
+            allowed = ("succeeded",) if result_refresh else ("accepted","running")
+            if row["state"] not in allowed:
+                raise Conflict("invalid_transition")
+            self._runway_cooldown(db,sim)
+            return row
+
+    def record_runway_poll(self, job_id, expected_revision, task):
+        with self._transaction() as db:
+            row = self._get(db,job_id)
+            self._simulation(db,job_id)
+            if row["revision"] != expected_revision or row["state"] not in ("accepted","running"):
+                raise Conflict("stale_poll")
+            if task.remote_id != row["remote_id"] or task.state not in (
+                    State.ACCEPTED,State.RUNNING,State.SUCCEEDED,State.FAILED,State.CANCELLED,State.UNCERTAIN):
+                raise Conflict("invalid_remote_state")
+            state,code = task.state,task.error_code
+            if row["state"] == "running" and state == State.ACCEPTED:
+                state,code = State.UNCERTAIN,"remote_state_regression"
+            db.execute("UPDATE runway_simulations SET progress=? WHERE job_id=?",
+                       (task.progress if state == State.RUNNING else None,job_id))
+            return self._move(db,row,state,code=code,poll=True)
+
+    def begin_runway_cancel(self, job_id):
+        """Persist uncertain BEFORE DELETE; a crash cannot trigger another DELETE."""
+        with self._transaction() as db:
+            row = self._get(db,job_id)
+            sim = self._simulation(db,job_id)
+            if sim["cancel_started"] or row["state"] not in ("accepted","running"):
+                raise Conflict("cancellation_not_allowed")
+            self._runway_cooldown(db,sim)
+            db.execute("UPDATE runway_simulations SET cancel_started=1 WHERE job_id=?", (job_id,))
+            self._move(db,row,State.UNCERTAIN,code="cancellation_pending")
+            return row
+
+    def finish_runway_cancel(self, job_id, acknowledged):
+        with self._transaction() as db:
+            row = self._get(db,job_id)
+            sim = self._simulation(db,job_id)
+            if row["state"] != "uncertain" or not sim["cancel_started"] or sim["cancel_acknowledged"] is not None:
+                raise Conflict("stale_cancellation")
+            db.execute("UPDATE runway_simulations SET cancel_acknowledged=? WHERE job_id=?",
+                       (int(acknowledged is True),job_id))
+            return self._move(db,row,State.UNCERTAIN,code="cancellation_unreconciled")

@@ -23,3 +23,8 @@ Les deux autres jobs Windows étaient encore en cours au premier contrôle.
 C1 : contrat Runway et tarifs standard revalidés, adaptateur à transport fixture
 uniquement, suivi, annulation prudente, transfert local à politique URL/IP stricte,
 FFprobe et SHA-256. Aucune activation payante. CI C1 à vérifier.
+
+C2 : migration additive v3, simulation explicite dans la file B, devis indicatif
+séparé du montant payable zéro, acquisition par type, cooldown persistant,
+annulation verrouillée avant effet, récupération du résultat via GET sans POST,
+media_attempts commun. Tests de reprise et déduplication ajoutés. CI à vérifier.
