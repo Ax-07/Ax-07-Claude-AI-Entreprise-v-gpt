@@ -22,6 +22,8 @@ class DemoApiTest(ServerBase):
         self.assertEqual(st,200)
         self.assertEqual(b["revision"],1)
         self.assertEqual(self.post(path,{"action":"marketing_publish","key":"brand-demo"})[0],400)
+        self.assertEqual(self.post(path,{"action":"marketing_history","kind":[],"key":"brand-demo"})[0],400)
+        self.assertEqual(self.post(path,{**payload,"kind":[]})[0],400)
         self.assertEqual(self.post(path,{**request,"mode":"live"})[0],400)
         self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_marketing_brands'"))
         for table in ("sales","tasks","costs","approvals","objectives"):

@@ -3,10 +3,10 @@ import unittest
 from ai_studio.business.marketing import Marketing
 from ai_studio.business.crm import Conflict
 from ai_studio.business.restore_guard import check
-from test_business_crm import CRMTest
+import test_business_crm as fixtures
 
 class MarketingTest(unittest.TestCase):
-    setUp=CRMTest.setUp
+    setUp=fixtures.CRMTest.setUp
     def setup_marketing(self):
         self.db.kv_set("crm_demo_initialized","1")
         return Marketing(self.db,self.crm)

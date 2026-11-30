@@ -19,7 +19,7 @@ FIELDS={
 }
 
 def identity(kind,key):
-    if kind not in TABLES or not isinstance(key,str) or not re.fullmatch(kind+r"-[A-Za-z0-9_-]{1,80}",key):
+    if not isinstance(kind,str) or kind not in TABLES or not isinstance(key,str) or not re.fullmatch(kind+r"-[A-Za-z0-9_-]{1,80}",key):
         raise ValueError("Identité marketing fictive invalide")
     return key
 
@@ -27,7 +27,7 @@ def digest_row(row):
     return fingerprint({k:v for k,v in row.items() if k not in ("id","digest")})
 
 def normalize(kind,data):
-    if kind not in FIELDS or not isinstance(data,dict) or set(data)!=FIELDS[kind]:
+    if not isinstance(kind,str) or kind not in FIELDS or not isinstance(data,dict) or set(data)!=FIELDS[kind]:
         raise ValueError("Champs marketing invalides")
     if kind=="brand":
         language=data["language"]
