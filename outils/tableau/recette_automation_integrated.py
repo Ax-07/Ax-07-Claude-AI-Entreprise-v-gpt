@@ -48,7 +48,8 @@ class AutomationIntegratedTest(base.NativeCoordinationTest):
         scheduler.control(item["id"],action="disable",expected_revision=item["revision"])
         _,digest=nb.capture(self.cfg,"disabled")
         self.assertEqual(nb.verify(self.cfg,"disabled",digest)["stores"],list(nb.TARGETS))
-        self.assertEqual(validate_store(path)["non_disabled_schedules"],0)
+        with nb._offline(self.cfg),nb._freeze_sqlite(path):
+            self.assertEqual(validate_store(path)["non_disabled_schedules"],0)
 
     def test_crash_after_native_automation_publication_preserves_p0(self):
         _,digest=self.snapshot()
