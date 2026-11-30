@@ -7,8 +7,61 @@ import json
 import os
 import secrets
 import threading
+import time
 
 STATE_FILE = "desktop-state.json"
+REOPEN_FILE = "desktop-reopen.lock"
+
+
+class ReopenChannel:
+    """Coalescing local signal, protected by the private profile and OS lock.
+
+    The first byte belongs to the lock implementation; the second is only
+    disabled/ready/pending. Never store a port, token, URL, PID or command.
+    """
+    def __init__(self, root, lock, busy):
+        self.root, self.lock, self.busy = root, lock, busy
+
+    def _change(self, operation, wait):
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                with self.lock(self.root, name=REOPEN_FILE) as stream:
+                    stream.seek(0, os.SEEK_END)
+                    if stream.tell() not in (1, 2):
+                        raise ValueError("Unknown reopen channel; retained")
+                    stream.seek(1)
+                    old = stream.read(1)
+                    if old not in (b"", b"0", b"1", b"2"):
+                        raise ValueError("Unknown reopen signal; retained")
+                    new, result = operation(old)
+                    if new is not None and new != old:
+                        stream.seek(1)
+                        stream.write(new)
+                        os.fsync(stream.fileno())
+                    return result
+            except self.busy:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.02)
+
+    def reset(self, enabled):
+        # A stale request from a crashed instance is not replayed.
+        return self._change(lambda _: (b"1" if enabled else b"0", None), 2)
+
+    def request(self):
+        # Do not create a request file for a diagnostic-only holder.
+        if not (self.root / REOPEN_FILE).is_file():
+            return False
+        return self._change(lambda old: (b"2", True) if old in (b"1", b"2")
+                            else (None, False), 2)
+
+    def consume(self):
+        try:
+            return self._change(lambda old: (b"1", True) if old == b"2"
+                                else (None, False), 0)
+        except self.busy:
+            return False
 
 
 class DesktopLifecycle:
@@ -69,12 +122,19 @@ a{background:#e2e8f0;color:#111827;text-decoration:none}button{background:#1f293
 <h1>Command HQ — Lanceur local</h1><p>Interface locale sécurisée, en lecture seule. Aucun moteur IA, fournisseur ou service payant actif.</p>
 <p id="desktop-notice" class="notice" role="status" aria-live="polite">Vérification de la session locale…</p>
 <div class="actions"><a href="/" id="open-dashboard" target="_blank" rel="noopener">Ouvrir le tableau de bord</a>
+<button id="fullscreen-desktop">Plein écran</button>
 <button id="stop-desktop" disabled>Arrêter Command HQ</button></div>
-<p class="muted">Fermer le navigateur ne termine pas le programme. Utilisez le bouton Arrêter ou Ctrl+C dans le lanceur. Gardez cette page pour revenir au contrôle de l'instance.</p>
+<p class="muted">Fermer le navigateur ne termine pas le programme. Utilisez le bouton Arrêter ou Ctrl+C dans le lanceur. Vous pouvez rouvrir le lanceur depuis son raccourci sans démarrer une deuxième instance.</p>
 </section></main>
 <script>
 const notice=document.querySelector('#desktop-notice'), stop=document.querySelector('#stop-desktop'), dashboard=document.querySelector('#open-dashboard');
 let stopping=false;
+document.querySelector('#fullscreen-desktop').addEventListener('click',async()=>{
+ try {
+  if(document.fullscreenElement)await document.exitFullscreen();
+  else await document.documentElement.requestFullscreen();
+ }catch(_){notice.textContent='Plein écran indisponible dans ce navigateur.';}
+});
 async function refresh(){
  if(stopping)return;
  try{
@@ -85,7 +145,7 @@ async function refresh(){
   notice.textContent=status.recovered?'Reprise après arrêt inattendu : profil vérifié, aucune opération rejouée.':'Command HQ est démarré. Instance locale prête.';
   notice.dataset.state=status.recovered?'recovered':'running';
   stop.disabled=false;
- }catch(_){notice.textContent='Instance indisponible ou session expirée. Rouvrez le lanceur après son arrêt.';notice.dataset.state='unavailable';stop.disabled=true;}
+ }catch(_){notice.textContent='Instance indisponible ou session expirée. Rouvrez le lanceur depuis son raccourci.';notice.dataset.state='unavailable';stop.disabled=true;}
 }
 stop.addEventListener('click',async()=>{
  if(stopping)return;

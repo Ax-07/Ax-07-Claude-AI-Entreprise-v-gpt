@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import copy
 import json
 import hmac
@@ -135,9 +136,15 @@ def prepare_home(home, program=None):
     return root
 
 
+class InstanceBusy(OSError):
+    """Only a native lock-contention error, not arbitrary filesystem failure."""
+
+
 @contextmanager
-def instance_lock(root):
-    path = root / "instance.lock"
+def instance_lock(root, name="instance.lock"):
+    if name not in ("instance.lock", "desktop-reopen.lock"):
+        raise ValueError("Unknown lock name")
+    path = root / name
     if _linked(path):
         raise ValueError("Linked lock refused")
     if path.exists():
@@ -152,16 +159,27 @@ def instance_lock(root):
         # Lock a byte even beyond EOF; both platforms support this. No
         # writes before acquisition, no unlink/replace of the lock inode.
         f.seek(0)
-        if os.name == "nt":
-            import msvcrt
-            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
-            if s.st_size == 0:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno in {errno.EACCES, errno.EAGAIN, errno.EDEADLK, errno.EWOULDBLOCK}:
+                raise InstanceBusy("Instance lock held") from None
+            raise
+        try:
+            if name == "desktop-reopen.lock":
+                if os.name == "nt":
+                    from . import distribution_acl as acl
+                    acl.verify_private(path, acl.current_sid())
+                elif s.st_uid != os.getuid() or s.st_mode & 0o077:
+                    raise ValueError("Private reopen channel required")
+            if os.fstat(f.fileno()).st_size == 0:
                 f.write(b"\0")
-            yield
+            yield f
         finally:
             f.seek(0)
             if os.name == "nt":
@@ -321,15 +339,25 @@ class Session:
         self.expiry = None
         self.lock = threading.Lock()
 
+    def reissue(self):
+        with self.lock:
+            self.bootstrap = secrets.token_urlsafe(32)
+            self.started = time.monotonic()
+            return self.bootstrap
+
     def exchange(self, candidate):
+        return self.exchange_token(candidate) is not None
+
+    def exchange_token(self, candidate):
         with self.lock:
             if (self.bootstrap is None or time.monotonic() - self.started > 120
                     or not isinstance(candidate, str) or not candidate.isascii()
                     or not hmac.compare_digest(self.bootstrap, candidate)):
-                return False
+                return None
             self.bootstrap = None
+            self.token = secrets.token_urlsafe(32)
             self.expiry = time.monotonic() + 8 * 3600
-            return True
+            return self.token
 
     def valid(self, candidate):
         with self.lock:
@@ -395,10 +423,11 @@ def create_server(root, port=0, lifecycle=None):
                     raise ValueError()
             except (ValueError, UnicodeError):
                 return self._send(400, {"error": "Invalid bootstrap"})
-            if not session.exchange(payload["token"]):
+            token = session.exchange_token(payload["token"])
+            if token is None:
                 return self._send(403, {"error": "Bootstrap refused"})
             self.send_response(204)
-            self.send_header("Set-Cookie", self.server.cookie_name + "=" + session.token +
+            self.send_header("Set-Cookie", self.server.cookie_name + "=" + token +
                              "; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Referrer-Policy", "no-referrer")
@@ -421,6 +450,11 @@ def create_server(root, port=0, lifecycle=None):
                 return self._send(400, {"error": "Unsupported request encoding or size"})
             if method == "POST" and path == "/session" and not url.query:
                 return self._bootstrap()
+            if lifecycle is not None and method == "GET" and path == "/connect" and not url.query:
+                # A dedicated public bootstrap page also works with a pre-existing
+                # session cookie; it exposes no data or secret without the fragment.
+                page = BOOT_PAGE.replace(b'location.replace("/")', b'location.replace("/desktop")')
+                return self._send(200, page, "text/html; charset=utf-8")
             if lifecycle is not None and method == "POST" and path == "/api/distribution/stop" and not url.query:
                 if (not self._session_valid()
                         or self.headers.get_all("Origin") != [self.server.origin]
@@ -483,7 +517,8 @@ def create_server(root, port=0, lifecycle=None):
     srv.host_header = "127.0.0.1:%d" % srv.server_port
     srv.origin = "http://" + srv.host_header
     srv.cookie_name = "commandhq_dev_%d" % srv.server_port
-    srv.bootstrap_url = srv.origin + "/#" + session.bootstrap
+    srv.bootstrap_url = srv.origin + ("/connect#" if lifecycle is not None else "/#") + session.bootstrap
+    srv.reopen_url = lambda: srv.origin + "/connect#" + session.reissue()
     return srv, cfg
 
 
@@ -548,8 +583,10 @@ def smoke(root):
 
 
 def run_desktop(root, args):
-    from .distribution_desktop import DesktopLifecycle
+    from .distribution_desktop import DesktopLifecycle, ReopenChannel
     lifecycle = DesktopLifecycle(root, _regular)
+    channel = ReopenChannel(root, instance_lock, InstanceBusy)
+    can_reopen = args.ci_browser_pipe or not args.no_browser
     srv, _ = create_server(root, lifecycle=lifecycle)
     worker = threading.Thread(target=srv.serve_forever, daemon=True)
     old_handlers = {}
@@ -568,6 +605,7 @@ def run_desktop(root, args):
         lifecycle.record("running")
         worker.start()
         started = True
+        channel.reset(can_reopen)
         if args.ci_browser_pipe:
             print(srv.bootstrap_url, flush=True)
         else:
@@ -582,6 +620,17 @@ def run_desktop(root, args):
             if lifecycle.stop_requested.wait(0.2):
                 orderly = True
                 break
+            if can_reopen and channel.consume():
+                url = srv.reopen_url()
+                if args.ci_browser_pipe:
+                    print(url, flush=True)
+                else:
+                    try:
+                        opened = webbrowser.open(url)
+                    except (OSError, webbrowser.Error):
+                        opened = False
+                    print("Command HQ: interface reopened." if opened else
+                          "Command HQ: browser unavailable; instance remains active.", flush=True)
         if not orderly:
             print("Command HQ: local server ended unexpectedly.", file=sys.stderr)
             return 1
@@ -595,6 +644,7 @@ def run_desktop(root, args):
                 srv.shutdown()
                 worker.join(timeout=10)
             srv.server_close()
+            channel.reset(False)
             if orderly and not worker.is_alive():
                 lifecycle.record("stopped")
         finally:
@@ -619,9 +669,11 @@ def main(argv=None):
     isolate_process_environment()
     from .distribution_network import install
     install()
+    acquired = False
     try:
         root = prepare_home(args.data_dir or default_home())
         with instance_lock(root):
+            acquired = True
             _scan(root)
             if args.diagnostic:
                 report = diagnostics(root)
@@ -634,6 +686,18 @@ def main(argv=None):
                 return 0
             return run_desktop(root, args)
         return 0
+    except InstanceBusy:
+        if not acquired and not (args.no_browser or args.diagnostic or args.self_test or args.ci_browser_pipe):
+            from .distribution_desktop import ReopenChannel
+            try:
+                channel = ReopenChannel(root, instance_lock, InstanceBusy)
+                if channel.request():
+                    print("Command HQ: interface reopen requested in the active instance.")
+                    return 0
+            except (OSError, ValueError):
+                pass
+        print("Command HQ: instance already active or reopen unavailable; no second server started.", file=sys.stderr)
+        return 1
     except (OSError, ValueError, sqlite3.DatabaseError, subprocess.SubprocessError):
         print("Command HQ: data directory, fixture or instance unavailable; existing data retained. Use a new development directory if unsealed.", file=sys.stderr)
         return 1

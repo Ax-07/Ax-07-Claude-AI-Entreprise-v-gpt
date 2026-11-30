@@ -13,8 +13,8 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
-from ai_studio.distribution_runtime import prepare_home, _regular
-from ai_studio.distribution_desktop import DesktopLifecycle, STATE_FILE
+from ai_studio.distribution_runtime import prepare_home, _regular, instance_lock, InstanceBusy
+from ai_studio.distribution_desktop import DesktopLifecycle, STATE_FILE, ReopenChannel, REOPEN_FILE
 
 
 class DesktopLifecycleTests(unittest.TestCase):
@@ -99,6 +99,60 @@ class DesktopLifecycleTests(unittest.TestCase):
         self.assertTrue(self.status(origin, client)["recovered"])
         self.stop(p2, origin, client)
         self.assertEqual(before, [hashlib.sha256(f.read_bytes()).hexdigest() for f in files])
+
+    def test_reopen_active_instance_rotates_session(self):
+        p, origin, old_client = self.launch()
+        # The real second process signals the existing primary; no URL or
+        # credential is returned to the secondary process.
+        requested = subprocess.run(self.cmd[:-1], capture_output=True, timeout=30)
+        self.assertEqual(requested.returncode, 0)
+        self.assertIn(b"reopen requested", requested.stdout)
+        self.assertNotIn(b"http://", requested.stdout)
+        lines = queue.Queue()
+        threading.Thread(target=lambda: lines.put(p.stdout.readline()), daemon=True).start()
+        url = urlsplit(lines.get(timeout=15).strip())
+        self.assertEqual("http://" + url.netloc, origin)
+        self.assertEqual(url.path, "/connect")
+        self.assertTrue(url.fragment)
+        fresh = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                             urllib.request.HTTPCookieProcessor(CookieJar()))
+        with fresh.open(origin + "/connect", timeout=10) as response:
+            self.assertIn(b"Connexion locale", response.read())
+        payload = json.dumps({"token": url.fragment}).encode()
+        hdr = {"Origin": origin, "X-CommandHQ-Bootstrap": "1", "Content-Type": "application/json"}
+        with fresh.open(urllib.request.Request(origin + "/session", data=payload, headers=hdr), timeout=10) as response:
+            self.assertEqual(response.status, 204)
+        with self.assertRaises(HTTPError) as error:
+            old_client.open(origin + "/api/status", timeout=10)
+        self.assertEqual(error.exception.code, 401)
+        error.exception.close()
+        with self.assertRaises(HTTPError) as error:
+            fresh.open(urllib.request.Request(origin + "/session", data=payload, headers=hdr), timeout=10)
+        self.assertEqual(error.exception.code, 403)
+        error.exception.close()
+        self.assertEqual((self.root / REOPEN_FILE).read_bytes(), b"\0" + b"1")
+        self.assertIsNone(p.poll())
+        self.stop(p, origin, fresh)
+
+    def test_reopen_channel_stale_and_invalid_signal(self):
+        root = prepare_home(self.root)
+        channel = ReopenChannel(root, instance_lock, InstanceBusy)
+        self.assertFalse(channel.request())
+        channel.reset(True)
+        self.assertTrue(channel.request())
+        self.assertTrue(channel.request())
+        self.assertTrue(channel.consume())
+        self.assertFalse(channel.consume())
+        self.assertTrue(channel.request())
+        channel.reset(True)
+        self.assertFalse(channel.consume())
+        channel.reset(False)
+        self.assertFalse(channel.request())
+        path = root / REOPEN_FILE
+        path.write_bytes(b"\0X")
+        with self.assertRaises(ValueError):
+            channel.reset(True)
+        self.assertEqual(path.read_bytes(), b"\0X")
 
     def test_unknown_lifecycle_record_refused_without_overwrite(self):
         root = prepare_home(self.root)

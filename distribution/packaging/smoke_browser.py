@@ -78,6 +78,24 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 stage = "cross-origin-stop"
                 assert page.evaluate("async () => (await fetch('/api/distribution/stop',{method:'POST',body:''})).status") == 403
                 assert proc.poll() is None
+                stage = "reopen-secondary-process"
+                requested = subprocess.run(cmd[:-1], capture_output=True, timeout=30)
+                assert requested.returncode == 0 and b"reopen requested" in requested.stdout
+                assert b"http://" not in requested.stdout
+                reopened_line = queue.Queue()
+                threading.Thread(target=lambda: reopened_line.put(proc.stdout.readline()), daemon=True).start()
+                reopened_url = reopened_line.get(timeout=15).strip()
+                reopen_parts = urlsplit(reopened_url)
+                assert reopen_parts.scheme == "http" and reopen_parts.netloc == parsed.netloc
+                assert reopen_parts.path == "/connect" and reopen_parts.fragment != parsed.fragment
+                stage = "reopen-existing-browser-session"
+                page.goto(reopened_url, wait_until="domcontentloaded")
+                page.wait_for_url(origin + "/desktop", wait_until="domcontentloaded", timeout=15000)
+                page.locator("#desktop-notice[data-state='running']").wait_for(timeout=15000)
+                assert page.evaluate("async () => (await fetch('/api/status')).status") == 200
+                assert page.evaluate("async key => (await fetch('/session',{method:'POST',headers:{'Content-Type':'application/json','X-CommandHQ-Bootstrap':'1'},body:JSON.stringify({token:key})})).status", reopen_parts.fragment) == 403
+                assert proc.poll() is None
+                print("COMMANDHQ PACKAGED SECURE REOPEN OK")
             except Exception as exc:
                 # Log only fixed stage and exception class; never the URL, token or body.
                 raise RuntimeError("Packaged Chromium security smoke failed at " + stage + " (" + safe_error(exc) + ")") from None
