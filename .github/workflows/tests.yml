@@ -64,6 +64,38 @@ jobs:
           persist-credentials: false
       - name: Recettes croisées garde P2 support et marketing (2 sans exclusion)
         run: python -m outils.recette_support_p2
+      - name: Checkout natif socle (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: decec1656121627c65d074d47e47991a8b130504
+          path: .native-marketing/socle
+          persist-credentials: false
+      - name: Checkout natif studio (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 1ea79384df4c3581407ce39901c950066e959e9d
+          path: .native-marketing/studio
+          persist-credentials: false
+      - name: Checkout natif cloud (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: ae5bf4c1e26639646c1a27c59b991c85c743ffeb
+          path: .native-marketing/cloud
+          persist-credentials: false
+      - name: Checkout natif automation (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 900a210146e6fd47780d2be5e804c5cd2012f26c
+          path: .native-marketing/automation
+          persist-credentials: false
+      - name: Recette composition Marketing native (1 sans exclusion)
+        run: python -m outils.recette_marketing_native
+      - name: Preuves composition Marketing
+        uses: actions/upload-artifact@v4
+        with:
+          name: marketing-native-${{ matrix.os }}-py${{ matrix.python }}
+          path: artifacts/marketing-native/
+          if-no-files-found: error
 
   browser:
     name: UX · Chromium (données fictives)
