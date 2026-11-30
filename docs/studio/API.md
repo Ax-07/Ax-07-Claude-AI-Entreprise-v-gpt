@@ -42,3 +42,6 @@ POST arrangements/{project_id} accepte facultativement mode: append (défaut H1)
 
 ### Ajustement propriétaire H2
 POST arrangements/{project_id}/{proposal_id}/revise : expected_revision, digest, plan (schema:2, operations move/split ; contrat H2 identique). 201 avec nouvelle proposition pending, replaces:{id,digest}, provider:owner_adjustment. Révision et médias sélectionnés d'origine conservés ; réanalyse locale et contrôle des licences. Rejet atomique de l'ancienne proposition uniquement si l'insertion réussit. Nouvelle approbation distincte nécessaire. 400 pour contrat invalide/H1, 409 pour état/révision/empreinte incompatibles, 404 si absent/restauré inerte. Aucun fournisseur choisi par le client ; aucune modification du montage.
+
+## Port hôte I1 (non HTTP, non activé)
+register_review(registry,cfg,store), request_review(registry,cfg,store,ctx,pid,aid) : module P2 v2, demande informative uniquement. Contrat studio_review v1 (version,kind,project_id,proposal_id,revision,digest), aucun droit H issu de la décision socle. approved_media_reference(cfg,db,ref) : socle_image v1 (version,kind,id,sha256), référence approuvée vérifiée sans chemin ni transfert. backup_preflight(cfg) et export_studio_only(cfg,store,destination) : barrière P0, garde global non contourné. Aucun endpoint ni activation automatique. Voir PHASE_I.md.

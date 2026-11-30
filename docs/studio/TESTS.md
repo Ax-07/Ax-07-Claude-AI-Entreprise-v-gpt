@@ -64,3 +64,6 @@ c985093 : 14/14 jobs verts, 425 tests push/430 PR, neuf tests H1 12/12, Chromium
 
 ## Consolidation H2
 95d118b : 14 jobs terminés, 12 succès Python (10 probants pour H2 réel, 2 avec 28 skips FFmpeg), 2 échecs Chromium sur sélecteur ambigu. 428 tests push/433 PR ; 14 journaux lus. Correctif 98e3e23 : sélecteurs directs, CI outillage obligatoire avec rejet des skips médias, tests du garde CI, révocation H2 et audit restauré. b8bfb23 : ajustement propriétaire, rejet atomique, nouvelle approbation, concurrence avec application, API et Chromium. Nouvelle CI intégrale requise ; pas de clôture H2 ni phase I anticipée.
+
+## H clôturée et I1
+51df2fe : 14/14 jobs, 433/438 tests, 12/12 FFmpeg/FFprobe sans skip média, six H2 et neuf H1 12/12, Chromium 2/2, quatorze journaux lus. I1 : ci_studio_socle.py et recette_studio_socle.py, tests réels isolés sur socle 606904f avec relecture HTTP, permissions, R05 fictif, média, barrière/ZIP/audit, deux classes de tests propriétaire du socle. Nouvelle CI obligatoire ; pas d'exécution croisée locale (DNS). Voir PHASE_I.md.

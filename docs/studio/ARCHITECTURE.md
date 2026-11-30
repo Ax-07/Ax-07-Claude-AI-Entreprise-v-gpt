@@ -48,3 +48,6 @@ Analyse échantillonnée FFmpeg sous verrou interprocessus dans workspace privé
 
 ### Consolidation H2
 Le propriétaire peut remplacer une proposition H2 par une nouvelle via revise ; rejet de l'ancienne et insertion pending atomiques, sans appel fournisseur ni mutation du projet. Les liens de remplacement sont dans le payload actif, pas dans l'audit résumé. CI exige FFmpeg/FFprobe exécutables et aucune recette réelle ignorée. Voir PHASE_H.md pour limites et preuves.
+
+## I1 — intégration de recette
+Port explicite integration.py, contrats opaques versionnés, relecture informative par ModuleRegistry/ModuleServices P2, références média via medias.get_approved, barrière P0 et export Studio seul. Pas d'activation, de route, de transfert de média ou de moteur financier parallèle. Recette isolée sur socle épinglé 606904f ; sauvegarde globale refusée par le socle en présence du store Studio. Voir PHASE_I.md.

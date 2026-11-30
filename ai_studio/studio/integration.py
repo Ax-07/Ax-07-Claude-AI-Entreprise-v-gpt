@@ -5,6 +5,7 @@ Une demande de relecture n'est ni une autorisation de montage ni un transport.
 Les imports P2 sont différés : aucun remplacement de service sur Studio autonome.
 """
 from pathlib import Path
+from contextvars import ContextVar
 import re
 from .models import fields, ident, integer, require, StudioError
 from .arrangement.repository import Arrangement
@@ -18,6 +19,8 @@ SHA = re.compile(r"[0-9a-f]{64}\Z")
 REVIEW_FIELDS = ("version","kind","project_id","proposal_id","revision","digest")
 MEDIA_FIELDS = ("version","kind","id","sha256")
 MEDIA_LIMIT = 16*1024*1024
+# Marque de composition interne, pas une autorisation métier ni un jeton client.
+_REVIEW_CALL = ContextVar('studio_review_call',default=None)
 
 
 def _sha(value):
@@ -58,6 +61,8 @@ def register_review(registry,cfg,store):
     def handle(services,payload):
         try:
             ref=validate_review(payload)
+            if _REVIEW_CALL.get()!=(registry,cfg,store,ref):
+                raise ModuleContractError("Passage par le port hôte requis")
             with module_access(cfg):
                 if review_reference(store,ref["project_id"],ref["proposal_id"])!=ref:
                     raise StudioError("Proposition modifiée")
@@ -86,7 +91,11 @@ def request_review(registry,cfg,store,ctx,pid,aid):
     current_task(ctx)
     with module_access(cfg):
         ref=review_reference(store,pid,aid)
-        return registry.run(MODULE_ID,ctx,ref)
+        token=_REVIEW_CALL.set((registry,cfg,store,dict(ref)))
+        try:
+            return registry.run(MODULE_ID,ctx,ref)
+        finally:
+            _REVIEW_CALL.reset(token)
 
 
 def validate_media(ref):
@@ -108,28 +117,34 @@ def approved_media_reference(cfg,db,ref):
     ref=validate_media(ref)
     require(Path(db.path).resolve()==Path(cfg.db_path).resolve(),"Base du socle incohérente")
     with module_access(cfg):
-        row=db.one("SELECT file FROM medias WHERE id=? AND status='approved'",(ref["id"],))
-        require(row is not None,"Média non approuvé")
-        root=checked(Path(cfg.data_dir),"dir")/"medias"
-        root=checked(root,"dir")
-        path=Path(row["file"])
-        # Refus avant lecture du service historique : pas de chemin externe,
-        # lien, reparse point, fichier excessif ou chemin relatif.
-        require(path.is_absolute() and ".." not in path.parts,"Chemin média invalide")
+        require(not db.conn.in_transaction,"Transaction hôte déjà ouverte")
+        # Même instantané SQLite pour le chemin contrôlé et le service historique.
+        db.conn.execute("BEGIN")
         try:
-            relative=path.relative_to(root)
-        except ValueError:
-            raise StudioError("Média hors médiathèque") from None
-        require(bool(relative.parts) and path.suffix.lower() in medias.IMAGE_EXT,"Image invalide")
-        parent=root
-        for part in relative.parts[:-1]:
-            parent=checked(parent/part,"dir")
-        path=checked(path,"file")
-        require(path.is_file() and 0<path.stat().st_size<=MEDIA_LIMIT,"Image absente ou hors quota")
-        item=medias.get_approved(db,ref["id"])
-        require(item is not None and item["file"]==str(path) and item["sha256"]==ref["sha256"],
-                "Image modifiée ou référence obsolète")
-        return ref
+            row=db.one("SELECT file FROM medias WHERE id=? AND status='approved'",(ref["id"],))
+            require(row is not None,"Média non approuvé")
+            root=checked(Path(cfg.data_dir),"dir")/"medias"
+            root=checked(root,"dir")
+            path=Path(row["file"])
+            # Refus avant lecture du service historique : pas de chemin externe,
+            # lien, reparse point, fichier excessif ou chemin relatif.
+            require(path.is_absolute() and ".." not in path.parts,"Chemin média invalide")
+            try:
+                relative=path.relative_to(root)
+            except ValueError:
+                raise StudioError("Média hors médiathèque") from None
+            require(bool(relative.parts) and path.suffix.lower() in medias.IMAGE_EXT,"Image invalide")
+            parent=root
+            for part in relative.parts[:-1]:
+                parent=checked(parent/part,"dir")
+            path=checked(path,"file")
+            require(path.is_file() and 0<path.stat().st_size<=MEDIA_LIMIT,"Image absente ou hors quota")
+            item=medias.get_approved(db,ref["id"])
+            require(item is not None and item["file"]==str(path) and item["sha256"]==ref["sha256"],
+                    "Image modifiée ou référence obsolète")
+            return ref
+        finally:
+            db.conn.rollback()
 
 
 def backup_preflight(cfg):

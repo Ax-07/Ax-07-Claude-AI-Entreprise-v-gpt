@@ -65,8 +65,16 @@ class ReviewHTTPTest(ServerBase):
         for bad in ({**ref,"digest":"0"*64},{**ref,"approve":True},{**ref,"version":True}):
             with self.assertRaises(ModuleContractError):
                 registry.run(manifest.id,ctx,bad)
+        for bad in ({**ref,"digest":"x"*64},{**ref,"approve":True},{**ref,"version":True}):
+            with self.assertRaises(StudioError):
+                integration.validate_review(bad)
+        # Même une référence syntaxiquement valide ne permet pas de contourner le port hôte.
         with self.assertRaises(ModuleContractError):
-            registry.run(manifest.id,replace(ctx,allowed=frozenset()),ref)
+            registry.run(manifest.id,ctx,ref)
+        with self.assertRaises(ModuleContractError):
+            integration.request_review(registry,self.cfg,store,replace(ctx,allowed=frozenset()),p["id"],q["id"])
+        with self.assertRaises(ModuleContractError):
+            integration.request_review(registry,self.cfg,store,replace(ctx,cfg=object()),p["id"],q["id"])
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM approvals")[0],0)
         integration.request_review(registry,self.cfg,store,ctx,p["id"],q["id"])
         a=self.db.one("SELECT id,status,action,payload FROM approvals")
@@ -130,6 +138,14 @@ class CrossContractTest(Base):
             integration.approved_media_reference(self.cfg,self.db,ref)
         medias.decide(self.db,{"media_id":mid},True)
         self.assertEqual(integration.approved_media_reference(self.cfg,self.db,ref),ref)
+        self.assertFalse(self.db.conn.in_transaction)
+        self.db.conn.execute("BEGIN")
+        try:
+            with self.assertRaises(StudioError):
+                integration.approved_media_reference(self.cfg,self.db,ref)
+            self.assertTrue(self.db.conn.in_transaction)
+        finally:
+            self.db.conn.rollback()
         for bad in ({**ref,"path":str(path)},{**ref,"id":True},{**ref,"sha256":"0"*64}):
             with self.assertRaises(StudioError):
                 integration.approved_media_reference(self.cfg,self.db,bad)
