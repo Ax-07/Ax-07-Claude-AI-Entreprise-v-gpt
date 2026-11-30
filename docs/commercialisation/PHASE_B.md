@@ -15,3 +15,6 @@ Inventaire enrichi : fichiers distribués et entrées d'analyse PyInstaller (y c
 
 ## Audit complémentaire
 Voir [AUDIT_RUNTIME.md](AUDIT_RUNTIME.md) : analyse indépendante des archives, CVE ciblées, provenance Microsoft, SBOM PE/ELF, contrôles Windows supplémentaires et FFmpeg réel. Phase B reste ouverte ; les corrections et nouveaux tests doivent être confirmés sur le nouveau commit.
+
+## Réduction UCRT et mise à niveau runtime
+Voir AUDIT_RUNTIME.md : neuf jobs d206536 verts, diagnostic FFmpeg réel six matrices, candidat Python 3.14.10 Windows, exclusion explicite 43 UCRT/APISet et vérification chargement système, notices réelles hachées, provenance VCRUNTIME comparée au Redist local. Linux build avec notices validé ; Windows nouvelle recette en cours. Risques CVE natifs et droits encore ouverts, phase C non engagée.
