@@ -146,6 +146,7 @@ def main():
                 page.get_by_label("Filtrer par entreprise").select_option(oid)
                 expect(page.locator("#workbody tr[data-crm-email]")).to_have_count(1)
                 page.get_by_label("Filtrer par entreprise").select_option("")
+                expect(page.locator("#workbody tr[data-crm-email]")).to_have_count(2)
                 row.get_by_label("Entreprise chromium@example.invalid").select_option("")
                 row.get_by_role("button",name="Modifier",exact=True).click()
                 expect(row).to_contain_text("Révision 5")

@@ -58,3 +58,16 @@ class DemoApiTest(ServerBase):
         self.assertEqual(self.post(path,{"action":"references","id":1})[1]["messages"],[])
         self.assertEqual(self.post(path,{"action":"legal_review_queue"})[1]["reviews"],[])
         self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_legal_evidence'"))
+
+    def test_edit_later_page_and_exact_lookup(self):
+        path="/api/business/demo"
+        for i in range(26):
+            self.assertEqual(self.post(path,{"action":"create","email":f"page{i:02}@example.invalid"})[0],200)
+        r=self.post(path,{"action":"page","options":{"size":25,"page":2,"archived":False}})[1]
+        self.assertEqual((r["total"],len(r["rows"])),(27,2))
+        c=r["rows"][-1]
+        self.assertEqual(self.post(path,{"action":"update","id":c["id"],"revision":c["revision"],"name":"Page finale","profile":{"kind":"client"}})[0],200)
+        result=self.post(path,{"action":"page","options":{"kind":"client","query":"Page finale"}})[1]
+        self.assertEqual(result["total"],1)
+        self.assertEqual(self.post(path,{"action":"lookup","entity":"contact","key":c["email"]})[1]["row"]["name"],"Page finale")
+        self.assertEqual(self.post(path,{"action":"lookup","entity":"contact","key":"real@example.com"})[0],400)

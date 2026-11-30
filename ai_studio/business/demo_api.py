@@ -4,7 +4,7 @@ import csv
 import io
 from urllib.parse import urlsplit
 from .crm import CRM, Conflict
-from .crm.store import email_key
+from .crm.store import email_key, clean, organization_key
 from .crm import excel, exchange, paging, evidence
 from ..db import DB
 
@@ -53,6 +53,18 @@ def dispatch(path, method, query, body):
             return {"id":evidence.record(crm,body.get("id"),body.get("revision"),purpose=body.get("purpose"),channel=body.get("channel"),basis=body.get("basis"),evidence_ref=body.get("evidence_ref"),review_on=body.get("review_on"))}
         if action=="legal_withdraw":
             return {"id":evidence.withdraw(crm,body.get("id"),body.get("revision"),body.get("evidence_id"))}
+        if action=="lookup":
+            entity=body.get("entity")
+            if entity=="contact":
+                row=crm.conn.execute("SELECT id FROM crm_contacts WHERE email=? AND archived=0",(fictional(body.get("key")),)).fetchone()
+                if not row: raise ValueError("Contact actif introuvable")
+                return {"row":crm._snapshot(row["id"])}
+            if entity=="organization":
+                key=organization_key(clean(body.get("key"),required=True))
+                rows=[dict(r) for r in crm.conn.execute("SELECT * FROM crm_organizations WHERE archived=0") if organization_key(r["name"])==key]
+                if len(rows)!=1: raise ValueError("Entreprise active introuvable ou ambiguë")
+                return {"row":rows[0]}
+            raise ValueError("Invalid lookup entity")
         if action=="page":
             return paging.page(crm,body.get("options",{}))
         if action in ("export_csv_v2","export_xlsx_v2"):
