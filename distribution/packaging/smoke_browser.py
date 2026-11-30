@@ -4,6 +4,7 @@ import queue
 import subprocess
 import sys
 import tempfile
+import time
 import threading
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -24,12 +25,59 @@ def safe_error(exc):
             return type(exc).__name__ + "/" + label
     return type(exc).__name__
 
+def native_window(pid):
+    import ctypes as c
+    from ctypes import wintypes as w
+    user = c.WinDLL("user32", use_last_error=True)
+    callback_type = c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+    user.EnumWindows.argtypes = [callback_type, w.LPARAM]
+    user.EnumWindows.restype = w.BOOL
+    user.GetWindowThreadProcessId.argtypes = [w.HWND, c.POINTER(w.DWORD)]
+    user.GetClassNameW.argtypes = [w.HWND, w.LPWSTR, c.c_int]
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        matches = []
+
+        @callback_type
+        def visit(hwnd, unused):
+            owner = w.DWORD()
+            user.GetWindowThreadProcessId(hwnd, c.byref(owner))
+            name = c.create_unicode_buffer(128)
+            user.GetClassNameW(hwnd, name, len(name))
+            if owner.value == pid and name.value.startswith("CommandHQDevelopment-"):
+                matches.append(hwnd)
+            return True
+
+        assert user.EnumWindows(visit, 0)
+        if matches:
+            assert len(matches) == 1
+            return matches[0]
+        time.sleep(0.1)
+    raise AssertionError("Native packaged window not found")
+
+
+def native_post(hwnd, message, wp, lp):
+    import ctypes as c
+    from ctypes import wintypes as w
+    post = c.WinDLL("user32", use_last_error=True).PostMessageW
+    post.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+    post.restype = w.BOOL
+    assert post(hwnd, message, wp, lp)
+
+
+def pipe_line(proc, timeout=15):
+    lines = queue.Queue()
+    threading.Thread(target=lambda: lines.put(proc.stdout.readline()), daemon=True).start()
+    return lines.get(timeout=timeout).strip()
+
+
 root = Path(sys.argv[1]).resolve()
 exe = root / ("CommandHQ-Development.exe" if os.name == "nt" else "CommandHQ-Development")
 with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
     data = Path(tmp) / "Entreprise fictive"
     cmd = [str(exe), "--data-dir", str(data), "--no-browser"]
-    proc = subprocess.Popen(cmd + ["--ci-browser-pipe"], stdout=subprocess.PIPE,
+    ci_args = ["--ci-browser-pipe"] + (["--ci-native-tray"] if os.name == "nt" else [])
+    proc = subprocess.Popen(cmd + ci_args, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, encoding="utf-8",
                             env={**os.environ, "OPENAI_API_KEY": "fake-ci-key"})
     line = queue.Queue()
@@ -96,6 +144,30 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 assert page.evaluate("async key => (await fetch('/session',{method:'POST',headers:{'Content-Type':'application/json','X-CommandHQ-Bootstrap':'1'},body:JSON.stringify({token:key})})).status", reopen_parts.fragment) == 403
                 assert proc.poll() is None
                 print("COMMANDHQ PACKAGED SECURE REOPEN OK")
+                if os.name == "nt":
+                    stage = "native-window-reopen"
+                    hwnd = native_window(proc.pid)
+                    # Exercise the actual EXE's window procedure, not a Python test double.
+                    old_cookie = ctx.cookies(origin)
+                    assert old_cookie
+                    page.close()
+                    native_post(hwnd, 0x8001, 1, 0x203)
+                    native_url = pipe_line(proc)
+                    native_parts = urlsplit(native_url)
+                    assert native_parts.scheme == "http" and native_parts.netloc == parsed.netloc
+                    assert native_parts.path == "/connect" and native_parts.fragment != reopen_parts.fragment
+                    page = ctx.new_page()
+                    page.goto(native_url, wait_until="domcontentloaded")
+                    page.wait_for_url(origin + "/desktop", wait_until="domcontentloaded", timeout=15000)
+                    assert page.evaluate("async () => (await fetch('/api/status')).status") == 200
+                    stale = browser.new_context()
+                    try:
+                        stale.add_cookies(old_cookie)
+                        assert stale.request.get(origin + "/api/status").status == 401
+                    finally:
+                        stale.close()
+                    assert proc.poll() is None
+                    print("COMMANDHQ PACKAGED NATIVE TRAY REOPEN OK")
             except Exception as exc:
                 # Log only fixed stage and exception class; never the URL, token or body.
                 raise RuntimeError("Packaged Chromium security smoke failed at " + stage + " (" + safe_error(exc) + ")") from None
@@ -112,7 +184,7 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
     assert json.loads(state.read_bytes())["state"] == "running"
     db_files = [data / "data/studio.db", data / "data/studio.db.development.sha256"]
     before = [hashlib.sha256(f.read_bytes()).hexdigest() for f in db_files]
-    restarted = subprocess.Popen(cmd + ["--ci-browser-pipe"], stdout=subprocess.PIPE,
+    restarted = subprocess.Popen(cmd + ci_args, stdout=subprocess.PIPE,
                                  stderr=subprocess.PIPE, text=True, encoding="utf-8")
     lines = queue.Queue()
     threading.Thread(target=lambda: lines.put(restarted.stdout.readline()), daemon=True).start()
@@ -162,10 +234,34 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 ctx.close()
                 browser.close()
         assert restarted.wait(timeout=20) == 0
+        if os.name == "nt":
+            evidence = restarted.stderr.read()
+            assert "COMMANDHQ PACKAGED NATIVE TRAY READY" in evidence
+            assert "COMMANDHQ PACKAGED NATIVE TRAY REMOVED" in evidence
+            print("COMMANDHQ PACKAGED NATIVE TRAY SHELL AND CLEANUP OK")
         assert json.loads(state.read_bytes())["state"] == "stopped"
         assert before == [hashlib.sha256(f.read_bytes()).hexdigest() for f in db_files]
         print("COMMANDHQ PACKAGED CRASH RECOVERY OK")
         print("COMMANDHQ PACKAGED DESKTOP LIFECYCLE OK")
+        if os.name == "nt":
+            session_end = subprocess.Popen(cmd + ci_args, stdout=subprocess.PIPE,
+                                           stderr=subprocess.PIPE, text=True, encoding="utf-8")
+            try:
+                assert urlsplit(pipe_line(session_end, 30)).hostname == "127.0.0.1"
+                hwnd = native_window(session_end.pid)
+                # Synthetic notification of session end; do not log off the runner.
+                native_post(hwnd, 0x0016, 1, 0)
+                assert session_end.wait(timeout=20) == 0
+                evidence = session_end.stderr.read()
+                assert "COMMANDHQ PACKAGED NATIVE TRAY READY" in evidence
+                assert "COMMANDHQ PACKAGED NATIVE TRAY REMOVED" in evidence
+                assert json.loads(state.read_bytes())["state"] == "stopped"
+                assert before == [hashlib.sha256(f.read_bytes()).hexdigest() for f in db_files]
+                print("COMMANDHQ PACKAGED NATIVE SESSION END OK")
+            finally:
+                if session_end.poll() is None:
+                    session_end.kill()
+                session_end.communicate(timeout=15)
     finally:
         if restarted.poll() is None:
             restarted.kill()

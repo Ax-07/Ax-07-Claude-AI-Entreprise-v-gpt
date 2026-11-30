@@ -62,6 +62,9 @@ jobs:
         run: python -m PyInstaller --noconfirm --clean distribution/packaging/commandhq.spec
       - name: Smoke executable and inventory
         run: python distribution/packaging/smoke_build.py dist/CommandHQ-Development
+      - name: Verify HQ icon in actual Windows executable
+        if: runner.os == 'Windows'
+        run: python distribution/packaging/verify_windows_icon.py dist/CommandHQ-Development/CommandHQ-Development.exe
       - name: Actual Windows packaged FFmpeg diagnostic
         if: runner.os == 'Windows'
         run: python distribution/packaging/smoke_ffmpeg.py dist/CommandHQ-Development
@@ -94,6 +97,9 @@ jobs:
       - name: Build development installer with runner Inno Setup
         if: runner.os == 'Windows'
         run: ./distribution/installer/build_installer.ps1 -Commit ${{ github.sha }}
+      - name: Verify HQ icon in actual Windows Setup
+        if: runner.os == 'Windows'
+        run: python distribution/packaging/verify_windows_icon.py dist-installer/CommandHQ-Development-Setup.exe
       - name: Real installation under standard Windows user
         if: runner.os == 'Windows'
         run: ./distribution/installer/test_installer.ps1

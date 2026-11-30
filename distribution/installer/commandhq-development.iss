@@ -21,6 +21,7 @@ CloseApplications=no
 RestartApplications=no
 OutputDir=..\..\dist-installer
 OutputBaseFilename=CommandHQ-Development-Setup
+SetupIconFile=..\packaging\commandhq.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

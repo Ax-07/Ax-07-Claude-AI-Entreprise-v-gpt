@@ -591,6 +591,7 @@ def run_desktop(root, args):
     worker = threading.Thread(target=srv.serve_forever, daemon=True)
     native_reopen = threading.Event()
     tray = None
+    native_recipe = args.ci_native_tray
     old_handlers = {}
     started = False
     orderly = False
@@ -618,12 +619,20 @@ def run_desktop(root, args):
                 orderly = True
                 print("Command HQ: browser unavailable; instance stopped.", file=sys.stderr)
                 return 1
-            if os.name == "nt" and not args.no_browser:
-                from .distribution_tray import WindowsTray
-                tray = WindowsTray(native_reopen, lifecycle.stop_requested, lifecycle.recovered)
-                if not tray.start():
-                    print("Command HQ: native notification area unavailable; browser controls remain active.", flush=True)
-                    tray.close()
+        if os.name == "nt" and (not args.no_browser or native_recipe):
+            from .distribution_tray import WindowsTray
+            tray = WindowsTray(native_reopen, lifecycle.stop_requested, lifecycle.recovered)
+            if not tray.start():
+                print("Command HQ: native notification area unavailable; browser controls remain active.", file=sys.stderr, flush=True)
+                tray.close()
+                if native_recipe:
+                    orderly = True
+                    return 1
+            if native_recipe:
+                if not (tray.window_created and tray.shell_present and tray.added and tray.notification_accepted):
+                    orderly = True
+                    return 1
+                print("COMMANDHQ PACKAGED NATIVE TRAY READY", file=sys.stderr, flush=True)
         while worker.is_alive():
             if lifecycle.stop_requested.wait(0.2):
                 orderly = True
@@ -657,6 +666,8 @@ def run_desktop(root, args):
                 worker.join(timeout=10)
             srv.server_close()
             tray_closed = tray is None or tray.close()
+            if native_recipe and tray is not None and tray_closed and tray.removed and not tray.error:
+                print("COMMANDHQ PACKAGED NATIVE TRAY REMOVED", file=sys.stderr, flush=True)
             channel.reset(False)
             if orderly and not worker.is_alive() and tray_closed:
                 lifecycle.record("stopped")
@@ -673,7 +684,10 @@ def main(argv=None):
     p.add_argument("--self-test", action="store_true")
     p.add_argument("--no-browser", action="store_true")
     p.add_argument("--ci-browser-pipe", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--ci-native-tray", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
+    if args.ci_native_tray and (os.name != "nt" or not args.ci_browser_pipe or sys.stderr.isatty()):
+        p.error("Native tray recipe requires Windows and redirected CI browser pipe")
     if args.ci_browser_pipe and (not args.data_dir or not args.no_browser or sys.stdout.isatty()
                                 or args.self_test or args.diagnostic):
         p.error("CI pipe requires explicit data directory and redirected stdout")

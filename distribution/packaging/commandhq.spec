@@ -99,6 +99,7 @@ inventory.write_text(json.dumps(records, indent=2), encoding="utf-8")
     encoding="utf-8")
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="CommandHQ-Development",
-          debug=False, strip=False, upx=False, console=True)
+          debug=False, strip=False, upx=False, console=True,
+          icon=str(root / "distribution/packaging/commandhq.ico") if os.name == "nt" else None)
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False,
                name="CommandHQ-Development")
