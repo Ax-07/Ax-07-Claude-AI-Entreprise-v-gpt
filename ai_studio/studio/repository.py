@@ -128,40 +128,44 @@ class Store:
 
     def change(self, pid, expected, action, document=None):
         with self.transaction(True) as conn:
-            p = self.row(conn, pid)
-            self._expect(p, expected)
-            head, cursor, redo = p["head"] + 1, p["cursor"], json.loads(p["redo"])
-            parent = None
-            if action == "save":
-                raw = validate(document, self.assets(conn))
-                if raw == self.revision(conn, pid, p["head"])["document"]:
-                    return self.current(conn, pid)
-                parent, cursor, redo = cursor, head, []
-            elif action == "undo":
-                target = self.revision(conn, pid, cursor)["parent_edit"]
-                if target is None:
-                    raise Conflict("Rien à annuler")
-                redo.append(cursor)
-                cursor = target
-                raw = self.revision(conn, pid, cursor)["document"]
-            elif action == "redo":
-                if not redo:
-                    raise Conflict("Rien à rétablir")
-                cursor = redo.pop()
-                raw = self.revision(conn, pid, cursor)["document"]
-            elif action == "restore":
-                target = integer(document, 1, p["head"])
-                raw = self.revision(conn, pid, target)["document"]
-                validate(json.loads(raw), self.assets(conn))
-                parent, cursor, redo = cursor, head, []
-            else:
-                raise StudioError("Opération inconnue")
-            now = stamp()
-            conn.execute("INSERT INTO studio_revisions VALUES(?,?,?,?,?,?,?)",
-                         (pid, head, parent, action, cursor, raw, now))
-            conn.execute("UPDATE studio_projects SET head=?,cursor=?,redo=?,updated=? WHERE id=?",
-                         (head, cursor, json.dumps(redo), now, pid))
-            return self.current(conn, pid)
+            return self._change(conn,pid,expected,action,document)
+
+    def _change(self,conn,pid,expected,action,document=None):
+        """Même mutation, sous transaction détenue par l'appelant Studio."""
+        p = self.row(conn, pid)
+        self._expect(p, expected)
+        head, cursor, redo = p["head"] + 1, p["cursor"], json.loads(p["redo"])
+        parent = None
+        if action == "save":
+            raw = validate(document, self.assets(conn))
+            if raw == self.revision(conn, pid, p["head"])["document"]:
+                return self.current(conn, pid)
+            parent, cursor, redo = cursor, head, []
+        elif action == "undo":
+            target = self.revision(conn, pid, cursor)["parent_edit"]
+            if target is None:
+                raise Conflict("Rien à annuler")
+            redo.append(cursor)
+            cursor = target
+            raw = self.revision(conn, pid, cursor)["document"]
+        elif action == "redo":
+            if not redo:
+                raise Conflict("Rien à rétablir")
+            cursor = redo.pop()
+            raw = self.revision(conn, pid, cursor)["document"]
+        elif action == "restore":
+            target = integer(document, 1, p["head"])
+            raw = self.revision(conn, pid, target)["document"]
+            validate(json.loads(raw), self.assets(conn))
+            parent, cursor, redo = cursor, head, []
+        else:
+            raise StudioError("Opération inconnue")
+        now = stamp()
+        conn.execute("INSERT INTO studio_revisions VALUES(?,?,?,?,?,?,?)",
+                     (pid, head, parent, action, cursor, raw, now))
+        conn.execute("UPDATE studio_projects SET head=?,cursor=?,redo=?,updated=? WHERE id=?",
+                     (head, cursor, json.dumps(redo), now, pid))
+        return self.current(conn, pid)
 
     def history(self, pid):
         with self.transaction() as conn:

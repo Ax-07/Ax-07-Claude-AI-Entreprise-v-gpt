@@ -21,13 +21,17 @@ def content_length(handler, limit):
     return n
 
 
-def body(handler):
+def body(handler,strict=False):
     require(handler.headers.get_content_type() == "application/json", "JSON attendu")
     n = content_length(handler, 100_000)
     raw = handler.rfile.read(n)
     require(len(raw) == n, "Requête interrompue")
     try:
-        result = json.loads(raw)
+        if strict:
+            from .templates.portable import strict_json
+            result = strict_json(raw)
+        else:
+            result = json.loads(raw)
     except (ValueError, RecursionError):
         raise StudioError("JSON invalide") from None
     require(isinstance(result, dict), "Objet JSON attendu")
@@ -38,6 +42,9 @@ def handle(handler, cfg, db, method, parts, q):
     try:
         store = Store(cfg)
         if method == "GET":
+            if parts and parts[0]=="arrangements":
+                from .arrangement.api import get
+                return get(handler,store,parts)
             if parts and parts[0]=="templates":
                 from .templates.api import get
                 return get(handler,store,parts,q)
@@ -62,7 +69,10 @@ def handle(handler, cfg, db, method, parts, q):
                 require(handler.headers.get_content_type() == "application/octet-stream", "Fichier binaire attendu")
                 length = content_length(handler, MAX_BYTES)
                 return handler._send(200, import_stream(cfg, store, handler.rfile, q("name"), length))
-            data = body(handler)
+            data = body(handler,strict=bool(parts and parts[0]=="arrangements"))
+            if parts and parts[0]=="arrangements":
+                from .arrangement.api import post
+                return post(handler,store,parts,data)
             if parts and parts[0]=="templates":
                 from .templates.api import post
                 return post(handler,store,parts,data)
