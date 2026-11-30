@@ -48,7 +48,7 @@ def compact_history(messages: list, keep_last: int = 2, max_chars: int = 600) ->
     for m in result_msgs[:-keep_last] if keep_last else result_msgs:
         for b in m["content"]:
             c = b.get("content")
-            if b.get("type") == "tool_result" and isinstance(c, str) and len(c) > max_chars and not b.get("_compacte"):
+            if b.get("type") == "tool_result" and isinstance(c, str) and len(c) > max_chars and not b.get("_compacte") and not b.get("_legal_material"):
                 cut = c[: max_chars // 2]
                 b["content"] = cut + f"\n[… résultat ancien raccourci ({len(c)} caractères) pour économiser des tokens ; " \
                                      "ce qui comptait doit être dans tes notes, ta mémoire ou tes fichiers.]"
@@ -180,10 +180,21 @@ def _run_claimed(cfg, db, llm, guard, task) -> str:
                 ctx.finished, ctx.result = True, last_text
                 break
             results = []
+            # Un avis émis dans le même lot que la lecture précède nécessairement
+            # la réception des résultats par le modèle, même si les outils tournent en série.
+            reading_material = any(c["name"] == "legal_read_material" for c in calls)
             for c in calls:
-                out = run_tool(c["name"], ctx, c.get("input") or {})
+                if reading_material and c["name"] == "legal_review":
+                    out = "Refusé : rends ton avis dans une réponse ultérieure, après réception du dossier."
+                else:
+                    out = run_tool(c["name"], ctx, c.get("input") or {})
                 db.log(role.name, "tool", tool_event(c["name"], out, known_names=REGISTRY), task["id"])
-                results.append({"type": "tool_result", "tool_use_id": c["id"], "content": out})
+                result = {"type": "tool_result", "tool_use_id": c["id"], "content": out}
+                if c["name"] == "legal_read_material" and out.startswith("Segment "):
+                    # Le dossier doit rester intégralement présent lors de l'avis ;
+                    # les limites de budget demeurent applicables sans exception.
+                    result["_legal_material"] = True
+                results.append(result)
             if any(getattr(REGISTRY.get(c["name"]), "sensitive", False) for c in calls):
                 from .legal import queue_reviews          # relecture juridique AVANT que la demande n'arrive au propriétaire
                 queue_reviews(cfg, db)

@@ -474,6 +474,14 @@ class DB:
                 "WHERE id=? AND status='pending' AND attempts=?",
                 (iso(), task_id, expected_attempts))
             row = self.task(task_id) if cur.rowcount == 1 else None
+            if row is not None and row["agent"] == "juridique":
+                # Une pause budgétaire peut restituer le compteur attempts.
+                # Toute acquisition réussie réinitialise donc la preuve de lecture ouverte,
+                # même si le numéro d'essai est réutilisé. Ne pas modifier un avis final.
+                self.conn.execute(
+                    "UPDATE approvals SET legal_read_attempt=NULL, legal_read_next=0 WHERE review_task=? "
+                    "AND (status='review' OR (status='pending' AND legal_verdict='unavailable'))",
+                    (task_id,))
             self.conn.commit()
             return row
         except BaseException:

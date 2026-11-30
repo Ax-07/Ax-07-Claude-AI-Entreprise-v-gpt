@@ -10,7 +10,7 @@ from ai_studio import approvals, commerce
 from ai_studio.db import DB, iso, now
 from ai_studio.tools import ToolContext, run_tool
 from test_commerce import Base, session
-from legal_fixtures import review_ok
+from legal_fixtures import read_all, review_ok
 
 
 class OrdersTest(Base):
@@ -422,7 +422,11 @@ class LegalTest(Base):
         self.assertEqual(len(legal.queue_reviews(self.cfg, self.db)), 1)        # la prospection, pas la réponse
         ctx = ToolContext(self.cfg, self.db, "juridique", t, list(ROLES))
         self.assertIn("Verdict possible", run_tool("legal_review", ctx, {"approval_id": page, "verdict": "bof", "notes": "?"}))
-        run_tool("legal_review", ctx, {"approval_id": page, "verdict": "corrections", "notes": "Ajouter le prix TTC."})
+        args = {"approval_id": page, "verdict": "corrections", "notes": "Ajouter le prix TTC."}
+        self.assertIn("Refusé", run_tool("legal_review", ctx, args))
+        self.assertIsNone(self.db.approval(page)["review"])
+        self.assertTrue(read_all(ctx, page))
+        self.assertIn("Avis enregistré", run_tool("legal_review", ctx, args))
         self.assertIn("⚠️ À corriger — Ajouter le prix TTC.", self.db.approval(page)["review"])
         self.db.set_approval(page, status="rejected")
         self.assertIn("déjà décidé", run_tool("legal_review", ctx, {"approval_id": page, "verdict": "ok", "notes": "x"}))
