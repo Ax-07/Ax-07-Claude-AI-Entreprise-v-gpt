@@ -84,13 +84,14 @@ def _catalog():
 
 def _settings(db):
     value=db.kv_get(PREF)
+    from ai_studio.tts import EL_MODEL
     return {"preferred_provider":value if value in PROVIDERS else "demo",
             "providers":[{"id":"demo","simulation_available":True,"live_enabled":False},
                          {"id":"runway","simulation_available":True,"live_enabled":False,
                           "secret_configured":bool(os.environ.get("RUNWAYML_API_SECRET"))},
                          {"id":"elevenlabs","simulation_available":True,"live_enabled":False,"secret_required":False}],
             "price_checked":PRICE_CHECKED,"live_enabled":False,
-            "audio_capabilities":[{"mode":mode,"simulation_available":True,"output":"audio/wav"} for mode in AUDIO_MODELS.values()]+[
+            "existing_tts_model":EL_MODEL,"audio_capabilities":[{"mode":mode,"simulation_available":True,"output":"audio/wav"} for mode in AUDIO_MODELS.values()]+[
                 {"mode":"speech_to_text","simulation_available":False,"output":"text","reason":"text_result_contract_required"},
                 {"mode":"voice_cloning","simulation_available":False,"reason":"authorized_voice_required"},
                 {"mode":"image_video","simulation_available":False,"reason":"optional_not_enabled"}]}
