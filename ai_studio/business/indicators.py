@@ -62,7 +62,9 @@ def summarize(db,start=None,end=None):
         extended=periods(copy.conn,commercial,board,pipeline,totals,start,end)
         from .indicator_current import current
         extra=current(billing,commercial,board,totals,pipeline["today"])
-        return {"schema_version":3,"mode":"demo","authorization":False,"currency":"EUR",
+        from .support_metrics import summarize_support
+        extra["support"]=summarize_support(copy,crm)
+        return {"schema_version":4,"mode":"demo","authorization":False,"currency":"EUR",
                 "as_of":pipeline["today"],"scope":"all_demo_history","reconciled":True,
                 "crm":{"active_contacts":contacts,"active_organizations":organizations},
                 "pipeline":{"stats":p,"stages":stages,"horizons":pipeline["analytics"]["horizons"],

@@ -741,16 +741,26 @@ async function openSupport(){
   function ticket(t){
     const reason=input("Motif ticket "+t.id);
     return h("div",{class:"box","data-support-ticket":t.id,"data-ticket-state":t.state},h("strong",{},"Ticket "+t.id+" · "+t.title),
-      h("p",{},labels[t.state]+" · révision "+t.revision),h("div",{class:"topactions"},reason,...transitions[t.state].map(s=>btn(labels[s]+" ticket "+t.id,()=>run({action:"support_transition",id:t.id,revision:t.revision,digest:t.current_digest,state:s,reason:reason.value}))),
+      h("p",{},labels[t.state]+" · révision "+t.revision),h("div",{class:"topactions"},reason,...transitions[t.state].map(s=>btn(labels[s]+" ticket "+t.id,()=>run({action:"support_transition",id:t.id,revision:t.revision,digest:t.current_digest,state:s,reason:reason.value})))),
       h("details",{},h("summary",{},"Historique ticket "+t.id),...t.history.map(e=>h("p",{class:"small"},labels[e.state]+" · "+e.reason+" · "+e.created_at))));
   }
   function draw(){
     const rows=board.orders.map(o=>{
       const note=input("Retour client fictif "+o.id),title=input("Titre ticket "+o.id);
       const manualKey="manual-"+crypto.randomUUID();
+      const current=o.current,delivery=current.delivery,feedback=current.feedback;
+      const reason=input("Motif révision support "+o.id);
+      const revise=(kind,data)=>run({action:"support_revise",order_id:o.id,revision:current.revision,digest:current.digest,kind,data});
+      const amendment=delivery&&o.candidate&&o.candidate.id!==delivery.deliverable_id?btn("Simuler redélivrance "+o.id,()=>revise("redelivery",{deliverable_id:o.candidate.id,deliverable_digest:o.candidate.digest,reason:reason.value})):null;
+      const feedbackButtons=(label,satisfied)=>btn(label+" "+o.id,()=>revise("feedback",{satisfied,note:note.value,reason:reason.value}));
+
       return h("div",{class:"box","data-support-order":o.id},h("h3",{},o.number),
-        o.delivery?h("p",{"data-support-delivered":"true"},"Livraison fictive enregistrée · livrable "+o.delivery.deliverable_id):o.candidate?btn("Simuler livraison "+o.id,()=>run({action:"support_deliver",order_id:o.id,order_digest:o.digest,deliverable_id:o.candidate.id,deliverable_digest:o.candidate.digest})):h("p",{},"Dernier livrable approuvé requis."),
-        o.delivery?(o.feedback?h("p",{"data-support-feedback":String(o.feedback.satisfied)},"Retour fictif : "+(o.feedback.satisfied?"Satisfait":"Insatisfait")+" · "+o.feedback.note):h("div",{class:"topactions"},note,btn("Satisfait "+o.id,()=>run({action:"support_feedback",delivery_id:o.delivery.id,digest:o.delivery.digest,satisfied:true,note:note.value})),btn("Insatisfait "+o.id,()=>run({action:"support_feedback",delivery_id:o.delivery.id,digest:o.delivery.digest,satisfied:false,note:note.value})))):null,
+        delivery?h("p",{"data-support-delivered":"true","data-deliverable-id":delivery.deliverable_id},"Livraison fictive enregistrée · livrable "+delivery.deliverable_id):o.candidate?btn("Simuler livraison "+o.id,()=>run({action:"support_deliver",order_id:o.id,order_digest:o.digest,deliverable_id:o.candidate.id,deliverable_digest:o.candidate.digest})):h("p",{},"Dernier livrable approuvé requis."),
+        feedback?h("p",{"data-support-feedback":String(Number(feedback.satisfied))},"Retour fictif : "+(feedback.satisfied?"Satisfait":"Insatisfait")+" · "+feedback.note):null,
+        delivery?h("div",{class:"topactions"},note,reason,amendment,
+          current.revision===0&&!feedback?btn("Satisfait "+o.id,()=>run({action:"support_feedback",delivery_id:o.delivery.id,digest:o.delivery.digest,satisfied:true,note:note.value})):feedbackButtons(feedback?"Rectifier satisfait":"Satisfait",true),
+          current.revision===0&&!feedback?btn("Insatisfait "+o.id,()=>run({action:"support_feedback",delivery_id:o.delivery.id,digest:o.delivery.digest,satisfied:false,note:note.value})):feedbackButtons(feedback?"Rectifier insatisfait":"Insatisfait",false)):null,
+        current.history.length?h("details",{},h("summary",{},"Historique des révisions support"),...current.history.map(e=>h("p",{class:"small"},e.revision+" · "+e.kind+" · "+e.payload.reason))):null,
         h("div",{class:"topactions"},title,btn("Créer ticket "+o.id,()=>run({action:"support_ticket",order_id:o.id,order_digest:o.digest,request_key:manualKey,title:title.value}))),
         ...o.tickets.map(ticket));
     });
@@ -892,6 +902,8 @@ async function openBilling(){
       h("h3",{},"Échéancier des créances actuelles"),
       indicatorTable(["Échéance","Documents","Créance"],r.receivable_ageing.map(x=>h("tr",{},h("td",{},x.label),h("td",{},x.count),h("td",{"data-ageing":x.key,"data-value":x.due_cents},money(x.due_cents))))),
       h("h3",{},"Qualité des livrables — dernière version"),
+      metricTiles([["Livraisons fictives",r.support.delivered_orders],["Retours fictifs",r.support.responded_orders],["Satisfaction fictive",percent(r.support.satisfaction_demo_bps)],["Tickets ouverts",r.support.open_tickets+r.support.in_progress_tickets]]),
+      h("p",{"data-demo-satisfaction":r.support.satisfaction_demo_bps==null?"":String(r.support.satisfaction_demo_bps)},"Satisfaction de démonstration uniquement ; ne constitue pas un avis réel."),
       metricTiles([["Approuvés",r.quality.approved],["Refusés",r.quality.rejected],["En attente",r.quality.pending],["Sans revue",r.quality.without_review],["Coût d’acquisition","Non disponible"],["Satisfaction client","Non disponible"]]),
       h("p",{class:"small muted"},"Une revue qualité interne ne constitue pas un avis client. Aucun coût d’acquisition ni satisfaction sans source qualifiée."));
   }

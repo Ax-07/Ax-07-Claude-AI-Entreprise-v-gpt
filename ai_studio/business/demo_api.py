@@ -49,7 +49,8 @@ def dispatch(path, method, query, body, cfg=None):
                     "support_deliver":({"action","order_id","order_digest","deliverable_id","deliverable_digest","confirm"},set()),
                     "support_feedback":({"action","delivery_id","digest","satisfied","note","confirm"},set()),
                     "support_ticket":({"action","order_id","order_digest","request_key","title","confirm"},set()),
-                    "support_transition":({"action","id","revision","digest","state","reason","confirm"},set())}
+                    "support_transition":({"action","id","revision","digest","state","reason","confirm"},set()),
+                    "support_revise":({"action","order_id","revision","digest","kind","data","confirm"},set())}
             if action not in fields: raise ValueError("Action support fictive inconnue")
             required,optional=fields[action]
             if not required<=set(body) or set(body)-required-optional: raise ValueError("Paramètres support invalides")
@@ -59,6 +60,7 @@ def dispatch(path, method, query, body, cfg=None):
             if action=="support_feedback": return service.feedback(body["delivery_id"],body["digest"],body["satisfied"],body["note"],body["confirm"])
             if action=="support_ticket": return service.create_ticket(body["order_id"],body["order_digest"],body["request_key"],body["title"],body["confirm"])
             if action=="support_transition": return service.transition(body["id"],body["revision"],body["digest"],body["state"],body["reason"],body["confirm"])
+            if action=="support_revise": return service.revise(body["order_id"],body["revision"],body["digest"],body["kind"],body["data"],body["confirm"])
         if action in ("billing_indicators","billing_indicators_export"):
             from .indicators import summarize
             from .indicator_export import export_report

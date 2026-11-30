@@ -5,7 +5,7 @@ from .commercial import confirmed, check_digest, fingerprint
 from .crm import Conflict
 from .crm.store import clean
 from .pipeline import integer
-from . import deliverable_review
+from . import deliverable_review, support_revisions
 from ..db import iso
 
 TABLES=("crm_support_deliveries","crm_support_feedback","crm_support_tickets","crm_support_ticket_events")
@@ -52,6 +52,8 @@ class Support:
                     self.conn.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_no_{op.lower()} BEFORE {op} ON {table} BEGIN SELECT RAISE(ABORT,'Immutable support evidence'); END")
                 self.conn.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_no_replace BEFORE INSERT ON {table} WHEN EXISTS(SELECT 1 FROM {table} WHERE id=NEW.id OR {condition}) BEGIN SELECT RAISE(ABORT,'Immutable support identity'); END")
             self.conn.execute("INSERT OR IGNORE INTO crm_schema_features VALUES ('support-i-essential',1)")
+            support_revisions.install(self.conn)
+            self.conn.execute("INSERT OR IGNORE INTO crm_schema_features VALUES ('support-i-revisions',1)")
 
     def _insert(self,table,data):
         # Internal table names/keys only, never HTTP identifiers.
@@ -141,6 +143,8 @@ class Support:
                 row=self._feedback(prior["id"])
                 if row["satisfied"]!=int(satisfied) or row["note"]!=note: raise Conflict("Retour déjà figé")
                 return row
+            if self.conn.execute("SELECT 1 FROM crm_support_revisions WHERE order_id=?",(delivery["order_id"],)).fetchone():
+                raise Conflict("Retour initial périmé, utiliser la révision courante")
             row=self._insert(TABLES[1],{"delivery_id":delivery_id,"delivery_digest":digest,
                                         "satisfied":int(satisfied),"note":note})
             if not satisfied:
@@ -197,6 +201,9 @@ class Support:
                                   "previous_digest":digest,"reason":reason})
             return self._ticket(ident)
 
+    def revise(self,oid,revision,digest,kind,data,confirm):
+        return support_revisions.revise(self,oid,revision,digest,kind,data,confirm)
+
     def board(self,after=0,limit=25):
         integer(after,0);integer(limit,1,25)
         with self.crm.transaction():
@@ -218,6 +225,7 @@ class Support:
                 if feedback and not feedback["satisfied"] and sum(t["feedback_id"]==feedback["id"] for t in tickets)!=1:
                     raise Conflict("Ticket de retour absent ou divergent")
                 out.append({"id":oid,"number":order["number"],"digest":order["digest"],"candidate":candidate,
-                            "delivery":delivery,"feedback":feedback,"tickets":tickets})
+                            "delivery":delivery,"feedback":feedback,"tickets":tickets,
+                            "current":support_revisions.state(self,oid)})
             return {"mode":"demo","authorization":False,"orders":out,"after":after,
                     "next_after":ids[limit-1] if len(ids)>limit else None}

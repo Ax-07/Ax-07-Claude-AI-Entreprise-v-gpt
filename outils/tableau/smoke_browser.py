@@ -574,7 +574,26 @@ def main():
                     page.once("dialog",lambda d:d.accept())
                     ticket.get_by_role("button",name=label+" ticket 1",exact=True).click()
                     expect(ticket).to_have_attribute("data-ticket-state",state)
+                support.get_by_label("Retour client fictif 1",exact=True).fill("Retour fictif rectifié")
+                support.get_by_label("Motif révision support 1",exact=True).fill("Erreur de saisie fictive")
+                page.once("dialog",lambda d:d.accept())
+                support.get_by_role("button",name="Rectifier satisfait 1",exact=True).click()
+                expect(support.locator('[data-support-feedback="1"]')).to_be_visible()
+                expect(ticket).to_have_attribute("data-ticket-state","closed")
                 page.screenshot(path=str(out / "support-demo-1440.png"),animations="disabled")
+                page.locator('[data-page="billing"]').click()
+                page.get_by_role("button",name="Actualiser les indicateurs commerciaux",exact=True).click()
+                expect(page.locator('[data-demo-satisfaction]')).to_have_attribute("data-demo-satisfaction","10000")
+                expect(page.locator('[data-indicator="net"]')).to_have_attribute("data-value","300")
+                with page.expect_download() as downloaded:
+                    page.get_by_role("button",name="Exporter indicateurs JSON",exact=True).click()
+                mvp=out/"mvp-indicateurs-demo.json"
+                downloaded.value.save_as(mvp)
+                mvp_data=json.loads(mvp.read_text(encoding="utf-8"))
+                assert mvp_data["support"]["satisfaction_demo_bps"]==10000
+                assert mvp_data["finance"]["net_received_cents"]==300
+                assert mvp_data["availability"]["customer_satisfaction_bps"] is None
+                expect(page.get_by_label("État facturation")).to_contain_text("Opération fictive enregistrée")
                 live=DB(cfg.db_path)
                 try:
                     assert live.one("SELECT 1 FROM sqlite_master WHERE name='crm_support_deliveries'") is None

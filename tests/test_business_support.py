@@ -76,3 +76,49 @@ class SupportTest(unittest.TestCase):
             self.db.conn.execute("UPDATE crm_support_ticket_events SET reason='altéré'")
         self.db.conn.rollback()
         self.assertEqual(s.board()["orders"][0]["tickets"][0],u)
+
+    def test_redelivery_and_feedback_amendment_chain(self):
+        from ai_studio.business.indicators import summarize
+        s,o,r=self.ready()
+        d=s.deliver(o["id"],o["digest"],r["id"],r["digest"],True)
+        feedback=s.feedback(d["id"],d["digest"],False,"Premier retour",True)
+        x=s.revise(o["id"],0,feedback["digest"],"feedback",{"satisfied":True,"note":"Retour rectifié","reason":"Erreur de saisie"},True)
+        self.assertEqual(x["revision"],1)
+        self.assertTrue(x["feedback"]["satisfied"])
+        self.assertEqual(s.board()["orders"][0]["tickets"][0]["state"],"open")
+        with self.assertRaises(Conflict): s.revise(o["id"],0,feedback["digest"],"feedback",{"satisfied":False,"note":"Périmé","reason":"Périmé"},True)
+        r2=deliverable_review.submit(s.c,o["id"],1,"Version corrigée","# Rapport fictif\n## Résultat\nContenu corrigé.")
+        payload={"deliverable_id":r2["id"],"deliverable_digest":r2["digest"],"reason":"Correction"}
+        with self.assertRaises(Conflict): s.revise(o["id"],1,x["digest"],"redelivery",payload,True)
+        deliverable_review.decide(s.c,o["id"],r2["id"],r2["digest"],"approve","Qualité vérifiée",True)
+        y=s.revise(o["id"],1,x["digest"],"redelivery",payload,True)
+        self.assertEqual(y["delivery"]["deliverable_id"],r2["id"])
+        self.assertIsNone(y["feedback"])
+        self.assertIsNone(summarize(self.db)["support"]["satisfaction_demo_bps"])
+        z=s.revise(o["id"],2,y["digest"],"feedback",{"satisfied":False,"note":"Autre problème fictif","reason":"Retour après correction"},True)
+        self.assertEqual(z["revision"],3)
+        self.assertEqual(len(s.board()["orders"][0]["tickets"]),2)
+        report=summarize(self.db)
+        self.assertEqual(report["support"]["satisfaction_demo_bps"],0)
+        self.assertEqual(report["support"]["responded_orders"],1)
+        self.assertEqual(report["finance"]["net_received_cents"],358)
+        self.assertIsNone(report["availability"]["customer_satisfaction_bps"])
+        self.assertEqual(s.board()["orders"][0]["feedback"],feedback)
+        for table in ("tasks","costs","approvals"):
+            self.assertEqual(self.db.one("SELECT count(*) FROM "+table)[0],0)
+
+    def test_amendment_restore_and_immutable_history(self):
+        s,o,r=self.ready()
+        d=s.deliver(o["id"],o["digest"],r["id"],r["digest"],True)
+        f=s.feedback(d["id"],d["digest"],True,"Retour initial",True)
+        saved=self.path.parent/"before-amendment.db"
+        dest=sqlite3.connect(saved)
+        try:self.db.conn.backup(dest)
+        finally:dest.close()
+        check(self.path,saved)
+        s.revise(o["id"],0,f["digest"],"feedback",{"satisfied":False,"note":"Rectification","reason":"Erreur"},True)
+        with self.assertRaises(ValueError): check(self.path,saved)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.conn.execute("DELETE FROM crm_support_revisions")
+        self.db.conn.rollback()
+        self.assertEqual(s.board()["orders"][0]["current"]["revision"],1)
