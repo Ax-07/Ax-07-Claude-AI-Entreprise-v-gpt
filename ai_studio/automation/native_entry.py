@@ -67,3 +67,21 @@ def status(cfg,rid,*,mode):
     require(identifier(rid),"invalid run id")
     with native_profile(cfg):
         return pure_run(Engine(Path(cfg.data_dir)/"automation.db"),rid)
+
+def work(cfg,rid,expected_event,*,mode,max_steps):
+    """Bounded explicit worker invocation of the existing atomic step.
+
+    Each step uses the exact previous committed revision and independently
+    rechecks P0/R09/P2. No scheduler, background loop, automatic retry or
+    provider dispatch. A conflict or crash requires a fresh owner snapshot.
+    """
+    from .validation import require, integer
+    from .engine import ACTIVE
+    require(integer(max_steps,1,50),"worker step bound required")
+    result=None
+    for _ in range(max_steps):
+        result=step(cfg,rid,expected_event,mode=mode)
+        if result["state"] not in ACTIVE or result["event_revision"]==expected_event:
+            break
+        expected_event=result["event_revision"]
+    return result

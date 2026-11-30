@@ -13,7 +13,7 @@ from ai_studio import auth, server, module_witness
 from ai_studio.automation.design import candidate
 from ai_studio.automation.workflows import Repository
 from ai_studio.automation.engine import Engine
-from ai_studio.automation.native_entry import status, step
+from ai_studio.automation.native_entry import status, step, work
 from ai_studio.automation.native_contract import HostMaintenance
 from ai_studio.automation.business_exchange import BusinessExchange
 from ai_studio.automation.connectors import Connectors
@@ -71,11 +71,13 @@ class ComposedTest(AuthMixin,Base):
         finally:
             conn.close()
 
-    def cli(self,action,rid=None,event=None):
+    def cli(self,action,rid=None,event=None,max_steps=None):
         args=[sys.executable,"-B","-m","ai_studio.automation.native_cli","--profile",str(self.dir),
               "--mode","simulation",action,rid or self.rid]
         if event is not None:
             args+=["--expected-event",event]
+        if max_steps is not None:
+            args+=["--max-steps",str(max_steps)]
         return subprocess.run(args,capture_output=True,text=True,timeout=30)
 
     def test_owner_http_cli_cas_and_no_real_dispatch(self):
@@ -133,6 +135,67 @@ class ComposedTest(AuthMixin,Base):
                 status(self.cfg,self.rid,mode="simulation")
         self.assertEqual(Engine(self.path).get(self.rid),run)
 
+    def test_worker_crash_before_commit_and_after_commit(self):
+        before=Engine(self.path).get(self.rid)
+        # Separate process crashes inside the actual pure step, before commit.
+        script="""
+import os,sys
+from pathlib import Path
+from ai_studio.config import load_config
+from ai_studio.automation import engine
+from ai_studio.automation.native_entry import work
+cfg=load_config(Path(sys.argv[1]))
+if sys.argv[4]=='before':
+    engine.simulate=lambda *args: os._exit(71)
+    work(cfg,sys.argv[2],sys.argv[3],mode='simulation',max_steps=1)
+    raise SystemExit(72)
+work(cfg,sys.argv[2],sys.argv[3],mode='simulation',max_steps=1)
+os._exit(73)
+"""
+        def crash(event,when):
+            return subprocess.run([sys.executable,"-B","-c",script,str(self.dir),self.rid,event,when],
+                                  capture_output=True,timeout=30)
+        event=before["event_revision"]
+        first=crash(event,"before")
+        self.assertEqual(first.returncode,71,first.stderr)
+        self.assertEqual(Engine(self.path).get(self.rid),before)
+        second=crash(event,"after")
+        self.assertEqual(second.returncode,73,second.stderr)
+        committed=Engine(self.path).get(self.rid)
+        self.assertNotEqual(committed["event_revision"],event)
+        self.assertEqual(sum(s["state"]!="pending" for s in committed["steps"]),1)
+        self.assertEqual(self.cli("work",event=event,max_steps=50).returncode,3)
+        self.assertEqual(Engine(self.path).get(self.rid),committed)
+        resumed=self.cli("work",event=committed["event_revision"],max_steps=50)
+        self.assertEqual(resumed.returncode,0,resumed.stderr)
+        final=json.loads(resumed.stdout)
+        self.assertEqual(final["state"],"succeeded")
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM costs")[0],1)
+
+    def test_worker_concurrent_cas_and_explicit_bound(self):
+        event=Engine(self.path).get(self.rid)["event_revision"]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            calls=[pool.submit(self.cli,"work",event=event,max_steps=1) for _ in range(2)]
+            results=[call.result() for call in calls]
+        self.assertEqual(sorted(r.returncode for r in results),[0,3])
+        current=Engine(self.path).get(self.rid)
+        self.assertEqual(sum(s["state"]!="pending" for s in current["steps"]),1)
+        self.assertEqual(self.cli("work",event=current["event_revision"],max_steps=51).returncode,2)
+        self.assertEqual(Engine(self.path).get(self.rid),current)
+
+    def test_worker_paused_and_guarded_runs_never_progress(self):
+        engine=Engine(self.path)
+        engine.pause(self.rid)
+        paused=engine.get(self.rid)
+        result=work(self.cfg,self.rid,paused["event_revision"],mode="simulation",max_steps=50)
+        self.assertEqual(result,paused)
+        engine.cancel(self.rid)
+        rid=engine.start(self.wid,version=1,request_key="guarded",mode="simulation",fixture_approval=True)
+        guarded=engine.get(rid)
+        with self.assertRaises(NotFound):
+            work(self.cfg,rid,guarded["event_revision"],mode="simulation",max_steps=1)
+        self.assertEqual(engine.get(rid),guarded)
+
     def test_incompatible_versions_refused_without_migration(self):
         self.db.conn.close()
         for path,wrong in ((self.cfg.db_path,99),(self.path,9)):
@@ -176,5 +239,5 @@ class ComposedTest(AuthMixin,Base):
 if __name__=="__main__":
     suite=unittest.defaultTestLoader.loadTestsFromTestCase(ComposedTest)
     result=unittest.TextTestRunner(verbosity=2).run(suite)
-    if result.testsRun!=5 or result.skipped or not result.wasSuccessful():
+    if result.testsRun!=8 or result.skipped or not result.wasSuccessful():
         raise SystemExit(1)

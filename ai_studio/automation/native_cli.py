@@ -7,7 +7,7 @@ import argparse
 import json
 from pathlib import Path
 import sys
-from .native_entry import status, step
+from .native_entry import status, step, work
 from .native_contract import HostMaintenance, _ordinary, _host
 from .workflows import Conflict, NotFound
 from .validation import InvalidWorkflow
@@ -21,6 +21,10 @@ def main(argv=None):
     advance=sub.add_parser("advance")
     advance.add_argument("run_id")
     advance.add_argument("--expected-event",required=True)
+    worker=sub.add_parser("work")
+    worker.add_argument("run_id")
+    worker.add_argument("--expected-event",required=True)
+    worker.add_argument("--max-steps",type=int,required=True)
     args=parser.parse_args(argv)
     try:
         if _host() is None:
@@ -33,8 +37,12 @@ def main(argv=None):
         if config.stat().st_size>1000000:
             raise HostMaintenance("configuration too large")
         cfg=Config(prepare_config(json.loads(config.read_text(encoding="utf-8"))),root)
-        result=(status(cfg,args.run_id,mode=args.mode) if args.action=="status" else
-                step(cfg,args.run_id,args.expected_event,mode=args.mode))
+        if args.action=="status":
+            result=status(cfg,args.run_id,mode=args.mode)
+        elif args.action=="advance":
+            result=step(cfg,args.run_id,args.expected_event,mode=args.mode)
+        else:
+            result=work(cfg,args.run_id,args.expected_event,mode=args.mode,max_steps=args.max_steps)
         print(json.dumps(result,ensure_ascii=False,allow_nan=False))
         return 0
     except Conflict:

@@ -127,7 +127,7 @@ jobs:
           ref: 74ab7b468187671fae3a0ef519bedcd58be59634
           path: _crm_composed
           persist-credentials: false
-      - name: Contrat actualisé et composition HTTP CLI (9 + 5)
+      - name: Contrat actualisé et composition HTTP CLI worker (9 + 8)
         run: python outils/tableau/ci_automation_integrated.py --socle _socle_composed --studio _studio_composed --cloud _cloud_composed --crm _crm_composed --automation-sha "${{ github.sha }}" --new-contract
 
   browser:
