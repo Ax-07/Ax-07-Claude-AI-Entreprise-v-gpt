@@ -198,3 +198,109 @@ class ReconciliationTest(Base):
             self.assertIn("sans coût", brave_search(ctx, "requête fictive"))
         self.assertEqual(len(calls), 1)
         self.assertEqual(self.db.searches_today(), 1)
+
+    def test_search_quota_shared_by_native_and_brave(self):
+        self.cfg.data["budget"]["web_searches_per_day"] = 2
+        tools = [{"type": "web_search_20260209", "name": "web_search", "max_uses": 2}]
+        rid, _ = self.guard.reserve("recherche", None, "claude-sonnet-5-5", "", [], tools, 1024)
+        other = DB(self.cfg.db_path)
+        try:
+            guard = BudgetGuard(self.cfg, other)
+            self.assertEqual(guard.searches_left(), 0)
+            with self.assertRaisesRegex(BudgetExceeded, "Quota"):
+                guard.reserve_fixed("recherche", None, "brave-search", .005)
+            self.guard.settle(rid, "recherche", None, "claude-sonnet-5-5",
+                              {"input_tokens": 10, "output_tokens": 10, "server_tool_use": {"web_search_requests": 1}})
+            self.assertEqual(guard.searches_left(), 1)
+            fixed = guard.reserve_fixed("recherche", None, "brave-search", .005)
+            guard.settle_fixed(fixed, "recherche", None, "brave-search", .005, searches=1)
+            self.assertEqual(guard.searches_left(), 0)
+            self.assertEqual(self.db.searches_today(), 2)
+        finally:
+            other.conn.close()
+
+    def test_concurrent_search_reservations_one_winner(self):
+        import concurrent.futures
+        import threading
+        self.cfg.data["budget"]["web_searches_per_day"] = 1
+        barrier = threading.Barrier(2, timeout=15)
+        def worker(n):
+            db = DB(self.cfg.db_path)
+            guard = BudgetGuard(self.cfg, db)
+            try:
+                barrier.wait()
+                try:
+                    rid = guard.reserve_fixed("recherche", None, "brave-search", .005, operation_key=f"test:{n}")
+                except BudgetExceeded:
+                    return False
+                guard.settle_fixed(rid, "recherche", None, "brave-search", .005, searches=1)
+                return True
+            finally:
+                db.conn.close()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sorted(pool.map(worker, range(2))), [False, True])
+        self.assertEqual(self.db.searches_today(), 1)
+        self.assertEqual(self.guard.searches_left(), 0)
+
+    def test_uncertain_quota_persists_across_midnight_and_manual_settlement(self):
+        from datetime import timedelta
+        self.cfg.data["budget"]["web_searches_per_day"] = 1
+        rid = self.guard.reserve_fixed("recherche", None, "brave-search", .005)
+        self.guard.mark_uncertain(rid)
+        tomorrow = now() + timedelta(days=1)
+        with patch("ai_studio.db.now", return_value=tomorrow):
+            self.assertEqual(self.guard.searches_left(), 0)
+            self.guard.reconcile(rid, 0)  # absence de facture ne prouve pas absence de recherche
+            self.guard.reconcile(rid, 0)
+            self.assertEqual(self.db.searches_today(), 1)
+            self.assertEqual(self.guard.searches_left(), 0)
+            self.assertEqual(self.db.one("SELECT COUNT(*) FROM costs")[0], 1)
+
+    def test_confirmed_refusal_releases_quota_and_invalid_native_limit_fails_closed(self):
+        self.cfg.data["budget"]["web_searches_per_day"] = 1
+        rid = self.guard.reserve_fixed("recherche", None, "brave-search", .005)
+        self.assertEqual(self.guard.searches_left(), 0)
+        self.guard.release(rid)
+        self.assertEqual(self.guard.searches_left(), 1)
+        with self.assertRaises(BudgetExceeded):
+            self.guard.reserve("recherche", None, "claude-sonnet-5-5", "", [],
+                               [{"type": "web_search_20260209"}], 1024)
+        self.assertEqual(self.guard.searches_left(), 1)
+
+    def test_legacy_reservation_is_adopted_on_reopen_without_data_loss(self):
+        from datetime import timedelta
+        rid = self.db.run("INSERT INTO budget_reservations(agent,model,usd,created_at) VALUES (?,?,?,?)",
+                          ("pdg", "ancien-modele", .03, iso(now()-timedelta(days=10))))
+        other = DB(self.cfg.db_path)
+        try:
+            guard = BudgetGuard(self.cfg, other)
+            row = guard.unresolved()[0]
+            self.assertEqual(row["reservation_id"], rid)
+            self.assertEqual(row["state"], "uncertain")
+            self.assertIsNone(row["reserved_searches"])
+            self.assertEqual(guard.searches_left(), 0)
+            with self.assertRaises(ValueError):
+                guard.reconcile(rid, .01)
+            guard.reconcile(rid, .01, searches=1)
+            self.assertEqual(other.searches_today(), 1)
+            self.assertEqual(other.spent("day"), .01)
+        finally:
+            other.conn.close()
+
+    def test_orphan_chat_key_blocks_immediate_replay(self):
+        rid, _ = self.guard.reserve("pdg", None, "claude-sonnet-5-5", "", [], [], 1024, operation_key="chat:1")
+        other = DB(self.cfg.db_path)
+        try:
+            with self.assertRaises(BudgetExceeded):
+                BudgetGuard(self.cfg, other).reserve("pdg", None, "claude-sonnet-5-5", "", [], [], 1024, operation_key="chat:1")
+        finally:
+            other.conn.close()
+        self.guard.release(rid)
+
+    def test_reported_quota_overrun_recorded_not_hidden(self):
+        self.cfg.data["budget"]["web_searches_per_day"] = 1
+        rid = self.guard.reserve_fixed("recherche", None, "brave-search", .005)
+        self.guard.settle_fixed(rid, "recherche", None, "brave-search", .01, searches=2)
+        self.assertEqual(self.db.searches_today(), 2)
+        self.assertEqual(self.guard.searches_left(), 0)
+        self.assertTrue(self.db.one("SELECT 1 FROM events WHERE message LIKE '%recherches supérieures%'"))

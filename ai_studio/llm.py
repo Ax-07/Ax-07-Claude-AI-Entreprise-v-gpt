@@ -254,7 +254,7 @@ def compute_cost(prices: dict, model: str, usage: dict) -> tuple[float, int, int
 
 CHARS_PER_TOKEN = 3.0          # estimation prudente (le français compte plutôt 3,5 à 4 caractères par token)
 MIN_OUTPUT_TOKENS = 1024       # en dessous, la réponse serait inutilisable : l'appel est refusé
-RESERVATION_TTL_MIN = 15       # compatibilité des réservations antérieures au registre R05 uniquement
+RESERVATION_TTL_MIN = 15       # seuil d'incertitude pour anciens appels sans clé de discussion (jamais une expiration)
 
 
 def estimate_input_tokens(system, messages, tools) -> int:
@@ -288,11 +288,22 @@ class BudgetGuard:
         self._handles = {}
 
     def _held(self, where: str = "", params: tuple = ()) -> float:
-        from .db import iso, now
-        from datetime import timedelta
-        limit = iso(now() - timedelta(minutes=RESERVATION_TTL_MIN))
-        return float(self.db.one(f"SELECT COALESCE(SUM(usd),0) FROM budget_reservations WHERE (created_at >= ? OR id IN (SELECT reservation_id FROM budget_operations)) {where}",
-                                 (limit, *params))[0])
+        return float(self.db.one(f"SELECT COALESCE(SUM(usd),0) FROM budget_reservations WHERE 1=1 {where}",
+                                 params)[0])
+
+    def _held_searches(self):
+        # Une ancienne réserve sans nombre connu bloque les nouvelles recherches,
+        # sans empêcher un appel sans recherche qui respecte les plafonds monétaires.
+        limit = max(0, int(self.cfg["budget"]["web_searches_per_day"]))
+        return int(self.db.one(
+            "SELECT COALESCE(SUM(COALESCE(q.units,?)),0) FROM budget_reservations r "
+            "LEFT JOIN budget_search_reservations q ON q.reservation_id=r.id", (limit,))[0])
+
+    def _check_searches(self, searches):
+        if type(searches) is not int or searches < 0:
+            raise ValueError("Nombre de recherches invalide.")
+        if searches and searches > self.searches_left():
+            raise BudgetExceeded("Quota de recherches web atteint (réservations incluses).")
 
     def _task_cap(self, task_id) -> float:
         cap = self.cfg["budget"]["per_task_usd"]
@@ -363,21 +374,18 @@ class BudgetGuard:
             handle.close()
 
     def _begin_reservation(self):
-        from .db import iso, now
-        from datetime import timedelta
         conn = self.db.conn
         if conn.in_transaction:
             raise RuntimeError("Réservation dans une transaction ouverte refusée.")
         conn.execute("BEGIN IMMEDIATE")
         try:
-            conn.execute("DELETE FROM budget_reservations WHERE created_at < ? AND id NOT IN (SELECT reservation_id FROM budget_operations)",
-                         (iso(now() - timedelta(minutes=RESERVATION_TTL_MIN)),))
+            self.db.adopt_budget_reservations()
         except BaseException:
             conn.rollback()
             raise
         return conn
 
-    def _insert_reservation(self, conn, handle, agent, task_id, model, micros, operation_key=None):
+    def _insert_reservation(self, conn, handle, agent, task_id, model, micros, operation_key=None, searches=0):
         from .db import iso, now
         from datetime import timedelta
         cutoff = iso(now() - timedelta(minutes=RESERVATION_TTL_MIN))
@@ -402,18 +410,21 @@ class BudgetGuard:
         rid = cur.lastrowid
         conn.execute("INSERT INTO budget_operations(reservation_id,agent,task_id,model,reserved_usd,state,operation_key,updated_at) "
                      "VALUES (?,?,?,?,?,'active',?,?)", (rid, agent, task_id, model, usd, operation_key, stamp))
+        conn.execute("INSERT INTO budget_search_reservations(reservation_id,units) VALUES (?,?)", (rid, searches))
         conn.commit()
         self._handles[rid] = handle
         return rid
 
-    def reserve(self, agent: str, task_id, model: str, system, messages, tools, max_tokens: int) -> tuple[int, int]:
+    def reserve(self, agent: str, task_id, model: str, system, messages, tools, max_tokens: int, *, operation_key=None) -> tuple[int, int]:
         """Réduit la sortie au solde le plus contraignant, ou refuse avant appel."""
         if type(max_tokens) is not int or max_tokens <= 0:
             raise ValueError("Limite de sortie invalide.")
         prices = self.cfg["prices"]
         in_tokens = estimate_input_tokens(system, messages, tools)
-        searches = sum(int(t.get("max_uses", 0) or 0) for t in (tools or [])
-                       if isinstance(t, dict) and t.get("type", "").startswith("web_search"))
+        search_tools = [t for t in (tools or []) if isinstance(t, dict) and t.get("type", "").startswith("web_search")]
+        if any(type(t.get("max_uses")) is not int or t["max_uses"] <= 0 for t in search_tools):
+            raise BudgetExceeded("Quota de recherches : maximum d'utilisation obligatoire.")
+        searches = sum(t["max_uses"] for t in search_tools)
 
         def cost(tokens):
             usd, *_ = compute_cost(prices, model, {"input_tokens": in_tokens, "output_tokens": tokens,
@@ -421,6 +432,7 @@ class BudgetGuard:
             return _micros(usd)
 
         with self._reservation() as (conn, handle):
+            self._check_searches(searches)
             left, reason = min(self._limits(task_id), key=lambda item: item[0])
             allowed = max_tokens
             if left <= 0:
@@ -438,16 +450,20 @@ class BudgetGuard:
                     else:
                         hi = mid - 1
                 allowed = lo
-            return self._insert_reservation(conn, handle, agent, task_id, model, cost(allowed)), allowed
+            return self._insert_reservation(conn, handle, agent, task_id, model, cost(allowed), operation_key, searches), allowed
 
-    def reserve_fixed(self, agent: str, task_id, model: str, usd: float, *, operation_key=None) -> int:
+    def reserve_fixed(self, agent: str, task_id, model: str, usd: float, *, operation_key=None, searches=None) -> int:
         """Réservation à coût fixe sous les mêmes quatre plafonds."""
         amount = _micros(usd)
+        searches = int(model == "brave-search") if searches is None else searches
+        if model == "brave-search" and searches != 1:
+            raise ValueError("Une recherche Brave doit réserver exactement une unité.")
         with self._reservation() as (conn, handle):
+            self._check_searches(searches)
             left, reason = min(self._limits(task_id), key=lambda item: item[0])
             if left < amount:
                 raise BudgetExceeded(reason)
-            return self._insert_reservation(conn, handle, agent, task_id, model, amount, operation_key)
+            return self._insert_reservation(conn, handle, agent, task_id, model, amount, operation_key, searches)
 
     def _operation(self, rid):
         return self.db.one("SELECT * FROM budget_operations WHERE reservation_id=?", (rid,))
@@ -462,6 +478,8 @@ class BudgetGuard:
     def _settle(self, rid, agent, task_id, model, usd, inp, out, searches, *, manual=False):
         from .db import iso
         usd = _micros(usd) / 1_000_000
+        if type(searches) is not int or searches < 0:
+            raise ValueError("Usage de recherches invalide.")
         if rid is None:
             # Historique : enregistrement explicite sans réservation, non idempotent.
             self.db.add_cost(agent, task_id, model, inp, out, searches, usd)
@@ -473,7 +491,9 @@ class BudgetGuard:
                 raise ValueError("Identité de réservation inconnue ou incohérente.")
             if row["state"] == "settled":
                 previous = self.db.one("SELECT input_tokens, output_tokens, web_searches FROM costs WHERE id=?", (row["cost_id"],))
-                if row["actual_usd"] != usd or (not manual and (previous is None or tuple(previous) != (inp, out, searches))):
+                if (row["actual_usd"] != usd or previous is None
+                        or (manual and previous["web_searches"] != searches)
+                        or (not manual and tuple(previous) != (inp, out, searches))):
                     raise ValueError("Règlement déjà enregistré avec des valeurs différentes.")
                 conn.commit()
                 self._close_handle(rid)
@@ -486,6 +506,10 @@ class BudgetGuard:
             conn.execute("UPDATE budget_operations SET state='settled', actual_usd=?, cost_id=?, resolution=?, updated_at=? "
                          "WHERE reservation_id=?", (usd, cost_id, "manual" if manual else "response", iso(), rid))
             conn.execute("DELETE FROM budget_reservations WHERE id=?", (rid,))
+            quota = self.db.one("SELECT units FROM budget_search_reservations WHERE reservation_id=?", (rid,))
+            if quota is not None and searches > quota[0]:
+                conn.execute("INSERT INTO events(ts,agent,kind,message,task_id) VALUES (?,?,?,?,?)",
+                             (iso(), "systeme", "budget", f"Réservation #{rid} : recherches supérieures au quota réservé", task_id))
             if _booked_micros(usd) > _booked_micros(row["reserved_usd"]):
                 conn.execute("INSERT INTO events(ts,agent,kind,message,task_id) VALUES (?,?,?,?,?)",
                              (iso(), "systeme", "budget", f"Réservation #{rid} : coût supérieur au montant réservé", task_id))
@@ -499,7 +523,7 @@ class BudgetGuard:
     def settle_fixed(self, rid: int | None, agent: str, task_id, model: str, usd: float,
                      units_in: int = 0, searches: int = 0) -> float:
         try:
-            return self._settle(rid, agent, task_id, model, usd, int(units_in), 0, int(searches))
+            return self._settle(rid, agent, task_id, model, usd, int(units_in), 0, searches)
         except Exception:
             self.mark_uncertain(rid)
             raise
@@ -553,6 +577,9 @@ class BudgetGuard:
                 raise LLMError("Usage manquant : réconciliation financière requise.", uncertain=True)
             if any(type(usage[k]) is not int or usage[k] < 0 for k in ("input_tokens", "output_tokens")):
                 raise LLMError("Usage invalide : réconciliation financière requise.", uncertain=True)
+            raw_searches = (usage.get("server_tool_use") or {}).get("web_search_requests", 0)
+            if type(raw_searches) is not int or raw_searches < 0:
+                raise LLMError("Usage de recherches invalide : réconciliation requise.", uncertain=True)
             usd, inp, out, searches = compute_cost(self.cfg["prices"], model, usage)
             return self._settle(rid, agent, task_id, model, usd, inp, out, searches)
         except Exception:
@@ -560,20 +587,40 @@ class BudgetGuard:
             raise
 
     def unresolved(self):
-        return self.db.q("SELECT reservation_id,agent,task_id,model,reserved_usd,state,updated_at FROM budget_operations "
-                         "WHERE state IN ('active','uncertain') ORDER BY reservation_id")
+        with self.db.conn:
+            self.db.adopt_budget_reservations()
+        return self.db.q("SELECT o.reservation_id,o.agent,o.task_id,o.model,o.reserved_usd,o.state,o.updated_at,q.units AS reserved_searches "
+                         "FROM budget_operations o LEFT JOIN budget_search_reservations q ON q.reservation_id=o.reservation_id "
+                         "WHERE o.state IN ('active','uncertain') ORDER BY o.reservation_id")
 
-    def reconcile(self, rid: int, usd: float):
+    def reconcile(self, rid: int, usd: float, *, searches=None):
         """Le propriétaire déclare le montant vérifié (0 = non facturé) ; aucun appel externe."""
         from .process_lock import finance_gate
         from .db import iso
         usd = _micros(usd) / 1_000_000
         with finance_gate(self.cfg.db_path, exclusive=True):
+            with self.db.conn:
+                self.db.adopt_budget_reservations()
             row = self._operation(rid)
             if row is None:
                 raise ValueError("Réservation inconnue.")
-            if usd:
-                return self._settle(rid, row["agent"], row["task_id"], row["model"], usd, 0, 0, 0, manual=True)
+            if searches is None:
+                if row["state"] == "settled":
+                    previous = self.db.one("SELECT web_searches FROM costs WHERE id=?", (row["cost_id"],))
+                    if previous is None:
+                        raise ValueError("Reçu comptable absent.")
+                    searches = previous[0]
+                elif row["state"] == "released":
+                    searches = 0
+                else:
+                    quota = self.db.one("SELECT units FROM budget_search_reservations WHERE reservation_id=?", (rid,))
+                    if quota is None:
+                        raise ValueError("Ancienne réservation : préciser le nombre vérifié de recherches.")
+                    searches = quota[0]
+            if type(searches) is not int or searches < 0:
+                raise ValueError("Nombre de recherches invalide.")
+            if usd or searches or row["state"] == "settled":
+                return self._settle(rid, row["agent"], row["task_id"], row["model"], usd, 0, 0, searches, manual=True)
             conn = self._transaction()
             try:
                 row = self._operation(rid)
@@ -592,7 +639,7 @@ class BudgetGuard:
                 raise
 
     def searches_left(self) -> int:
-        return max(0, int(self.cfg["budget"]["web_searches_per_day"]) - self.db.searches_today())
+        return max(0, int(self.cfg["budget"]["web_searches_per_day"]) - self.db.searches_today() - self._held_searches())
 
     def record(self, agent: str, task_id, model: str, usage: dict) -> float:
         usd, inp, out, searches = compute_cost(self.cfg["prices"], model, usage)

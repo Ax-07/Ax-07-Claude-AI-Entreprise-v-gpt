@@ -82,6 +82,10 @@ CREATE TABLE IF NOT EXISTS budget_operations (
 );
 CREATE INDEX IF NOT EXISTS idx_budget_operations_state ON budget_operations(state, task_id);
 CREATE INDEX IF NOT EXISTS idx_budget_operations_key ON budget_operations(operation_key, state);
+CREATE TABLE IF NOT EXISTS budget_search_reservations (
+    reservation_id INTEGER PRIMARY KEY,
+    units INTEGER NOT NULL CHECK(units >= 0)
+);
 CREATE TABLE IF NOT EXISTS approvals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     agent TEXT NOT NULL,
@@ -288,6 +292,7 @@ class DB:
                 self.conn.execute("PRAGMA journal_mode=WAL")
             self.conn.executescript(SCHEMA)
             self._migrate()
+            self.adopt_budget_reservations()
             self.conn.commit()
         except BaseException:
             self.conn.close()
@@ -376,6 +381,13 @@ class DB:
         self.conn.execute("UPDATE sales SET stage = CASE WHEN task_id IS NULL THEN 'historique' ELSE 'a_livrer' END WHERE stage IS NULL")
         self.conn.execute("UPDATE tasks SET order_ref = (SELECT s.rowid FROM sales s WHERE s.task_id = tasks.id) "
                           "WHERE order_ref IS NULL AND id IN (SELECT task_id FROM sales WHERE task_id IS NOT NULL)")
+
+    def adopt_budget_reservations(self):
+        """Conserver les anciennes réservations sans reçu, sans leur inventer un coût."""
+        self.conn.execute(
+            "INSERT OR IGNORE INTO budget_operations(reservation_id,agent,task_id,model,reserved_usd,state,resolution,updated_at) "
+            "SELECT id,agent,task_id,COALESCE(model,'inconnu'),usd,'uncertain','legacy',created_at "
+            "FROM budget_reservations WHERE id NOT IN (SELECT reservation_id FROM budget_operations)")
 
     # ---------- générique ----------
     def q(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:

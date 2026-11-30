@@ -9,3 +9,5 @@
 - ADR-006 (P1 R04, à valider) : unifier les quatre soldes dans la transaction de réservation, micro-USD pour les comparaisons, plafonds de mission appliqués aux objectifs/commandes même sans PM ; garder les overrides de rôle et la désactivation explicite mission=0. R05 séparé pour la réconciliation des écarts et expirations.
 
 - ADR-007 (P1 R05, à valider) : registre additif des dépenses, conservation des réserves jusqu'à décision, transaction de règlement et reçu idempotent, verrou financier et réconciliation explicite ; refuser les replays ambigus plutôt que privilégier la disponibilité. Anciennes lignes non suivies gardent leur TTL pour compatibilité ; vérifier avant migration opérationnelle.
+
+- Complément ADR-007 : supprimer le TTL destructeur, adopter les réservations héritées en incertitude et réserver simultanément le quota de recherches avec le montant. Quantité inconnue bloque les recherches ; réconciliation explicite. Nouvelle table additive, aucune transformation irréversible. Clé par fil de discussion pour opérations non résolues.

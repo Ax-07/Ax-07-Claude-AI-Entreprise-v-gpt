@@ -118,10 +118,19 @@ class BudgetTest(Base):
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0], 0)
         self.assertEqual(self.db.spent("day"), 0)
 
-    def test_stale_reservation_from_a_crash_is_ignored(self):
-        self.db.run("INSERT INTO budget_reservations(agent, task_id, model, usd, created_at) VALUES ('pdg', NULL, ?, 0.60, ?)",
-                    (MODEL, iso(now().replace(year=now().year - 1))))
-        self.call(self.guard, GreedyLLM())                 # pas bloqué par une réservation orpheline
+    def test_stale_reservation_from_a_crash_requires_reconciliation(self):
+        # R05 : l'ancien TTL effaçait une dépense potentiellement facturée.
+        # Nouveau contrat plus strict : la réserve ancienne survit jusqu'à vérification.
+        rid = self.db.run("INSERT INTO budget_reservations(agent, task_id, model, usd, created_at) VALUES ('pdg', NULL, ?, 0.60, ?)",
+                          (MODEL, iso(now().replace(year=now().year - 1))))
+        with self.assertRaises(BudgetExceeded):
+            self.guard.reserve_fixed("pdg", None, "tts", .06)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0], 1)
+        self.assertEqual(self.guard.unresolved()[0]["state"], "uncertain")
+        with self.assertRaises(ValueError):
+            self.guard.reconcile(rid, 0)                   # nombre historique inconnu
+        self.guard.reconcile(rid, 0, searches=0)
+        self.call(self.guard, GreedyLLM())
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0], 0)
 
     def test_web_searches_are_part_of_the_maximum(self):

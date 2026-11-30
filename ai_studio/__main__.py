@@ -708,6 +708,7 @@ def main(argv=None):
     sub.add_parser("couts"); sub.add_parser("agents"); sub.add_parser("objectifs")
     sub.add_parser("depenses-incertaines")
     s = sub.add_parser("reconcilier-depense"); s.add_argument("id", type=int); s.add_argument("--usd", required=True, type=str)
+    s.add_argument("--recherches", type=int, help="nombre vérifié de recherches (obligatoire pour une ancienne réservation)")
     s.add_argument("--confirmer", action="store_true", help="montant vérifié par le propriétaire auprès du fournisseur")
     s = sub.add_parser("relancer"); s.add_argument("id", type=int, nargs="?")
     s = sub.add_parser("archiver"); s.add_argument("id", type=int)
@@ -778,11 +779,12 @@ def main(argv=None):
             guard = BudgetGuard(cfg, db)
             if a.cmd == "depenses-incertaines":
                 for row in guard.unresolved():
-                    _out(f"#{row['reservation_id']} — {row['state']} — {row['model']} — réservé {row['reserved_usd']:.6f} USD")
+                    _out(f"#{row['reservation_id']} — {row['state']} — {row['model']} — réservé {row['reserved_usd']:.6f} USD"
+                         f" — recherches : {row['reserved_searches'] if row['reserved_searches'] is not None else 'inconnu'}")
             else:
                 if not a.confirmer:
                     raise ValueError("Vérifier la facture fournisseur puis indiquer --confirmer.")
-                _out(f"Réconciliation enregistrée : {guard.reconcile(a.id, a.usd):.6f} USD")
+                _out(f"Réconciliation enregistrée : {guard.reconcile(a.id, a.usd, searches=a.recherches):.6f} USD")
         except Exception as e:
             _out(f"Erreur : {e}")
             sys.exit(1)

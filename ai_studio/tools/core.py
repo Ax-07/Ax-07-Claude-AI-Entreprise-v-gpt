@@ -462,7 +462,7 @@ def brave_search(ctx: ToolContext, query: str, count: int = 5, country: str = "F
     try:
         import hashlib
         rid = guard.reserve_fixed(ctx.agent, tid, "brave-search", price,
-                                  operation_key="brave:" + hashlib.sha256(key.encode()).hexdigest())
+                                  operation_key="brave:" + hashlib.sha256(key.encode()).hexdigest(), searches=1)
     except (BudgetExceeded, LLMError) as exc:
         return f"Refusé : {exc}"
     try:

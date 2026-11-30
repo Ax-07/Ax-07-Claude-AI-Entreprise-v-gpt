@@ -99,7 +99,8 @@ def send(cfg, db, text: str, thread: int | None = None) -> dict:
     try:
         llm = (LLM_FACTORY or make_llm)(cfg)
         for step in range(MAX_STEPS):
-            rid, max_out = guard.reserve("pdg", None, model, system, messages, tools, int(cfg["runtime"]["max_output_tokens"]))
+            rid, max_out = guard.reserve("pdg", None, model, system, messages, tools, int(cfg["runtime"]["max_output_tokens"]),
+                                         operation_key=f"chat:{thread}")
             try:
                 resp = llm.complete(model, system, messages, tools, max_out)
             except BaseException as exc:

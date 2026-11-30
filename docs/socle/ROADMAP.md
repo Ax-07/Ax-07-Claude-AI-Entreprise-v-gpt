@@ -14,3 +14,5 @@ P0 logiciel clos sur efca193 (CI 7/7, 400 tests par suite Python), recette maté
 R03 validé sur 1984a4c (7/7 CI, 407 tests par suite). R04 engagé : soldes transactionnels et Brave Search ; nouvelle CI nécessaire. R05 (réconciliation/expiration/retries) prochain chantier distinct.
 
 R04 validé sur da76967 (7/7, 416 tests/suite). R05 engagé : registre et réconciliation, tests en attente ; quota et preuves de facturation externe à compléter. R07/R08/R09 non engagés.
+
+R05 : quota et protection des réservations historiques implémentés, CI à valider avant R07. P0 logiciel reste clos.
