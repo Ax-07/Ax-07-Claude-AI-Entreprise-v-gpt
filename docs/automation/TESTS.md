@@ -82,3 +82,6 @@ CI 46471707157 / 95a61cbc7b017b1925a151df1e84b00cabd7dde1 : sept jobs success et
 
 ## Reprise 04.1
 Conserver les 632 tests historiques par environnement et ajouter les neuf recettes natives et huit recettes HTTP/CLI/worker sur les pins candidats exacts : 649 attendus, soit 3894 exécutions Python pour six matrices. Chromium autonome et composé de référence restent obligatoires ; un troisième parcours composé candidat écrit ses captures dans candidate/. L’état du sélecteur après le worker doit correspondre à la relecture persistante. Aucun skip attendu ; résultats à constater.
+
+## 04.1 — CLI commune et frontière distribution
+632 x6 vérifiés / 46474382412 ; 649 x3 Linux et trois Chromium / 46476599089 au relevé, Windows à confirmer. Deux nouvelles recettes CLI commune pour chacune des compositions (4) et une recette distribution candidate (1), 654 attendues par environnement, 3924 exécutions. Pins candidats actualisés, pins P2 maintenus, aucune suppression d’assertion. Nouvelle CI obligatoire.

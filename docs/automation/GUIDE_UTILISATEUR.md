@@ -30,3 +30,6 @@ La CI 46471707157 a validé sur six environnements le point d'entrée HTTP/CLI c
 
 ### Relecture après un worker natif
 Dans le banc composé, ouvrir de nouveau la simulation relit son état persistant et actualise également le libellé de la simulation sélectionnée. Le worker est borné, explicitement invoqué sur un profil fictif existant ; aucun démarrage automatique ni autorisation de production. L’installation commerciale commune n’est pas qualifiée.
+
+### Point CLI commun de recette
+Dans la copie composée uniquement, `python -m ai_studio automation-native --profile CHEMIN_FICTIF --mode simulation status ID` et `work ID --expected-event REVISION --max-steps N` délèguent au port natif existant avant tout chargement de configuration commune. Aucun lancement automatique ; relecture explicite après conflit. Le lanceur de développement commercial reste en lecture seule et refuse les routes Automation ; ne pas utiliser cette commande sur un profil utilisateur réel.

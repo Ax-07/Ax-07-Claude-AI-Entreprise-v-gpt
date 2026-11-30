@@ -30,12 +30,17 @@ NEXT_ORIGINAL={
     "business":("crm","74ab7b468187671fae3a0ef519bedcd58be59634"),
 }
 
-CANDIDATE_CORE="6c3fdf0b6cff129abb53664173cecd9e115d35ab"
+CANDIDATE_CORE="4efbb0f0dd6004db2b3dc3128714ac49622ea811"
 CANDIDATE_REFS={
     "studio": "1ea79384df4c3581407ce39901c950066e959e9d",
-    "multimedia": "47240941ce308062d215d13bb2218f0c35627acc",
-    "business": "069ee7a2f40e977f5b6d9b70e8757e388922f812",
+    "multimedia": "b237841265302aab68333f87fe43a9577b260934",
+    "business": "ff77ec59c3ed4de7cc6c01fd9b7c82c170741c94",
 }
+
+
+DISTRIBUTION="6af61d2a29a8a6649d5dba1e06d808fa3b84d5a0"
+DISTRIBUTION_FILES=("distribution_acl.py","distribution_db.py","distribution_desktop.py",
+                    "distribution_network.py","distribution_runtime.py","distribution_tray.py")
 
 
 def check_checkout(path,expected):
@@ -88,6 +93,22 @@ def compose_host(root):
         raise SystemExit("Unexpected host HTTP modification")
     ast.parse(composed,filename=str(server))
     server.write_text(composed,encoding="utf-8")
+    # Explicit common command, before load_config or DB construction. Only the
+    # exact automation-native command delegates to the existing native CLI.
+    cli=root/"ai_studio"/"__main__.py"
+    original=cli.read_text(encoding="utf-8")
+    marker="def main(argv=None):\n"
+    native=("    native_args = sys.argv[1:] if argv is None else argv\n"
+            "    if native_args and native_args[0] == 'automation-native':\n"
+            "        from .automation.native_cli import main as automation_main\n"
+            "        raise SystemExit(automation_main(native_args[1:]))\n")
+    if original.count(marker)!=1 or native in original:
+        raise SystemExit("Host CLI contract changed: re-audit")
+    composed_cli=original.replace(marker,marker+native)
+    if composed_cli.replace(native,"",1)!=original:
+        raise SystemExit("Unexpected host CLI modification")
+    ast.parse(composed_cli,filename=str(cli))
+    cli.write_text(composed_cli,encoding="utf-8")
     target=root/"ai_studio"/"automation"
     if target.exists():
         raise SystemExit("Automation namespace collision")
@@ -102,7 +123,10 @@ def main():
     group=parser.add_mutually_exclusive_group()
     group.add_argument("--new-contract",action="store_true")
     group.add_argument("--candidate",action="store_true")
+    parser.add_argument("--distribution",type=Path)
     args=parser.parse_args()
+    if args.candidate != (args.distribution is not None):
+        parser.error("candidate requires an exact read-only distribution checkout")
     core=args.socle.resolve()
     current_contract=args.new_contract or args.candidate
     pin=CANDIDATE_CORE if args.candidate else (NEXT_CORE if current_contract else CORE)
@@ -113,6 +137,8 @@ def main():
                CANDIDATE_REFS[pkg] if args.candidate else original[pkg][1])
           for pkg,path in checkouts.items()}
     checks=[(core,pin),*((checkouts[pkg],ref[1]) for pkg,ref in refs.items())]
+    if args.candidate:
+        checks.append((args.distribution.resolve(),DISTRIBUTION))
     for path,sha in checks:
         check_checkout(path,sha)
     source=(core/"outils"/"recette_native_p2.py").read_text(encoding="utf-8")
@@ -144,6 +170,22 @@ def main():
                 compose_host(root)
             subprocess.run([sys.executable,"-B","-m","outils."+recipe],
                            cwd=root,env=env,timeout=420,check=True)
+            if args.candidate:
+                # Actual distribution source, not a widened route allowlist.
+                for name in DISTRIBUTION_FILES:
+                    rel="ai_studio/"+name
+                    target=root/rel
+                    if target.exists() or target.is_symlink():
+                        raise SystemExit("Distribution namespace collision")
+                    data=subprocess.check_output(["git","-C",str(args.distribution.resolve()),
+                                                  "show",DISTRIBUTION+":"+rel])
+                    with target.open("xb") as out:
+                        out.write(data)
+                    print("Native distribution "+rel+" "+hashlib.sha256(data).hexdigest(),flush=True)
+                shutil.copy2(ROOT/"outils"/"tableau"/"recette_automation_distribution.py",
+                             root/"outils"/"recette_automation_distribution.py")
+                subprocess.run([sys.executable,"-B","-m","outils.recette_automation_distribution"],
+                               cwd=root,env=env,timeout=120,check=True)
         finally:
             for path,sha in checks:
                 check_checkout(path,sha)

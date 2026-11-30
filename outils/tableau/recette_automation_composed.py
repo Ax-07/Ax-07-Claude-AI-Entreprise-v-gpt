@@ -71,8 +71,9 @@ class ComposedTest(AuthMixin,Base):
         finally:
             conn.close()
 
-    def cli(self,action,rid=None,event=None,max_steps=None):
-        args=[sys.executable,"-B","-m","ai_studio.automation.native_cli","--profile",str(self.dir),
+    def cli(self,action,rid=None,event=None,max_steps=None,*,common=False):
+        entry=["ai_studio","automation-native"] if common else ["ai_studio.automation.native_cli"]
+        args=[sys.executable,"-B","-m",*entry,"--profile",str(self.dir),
               "--mode","simulation",action,rid or self.rid]
         if event is not None:
             args+=["--expected-event",event]
@@ -196,6 +197,34 @@ os._exit(73)
             work(self.cfg,rid,guarded["event_revision"],mode="simulation",max_steps=1)
         self.assertEqual(engine.get(rid),guarded)
 
+    def test_common_cli_explicit_worker_and_direct_replay(self):
+        current=json.loads(self.cli("status",common=True).stdout)
+        self.assertEqual(current,Engine(self.path).get(self.rid))
+        event=current["event_revision"]
+        result=self.cli("work",event=event,max_steps=1,common=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+        committed=json.loads(result.stdout)
+        self.assertEqual(committed,Engine(self.path).get(self.rid))
+        self.assertEqual(self.cli("work",event=event,max_steps=50).returncode,3)
+        self.assertEqual(self.cli("work",event=event,max_steps=50,common=True).returncode,3)
+        final=self.cli("work",event=committed["event_revision"],max_steps=50,common=True)
+        self.assertEqual(final.returncode,0,final.stderr)
+        self.assertEqual(json.loads(final.stdout)["state"],"succeeded")
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM costs")[0],1)
+
+    def test_common_cli_early_refusal_and_p0(self):
+        missing=Path(self.dir)/"never-created-native-profile"
+        refused=subprocess.run([sys.executable,"-B","-m","ai_studio","automation-native",
+                               "--profile",str(missing),"--mode","simulation","status",self.rid],
+                               capture_output=True,text=True,timeout=30)
+        self.assertEqual(refused.returncode,2,refused.stderr)
+        self.assertFalse(missing.exists())
+        before=Engine(self.path).get(self.rid)
+        self.db.conn.close()
+        with acquire(self.cfg.db_path,exclusive=True):
+            self.assertEqual(self.cli("work",event=before["event_revision"],max_steps=50,common=True).returncode,2)
+        self.assertEqual(Engine(self.path).get(self.rid),before)
+
     def test_incompatible_versions_refused_without_migration(self):
         self.db.conn.close()
         for path,wrong in ((self.cfg.db_path,99),(self.path,9)):
@@ -239,5 +268,5 @@ os._exit(73)
 if __name__=="__main__":
     suite=unittest.defaultTestLoader.loadTestsFromTestCase(ComposedTest)
     result=unittest.TextTestRunner(verbosity=2).run(suite)
-    if result.testsRun!=8 or result.skipped or not result.wasSuccessful():
+    if result.testsRun!=10 or result.skipped or not result.wasSuccessful():
         raise SystemExit(1)

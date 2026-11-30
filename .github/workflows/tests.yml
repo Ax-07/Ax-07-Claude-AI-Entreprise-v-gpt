@@ -127,13 +127,13 @@ jobs:
           ref: 74ab7b468187671fae3a0ef519bedcd58be59634
           path: _crm_composed
           persist-credentials: false
-      - name: Contrat actualisé et composition HTTP CLI worker (9 + 8)
+      - name: Contrat actualisé et composition HTTP CLI worker (9 + 10)
         run: python outils/tableau/ci_automation_integrated.py --socle _socle_composed --studio _studio_composed --cloud _cloud_composed --crm _crm_composed --automation-sha "${{ github.sha }}" --new-contract
 
       - name: Candidat Socle P3 (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: 6c3fdf0b6cff129abb53664173cecd9e115d35ab
+          ref: 4efbb0f0dd6004db2b3dc3128714ac49622ea811
           path: _socle_candidate
           persist-credentials: false
       - name: Candidat Studio (lecture seule)
@@ -145,17 +145,23 @@ jobs:
       - name: Candidat Cloud (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: 47240941ce308062d215d13bb2218f0c35627acc
+          ref: b237841265302aab68333f87fe43a9577b260934
           path: _cloud_candidate
           persist-credentials: false
       - name: Candidat CRM (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: 069ee7a2f40e977f5b6d9b70e8757e388922f812
+          ref: ff77ec59c3ed4de7cc6c01fd9b7c82c170741c94
           path: _crm_candidate
           persist-credentials: false
-      - name: Qualification candidate distincte (9 + 8 recettes)
-        run: python outils/tableau/ci_automation_integrated.py --socle _socle_candidate --studio _studio_candidate --cloud _cloud_candidate --crm _crm_candidate --automation-sha "${{ github.sha }}" --candidate
+      - name: Distribution native (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 6af61d2a29a8a6649d5dba1e06d808fa3b84d5a0
+          path: _distribution_candidate
+          persist-credentials: false
+      - name: Qualification candidate distincte (9 + 10 + 1 recettes)
+        run: python outils/tableau/ci_automation_integrated.py --socle _socle_candidate --studio _studio_candidate --cloud _cloud_candidate --crm _crm_candidate --automation-sha "${{ github.sha }}" --candidate --distribution _distribution_candidate
 
   browser:
     name: UX · Chromium (données fictives)
@@ -183,7 +189,7 @@ jobs:
       - name: Socle P3 candidat pour Chromium (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: 6c3fdf0b6cff129abb53664173cecd9e115d35ab
+          ref: 4efbb0f0dd6004db2b3dc3128714ac49622ea811
           path: _socle_browser_candidate
           persist-credentials: false
       - name: Chromium composé candidat
