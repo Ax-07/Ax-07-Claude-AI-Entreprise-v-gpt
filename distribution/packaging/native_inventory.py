@@ -1,6 +1,7 @@
 """Static PE/ELF inventory; never load or execute files being inspected."""
 import json
 import base64
+import hashlib
 import os
 import re
 import subprocess
@@ -69,6 +70,18 @@ def windows_signatures(root, names):
         return records
 
 
+def vcruntime_redist_match(path):
+    """Compare exact bytes to installed VS CRT Redist; matching is not a licence."""
+    h = hashlib.sha256(path.read_bytes()).hexdigest()
+    bases = {Path(os.environ[k]) / "Microsoft Visual Studio"
+             for k in ("ProgramFiles", "ProgramFiles(x86)") if k in os.environ}
+    for base in sorted(bases):
+        for p in sorted(base.glob("*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT/" + path.name)):
+            if p.is_file() and hashlib.sha256(p.read_bytes()).hexdigest() == h:
+                return "exact-local-redist-match:" + p.parents[2].name
+    return "no-exact-local-redist-match"
+
+
 def enrich_native(root, sbom):
     files = [x for x in sbom["components"] if x["bom-ref"].startswith("file:")]
     native = {}
@@ -96,6 +109,9 @@ def enrich_native(root, sbom):
                 props.append({"name": "commandhq:authenticode-" + key, "value": str(value)})
             props.append({"name": "commandhq:license-evidence-url",
                           "value": UCRT_LICENSE if name.startswith(("api-ms-win-", "ucrtbase")) else MS_LICENSE})
+            if name.startswith("vcruntime"):
+                props.append({"name": "commandhq:local-vs-redist-comparison",
+                              "value": vcruntime_redist_match(root / entry["name"])})
             props.append({"name": "commandhq:redistribution-status", "value": "not-approved"})
         targets = set()
         for name in imports:

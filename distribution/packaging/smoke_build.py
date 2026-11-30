@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 from native_inventory import enrich_native
+from notices import collect_notices
+from windows_system_policy import system_dll
 from pathlib import Path
 
 root = Path(sys.argv[1]).resolve()
@@ -30,7 +32,10 @@ with tempfile.TemporaryDirectory(prefix="Command HQ é ") as tmp:
         if "fake-test-key" in result.stdout + result.stderr:
             raise SystemExit("Secret leakage")
         if flag == "--diagnostic":
-            runtime_versions = json.loads(result.stdout)["runtime_versions"]
+            report = json.loads(result.stdout)
+            runtime_versions = report["runtime_versions"]
+            if os.name == "nt" and report.get("windows_ucrt_from_system") is not True:
+                raise SystemExit("UCRT not loaded from system directory")
             if runtime_versions["python"] != platform.python_version():
                 raise SystemExit("Packaged runtime mismatch")
         print(result.stdout.strip())
@@ -41,6 +46,9 @@ with tempfile.TemporaryDirectory(prefix="Command HQ é ") as tmp:
 
 files = []
 source_records = json.loads(Path("build/distribution-inputs.json").read_text(encoding="utf-8"))
+exclusions = json.loads(Path("build/distribution-system-exclusions.json").read_text(encoding="utf-8"))
+notices = collect_notices(root, source_records, exclusions)
+notice_origins = {name: origin for name, origin, sha in notices}
 by_dest = {r["destination"].replace("\\", "/"): r for r in source_records
            if r["type"] not in {"PYMODULE", "PYSOURCE"}}
 components = [
@@ -58,9 +66,11 @@ for p in sorted(root.rglob("*")):
         with p.open("rb") as f:
             digest = hashlib.file_digest(f, "sha256").hexdigest()
         rel = p.relative_to(root).as_posix()
+        if os.name == "nt" and (system_dll(p.name) or p.name.lower().startswith(("api-ms-win-", "ext-ms-win-"))):
+            raise SystemExit("Unexpected packaged Windows OS DLL")
         files.append({"path": rel, "size": p.stat().st_size, "sha256": digest})
         source = by_dest.get(rel.removeprefix("_internal/"), {})
-        origin = source.get("origin", "generated-or-unresolved")
+        origin = notice_origins.get(rel, source.get("origin", "generated-or-unresolved"))
         properties = [{"name": "commandhq:source-origin", "value": origin}]
         for key in ("source_name", "source_sha256", "version", "source_location_class", "copyright_sha256"):
             if source.get(key):
@@ -95,7 +105,9 @@ if os.environ.get("COMMANDHQ_HEAD_SHA") and commit != os.environ["COMMANDHQ_HEAD
 manifest = {"kind": "development-not-for-production", "commit": commit,
             "python": platform.python_version(), "platform": platform.platform(),
             "architecture": platform.machine(), "runtime_versions": runtime_versions,
-            "build_tools": packages, "files": files}
+            "build_tools": packages, "files": files,
+            "windows_system_exclusions": exclusions,
+            "license_notices": [{"path": name, "origin": origin, "sha256": sha} for name, origin, sha in notices]}
 (root.parent / "build-manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 sbom = {"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
         "metadata": {"component": {"type": "application", "name": "CommandHQ-Development",

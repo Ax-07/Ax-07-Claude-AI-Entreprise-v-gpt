@@ -244,6 +244,31 @@ def probe_encoders(path):
             "hardware_execution_verified": False}
 
 
+def windows_ucrt_from_system():
+    """Observe the loaded UCRT without accepting an arbitrary library path."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    get_handle = kernel.GetModuleHandleW
+    get_handle.argtypes = [wintypes.LPCWSTR]
+    get_handle.restype = wintypes.HMODULE
+    handle = get_handle("ucrtbase.dll")
+    if not handle:
+        return False
+    get_name = kernel.GetModuleFileNameW
+    get_name.argtypes = [wintypes.HMODULE, wintypes.LPWSTR, wintypes.DWORD]
+    get_name.restype = wintypes.DWORD
+    path = ctypes.create_unicode_buffer(32768)
+    count = get_name(handle, path, len(path))
+    system = ctypes.create_unicode_buffer(32768)
+    size = kernel.GetSystemDirectoryW(system, len(system))
+    if not count or count >= len(path) or not size or size >= len(system):
+        return False
+    return Path(path.value).resolve().parent == Path(system.value).resolve()
+
+
 def diagnostics(root):
     """No executable runs, network, GPU probes, paths or secret values."""
     import ssl, sqlite3, zlib, pyexpat
@@ -252,6 +277,7 @@ def diagnostics(root):
                              "sqlite": sqlite3.sqlite_version, "zlib": zlib.ZLIB_RUNTIME_VERSION,
                              "expat": pyexpat.EXPAT_VERSION},
         "os": platform.system(), "architecture": platform.machine(),
+        "windows_ucrt_from_system": windows_ucrt_from_system(),
         "cpu_count": os.cpu_count(), "memory_bytes": memory_bytes(),
         "disk_free_bytes": shutil.disk_usage(root).free,
         "ffmpeg_present": bool(shutil.which("ffmpeg")),

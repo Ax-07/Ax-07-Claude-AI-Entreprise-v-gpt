@@ -17,9 +17,11 @@ jobs:
       matrix:
         include:
           - os: windows-2025
-            python: '3.13.17'
+            python: '3.14.10'
+            build-lock: requirements-build-windows.txt
           - os: ubuntu-24.04
             python: '3.11.18'
+            build-lock: requirements-build.txt
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
@@ -40,7 +42,7 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_distribution_*.py' -v
       - name: Install hash-locked build wheels
         run: |
-          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r distribution/packaging/requirements-build.txt
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r distribution/packaging/${{ matrix.build-lock }}
       - name: Build one-folder
         run: python -m PyInstaller --noconfirm --clean distribution/packaging/commandhq.spec
       - name: Smoke executable and inventory
@@ -48,6 +50,12 @@ jobs:
       - name: Enable Chromium sandbox on Ubuntu runner
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Browser harness Python (separate from packaged Windows runtime)
+        if: runner.os == 'Windows'
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13.17'
+          architecture: x64
       - name: Browser test dependencies (not bundled)
         run: |
           python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r distribution/packaging/requirements-browser.txt

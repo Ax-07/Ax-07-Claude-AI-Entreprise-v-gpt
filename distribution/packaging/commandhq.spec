@@ -1,6 +1,8 @@
 from pathlib import Path
 import hashlib, json, os, sys, subprocess, importlib.metadata as md
 root = Path(SPECPATH).resolve().parents[1]
+sys.path.insert(0, str(root))
+from distribution.packaging.windows_system_policy import filter_system_dlls
 a = Analysis([str(root / "distribution/packaging/entry.py")],
     pathex=[str(root)], binaries=[],
     datas=[(str(root / "ai_studio/web"), "ai_studio/web"),
@@ -82,12 +84,19 @@ def source_record(dest, src, kind):
             record["copyright_sha256"] = hashlib.sha256(copyright_file.read_bytes()).hexdigest()
     return record
 
+removed = []
+if os.name == "nt":
+    a.binaries, removed = filter_system_dlls(a.binaries)
+    print("COMMANDHQ SYSTEM DLL EXCLUSIONS", len(removed))
 records = [source_record(dest, src, kind)
            for toc in (a.binaries, a.datas, a.pure, a.scripts)
            for dest, src, kind in toc]
 inventory = root / "build" / "distribution-inputs.json"
 inventory.parent.mkdir(exist_ok=True)
 inventory.write_text(json.dumps(records, indent=2), encoding="utf-8")
+(root / "build" / "distribution-system-exclusions.json").write_text(
+    json.dumps([source_record(dest, src, kind) for dest, src, kind in removed], indent=2),
+    encoding="utf-8")
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="CommandHQ-Development",
           debug=False, strip=False, upx=False, console=True)
