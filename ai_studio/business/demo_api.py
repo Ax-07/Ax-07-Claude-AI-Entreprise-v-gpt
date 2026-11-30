@@ -46,7 +46,7 @@ def dispatch(path, method, query, body, cfg=None):
         if isinstance(action,str) and action.startswith("billing_"):
             from .billing import Billing
             from . import billing_pdf
-            operations={"billing_board","billing_plan","billing_revise","billing_issue","billing_credit","billing_propose_payment",
+            operations={"billing_board","billing_plan","billing_revise","billing_issue","billing_credit","billing_propose_payment","billing_propose_refund","billing_credit_paid","billing_history","billing_export",
                         "billing_decide_payment","billing_event_fixture","billing_event_apply","billing_reconcile","billing_versions","billing_pdf","billing_quality"}
             if action not in operations: raise ValueError("Unknown billing action")
             service=Billing(db,crm)
@@ -58,6 +58,16 @@ def dispatch(path, method, query, body, cfg=None):
             if action=="billing_revise": return service.revise(body.get("id"),body.get("revision"),body.get("digest"),body.get("due_on"),body.get("terms"))
             if action=="billing_issue": return service.issue(body.get("id"),body.get("revision"),body.get("digest"),body.get("confirm"))
             if action=="billing_credit": return service.credit(body.get("id"),body.get("digest"),body.get("amount_cents"),body.get("reason"))
+            if action=="billing_credit_paid":
+                from .commercial import confirmed
+                confirmed(body.get("confirm"))
+                return service.credit(body.get("id"),body.get("digest"),body.get("amount_cents"),body.get("reason"),True)
+            if action=="billing_propose_refund": return service.propose_refund(body.get("id"),body.get("digest"),body.get("receipt_intent_id"),body.get("credit_id"),body.get("amount_cents"),body.get("request_key"))
+            if action in ("billing_history","billing_export"):
+                from .billing_history import history,export_page
+                page=history(service,body.get("kind"),body.get("after",0),body.get("until"),body.get("size",50))
+                if action=="billing_history": return page
+                return export_page(page,body.get("format"))
             if action=="billing_propose_payment": return service.propose_payment(body.get("id"),body.get("digest"),body.get("amount_cents"),body.get("request_key"))
             if action=="billing_decide_payment": return service.decide_payment(body.get("id"),body.get("revision"),body.get("digest"),body.get("decision"),body.get("confirm"))
             if action=="billing_event_fixture": return service.fixture_event(body.get("id"),body.get("kind"))

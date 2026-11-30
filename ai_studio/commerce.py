@@ -120,7 +120,7 @@ def record_demo_receipt(db, *, receipt_id, amount_cents, email, name, product):
     """
     if (not db.conn.in_transaction or db.kv_get("crm_demo_initialized")!="1"
             or not isinstance(receipt_id,str) or not re.fullmatch(r"hq-demo-payment-[1-9][0-9]*",receipt_id)
-            or type(amount_cents) is not int or not 1<=amount_cents<=6_100_000_000_000
+            or type(amount_cents) is not int or not 1<=abs(amount_cents)<=6_100_000_000_000
             or not isinstance(email,str) or not email.endswith(".invalid")):
         raise ValueError("Reçu fictif isolé obligatoire")
     if db.conn.execute("SELECT 1 FROM sales WHERE livemode<>0 OR id NOT LIKE 'hq-demo-payment-%'").fetchone():
@@ -131,7 +131,12 @@ def record_demo_receipt(db, *, receipt_id, amount_cents, email, name, product):
     intent=db.conn.execute("SELECT state,payload FROM crm_billing_intents WHERE id=?",(iid,)).fetchone()
     if intent is None or intent["state"]!="authorized": raise ValueError("Intention fictive non autorisée")
     data=json.loads(intent["payload"])
-    if data.get("mode")!="fixture" or data.get("currency")!="EUR" or data.get("amount_cents")!=amount_cents:
+    kind=data.get("kind","payment")
+    if kind not in ("payment","refund"): raise ValueError("Type fictif invalide")
+    if kind=="refund":
+        source=db.conn.execute("SELECT amount_cents FROM sales WHERE id=?",("hq-demo-payment-"+str(data["receipt_intent_id"]),)).fetchone()
+        if source is None or source[0]<abs(amount_cents): raise ValueError("Reçu original fictif absent")
+    if data.get("mode")!="fixture" or data.get("currency")!="EUR" or data.get("amount_cents")!=(-amount_cents if kind=="refund" else amount_cents):
         raise ValueError("Intention fictive divergente")
     stamp=iso()
     db.conn.execute("INSERT INTO sales(id,created_at,amount,currency,customer_email,customer_name,product,payment_link,livemode,task_id,recorded_at,stage,amount_cents) "

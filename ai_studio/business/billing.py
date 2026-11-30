@@ -90,6 +90,7 @@ class Billing:
                 self.conn.execute(f"CREATE TRIGGER IF NOT EXISTS crm_billing_sales_no_{op.lower()} BEFORE {op} ON sales WHEN OLD.id LIKE 'hq-demo-payment-%' BEGIN SELECT RAISE(ABORT,'Demo receipt immutable'); END")
             self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_billing_sales_no_replace BEFORE INSERT ON sales WHEN EXISTS(SELECT 1 FROM sales WHERE id=NEW.id AND id LIKE 'hq-demo-payment-%') BEGIN SELECT RAISE(ABORT,'Demo receipt immutable'); END")
             self.conn.execute("INSERT OR IGNORE INTO crm_schema_features VALUES ('billing-e1',1)")
+            self.conn.execute("INSERT OR IGNORE INTO crm_schema_features VALUES ('billing-e2',2)")
 
     def get(self,table,key,value):
         return self.c.get(table,key,value)
@@ -173,7 +174,8 @@ class Billing:
         if any(v<0 for v in values): raise Conflict("Avoir excessif")
         return values
 
-    def credit(self,did,digest,credit_cents,reason):
+    def credit(self,did,digest,credit_cents,reason,after_payment=False):
+        if type(after_payment) is not bool: raise ValueError("Mode avoir invalide")
         credit_cents=amount(credit_cents,1);reason=clean(reason,1000,True)
         with self.crm.transaction():
             d=self.doc(did);v=d["version"];check_digest(digest,v["digest"])
@@ -181,9 +183,11 @@ class Billing:
             if self.conn.execute("SELECT 1 FROM crm_billing_documents WHERE original_id=? AND state='draft'",(did,)).fetchone(): raise Conflict("Avoir brouillon déjà présent")
             if self.conn.execute("SELECT count(*) FROM crm_billing_documents WHERE original_id=?",(did,)).fetchone()[0]>=100: raise Conflict("Limite avoirs")
             balance=self.balance(did)
-            if credit_cents>balance["available_cents"]: raise Conflict("Avoir supérieur au reste disponible")
+            if after_payment:
+                if balance["reserved_cents"] or credit_cents>sum(self.remaining_components(d)): raise Conflict("Avoir payé incompatible ou excessif")
+            elif credit_cents>balance["available_cents"]: raise Conflict("Avoir supérieur au reste disponible")
             data=v["data"];values=allocate(credit_cents,self.remaining_components(d))
-            snapshot={**data,**totals(allocated_lines(data["lines"],values)),"original_number":d["number"],"original_digest":v["digest"],"terms":reason}
+            snapshot={**data,**totals(allocated_lines(data["lines"],values)),"original_number":d["number"],"original_digest":v["digest"],"terms":reason,"after_payment":after_payment}
             return self.new_doc(d["plan_id"],"credit",snapshot,did)
 
     def issue(self,did,revision,digest,confirm):
@@ -194,7 +198,10 @@ class Billing:
             if d["kind"]=="credit":
                 orig=self.doc(d["original_id"])
                 check_digest(v["data"]["original_digest"],orig["version"]["digest"])
-                if v["data"]["total_cents"]>self.balance(orig["id"])["available_cents"]: raise Conflict("Avoir supérieur au reste disponible")
+                balance=self.balance(orig["id"])
+                if v["data"].get("after_payment") is True:
+                    if balance["reserved_cents"] or v["data"]["total_cents"]>sum(self.remaining_components(orig)): raise Conflict("Avoir payé incompatible ou excessif")
+                elif v["data"]["total_cents"]>balance["available_cents"]: raise Conflict("Avoir supérieur au reste disponible")
                 if components(v["data"]["lines"])!=allocate(v["data"]["total_cents"],self.remaining_components(orig)): raise Conflict("Répartition avoir périmée")
             else:
                 if v["data"]["due_on"]<date.today().isoformat(): raise Conflict("Échéance dépassée")
@@ -204,6 +211,7 @@ class Billing:
             seq=self.conn.execute("SELECT COALESCE(MAX(issue_seq),0)+1 FROM crm_billing_documents").fetchone()[0]
             self.conn.execute("UPDATE crm_billing_documents SET state='issued',revision=revision+1,issue_seq=?,issued_at=? WHERE id=?",(seq,iso(),did))
             self.c.event("order",v["data"]["order_id"],revision+1,"billing_issued",digest)
+            if d["kind"]=="credit": self.balance(d["original_id"])
             return self.doc(did)
 
     def intent(self,iid):
@@ -234,29 +242,79 @@ class Billing:
         if terminal!=([i["state"]] if i["state"] in ("succeeded","failed") else []):
             raise Conflict("Preuve terminale absente ou divergente")
 
+    def refund_limits(self,did,receipt_intent_id,credit_id,exclude=None):
+        """Read exact original payment and issued credit; caller holds CRM transaction."""
+        source=self.intent(receipt_intent_id);credit=self.doc(credit_id)
+        if (source["document_id"]!=did or source["data"].get("kind","payment")!="payment" or source["state"]!="succeeded"
+                or credit["kind"]!="credit" or credit["state"]!="issued" or credit["original_id"]!=did):
+            raise Conflict("Reçu ou avoir étranger")
+        sale=self.conn.execute("SELECT amount_cents FROM sales WHERE id=?",("hq-demo-payment-"+str(receipt_intent_id),)).fetchone()
+        if sale is None or sale[0]!=source["data"]["amount_cents"]: raise Conflict("Reçu original divergent")
+        receipt_left=sale[0];credit_left=credit["version"]["data"]["total_cents"]
+        for other in self.intents(did):
+            x=other["data"]
+            if other["id"]==exclude or other["state"] not in ("authorized","succeeded") or x.get("kind")!="refund": continue
+            if x["receipt_intent_id"]==receipt_intent_id: receipt_left-=x["amount_cents"]
+            if x["credit_id"]==credit_id: credit_left-=x["amount_cents"]
+        if min(receipt_left,credit_left)<0: raise Conflict("Remboursement excessif")
+        return source,credit,min(receipt_left,credit_left)
+
+    def propose_refund(self,did,digest,receipt_intent_id,credit_id,amount_cents,request_key):
+        amount_cents=amount(amount_cents,1);receipt_intent_id=integer(receipt_intent_id);credit_id=integer(credit_id)
+        if not isinstance(request_key,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}",request_key): raise ValueError("Clé fictive invalide")
+        with self.crm.transaction():
+            d=self.doc(did);check_digest(digest,d["version"]["digest"])
+            source,credit,limit=self.refund_limits(did,receipt_intent_id,credit_id)
+            data={"version":1,"kind":"refund","mode":"fixture","provider":"stripe-fixture","document_id":did,"document_digest":digest,
+                  "amount_cents":amount_cents,"currency":"EUR","request_key":request_key,"order_id":d["version"]["data"]["order_id"],
+                  "receipt_intent_id":receipt_intent_id,"receipt_digest":source["digest"],"credit_id":credit_id,"credit_digest":credit["version"]["digest"]}
+            fp=fingerprint(data)
+            prior=self.conn.execute("SELECT id,digest FROM crm_billing_intents WHERE request_key=?",(request_key,)).fetchone()
+            if prior:
+                check_digest(fp,prior["digest"]);return self.intent(prior["id"])
+            if len(self.intents(did))>=100: raise Conflict("Limite intentions")
+            if amount_cents>min(limit,self.balance(did)["refund_available_cents"]): raise Conflict("Remboursement supérieur au disponible")
+            iid=self.conn.execute("INSERT INTO crm_billing_intents(document_id,request_key,payload,digest,revision,state,created_at) VALUES (?,?,?,?,1,'proposed',?)",
+                                  (did,request_key,canonical(data),fp,iso())).lastrowid
+            return self.intent(iid)
+
     def balance(self,did):
         d=self.doc(did)
         if d["kind"]=="credit" or d["state"]!="issued": raise Conflict("Facture émise requise")
         total=d["version"]["data"]["total_cents"];credit=sum(x["version"]["data"]["total_cents"] for x in self.credits(did))
-        received=reserved=0
+        received=reserved=refunded=refund_reserved=0
         for i in self.intents(did):
             self.validate_events(i)
             data=i["data"]
             check_digest(data["document_digest"],d["version"]["digest"])
+            refund=data.get("kind","payment")=="refund"
+            if data.get("kind","payment") not in ("payment","refund"): raise Conflict("Type de règlement inconnu")
+            if refund:
+                source,credit_doc,limit=self.refund_limits(did,data["receipt_intent_id"],data["credit_id"],i["id"])
+                check_digest(data["receipt_digest"],source["digest"]);check_digest(data["credit_digest"],credit_doc["version"]["digest"])
+                if i["state"] in ("authorized","succeeded") and data["amount_cents"]>limit: raise Conflict("Remboursement excessif")
+            signed=-data["amount_cents"] if refund else data["amount_cents"]
             sale=self.conn.execute("SELECT * FROM sales WHERE id=?",("hq-demo-payment-"+str(i["id"]),)).fetchone()
             if i["state"]=="succeeded":
-                if (sale is None or sale["amount_cents"]!=data["amount_cents"] or sale["currency"]!="EUR"
+                if (sale is None or sale["amount_cents"]!=signed or sale["currency"]!="EUR"
                         or sale["livemode"]!=0 or sale["stage"]!="historique" or sale["task_id"] is not None
                         or sale["payment_link"] is not None or sale["customer_email"]!=d["version"]["data"]["customer"]["email"]
-                        or sale["amount"]!=data["amount_cents"]/100): raise Conflict("Reçu fictif absent ou divergent")
-                received+=sale["amount_cents"]
+                        or sale["amount"]!=signed/100): raise Conflict("Reçu fictif absent ou divergent")
+                if refund: refunded-=sale["amount_cents"]
+                else: received+=sale["amount_cents"]
             elif sale is not None: raise Conflict("Reçu sans règlement confirmé")
-            if i["state"]=="authorized": reserved+=data["amount_cents"]
+            if i["state"]=="authorized":
+                if refund: refund_reserved+=data["amount_cents"]
+                else: reserved+=data["amount_cents"]
         self.remaining_components(d)
-        due=total-credit-received
-        if due<0 or reserved>due: raise Conflict("Rapprochement incohérent")
-        return {"total_cents":total,"credit_cents":credit,"received_cents":received,"due_cents":due,"reserved_cents":reserved,
-                "available_cents":due-reserved,"status":"settled_demo" if due==0 else "partial_demo" if received or credit else "unpaid_demo"}
+        net=received-refunded
+        signed_due=total-credit-net
+        due=max(0,signed_due);refund_due=max(0,-signed_due)
+        if net<0 or reserved>due or refund_reserved>refund_due: raise Conflict("Rapprochement incohérent")
+        return {"total_cents":total,"credit_cents":credit,"received_cents":received,"refunded_cents":refunded,"net_received_cents":net,
+                "due_cents":due,"reserved_cents":reserved,"refund_due_cents":refund_due,"refund_reserved_cents":refund_reserved,
+                "refund_available_cents":refund_due-refund_reserved,"available_cents":due-reserved,
+                "status":"refund_due_demo" if refund_due else "settled_demo" if due==0 else "partial_demo" if net or credit else "unpaid_demo"}
 
     def propose_payment(self,did,digest,amount_cents,request_key):
         amount_cents=amount(amount_cents,1)
@@ -283,7 +341,13 @@ class Billing:
             i=self.intent(iid);check_digest(digest,i["digest"])
             if i["revision"]!=integer(revision) or i["state"] not in ("proposed","authorized"): raise Conflict("Intention périmée")
             if decision=="approve":
-                if i["state"]!="proposed" or i["data"]["amount_cents"]>self.balance(i["document_id"])["available_cents"]: raise Conflict("Montant non disponible ou déjà autorisé")
+                if i["state"]!="proposed": raise Conflict("Intention déjà autorisée")
+                data=i["data"];balance=self.balance(i["document_id"])
+                limit=balance["available_cents"]
+                if data.get("kind")=="refund":
+                    _,_,cap=self.refund_limits(i["document_id"],data["receipt_intent_id"],data["credit_id"],i["id"])
+                    limit=min(cap,balance["refund_available_cents"])
+                if data["amount_cents"]>limit: raise Conflict("Montant non disponible")
                 state="authorized"
             else: state="rejected"
             self.conn.execute("UPDATE crm_billing_intents SET state=?,revision=revision+1 WHERE id=?",(state,iid))
@@ -317,7 +381,7 @@ class Billing:
                 if kind=="succeeded":
                     self.balance(i["document_id"])
                     d=self.doc(i["document_id"]);customer=d["version"]["data"]["customer"]
-                    receipt=commerce.record_demo_receipt(self.db,receipt_id="hq-demo-payment-"+str(iid),amount_cents=i["data"]["amount_cents"],
+                    receipt=commerce.record_demo_receipt(self.db,receipt_id="hq-demo-payment-"+str(iid),amount_cents=-i["data"]["amount_cents"] if i["data"].get("kind")=="refund" else i["data"]["amount_cents"],
                                                          email=customer["email"],name=customer["name"],product=d["number"])
                 if kind!="processing":
                     self.conn.execute("UPDATE crm_billing_intents SET state=?,revision=revision+1 WHERE id=?",(kind,iid))
@@ -362,9 +426,12 @@ class Billing:
                 o["billing_summary"]={"issued_cents":sum(d["balance"]["total_cents"] for d in related if d["balance"]),
                     "received_cents":sum(d["balance"]["received_cents"] for d in related if d["balance"]),
                     "credit_cents":sum(d["balance"]["credit_cents"] for d in related if d["balance"]),
+                    "refunded_cents":sum(d["balance"]["refunded_cents"] for d in related if d["balance"]),
+                    "net_received_cents":sum(d["balance"]["net_received_cents"] for d in related if d["balance"]),
+                    "refund_due_cents":sum(d["balance"]["refund_due_cents"] for d in related if d["balance"]),
                     "due_cents":sum(d["balance"]["due_cents"] for d in related if d["balance"]),
                     "draft_cents":sum(d["version"]["data"]["total_cents"] for d in related if not d["balance"])}
                 summary=o["billing_summary"]
-                summary["status"]="not_billed_demo" if not plan else "draft_demo" if any(not d["balance"] for d in related) else "settled_demo" if summary["due_cents"]==0 else "partial_demo" if summary["received_cents"] or summary["credit_cents"] else "unpaid_demo"
+                summary["status"]="not_billed_demo" if not plan else "draft_demo" if any(not d["balance"] for d in related) else "refund_due_demo" if summary["refund_due_cents"] else "settled_demo" if summary["due_cents"]==0 else "partial_demo" if summary["received_cents"] or summary["credit_cents"] else "unpaid_demo"
             return {"mode":"demo","authorization":False,"currency":"EUR","orders":orders,"documents":docs,
                     "events":[dict(r) for r in self.conn.execute("SELECT id,intent_id,event_key,digest,result,created_at FROM crm_billing_events ORDER BY id DESC LIMIT 200")]}
