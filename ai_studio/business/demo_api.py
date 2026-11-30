@@ -45,9 +45,9 @@ def dispatch(path, method, query, body, cfg=None):
         action=body.get("action")
         if isinstance(action,str) and action.startswith("commercial_"):
             from .commercial import Commercial
-            from . import quote_pdf
+            from . import quote_pdf, deliverable_review
             operations={"commercial_board","commercial_offer","commercial_offer_decide","commercial_quote","commercial_quote_decide",
-                        "commercial_convert","commercial_pdf","commercial_quality","commercial_mission","commercial_history","commercial_versions","commercial_duplicate"}
+                        "commercial_convert","commercial_pdf","commercial_quality","commercial_mission","commercial_history","commercial_versions","commercial_duplicate","commercial_deliverable","commercial_deliverable_decide","commercial_deliverable_read"}
             if action not in operations: raise ValueError("Unknown commercial action")
             c=Commercial(db,crm)
             if action=="commercial_board": return c.board()
@@ -57,6 +57,9 @@ def dispatch(path, method, query, body, cfg=None):
             if action=="commercial_quote": return c.save_quote(body.get("contact_id"),body.get("contact_revision"),body.get("fields"),body.get("id"),body.get("revision"))
             if action=="commercial_quote_decide": return c.decide_quote(body.get("id"),body.get("revision"),body.get("digest"),body.get("decision"),body.get("confirm"))
             if action=="commercial_convert": return c.convert(body.get("id"),body.get("revision"),body.get("digest"),body.get("confirm"))
+            if action=="commercial_deliverable": return deliverable_review.submit(c,body.get("id"),body.get("previous"),body.get("title"),body.get("text"))
+            if action=="commercial_deliverable_decide": return deliverable_review.decide(c,body.get("id"),body.get("deliverable_id"),body.get("digest"),body.get("verdict"),body.get("reason"),body.get("confirm"))
+            if action=="commercial_deliverable_read": return deliverable_review.read(c,body.get("id"),body.get("deliverable_id"))
             if action=="commercial_mission": return c.mission(body.get("id"))
             if action=="commercial_history": return c.history(body.get("entity"),body.get("id"),body.get("after",0))
             if action=="commercial_versions": return {"versions":c.versions(body.get("entity"),body.get("id"))}

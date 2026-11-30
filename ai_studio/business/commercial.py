@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from datetime import date
 from .crm.store import clean, Conflict
 from .pipeline import integer, day
-from . import quote_pdf, pricing
+from . import quote_pdf, pricing, deliverable_review
 from ..agents import ROLES
 from ..db import iso
 from .. import missions
@@ -91,7 +91,9 @@ class Commercial:
             self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_catalog_pointer_guard BEFORE UPDATE ON crm_catalog_items WHEN (NEW.current_version IS NOT NULL AND NOT EXISTS(SELECT 1 FROM crm_catalog_versions WHERE id=NEW.current_version AND offer_id=NEW.offer_id)) OR (NEW.pending_version IS NOT NULL AND NOT EXISTS(SELECT 1 FROM crm_catalog_versions WHERE id=NEW.pending_version AND offer_id=NEW.offer_id)) BEGIN SELECT RAISE(ABORT,'Foreign offer version'); END")
             self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_quote_pointer_guard BEFORE UPDATE ON crm_quotes WHEN NEW.version_id IS NULL OR NOT EXISTS(SELECT 1 FROM crm_quote_versions WHERE id=NEW.version_id AND quote_id=NEW.id) OR OLD.contact_id<>NEW.contact_id OR (OLD.state<>'draft' AND OLD.version_id<>NEW.version_id) BEGIN SELECT RAISE(ABORT,'Foreign or frozen quote version'); END")
             self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_quote_state_guard BEFORE UPDATE OF state ON crm_quotes WHEN OLD.state<>NEW.state AND NOT ((OLD.state='draft' AND NEW.state='submitted') OR (OLD.state='submitted' AND NEW.state IN ('draft','validated')) OR (OLD.state='validated' AND NEW.state IN ('accepted','refused')) OR (OLD.state='accepted' AND NEW.state='converted')) BEGIN SELECT RAISE(ABORT,'Invalid quote transition'); END")
+            deliverable_review.install(self.conn)
             self.conn.execute("INSERT OR IGNORE INTO crm_schema_features VALUES ('commercial-d1',1)")
+            self.conn.execute("INSERT OR IGNORE INTO crm_schema_features VALUES ('commercial-d2',2)")
 
     def get(self,table,key,value):
         # table/key are internal constants, never caller input.
@@ -331,4 +333,4 @@ class Commercial:
                 "catalog":[self.item(r[0]) for r in self.conn.execute("SELECT offer_id FROM crm_catalog_items ORDER BY offer_id")],
                 "legacy":[dict(r) for r in self.conn.execute("SELECT id,name FROM offers WHERE status='active' AND id NOT IN (SELECT offer_id FROM crm_catalog_items) ORDER BY id LIMIT 200")],
                 "quotes":[self.quote(r[0]) for r in self.conn.execute("SELECT id FROM crm_quotes ORDER BY id")],
-                "orders":[self.order(r[0]) for r in self.conn.execute("SELECT id FROM crm_demo_orders ORDER BY id")]}
+                "orders":[{**self.order(r[0]),"deliverables":deliverable_review.listing(self,r[0])} for r in self.conn.execute("SELECT id FROM crm_demo_orders ORDER BY id")]}
