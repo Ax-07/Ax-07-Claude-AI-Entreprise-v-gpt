@@ -5,9 +5,12 @@ from ai_studio import prospects, approvals
 from ai_studio.business.crm import CRM, Conflict
 from ai_studio.business.demo import demo
 from ai_studio.db import DB
-from test_business_crm import CRMTest
+import test_business_crm
+import sqlite3
 
-class B2Test(CRMTest):
+class B2Test(unittest.TestCase):
+    setUp = test_business_crm.CRMTest.setUp
+
     def test_legacy_reimport_and_raw_status(self):
         self.crm.suppress("stop@example.invalid")
         prospects.save(self.db,"stop@example.invalid","fixture")
@@ -16,7 +19,7 @@ class B2Test(CRMTest):
         self.db.run("UPDATE prospects SET status='nouveau' WHERE email=?",("stop@example.invalid",))
         self.assertEqual(prospects.get(self.db,"stop@example.invalid")["status"],"stop")
         self.assertTrue(prospects.check_send(self.db,"stop@example.invalid",""))
-        with self.assertRaises(Exception):
+        with self.assertRaises(sqlite3.IntegrityError):
             self.db.run("DELETE FROM crm_suppressions")
         self.db.conn.rollback()
 
@@ -84,3 +87,31 @@ class B2Test(CRMTest):
         self.assertFalse(self.crm.is_suppressed("demo@example.invalid"))
         with demo() as crm:
             self.assertFalse(crm.is_suppressed("demo@example.invalid"))
+
+    def test_merge_preexisting_stop_and_chain(self):
+        a=self.crm.contact("a@example.invalid")
+        b=self.crm.contact("b@example.invalid")
+        c=self.crm.contact("c@example.invalid")
+        self.crm.suppress("b@example.invalid")
+        self.crm.merge(a,1,b,1)
+        self.crm.merge(c,1,a,2)
+        for email in ("a@example.invalid","b@example.invalid","c@example.invalid"):
+            self.assertTrue(self.crm.is_suppressed(email))
+            prospects.save(self.db,email,"fixture")
+            self.assertEqual(prospects.get(self.db,email)["status"],"stop")
+
+    def test_csv_cannot_clear_opposition(self):
+        self.crm.suppress("future@example.invalid")
+        self.crm.import_csv(b"email,name,source,opposed\nfuture@example.invalid,Demo,fixture,0\n")
+        self.assertTrue(self.crm.is_suppressed("future@example.invalid"))
+        self.assertIn(b'"1"', self.crm.export_csv())
+
+    def test_smtp_guard_no_connection(self):
+        from types import SimpleNamespace
+        cfg=SimpleNamespace(db_path=self.path)
+        self.crm.suppress("blocked@example.invalid")
+        with patch.object(approvals.smtplib,"SMTP") as smtp, patch.object(approvals.smtplib,"SMTP_SSL") as ssl:
+            with self.assertRaises(ValueError):
+                approvals.send_email(cfg,{"to":"blocked@example.invalid"})
+            smtp.assert_not_called()
+            ssl.assert_not_called()

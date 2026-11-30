@@ -95,7 +95,7 @@ def send_email(ctx: ToolContext, to: str, reason: str, subject: str = "", body: 
         return "Adresse email invalide."
     from ..business.suppression import blocked
     if blocked(ctx.db.conn, to):
-        return "Refusé : opposition commerciale."
+        return "Refusé : ce prospect ne doit plus être contacté (opposition commerciale)."
     dup = duplicate_contact(ctx.cfg, ctx.db, to)
     if dup:
         return f"Refusé : {dup}"

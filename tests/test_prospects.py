@@ -81,7 +81,9 @@ class ProspectsTest(Base):
         self.assertEqual(prospects.on_reply(self.db, "a@b.fr", "Bonjour, quel est le délai exact ?" + q), "repondu")   # « STOP » cité ≠ opposition
         self.assertEqual(prospects.on_reply(self.db, "c@d.fr", "STOP" + q), "stop")
         self.assertEqual(prospects.on_reply(self.db, "e@f.fr", "Merci mais pas intéressé pour le moment." + q), "refus")
-        self.assertIsNone(prospects.on_reply(self.db, "inconnu@x.fr", "STOP"))
+        # Nouveau contrat B2 : une opposition inconnue est conservée avant toute future importation.
+        self.assertEqual(prospects.on_reply(self.db, "inconnu@example.invalid", "STOP"), "stop")
+        self.assertIsNotNone(self.db.one("SELECT 1 FROM crm_suppressions WHERE email=?", ("inconnu@example.invalid",)))
         self.assertFalse(prospects.set_status(self.db, "c@d.fr", "interesse"))       # opposition définitive
         self.assertIn("plus être contacté", self.send("c@d.fr"))
         self.assertIn("plus être contacté", self.send("e@f.fr"))

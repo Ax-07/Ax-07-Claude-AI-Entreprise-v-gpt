@@ -31,6 +31,7 @@ def email_key(value):
 
 DDL = (
     "CREATE TABLE IF NOT EXISTS crm_schema (version INTEGER PRIMARY KEY CHECK(version=1))",
+    "CREATE TABLE IF NOT EXISTS crm_schema_features (name TEXT PRIMARY KEY, version INTEGER NOT NULL)",
     """CREATE TABLE IF NOT EXISTS crm_organizations (
         id INTEGER PRIMARY KEY, name TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
         archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)""",
@@ -60,6 +61,7 @@ class CRM:
             for sql in DDL:
                 self.conn.execute(sql)
             self.conn.execute("INSERT OR IGNORE INTO crm_schema VALUES (1)")
+            self.conn.execute("INSERT OR IGNORE INTO crm_schema_features VALUES ('b2',2)")
 
     @contextmanager
     def transaction(self):
@@ -83,7 +85,7 @@ class CRM:
         with self.transaction():
             cid = self.conn.execute("INSERT INTO crm_organizations(name,created_at) VALUES (?,?)",
                                     (name, iso())).lastrowid
-            self._history("organization", cid, 1, "created")
+            self._history("organization", cid, 1, "created", after={"name": name})
             return cid
 
     def _check_org(self, organization_id):
@@ -148,11 +150,7 @@ class CRM:
                               (iso(), email))
 
     def is_suppressed(self, email):
-        email = email_key(email)
-        return bool(self.conn.execute(
-            "SELECT 1 FROM crm_suppressions WHERE email=? UNION ALL "
-            "SELECT 1 FROM prospects WHERE lower(trim(email))=? AND status='stop' LIMIT 1",
-            (email, email)).fetchone())
+        return suppression.blocked(self.conn, email_key(email))
 
     def project_legacy(self):
         """Explicit, repeatable projection; never overwrite CRM edits or legacy history."""

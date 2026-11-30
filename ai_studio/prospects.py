@@ -69,7 +69,7 @@ def check_send(db, email: str, template: str) -> str | None:
     """Raison de refuser un email de prospection vers cette adresse, ou None."""
     from .business.suppression import blocked
     if blocked(db.conn, email):
-        return "ce prospect a exercé son opposition"
+        return "ce prospect ne doit plus être contacté (opposition)"
     p = get(db, email)
     if not p:
         return ("prospect non enregistré : appelle d'abord save_prospect (adresse, source publique où tu l'as trouvée, "
@@ -125,7 +125,10 @@ def on_reply(db, email: str, body: str) -> str | None:
     text = own_text(body)
     first = "\n".join(text.splitlines()[:6])
     if STOP_RE.search(first) and isinstance(email, str) and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email.strip()):
-        db.run("INSERT OR IGNORE INTO crm_suppressions VALUES (?,?)", (email.strip().lower(), iso()))
+        if p and p["status"] != "stop":
+            set_status(db, email, "stop", "a demandé à ne plus être contacté", replied_at=iso(), next_action_at=None)
+        else:
+            db.run("INSERT OR IGNORE INTO crm_suppressions VALUES (?,?)", (email.strip().lower(), iso()))
         return "stop"
     if not p or p["status"] in ("stop", "client"):
         return None
