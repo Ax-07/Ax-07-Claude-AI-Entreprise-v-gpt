@@ -85,3 +85,6 @@ Conserver les 632 tests historiques par environnement et ajouter les neuf recett
 
 ## 04.1 — CLI commune et frontière distribution
 632 x6 vérifiés / 46474382412 ; 649 x3 Linux et trois Chromium / 46476599089 au relevé, Windows à confirmer. Deux nouvelles recettes CLI commune pour chacune des compositions (4) et une recette distribution candidate (1), 654 attendues par environnement, 3924 exécutions. Pins candidats actualisés, pins P2 maintenus, aucune suppression d’assertion. Nouvelle CI obligatoire.
+
+## 04.1 — composition réutilisable et onboarding E
+649 x6 vérifiés ; 654 x5 au relevé. Nouveau lot : 655 tests attendus par environnement, 3930 pour six matrices ; recettes historiques conservées, une recette de frontière E supplémentaire, trois Chromium dont deux avec CLI commune et refus du rejeu direct, deux manifestes et deux diff vérifiés en lecture seule. Pas de qualification anticipée.

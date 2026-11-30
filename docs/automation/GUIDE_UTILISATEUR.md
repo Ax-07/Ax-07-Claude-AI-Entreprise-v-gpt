@@ -33,3 +33,6 @@ Dans le banc composé, ouvrir de nouveau la simulation relit son état persistan
 
 ### Point CLI commun de recette
 Dans la copie composée uniquement, `python -m ai_studio automation-native --profile CHEMIN_FICTIF --mode simulation status ID` et `work ID --expected-event REVISION --max-steps N` délèguent au port natif existant avant tout chargement de configuration commune. Aucun lancement automatique ; relecture explicite après conflit. Le lanceur de développement commercial reste en lecture seule et refuse les routes Automation ; ne pas utiliser cette commande sur un profil utilisateur réel.
+
+### Transfert au chantier socle
+Les smoke composés relisent désormais le run créé par l’interface via la CLI commune et refusent le rejeu direct. Le dossier de preuve contient un diff et des empreintes destinés à la revue du responsable du socle, jamais à l'installation automatique. La confirmation du profil E de développement reste limitée à la lecture seule et ne débloque pas Automation.

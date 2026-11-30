@@ -51,12 +51,19 @@ def main(out):
                 assert rid,"Missing saved run"
                 before=Engine(cfg.data_dir/"automation.db").get(rid)
                 page.screenshot(path=str(out/"automation-composed-queued.png"),animations="disabled")
-                result=subprocess.run([sys.executable,"-B","-m","ai_studio.automation.native_cli",
+                result=subprocess.run([sys.executable,"-B","-m","ai_studio","automation-native",
                     "--profile",str(profile),"--mode","simulation","work",rid,
                     "--expected-event",before["event_revision"],"--max-steps","50"],
                     capture_output=True,text=True,timeout=30)
                 assert result.returncode==0,result.stderr
-                assert json.loads(result.stdout)["state"]=="succeeded"
+                completed=json.loads(result.stdout)
+                assert completed["state"]=="succeeded"
+                replay=subprocess.run([sys.executable,"-B","-m","ai_studio.automation.native_cli",
+                    "--profile",str(profile),"--mode","simulation","work",rid,
+                    "--expected-event",before["event_revision"],"--max-steps","50"],
+                    capture_output=True,text=True,timeout=30)
+                assert replay.returncode==3,replay.stderr
+                assert Engine(cfg.data_dir/"automation.db").get(rid)==completed
                 page.get_by_role("button",name="Ouvrir la simulation",exact=True).click()
                 expect(page.locator("#auto-run-state")).to_contain_text("succeeded")
                 expect(page.locator("#auto-runs option:checked")).to_contain_text(" · succeeded · ")

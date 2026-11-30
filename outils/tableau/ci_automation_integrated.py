@@ -33,14 +33,14 @@ NEXT_ORIGINAL={
 CANDIDATE_CORE="4efbb0f0dd6004db2b3dc3128714ac49622ea811"
 CANDIDATE_REFS={
     "studio": "1ea79384df4c3581407ce39901c950066e959e9d",
-    "multimedia": "b237841265302aab68333f87fe43a9577b260934",
+    "multimedia": "8abd1e5d4d791326dc67f47f64990756c019a891",
     "business": "ff77ec59c3ed4de7cc6c01fd9b7c82c170741c94",
 }
 
 
-DISTRIBUTION="6af61d2a29a8a6649d5dba1e06d808fa3b84d5a0"
+DISTRIBUTION="e01586efe109cd18d8185005f3e928d35ee99372"
 DISTRIBUTION_FILES=("distribution_acl.py","distribution_db.py","distribution_desktop.py",
-                    "distribution_network.py","distribution_runtime.py","distribution_tray.py")
+                    "distribution_network.py","distribution_runtime.py","distribution_setup.py","distribution_tray.py")
 
 
 def check_checkout(path,expected):

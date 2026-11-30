@@ -145,7 +145,7 @@ jobs:
       - name: Candidat Cloud (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: b237841265302aab68333f87fe43a9577b260934
+          ref: 8abd1e5d4d791326dc67f47f64990756c019a891
           path: _cloud_candidate
           persist-credentials: false
       - name: Candidat CRM (lecture seule)
@@ -157,10 +157,10 @@ jobs:
       - name: Distribution native (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: 6af61d2a29a8a6649d5dba1e06d808fa3b84d5a0
+          ref: e01586efe109cd18d8185005f3e928d35ee99372
           path: _distribution_candidate
           persist-credentials: false
-      - name: Qualification candidate distincte (9 + 10 + 1 recettes)
+      - name: Qualification candidate distincte (9 + 10 + 2 recettes)
         run: python outils/tableau/ci_automation_integrated.py --socle _socle_candidate --studio _studio_candidate --cloud _cloud_candidate --crm _crm_candidate --automation-sha "${{ github.sha }}" --candidate --distribution _distribution_candidate
 
   browser:

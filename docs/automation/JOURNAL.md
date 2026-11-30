@@ -90,3 +90,5 @@ CI 46471707157 / 95a61cbc7b017b1925a151df1e84b00cabd7dde1 : sept jobs success et
 - 04.1 : défaut de libellé de simulation après worker constaté dans l’artefact 15404179252 ; correctif UI et assertion Chromium. Ajout qualification candidate distincte 6c3fdf0 / 1ea7938 / 4724094 / 069ee7a, pins historiques maintenus, CI par SHA. L ouverte, aucune adoption permanente ou distribution intégrée revendiquée.
 
 - 04.1 : 46474382412 intégralement vérifiée, 46476599089 Linux et Chromium validés ; deux ZIP et 38 PNG contrôlés. Point CLI commun explicite dans copie de qualification, deux recettes par composition, test du refus Automation du véritable lanceur de développement, pins candidats actualisés. Aucune adoption permanente ni certification commerciale revendiquée.
+
+- 04.1 : CI 46476599089 intégralement validée, CI 46478807026 6/7 au relevé. Deux ZIP et 40 PNG contrôlés. Qualification candidate Cloud et distribution E actualisée, socle/CRM rouges non adoptés. Diff et manifeste de transfert après smoke, CLI commune réellement invoquée par Chromium, nouvelle recette frontière E. L reste ouverte.
