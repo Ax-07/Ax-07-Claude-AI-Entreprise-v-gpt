@@ -17,3 +17,6 @@ SharedGovernancePort (governance_contracts.py) est une frontière provisoire, sa
 
 ## Phase E
 Route /api/automation : adaptateur propriétaire loopback via session du serveur existant ; origine explicite identique à Host et X-AI-Studio: 1 obligatoires sur POST, refus intersite, JSON strict borné. Aucun endpoint d'autorisation/réservation mock, aucune activation, aucun accès réel aux ports du socle. Le navigateur n'exécute que la simulation pure C. Le fichier privé data/automation.db reste distinct du ledger réel ; intégration sauvegarde et maintenance requise avant tout usage réel. Voir PHASE_E.md.
+
+## Phase F
+Journal de simulation pur, écrit dans la même transaction SQLite que l'état. Les commandes HTTP d'avancement/pause/reprise/annulation exigent maintenant expected_event (chaîne décimale du dernier événement du run, non un timestamp). Le moteur vérifie sous BEGIN IMMEDIATE avant modification. Les contrats du socle réel restent non raccordés. Supervision/compare/events ne donnent aucun droit ni accès aux runs mock gouvernés ou à fixture_approval=True. Les diagnostics sont des messages fermés, jamais une exception ou un secret. Voir PHASE_F.md.

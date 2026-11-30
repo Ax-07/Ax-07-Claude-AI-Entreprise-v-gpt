@@ -16,3 +16,5 @@ Complément audit B : les entrées Python non JSON (notamment tuples) sont refus
 Depuis C, Repository migre également le stockage vers user_version=3 (tables d'exécution uniquement ; format JSON toujours v1). Voir PHASE_C.md. Les versions existantes et leurs empreintes sont conservées.
 
 Depuis D, migration additive SQLite user_version=4 pour gouvernance fictive, format de définition JSON inchangé v1. Voir PHASE_D.md ; aucune autorisation ou réserve exportable dans la définition.
+
+Depuis F, migration additive SQLite user_version=5 pour le journal persistant des simulations. Les définitions et empreintes demeurent inchangées ; aucune métadonnée de supervision n'est exportée avec un workflow. Voir PHASE_F.md.

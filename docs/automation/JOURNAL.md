@@ -26,3 +26,6 @@ CI 46436461598 sur b56e1ddbdaf1f546927766d021e5b488fe5e168f : 7/7 jobs success, 
 
 ## Clôture E — 2026-11-30
 CI 46440046724 / 5ff0a92ea47b91e518b9124c56ae0fdab1f2ed16 : 7/7 jobs success, six suites de 414 tests chacune dont 59 automation et 8 HTTP, Chromium éditeur success (artefact 15388039139). Sept journaux récupérés et examinés. Audit ciblé de l'API/éditeur : session, origine, JSON strict, ports, sauvegarde CAS, versions et simulation sans effet. Pas de régression CI. Clôture logicielle E sur ce périmètre ; F renforce la concurrence des commandes distinctes de simulation (deux clics concurrents pouvaient avancer deux étapes différentes), journal et supervision, sans activation réelle.
+
+## Phase F — supervision persistante
+602ad07 : clôture E et migration additive V5, journal append-only produit dans les transactions du moteur, jeton CAS des commandes d'exécution. 6a720c3 : supervision globale filtrée, indicateurs, chronologie paginée, diagnostic borné, comparaison des résultats et exclusion des fixtures d'approbation. f48566f : interface supervision, connexions graphiques par clic sur ports, inspecteur multiligne, import des octets originaux sans décodage permissif. f17cc0d : neuf tests supplémentaires, parcours Chromium étendu. Clôture F interdite avant CI de tête ; voir PHASE_F.md. Toujours exclusivement simulation pure sur HTTP, aucun effet réel.
