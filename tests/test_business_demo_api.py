@@ -71,3 +71,17 @@ class DemoApiTest(ServerBase):
         self.assertEqual(result["total"],1)
         self.assertEqual(self.post(path,{"action":"lookup","entity":"contact","key":c["email"]})[1]["row"]["name"],"Page finale")
         self.assertEqual(self.post(path,{"action":"lookup","entity":"contact","key":"real@example.com"})[0],400)
+
+    def test_rights_export_routes_and_isolation(self):
+        import json,base64
+        path="/api/business/demo"
+        p=self.post(path,{"action":"rights_page","id":1,"section":"contacts","size":1})
+        self.assertEqual(p[0],200)
+        self.assertEqual(p[1]["rows"][0]["email"],"demo@example.invalid")
+        self.assertEqual(self.post(path,{"action":"rights_page","id":True})[0],400)
+        self.assertEqual(self.post(path,{"action":"rights_page","id":1,"section":"costs"})[0],400)
+        r=self.post(path,{"action":"rights_export","id":1})
+        self.assertEqual(r[0],200)
+        self.assertFalse(json.loads(base64.b64decode(r[1]["data"]))["authorization"])
+        self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_contacts'"))
+        self.assertEqual(self.req("POST",path,{"action":"rights_export","id":1},session=False)[0],401)

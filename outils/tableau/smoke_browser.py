@@ -200,6 +200,31 @@ def main():
                 expect(last).to_have_count(1)
                 page.get_by_label("Rechercher un contact",exact=True).fill("")
                 expect(page.get_by_label("Page contacts")).to_contain_text("28 contact(s)")
+                # Rights dossier from an edited record, real JSON export and V3 workbook.
+                row.get_by_role("button",name="Dossier de droits",exact=True).click()
+                expect(page.get_by_label("État dossier de droits")).to_contain_text("contacts")
+                expect(page.get_by_label("Historique CRM")).to_contain_text("chromium@example.invalid")
+                page.get_by_label("Section dossier de droits").select_option("merges")
+                expect(page.get_by_label("État dossier de droits")).to_contain_text("merges")
+                expect(page.get_by_label("Historique CRM")).to_contain_text("source_id")
+                with page.expect_download() as rights_file:
+                    page.get_by_role("button",name="Exporter dossier de droits",exact=True).click()
+                assert rights_file.value.suggested_filename=="crm-droits.json"
+                payload=json.loads(rights_file.value.path().read_bytes())
+                assert payload["authorization"] is False
+                assert len(payload["sections"]["contacts"])==2
+                assert any(c["email"]=="merge@example.invalid" and c["archived"] for c in payload["sections"]["contacts"])
+                page.get_by_label("Version des échanges").select_option("3")
+                with page.expect_download() as v3_file:
+                    page.get_by_role("button",name="Exporter Excel",exact=True).click()
+                assert v3_file.value.suggested_filename=="crm-demo-v3.xlsx"
+                with v3_file.value.path().open("rb") as stream:
+                    book=load_workbook(stream,read_only=True)
+                    try:
+                        rows=list(book.active.values)
+                        assert rows[0]==("version","record","payload_json")
+                        assert any(r[1]=="merge" and json.loads(r[2])["source"]=="merge@example.invalid" for r in rows[1:])
+                    finally: book.close()
                 page.screenshot(path=str(out / "crm-demo-1440.png"), animations="disabled")
                 page.locator('[data-page="home"]').click()
                 page.locator('[data-page="crm"]').click()
