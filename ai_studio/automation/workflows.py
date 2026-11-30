@@ -12,6 +12,7 @@ from .scheduler_schema import migrate_scheduler
 from .directory_schema import migrate_directory
 from .exchange_schema import migrate_exchange
 from .design_schema import migrate_design
+from .library_schema import migrate_library
 from .validation import (canonical, parse, validate, require, identifier, integer, fields,
                          MAX_EXCHANGE_BYTES)
 
@@ -82,7 +83,11 @@ class Repository:
             if version == 8:
                 migrate_design(db)
                 db.execute("PRAGMA user_version=9")
-            elif version != 9:
+                version = 9
+            if version == 9:
+                migrate_library(db)
+                db.execute("PRAGMA user_version=10")
+            elif version != 10:
                 raise RuntimeError("unsupported automation database schema")
 
     @contextmanager

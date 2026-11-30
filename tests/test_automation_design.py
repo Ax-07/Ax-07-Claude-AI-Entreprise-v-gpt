@@ -197,6 +197,9 @@ print(r['workflow_id'],flush=True)
         wid=self.repo.create(document(),author="owner")
         before=self.repo.get(wid)
         with closing(sqlite3.connect(self.path)) as db,db:
+            db.execute("DROP TABLE automation_connector_receipts")
+            db.execute("DROP TABLE automation_template_instances")
+            db.execute("DROP TABLE automation_template_versions")
             db.execute("DROP TABLE automation_design_decisions")
             db.execute("DROP TABLE automation_design_proposals")
             db.execute("PRAGMA user_version=8")
@@ -210,7 +213,7 @@ print(r['workflow_id'],flush=True)
         self.assertEqual(Design(self.path).get("series",1),p)
         self.d.decide("series",1,decision(p))
         with closing(sqlite3.connect(self.path)) as db,db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],9)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],10)
             db.execute("PRAGMA recursive_triggers=OFF")
             for table,column in (("automation_design_proposals","digest"),("automation_design_decisions","proposal_digest")):
                 for sql in ("UPDATE "+table+" SET "+column+"='bad'","DELETE FROM "+table,

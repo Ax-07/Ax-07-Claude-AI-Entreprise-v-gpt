@@ -175,6 +175,9 @@ print(r['id'],flush=True)
         rid=self.finish()
         before=self.engine.get(rid)
         with closing(sqlite3.connect(self.path)) as db,db:
+            db.execute("DROP TABLE automation_connector_receipts")
+            db.execute("DROP TABLE automation_template_instances")
+            db.execute("DROP TABLE automation_template_versions")
             db.execute("DROP TABLE automation_design_decisions")
             db.execute("DROP TABLE automation_design_proposals")
             db.execute("DROP TABLE automation_business_exchanges")
@@ -188,7 +191,7 @@ print(r['id'],flush=True)
         row=self.x.submit(envelope(rid))
         self.assertEqual(self.x.submit(envelope(rid)),row)
         with closing(sqlite3.connect(self.path)) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],9)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],10)
 
 class BusinessExchangeHttpTest(ServerBase):
     def post_auto(self,path,body,headers=None,session=True):

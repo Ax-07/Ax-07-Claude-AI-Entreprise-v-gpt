@@ -178,6 +178,9 @@ class EngineTests(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as db, db:
             for trigger in ("automation_log_run_insert","automation_log_run_update","automation_log_step_update"):
                 db.execute("DROP TRIGGER " + trigger)
+            db.execute("DROP TABLE automation_connector_receipts")
+            db.execute("DROP TABLE automation_template_instances")
+            db.execute("DROP TABLE automation_template_versions")
             db.execute("DROP TABLE automation_design_decisions")
             db.execute("DROP TABLE automation_design_proposals")
             db.execute("DROP TABLE automation_business_exchanges")

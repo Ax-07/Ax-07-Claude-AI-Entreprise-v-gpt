@@ -160,6 +160,9 @@ class RepositoryTests(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as db, db:
             for trigger in ("automation_log_run_insert","automation_log_run_update","automation_log_step_update"):
                 db.execute("DROP TRIGGER " + trigger)
+            db.execute("DROP TABLE automation_connector_receipts")
+            db.execute("DROP TABLE automation_template_instances")
+            db.execute("DROP TABLE automation_template_versions")
             db.execute("DROP TABLE automation_design_decisions")
             db.execute("DROP TABLE automation_design_proposals")
             db.execute("DROP TABLE automation_business_exchanges")
@@ -177,7 +180,7 @@ class RepositoryTests(unittest.TestCase):
         repo = Repository(self.path)
         self.assertEqual(repo.get(self.wid), before)
         with closing(sqlite3.connect(self.path)) as db, db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 9)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 10)
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute("INSERT OR REPLACE INTO automation_versions SELECT * FROM automation_versions")
 
