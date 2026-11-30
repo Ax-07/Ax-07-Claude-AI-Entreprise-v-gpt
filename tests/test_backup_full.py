@@ -181,3 +181,85 @@ class FullBackupTest(Base):
             backup._require_no_sqlite_sidecars(self.cfg.db_path)
         finally:
             self.db = DB(self.cfg.db_path)
+
+    def test_live_connections_share_gate_and_exclude_restore(self):
+        from ai_studio.process_lock import acquire, MaintenanceBusy
+        other = DB(self.cfg.db_path)
+        try:
+            with self.assertRaises(MaintenanceBusy):
+                acquire(self.cfg.db_path, exclusive=True)
+        finally:
+            other.conn.close()
+        self.db.conn.close()
+        try:
+            with acquire(self.cfg.db_path, exclusive=True):
+                with self.assertRaises(MaintenanceBusy):
+                    DB(self.cfg.db_path)
+        finally:
+            self.db = DB(self.cfg.db_path)
+
+    def test_idle_server_excludes_restore(self):
+        from ai_studio.server import make_server
+        from ai_studio.process_lock import acquire, MaintenanceBusy
+        srv = make_server(self.cfg, 0)
+        self.db.conn.close()
+        try:
+            with self.assertRaises(MaintenanceBusy):
+                acquire(self.cfg.db_path, exclusive=True)
+        finally:
+            srv.server_close()
+            self.db = DB(self.cfg.db_path)
+
+    def test_interrupted_restore_blocks_db_and_can_rollback(self):
+        from unittest.mock import patch
+        from ai_studio.process_lock import MaintenanceBusy, journal_path
+        backup.make_backup(self.cfg, self.db, "sauv")
+        self.db.add_objective("État avant restauration")
+        self.report.write_text("Version actuelle", encoding="utf-8")
+        self.db.conn.close()
+        replace = os.replace
+
+        def interrupt(src, dst):
+            if Path(src).name == "workspace.restauration":
+                raise SystemExit("arrêt brutal simulé")
+            return replace(src, dst)
+
+        try:
+            with patch.object(backup.os, "replace", side_effect=interrupt):
+                with self.assertRaises(SystemExit):
+                    backup.restore(self.cfg, "sauv")
+            self.assertTrue(journal_path(self.cfg.db_path).exists())
+            with self.assertRaises(MaintenanceBusy):
+                DB(self.cfg.db_path)
+            archive = backup.recover_restore(self.cfg)
+            self.assertTrue(archive.is_dir())
+            self.assertFalse(journal_path(self.cfg.db_path).exists())
+            self.assertIsNone(backup.recover_restore(self.cfg))
+        finally:
+            self.db = DB(self.cfg.db_path)
+        self.assertEqual(self.report.read_text(encoding="utf-8"), "Version actuelle")
+        self.assertEqual(len(self.db.q("SELECT * FROM objectives")), 2)
+
+    def test_restore_exception_rolls_back(self):
+        from unittest.mock import patch
+        from ai_studio.process_lock import journal_path
+        backup.make_backup(self.cfg, self.db, "sauv")
+        self.db.add_objective("État actuel")
+        self.report.write_text("Version actuelle", encoding="utf-8")
+        self.db.conn.close()
+        replace = os.replace
+
+        def interrupt(src, dst):
+            if Path(src).name == "pieces_validees.restauration":
+                raise OSError("panne simulée")
+            return replace(src, dst)
+
+        try:
+            with patch.object(backup.os, "replace", side_effect=interrupt):
+                with self.assertRaises(OSError):
+                    backup.restore(self.cfg, "sauv")
+            self.assertFalse(journal_path(self.cfg.db_path).exists())
+        finally:
+            self.db = DB(self.cfg.db_path)
+        self.assertEqual(self.report.read_text(encoding="utf-8"), "Version actuelle")
+        self.assertEqual(len(self.db.q("SELECT * FROM objectives")), 2)

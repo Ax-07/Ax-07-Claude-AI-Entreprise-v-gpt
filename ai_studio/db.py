@@ -244,16 +244,39 @@ def iso(dt: datetime | None = None) -> str:
     return (dt or now()).isoformat(timespec="seconds")
 
 
+class _GuardedConnection(sqlite3.Connection):
+    """La connexion SQLite porte son verrou jusqu'à sa fermeture."""
+    _maintenance_handle = None
+
+    def close(self):
+        super().close()
+        if self._maintenance_handle is not None:
+            self._maintenance_handle.close()
+            self._maintenance_handle = None
+
+
 class DB:
     def __init__(self, path: Path | str):
         self.path = str(path)
-        self.conn = sqlite3.connect(self.path, timeout=30)
-        self.conn.row_factory = sqlite3.Row
-        if self.path != ":memory:":
-            self.conn.execute("PRAGMA journal_mode=WAL")
-        self.conn.executescript(SCHEMA)
-        self._migrate()
-        self.conn.commit()
+        from .process_lock import acquire
+        handle = acquire(self.path) if self.path != ":memory:" else None
+        try:
+            self.conn = sqlite3.connect(self.path, timeout=30, factory=_GuardedConnection)
+        except BaseException:
+            if handle is not None:
+                handle.close()
+            raise
+        self.conn._maintenance_handle = handle
+        try:
+            self.conn.row_factory = sqlite3.Row
+            if self.path != ":memory:":
+                self.conn.execute("PRAGMA journal_mode=WAL")
+            self.conn.executescript(SCHEMA)
+            self._migrate()
+            self.conn.commit()
+        except BaseException:
+            self.conn.close()
+            raise
 
     # Colonnes ajoutées après coup : ajoutées aux bases existantes sans perte de données.
     MIGRATIONS = (

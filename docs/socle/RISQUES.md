@@ -18,3 +18,6 @@ Première correction : événements d'outils sans arguments/résultats, filtrage
 
 ### Suivi R01 / R06
 Première réduction du risque : conservation de l'ancienne copie locale/externe durant publication, récupération contrôlée après interruption avant publication, verrou de sauvegarde/restauration et refus de suppression WAL/SHM/journal. Base de restauration préparée avant remplacement. Tests fictifs ajoutés, CI non encore validée. Le verrou n'exclut pas les processus métier ; l'échange base/dossiers et la reprise après arrêt brutal restent à sécuriser. Périmètre média, cohérence inter-fichiers et durabilité disque à examiner. Ne pas clore ces P0.
+
+### Suivi R01 — deuxième lot
+Barrière coopérative DB/serveur et restauration exclusive ; journal de reprise et rollback préservant les versions déplacées. Commande : arrêter les processus, python -m ai_studio recuperer-restauration ; redémarrer après succès. Pas de contournement par --forcer. Non certifié tant que CI non verte, tests de crash réel et durabilité disque non réalisés. Les anciens exécutables et accès hors DB ne respectent pas la barrière ; cohérence fichiers/médias à traiter.

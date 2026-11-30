@@ -1,0 +1,48 @@
+"""Barrière de maintenance coopérative, sans dépendance ni verrou orphelin."""
+import os
+from pathlib import Path
+
+
+class MaintenanceBusy(RuntimeError):
+    pass
+
+
+def journal_path(db_path):
+    return Path(db_path).resolve().with_name("restauration-en-cours.json")
+
+
+def acquire(db_path, *, exclusive=False):
+    """Retourne un descripteur à conserver jusqu'à la fin de l'accès.
+    Windows : chaque lecteur détient un octet exclusif distinct ; la maintenance
+    verrouille la plage entière. Linux : flock partagé/exclusif.
+    """
+    path = Path(db_path).resolve().with_name("studio.maintenance.lock")
+    handle = path.open("a+b")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            if exclusive:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 256)
+            else:
+                for slot in range(256):
+                    try:
+                        handle.seek(slot)
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                        break
+                    except OSError:
+                        continue
+                else:
+                    raise OSError("aucun emplacement de verrou disponible")
+        else:
+            import fcntl
+            fcntl.flock(handle.fileno(), (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+        if not exclusive and journal_path(db_path).exists():
+            raise MaintenanceBusy("Restauration interrompue : utiliser recuperer-restauration avant de redémarrer.")
+        return handle
+    except OSError as exc:
+        handle.close()
+        raise MaintenanceBusy("Maintenance ou moteur/serveur actif : arrêter les accès (SQLite auxiliaires possibles).") from exc
+    except BaseException:
+        handle.close()
+        raise

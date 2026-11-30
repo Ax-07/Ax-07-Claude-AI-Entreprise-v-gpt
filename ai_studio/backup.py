@@ -306,8 +306,14 @@ def restore(cfg, name: str, force: bool = False) -> dict:
     Vérifie la sauvegarde d'abord (rien n'est touché si elle est abîmée), prépare les dossiers à côté, puis échange.
     L'état actuel est conservé dans data/archives/avant-restauration-<date>/."""
     name = _safe_name(name)
-    with _operation_lock(backup_dir(cfg)):
-        return _restore(cfg, name, force)
+    from .process_lock import acquire, MaintenanceBusy, journal_path
+    try:
+        with acquire(cfg.db_path, exclusive=True), _operation_lock(backup_dir(cfg)):
+            if journal_path(cfg.db_path).exists():
+                raise BackupError("Restauration interrompue : utiliser recuperer-restauration.")
+            return _restore(cfg, name, force)
+    except MaintenanceBusy as exc:
+        raise BackupError(str(exc)) from exc
 
 
 def _require_no_sqlite_sidecars(db_path: Path):
@@ -336,36 +342,96 @@ def _restore(cfg, name: str, force: bool) -> dict:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     keep = data / "archives" / f"avant-restauration-{stamp}"
     keep.mkdir(parents=True, exist_ok=False)
-    # 1) préparation à côté (aucun changement visible tant que tout n'est pas prêt)
-    staged = {}
-    for zname, live in (("livrables.zip", Path(cfg.workspace)), ("pieces_validees.zip", _vault(cfg))):
-        stage = live.with_name(live.name + ".restauration")
-        shutil.rmtree(stage, onerror=_force) if stage.exists() else None
-        stage.mkdir(parents=True)
-        with zipfile.ZipFile(src / zname) as z:
-            for member in z.namelist():                  # pas de chemin qui sorte du dossier
-                target = (stage / member).resolve()
-                if stage.resolve() not in target.parents and target != stage.resolve():
-                    raise BackupError(f"{zname} : chemin refusé ({member})")
-            z.extractall(stage)
-        staged[live] = stage
-    for f in _vault_files(staged.get(_vault(cfg))):
-        os.chmod(f, stat.S_IREAD)                        # coffre à nouveau en lecture seule
-    # 2) base
+    # Tous les éléments sont préparés dans une archive unique avant toute mutation.
+    entries = _restore_entries(cfg, keep)
+    for key, live, stage, old in entries:
+        if key == "studio.db":
+            shutil.copy2(src / key, stage)
+        else:
+            stage.mkdir()
+            zname = {"workspace": "livrables.zip", "pieces_validees": "pieces_validees.zip"}[key]
+            with zipfile.ZipFile(src / zname) as z:
+                for member in z.namelist():
+                    target = (stage / member).resolve()
+                    if stage.resolve() not in target.parents and target != stage.resolve():
+                        raise BackupError(f"{zname} : chemin refusé ({member})")
+                z.extractall(stage)
+    for file in _vault_files(keep / "pieces_validees.restauration"):
+        os.chmod(file, stat.S_IREAD)
     _require_no_sqlite_sidecars(db_path)
-    if db_path.exists():
-        shutil.copy2(db_path, keep / "studio.db")
-    # Préparer la copie avant remplacement ; une erreur de copie ne tronque pas la base active.
-    staged_db = keep / "studio.db.restauration"
-    shutil.copy2(src / "studio.db", staged_db)
-    _require_no_sqlite_sidecars(db_path)
-    os.replace(staged_db, db_path)
-    # 3) dossiers : l'actuel est mis de côté, le restauré prend sa place
-    for live, stage in staged.items():
-        if live.exists():
-            shutil.move(str(live), str(keep / live.name))
-        os.replace(stage, live)
+    # Les renommages doivent rester sur le même système de fichiers.
+    for _, live, _, _ in entries:
+        if live.parent.stat().st_dev != keep.stat().st_dev:
+            raise BackupError("Restauration : les dossiers doivent être sur le même volume.")
+    from .process_lock import journal_path
+    marker = journal_path(db_path)
+    state = {"version": 1, "archive": keep.name,
+             "present": {key: live.exists() for key, live, _, _ in entries}}
+    pending = marker.with_suffix(".tmp")
+    with pending.open("w", encoding="utf-8") as fh:
+        json.dump(state, fh)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(pending, marker)
+    try:
+        for _, live, stage, old in entries:
+            if live.exists():
+                os.replace(live, old)
+            os.replace(stage, live)
+        marker.unlink()
+    except Exception:
+        _rollback(cfg)
+        raise
     return {"db": str(db_path), "workspace": str(cfg.workspace), "vault": str(_vault(cfg)), "previous": str(keep)}
+
+
+def _restore_entries(cfg, keep):
+    return [(key, live, keep / (key + ".restauration"), keep / key)
+            for key, live in (("studio.db", Path(cfg.db_path)),
+                              ("workspace", Path(cfg.workspace)),
+                              ("pieces_validees", _vault(cfg)))]
+
+
+def _rollback(cfg):
+    """Retour arrière idempotent ; ne supprime ni copie originale ni copie restaurée."""
+    from .process_lock import journal_path
+    marker = journal_path(cfg.db_path)
+    if not marker.exists():
+        return None
+    state = json.loads(marker.read_text(encoding="utf-8"))
+    name = state["archive"]
+    if state.get("version") != 1 or not name.startswith("avant-restauration-"):
+        raise BackupError("Journal de restauration inconnu : intervention manuelle requise.")
+    keep = Path(cfg.data_dir) / "archives" / _safe_name(name)
+    if not keep.is_dir():
+        raise BackupError("Archive de récupération introuvable.")
+    entries = _restore_entries(cfg, keep)
+    if set(state["present"]) != {key for key, _, _, _ in entries}:
+        raise BackupError("Journal de restauration incomplet.")
+    _require_no_sqlite_sidecars(Path(cfg.db_path))
+    for key, live, stage, old in reversed(entries):
+        displaced = keep / (key + ".restauration-interrompue")
+        if old.exists() or (not state["present"][key] and not stage.exists()):
+            if live.exists():
+                if displaced.exists():
+                    # Une interruption de récupération peut laisser une copie déplacée.
+                    # Ne jamais écraser une version existante.
+                    raise BackupError("Deux versions à examiner dans " + str(keep))
+                os.replace(live, displaced)
+            if old.exists():
+                os.replace(old, live)
+    marker.unlink()
+    return keep
+
+
+def recover_restore(cfg):
+    """À lancer moteur/serveur arrêtés ; ne requiert pas d'ouverture SQLite."""
+    from .process_lock import acquire, MaintenanceBusy
+    try:
+        with acquire(cfg.db_path, exclusive=True), _operation_lock(backup_dir(cfg)):
+            return _rollback(cfg)
+    except MaintenanceBusy as exc:
+        raise BackupError(str(exc)) from exc
 
 
 def _vault_files(d: Path | None):

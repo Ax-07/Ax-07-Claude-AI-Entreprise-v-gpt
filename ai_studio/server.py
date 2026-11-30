@@ -1012,8 +1012,25 @@ def _chat_send(cfg, db, body: dict) -> dict:
         raise ApiError(400, str(e))
 
 
+class _GuardedServer(ThreadingHTTPServer):
+    _maintenance_handle = None
+
+    def server_close(self):
+        super().server_close()
+        if self._maintenance_handle is not None:
+            self._maintenance_handle.close()
+            self._maintenance_handle = None
+
+
 def make_server(cfg, port: int = 8765) -> ThreadingHTTPServer:
-    srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(cfg))
+    from .process_lock import acquire
+    handle = acquire(cfg.db_path)
+    try:
+        srv = _GuardedServer(("127.0.0.1", port), make_handler(cfg))
+    except BaseException:
+        handle.close()
+        raise
+    srv._maintenance_handle = handle
     srv.daemon_threads = True
     return srv
 

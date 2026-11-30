@@ -723,6 +723,7 @@ def main(argv=None):
     s = sub.add_parser("oublier"); s.add_argument("ids", type=int, nargs="+")
     s = sub.add_parser("retenir"); s.add_argument("sujet"); s.add_argument("texte")
     sub.add_parser("notifier-test"); sub.add_parser("sauvegarder"); sub.add_parser("sauvegardes"); sub.add_parser("lien")
+    sub.add_parser("recuperer-restauration")
     s = sub.add_parser("restaurer"); s.add_argument("nom"); s.add_argument("--forcer", action="store_true", help="même si le moteur semble tourner")
     s = sub.add_parser("verifier-sauvegarde"); s.add_argument("nom", nargs="?")
     s = sub.add_parser("demarrage-auto"); s.add_argument("--retirer", action="store_true")
@@ -737,7 +738,24 @@ def main(argv=None):
     a = p.parse_args(argv)
 
     cfg = load_config()
-    db = DB(cfg.db_path)
+    if a.cmd in ("restaurer", "recuperer-restauration"):
+        from .backup import restore, recover_restore
+        try:
+            if a.cmd == "restaurer":
+                r = restore(cfg, a.nom, force=a.forcer)
+                _out(f"Sauvegarde restaurée. État précédent : {r['previous']}")
+            else:
+                archive = recover_restore(cfg)
+                _out(f"État précédent récupéré : {archive}" if archive else "Aucune restauration interrompue.")
+        except Exception as e:
+            _out(f"Erreur : {e}")
+            sys.exit(1)
+        return
+    try:
+        db = DB(cfg.db_path)
+    except Exception as e:
+        _out(f"Erreur : {e}")
+        sys.exit(1)
     handlers = {"init": cmd_init, "objectif": cmd_objectif, "tache": cmd_tache, "run": cmd_run, "status": cmd_status,
                 "validations": cmd_validations, "taches": cmd_taches, "voir": cmd_voir, "journal": cmd_journal,
                 "couts": cmd_couts, "agents": cmd_agents, "relancer": cmd_relancer, "objectifs": cmd_objectifs, "activites": cmd_activites,
