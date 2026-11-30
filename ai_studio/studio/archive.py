@@ -18,6 +18,7 @@ from .repository import Store, asset_with_license, asset_license, license_docume
 from .security import checked, sync_dir
 from .templates import portable
 from .arrangement import audit
+from . import provenance
 from .templates.models import ALLOWED_LICENSES
 from .file_identity import OPEN_FLAGS, descriptor_identity, verify_path
 
@@ -70,6 +71,9 @@ def snapshot(store, pid=None, template_id=None):
             records=audit.snapshot(conn)
             if records:
                 manifest.update(version=3,templates=catalog,arrangement_audit=records)
+            origins=provenance.snapshot(conn)
+            if origins:
+                manifest.update(version=4,templates=catalog,arrangement_audit=records,media_provenance=origins)
         return manifest
 
 
@@ -123,10 +127,10 @@ def validate_manifest(m):
     require(isinstance(m,dict) and type(m.get("version")) is int,"Archive incompatible")
     version=m["version"]
     keys=("version","kind","assets","projects")
-    fields(m,keys if version==1 else keys+("templates",) if version==2 else keys+("templates","arrangement_audit"))
+    fields(m,keys if version==1 else keys+("templates",) if version==2 else keys+("templates","arrangement_audit") if version==3 else keys+("templates","arrangement_audit","media_provenance"))
     require((version==1 and m["kind"] in ("project","backup")) or
             (version==2 and m["kind"] in ("backup","template")) or
-            (version==3 and m["kind"]=="backup"),"Archive incompatible")
+            (version in (3,4) and m["kind"]=="backup"),"Archive incompatible")
     require(isinstance(m["assets"], list) and len(m["assets"]) <= MAX_ASSETS, "Catalogue invalide")
     assets, hashes = {}, set()
     for a in m["assets"]:
@@ -149,7 +153,7 @@ def validate_manifest(m):
         hashes.add(a["sha256"])
     require(sum(a["size"] for a in assets.values()) <= MAX_TOTAL, "Archive hors quota")
     require(isinstance(m["projects"], list) and len(m["projects"]) <= MAX_REVISIONS, "Projets invalides")
-    if version in (2,3):
+    if version in (2,3,4):
         used=portable.validate_catalog(m["templates"],assets)
         if m["kind"]=="template":
             require(len(m["templates"])==1 and not m["projects"] and used==set(assets),"Archive template incohérente")
@@ -203,8 +207,10 @@ def validate_manifest(m):
                 previous = canonical
             require(type(p["cursor"]) is int and p["cursor"] == cursor and isinstance(p["redo"], str)
                     and json.loads(p["redo"]) == redo and previous == edits[cursor][1], "Curseur historique invalide")
-    if version==3:
+    if version in (3,4):
         audit.validate_audit(m["arrangement_audit"],m["projects"])
+    if version==4:
+        provenance.validate_records(m["media_provenance"],assets)
     return assets
 
 
@@ -294,15 +300,18 @@ def restore_backup(cfg, path, destination):
                                  tuple(row[k] for k in ("project_id","revision","parent_edit","kind","target","document","created")))
             portable.restore_catalog(conn,m.get("templates",[]))
             audit.restore(conn,m.get("arrangement_audit",[]))
+            provenance.restore(conn,m.get("media_provenance",[]))
         sync_dir(store.root)
         sync_dir(dest)
         sync_dir(dest.parent)
         result={"projects":len(m["projects"]),"assets":len(assets)}
-        if m["version"] in (2,3):
+        if m["version"] in (2,3,4):
             result["templates"]=len(m["templates"])
             result["template_versions"]=sum(t["head"] for t in m["templates"])
-        if m["version"]==3:
+        if m["version"] in (3,4):
             result["arrangement_audit"]=len(m["arrangement_audit"])
+        if m["version"]==4:
+            result["media_provenance"]=len(m["media_provenance"])
         return result
 
 

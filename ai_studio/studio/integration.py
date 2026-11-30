@@ -14,7 +14,7 @@ from .security import checked
 VERSION = 1
 MODULE_ID = "studio_arrangement"
 MODULE_VERSION = "1.0.0"
-SOCLE_SHA = "606904f97de02eaff9c4438c5eda41b6712a79b1"
+SOCLE_SHA = "57b09b00c257293f26c44e359bd4cc2a1a7d521a"
 SHA = re.compile(r"[0-9a-f]{64}\Z")
 REVIEW_FIELDS = ("version","kind","project_id","proposal_id","revision","digest")
 MEDIA_FIELDS = ("version","kind","id","sha256")
@@ -107,6 +107,15 @@ def validate_media(ref):
 
 
 def approved_media_reference(cfg,db,ref):
+    with _approved_source(cfg,db,validate_media(ref)):
+        return dict(ref)
+
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def _approved_source(cfg,db,ref):
     """Hôte seulement, pas un outil agent : vérification réelle via médias du socle.
 
     Ne retourne jamais le chemin ni les octets et n'accorde aucune licence Studio.
@@ -114,7 +123,8 @@ def approved_media_reference(cfg,db,ref):
     """
     from .. import medias
     from ..module_maintenance import module_access
-    ref=validate_media(ref)
+    from .provenance import validate_source
+    ref=validate_source(ref) if ref.get("version")==2 else validate_media(ref)
     require(Path(db.path).resolve()==Path(cfg.db_path).resolve(),"Base du socle incohérente")
     with module_access(cfg):
         require(not db.conn.in_transaction,"Transaction hôte déjà ouverte")
@@ -142,7 +152,9 @@ def approved_media_reference(cfg,db,ref):
             item=medias.get_approved(db,ref["id"])
             require(item is not None and item["file"]==str(path) and item["sha256"]==ref["sha256"],
                     "Image modifiée ou référence obsolète")
-            return ref
+            if ref["version"]==2:
+                require(item["updated_at"]==ref["updated_at"],"Version source obsolète")
+            yield item,path
         finally:
             db.conn.rollback()
 
@@ -162,3 +174,29 @@ def export_studio_only(cfg,store,destination):
     _same_store(cfg,store)
     with module_access(cfg):
         return archive.export(store,destination)
+
+
+def transfer_media(cfg,store,db,ref):
+    """Hôte explicite : image approuvée, hash et version source exacts, jamais de licence implicite."""
+    import os
+    from .provenance import validate_source,attach
+    from .media import import_locked
+    from .guard import import_gate
+    from .file_identity import OPEN_FLAGS, descriptor_identity,verify_path
+    _same_store(cfg,store)
+    ref=validate_source(ref)
+    with store.access(),_approved_source(cfg,db,ref) as (_,path),import_gate(store):
+        with store.transaction(True) as conn,os.fdopen(os.open(path,OPEN_FLAGS),"rb") as source:
+            identity=descriptor_identity(source.fileno())
+            require(0<identity[2]<=MEDIA_LIMIT,"Image hors quota")
+            verify_path(path,identity)
+            asset=import_locked(cfg,store,source,path.name,identity[2],ref["sha256"],conn)
+            require(asset["kind"]=="image" and descriptor_identity(source.fileno())==identity,"Image modifiée")
+            verify_path(path,identity)
+            return {"asset":asset,"provenance":attach(conn,asset["id"],ref)}
+
+
+def inspect_offline(cfg):
+    """Nouveau précontrôle du socle ; ne donne aucun droit de restauration."""
+    from ..module_coordination import inspect_profile
+    return inspect_profile(cfg)

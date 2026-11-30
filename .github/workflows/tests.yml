@@ -75,7 +75,7 @@ jobs:
       - name: Socle de référence P2 (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: 606904f97de02eaff9c4438c5eda41b6712a79b1
+          ref: 57b09b00c257293f26c44e359bd4cc2a1a7d521a
           path: _socle_fixture
           persist-credentials: false
       - name: Recette croisée Studio / socle (données fictives, sans fusion)

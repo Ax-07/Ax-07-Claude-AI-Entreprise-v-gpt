@@ -7,6 +7,7 @@ import threading
 
 from ..models import Conflict, Missing, ident, integer, label, require, validate
 from ..repository import asset_license, stamp, uid
+from ..provenance import version as license_version
 from ..templates.models import ALLOWED_LICENSES, fingerprint as template_fingerprint
 from ..stream import verified_blob
 from ..file_identity import descriptor_identity, verify_path
@@ -76,6 +77,7 @@ class Arrangement:
             require(aid in assets and fingerprint(assets[aid])==record["fingerprint"],"Média modifié")
             require(asset_license(conn,aid)==record["license"] and record["license"]["status"] in ALLOWED_LICENSES,
                     "Droits du média modifiés ou insuffisants")
+            require(license_version(conn,aid)==record.get("license_version"),"Version de licence modifiée")
         return assets
 
     @contextmanager
@@ -143,6 +145,9 @@ class Arrangement:
                 rights=asset_license(conn,aid)
                 require(rights["status"] in ALLOWED_LICENSES,"Droits déclarés insuffisants")
                 expected[aid]={"fingerprint":fingerprint(a),"license":rights}
+                version=license_version(conn,aid)
+                if version is not None:
+                    expected[aid]["license_version"]=version
                 analysis.append({k:a[k] for k in ("id","kind","duration_ticks","width","height","codec","size")})
                 analysis[-1]["license_status"]=rights["status"]
             if mode=="reorganize":
