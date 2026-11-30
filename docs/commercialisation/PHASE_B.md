@@ -18,3 +18,6 @@ Voir [AUDIT_RUNTIME.md](AUDIT_RUNTIME.md) : analyse indépendante des archives, 
 
 ## Réduction UCRT et mise à niveau runtime
 Voir AUDIT_RUNTIME.md : neuf jobs d206536 verts, diagnostic FFmpeg réel six matrices, candidat Python 3.14.10 Windows, exclusion explicite 43 UCRT/APISet et vérification chargement système, notices réelles hachées, provenance VCRUNTIME comparée au Redist local. Linux build avec notices validé ; Windows nouvelle recette en cours. Risques CVE natifs et droits encore ouverts, phase C non engagée.
+
+## Exposition native et recette FFmpeg empaquetée
+Voir AUDIT_RUNTIME.md : réception SHA-256 des bases de développement, lectures SQL sans migrations ni WAL, garde sockets loopback, refus des entrées compressées/XML, observation zlib-ng et recette réelle Windows FFmpeg dans la CI. Anciens profils non scellés préservés mais refusés : utiliser un nouveau dossier de développement, aucune migration automatique. Les mesures ne corrigent pas les bibliothèques elles-mêmes. C non engagée avant validation logicielle.

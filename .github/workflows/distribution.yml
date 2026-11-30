@@ -38,6 +38,21 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           architecture: x64
+      - name: Prepare Windows FFmpeg test dependency (not bundled)
+        if: runner.os == 'Windows'
+        run: |
+          choco install ffmpeg --version=9.1.0 -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg installation failed" }
+          $root = Join-Path $env:ChocolateyInstall 'lib\ffmpeg\tools'
+          $candidate = Get-ChildItem -LiteralPath $root -Recurse -File -Filter ffmpeg.exe |
+            Where-Object { Test-Path -LiteralPath (Join-Path $_.DirectoryName 'ffprobe.exe') } |
+            Select-Object -First 1
+          if (-not $candidate) { throw "Installed FFmpeg/FFprobe pair missing" }
+          $candidate.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "COMMANDHQ_CI_FFMPEG=$($candidate.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "COMMANDHQ_REQUIRE_FFMPEG=1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          & $candidate.FullName -version
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg executable failed" }
       - name: Distribution tests
         run: python -m unittest discover -s tests -p 'test_distribution_*.py' -v
       - name: Install hash-locked build wheels
@@ -47,6 +62,9 @@ jobs:
         run: python -m PyInstaller --noconfirm --clean distribution/packaging/commandhq.spec
       - name: Smoke executable and inventory
         run: python distribution/packaging/smoke_build.py dist/CommandHQ-Development
+      - name: Actual Windows packaged FFmpeg diagnostic
+        if: runner.os == 'Windows'
+        run: python distribution/packaging/smoke_ffmpeg.py dist/CommandHQ-Development
       - name: Enable Chromium sandbox on Ubuntu runner
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0

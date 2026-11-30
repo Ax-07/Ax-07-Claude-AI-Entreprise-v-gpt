@@ -7,6 +7,7 @@ import json
 import hmac
 import secrets
 import stat
+import sqlite3
 import re
 import subprocess
 import time
@@ -275,6 +276,7 @@ def diagnostics(root):
     return {
         "runtime_versions": {"python": platform.python_version(), "openssl": ssl.OPENSSL_VERSION,
                              "sqlite": sqlite3.sqlite_version, "zlib": zlib.ZLIB_RUNTIME_VERSION,
+                             "zlib_ng": getattr(zlib, "ZLIBNG_VERSION", None),
                              "expat": pyexpat.EXPAT_VERSION},
         "os": platform.system(), "architecture": platform.machine(),
         "windows_ucrt_from_system": windows_ucrt_from_system(),
@@ -337,7 +339,7 @@ class Session:
 
 def create_server(root, port=0):
     from .config import Config, DEFAULTS
-    from .db import DB
+    from .distribution_db import initialize_fixture, QueryDB
     from . import server as legacy
 
     data = copy.deepcopy(DEFAULTS)
@@ -349,7 +351,7 @@ def create_server(root, port=0):
     data["notifications"]["windows"] = False
     cfg = Config(data, root)
     cfg.ensure_dirs()
-    DB(cfg.db_path).conn.close()
+    initialize_fixture(cfg.db_path)
     session = Session()
     base = legacy.make_handler(cfg)
 
@@ -410,6 +412,10 @@ def create_server(root, port=0):
             if url.scheme or url.netloc or not self.path.startswith("/") or self.path.startswith("//"):
                 return self._send(403, {"error": "Invalid target"})
             path = url.path
+            if (len(self.path) > 2048 or self.headers.get("Transfer-Encoding") is not None
+                    or self.headers.get("Content-Encoding") not in (None, "identity")
+                    or (method == "GET" and self.headers.get("Content-Length", "0") != "0")):
+                return self._send(400, {"error": "Unsupported request encoding or size"})
             if method == "POST" and path == "/session" and not url.query:
                 return self._bootstrap()
             if method != "GET" or path not in READ_ROUTES | STATIC_ROUTES:
@@ -425,10 +431,15 @@ def create_server(root, port=0):
             funcs = {"/api/status": legacy.status, "/api/agents": legacy.agents,
                      "/api/objectives": legacy.objectives, "/api/costs": legacy.costs,
                      "/api/queue": legacy.queue, "/api/map": legacy.map_settings}
-            db = DB(cfg.db_path)
+            try:
+                db = QueryDB(cfg.db_path)
+            except (OSError, ValueError, sqlite3.DatabaseError):
+                return self._send(503, {"error": "Development fixture unavailable; data retained"})
             try:
                 if path == "/api/tasks":
                     q = parse_qs(url.query, max_num_fields=8)
+                    if set(q) - {"status", "agent", "limit"} or any(len(v) != 1 or len(v[0]) > 128 for v in q.values()):
+                        raise ValueError("Invalid task filters")
                     result = legacy.tasks(cfg, db, q.get("status", [""])[0],
                                           q.get("agent", [""])[0], int(q.get("limit", ["50"])[0]))
                 else:
@@ -446,6 +457,8 @@ def create_server(root, port=0):
                 return self._send(200, result)
             except (ValueError, TypeError):
                 return self._send(400, {"error": "Invalid request"})
+            except sqlite3.DatabaseError:
+                return self._send(503, {"error": "Development fixture query refused"})
             finally:
                 db.conn.close()
 
@@ -472,7 +485,9 @@ def smoke(root):
                 client.open(urllib.request.Request(base + path, data=data,
                             headers=headers or {}), timeout=10)
             except HTTPError as exc:
-                if exc.code == status:
+                code = exc.code
+                exc.close()
+                if code == status:
                     return
                 raise RuntimeError("Unexpected refusal code") from None
             raise RuntimeError("Unexpected allowed request")
@@ -492,6 +507,16 @@ def smoke(root):
             result = json.load(response)
             if result["budget"]["day_limit"] != 0 or result["provider"] != "disabled":
                 raise RuntimeError("Unsafe status")
+        for path in ("/api/agents", "/api/objectives", "/api/costs", "/api/queue",
+                     "/api/tasks?limit=10", "/api/map", "/api/distribution/diagnostic"):
+            with client.open(base + path, timeout=10) as response:
+                json.load(response)
+        with client.open(base + "/api/tasks?status=x%27%20OR%201%3D1", timeout=10) as response:
+            if json.load(response) != []:
+                raise RuntimeError("SQL parameters changed query structure")
+        refused("/api/tasks?limit=10&limit=20", 400)
+        refused("/session", 400, b"fixture", {"Content-Encoding": "gzip"})
+        refused("/api/upload", 403, b"<fixture/>", {"Content-Type": "application/xml"})
         refused("/api/chat", 403, b"{}")
         refused("/api/local-ai", 403)
         refused("/api/integrations", 403)
@@ -520,6 +545,8 @@ def main(argv=None):
     if args.probe_ffmpeg and not args.diagnostic:
         p.error("--probe-ffmpeg requires --diagnostic")
     isolate_process_environment()
+    from .distribution_network import install
+    install()
     try:
         root = prepare_home(args.data_dir or default_home())
         with instance_lock(root):
@@ -549,8 +576,8 @@ def main(argv=None):
             finally:
                 srv.server_close()
         return 0
-    except (OSError, ValueError, subprocess.SubprocessError):
-        print("Command HQ: data directory or instance unavailable.", file=sys.stderr)
+    except (OSError, ValueError, sqlite3.DatabaseError, subprocess.SubprocessError):
+        print("Command HQ: data directory, fixture or instance unavailable; existing data retained. Use a new development directory if unsealed.", file=sys.stderr)
         return 1
 
 
