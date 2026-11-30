@@ -113,6 +113,7 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
 #workspace select,#workspace audio{max-width:100%;min-width:0}#workspace input[type=number]{max-width:150px}#workspace .brief-field{flex:none;align-items:flex-start}#workspace .brief-field select{width:min(100%,520px)}#workspace [data-tab=settings]{min-height:40px}
 .integration-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:12px}.integration-card{min-width:0;overflow-wrap:anywhere}.integration-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.integration-head h3{margin:0}.integration-primary{border:1px solid #6366f1;gap:10px}.integration-primary p,.integration-card p{margin:0}.integration-primary .topactions{flex-wrap:wrap}
 </style>
+<link rel="stylesheet" href="/automation.css">
 </head>
 <body>
 <div class="page"><div class="wrap">
@@ -214,6 +215,7 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
 </aside>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="/automation.js"></script>
 <script>
 "use strict";
 const ICONS = __ICONS__;
@@ -301,7 +303,7 @@ document.addEventListener("keydown", e => { if(e.key==="Escape") $("#chat").clas
 // ------------------------------------------------ navigation (même menu que la maquette)
 const NAV=[["PILOTAGE",[
 ["home","Vue d’ensemble","HOME",()=>{}],["decisions","Centre de décisions","SHIELD",()=>openDecisions()],["missions","Missions","FLAG",()=>openMissions("open")],["objectives","Objectifs","TARGET",()=>openObjectives()],["agents","Équipe IA","USERS",()=>openTeam()],["city","Ville de l’entreprise","GRID",()=>{}]]],
-["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["analyses","Finances","CHART",()=>openCosts()]]],
+["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["automation","Automation Center","GRID",()=>openAutomation()],["analyses","Finances","CHART",()=>openCosts()]]],
 ["RESSOURCES",[["files","Documents","BOOK",()=>openFiles()],["events","Journal d’activité","BELL",()=>openEvents()],["integrations","Intégrations","PLUG",()=>openIntegrations()],["local-ai","IA locales","CHIP",()=>openLocalAI()],["maintenance","Maintenance","SHIELD",()=>openMaintenance()],["settings","Paramètres","GEAR",()=>openSettings()]]]];
 let studioStart="videos";
 const ROUTES=Object.fromEntries(NAV.flatMap(([,rows])=>rows.map(r=>[r[0],r])));

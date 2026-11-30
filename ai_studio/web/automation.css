@@ -1,0 +1,20 @@
+
+.automation-editor{display:grid;gap:12px;min-width:0}
+.automation-editor .auto-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.automation-editor .auto-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,280px);gap:12px;min-width:0}
+.automation-editor .auto-panel{border:1px solid #485477;border-radius:10px;padding:12px;min-width:0;display:grid;align-content:start;gap:8px}
+.automation-editor .auto-scroll{overflow:auto;max-height:490px;min-height:320px;position:relative;background:#0b1128;border:1px solid #485477;border-radius:8px}
+.automation-editor .auto-canvas{position:relative;min-width:580px;min-height:360px;background-image:radial-gradient(#303b60 1px,transparent 1px);background-size:20px 20px}
+.automation-editor .auto-edges{position:absolute;inset:0;pointer-events:none}
+.automation-editor .auto-node{position:absolute;width:168px;height:68px;overflow:hidden;padding:7px;border:1px solid #818cf8;border-radius:8px;background:#1a2446;color:#eef1ff;text-align:left;touch-action:none;cursor:grab}
+.automation-editor .auto-node[aria-pressed=true]{border:2px solid #34d399;background:#183642}
+.automation-editor .auto-node small{display:block;color:#a5b4fc;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.automation-editor label{display:grid;gap:4px;min-width:0}
+.automation-editor input:not([type=file]),.automation-editor select,.automation-editor textarea{width:100%;max-width:100%;min-width:0;background:#111936;color:#eef1ff;border:1px solid #536286;border-radius:6px;padding:6px}
+.automation-editor textarea{min-height:60px;resize:vertical}
+.automation-editor .auto-edge-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;overflow-wrap:anywhere}
+.automation-editor .auto-log{white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto;background:#111936;padding:8px;border-radius:6px}
+.automation-editor .auto-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.automation-editor .auto-error{color:#fca5a5;white-space:pre-wrap;overflow-wrap:anywhere}
+.automation-editor .auto-ok{color:#6ee7b7}
+@media(max-width:850px){.automation-editor .auto-layout,.automation-editor .auto-columns{grid-template-columns:minmax(0,1fr)}}
