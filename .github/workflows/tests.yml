@@ -70,6 +70,10 @@ jobs:
         run: |
           python -m pip install playwright openpyxl==3.1.5 defusedxml==0.7.1
           python -m playwright install --with-deps chromium
+      - name: Bac à sable et lecture du PDF fictif (UX)
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apt-get install -y -qq poppler-utils >/dev/null
       - name: Parcours UX
         run: python -m outils.tableau.smoke_browser
       - name: Captures de démonstration

@@ -44,6 +44,7 @@ def main():
         out.mkdir(parents=True, exist_ok=True)
         try:
             with sync_playwright() as p:
+                os.environ["PDF_BROWSER"] = p.chromium.executable_path
                 browser = p.chromium.launch(headless=True)
                 page = browser.new_page(viewport={"width": 1440, "height": 1000}, accept_downloads=True)
                 errors = []
@@ -284,6 +285,58 @@ def main():
                 live=DB(cfg.db_path)
                 try:
                     assert live.one("SELECT 1 FROM sqlite_master WHERE name='crm_opportunities'") is None
+                finally: live.conn.close()
+                page.locator('[data-page="commercial"]').click()
+                expect(page.get_by_label("État devis")).to_contain_text("Données fictives")
+                page.get_by_label("Nouvelle offre référence").fill("SERVICE-CHROMIUM")
+                page.get_by_label("Nouvelle offre nom").fill("Prestation Chromium")
+                page.get_by_label("Nouvelle offre prix centimes").fill("101")
+                page.get_by_label("Nouvelle offre taxe points de base").fill("2000")
+                page.get_by_role("button",name="Proposer offre",exact=True).click()
+                offer=page.locator("[data-commercial-offer]")
+                expect(offer).to_have_count(1)
+                oid=offer.get_attribute("data-commercial-offer")
+                page.once("dialog",lambda d:d.accept())
+                offer.get_by_role("button",name="Valider tarif "+oid).click()
+                expect(offer).to_contain_text("Tarif validé v1")
+                page.get_by_label("Nouveau devis offre 1").select_option(index=1)
+                page.get_by_label("Nouveau devis quantité 1").fill("3")
+                page.get_by_label("Nouveau devis remise points de base 1").fill("1000")
+                page.get_by_label("Nouveau devis frais centimes").fill("25")
+                page.get_by_label("Nouveau devis taxe frais points de base").fill("2000")
+                page.get_by_role("button",name="Créer devis",exact=True).click()
+                quote=page.locator('[data-commercial-quote="1"]')
+                expect(quote).to_have_attribute("data-quote-total","358")
+                expect(quote).to_have_attribute("data-quote-state","draft")
+                with page.expect_download(timeout=120000) as pdf_file:
+                    quote.get_by_role("button",name="Télécharger PDF 1",exact=True).click()
+                assert pdf_file.value.suggested_filename=="DEV-DEMO-000001-v1.pdf"
+                pdf_path=out / "devis-demo.pdf"
+                pdf_file.value.save_as(pdf_path)
+                assert pdf_path.read_bytes().startswith(b"%PDF-")
+                from ai_studio.pdf import page_count
+                import subprocess
+                assert page_count(pdf_path)>=1
+                txt=subprocess.check_output(["pdftotext",str(pdf_path),"-"],timeout=30).decode("utf-8")
+                assert "DEMONSTRATION FICTIVE" in txt and "3,58 EUR" in txt and "DEV-DEMO-000001" in txt
+                expect(page.get_by_label("État devis")).to_contain_text("Opération fictive enregistrée")
+                for label,state in (("Soumettre 1","submitted"),("Valider devis 1","validated"),("Accepter fictivement 1","accepted")):
+                    page.once("dialog",lambda d:d.accept())
+                    quote.get_by_role("button",name=label,exact=True).click()
+                    expect(quote).to_have_attribute("data-quote-state",state)
+                page.once("dialog",lambda d:d.accept())
+                quote.get_by_role("button",name="Convertir en commande 1",exact=True).click()
+                expect(quote).to_have_attribute("data-quote-state","converted")
+                order=page.locator('[data-commercial-order="1"]')
+                expect(order).to_contain_text("En attente de paiement simulé")
+                order.get_by_role("button",name="Référence mission 1",exact=True).click()
+                expect(page.get_by_label("Détails commerciaux")).to_contain_text('"status": "paused"')
+                page.screenshot(path=str(out / "commercial-demo-1440.png"), animations="disabled")
+                live=DB(cfg.db_path)
+                try:
+                    assert live.one("SELECT 1 FROM sqlite_master WHERE name='crm_demo_orders'") is None
+                    assert live.one("SELECT count(*) FROM sales")[0]==0
+                    assert live.one("SELECT count(*) FROM objectives")[0]==1
                 finally: live.conn.close()
                 for key, title in (("sales", "Clients et commandes"), ("studio", "Studio vidéo"),
                                    ("maintenance", "Maintenance"), ("local-ai", "IA locales"), ("settings", "Paramètres"),
