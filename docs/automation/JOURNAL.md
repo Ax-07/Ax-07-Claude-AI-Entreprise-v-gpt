@@ -65,3 +65,6 @@ CI 46454881461 / 7b7f1610ea11224db573b5fb518a660bd17e3625 : 7/7 jobs success, se
 
 ## Clôture K — 2026-11-30
 CI 46458615286 / db0e179669ce3224a9eaa47cd9957d377e7646f9 : 7/7 success, sept journaux récupérés ; 475 tests recensés, 120 Automation et 12 K réussis chacun. Les trois Linux ont exécuté FFmpeg/FFprobe ; les trois Windows ont ignoré 12 tests vidéo historiques faute d'outils détectés. Chromium success artefact 15395214472. Clôture K limitée à son périmètre fictif, audit V10/versions/CAS/paramètres/import/export/reçus sans défaut bloquant démontré. L engagée ; la nouvelle CI exige l'exécution effective de FFmpeg/FFprobe et ne masque plus Chocolatey.
+
+## Phase L — audit et recettes isolées
+46065d8 : précontrôle V10 en lecture seule et archive de recette isolée. 464e4ad : refus des restaurations divergentes, diagnostic propriétaire sans restauration, contrôle FFmpeg/FFprobe obligatoire et CI croisée socle. 5c4a8e8 / 241022a : douze tests supplémentaires, deux recettes dédiées au socle épinglé et réexécution des suites communes, Chromium étendu. Clôture K documentée. Aucun store réel restauré, aucune migration, aucun enrôlement ou transport. L reste ouverte : voir PHASE_L.md et GUIDE_UTILISATEUR.md.
