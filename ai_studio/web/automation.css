@@ -18,3 +18,9 @@
 .automation-editor .auto-error{color:#fca5a5;white-space:pre-wrap;overflow-wrap:anywhere}
 .automation-editor .auto-ok{color:#6ee7b7}
 @media(max-width:850px){.automation-editor .auto-layout,.automation-editor .auto-columns{grid-template-columns:minmax(0,1fr)}}
+
+.automation-editor .auto-port-group{position:absolute;width:168px;display:flex;flex-wrap:wrap;gap:3px;z-index:2}
+.automation-editor .auto-port{font-size:10px;padding:2px 4px;color:#c7d2fe;background:#172040;border:1px solid #536286;border-radius:4px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.automation-editor .auto-port-compatible{border-color:#34d399;color:#6ee7b7}
+.automation-editor .auto-port-armed{border-color:#67e8f9;background:#164e63}
+.automation-editor .auto-port:disabled{opacity:.55}

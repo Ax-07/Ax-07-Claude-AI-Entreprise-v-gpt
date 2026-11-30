@@ -14,7 +14,7 @@ async function openAutomation(){
   root.append(h("p",{class:"muted"},"Aucune automatisation réelle. Les agents, médias et validations de simulation sont fictifs. L’éditeur utilise la session propriétaire locale."),bar,status,error,content,historyBox,runBox);
   modal("Automation Center",root);
   let current=null, doc=null, dirty=false, busy=false, selected=null, run=null, requestKey=null, requestVersion=null, offset=0;
-  let workflows=initial.workflows;
+  let workflows=initial.workflows, armedPort=null;
   const btn=(name,fn,id)=>h("button",{class:"btn",type:"button",id,onclick:fn},name);
   const title=(s)=>h("h3",{},s);
   const copy=x=>JSON.parse(JSON.stringify(x));
@@ -45,14 +45,14 @@ async function openAutomation(){
   const prev=btn("Page précédente",()=>act(async()=>{offset=Math.max(0,offset-50);workflows=(await api("GET",base+"?offset="+offset)).workflows;renderList();}));
   function renderList(){put(choice,h("option",{value:""},"Choisir un workflow"),...workflows.items.map(w=>h("option",{value:w.id},w.name+" · v"+w.version)));choice.value=current?.workflow_id||"";updateButtons();}
   async function reloadList(){offset=0;workflows=(await api("GET",base)).workflows;renderList();}
-  const newBtn=btn("Nouveau workflow",()=>{if(busy||!discard())return;current=null;doc=fresh();dirty=true;selected="start";run=null;requestKey=null;put(historyBox);put(runSelect,h("option",{value:""},"Choisir une simulation"));runBox.dataset.runOffset="";runBox.dataset.nextRun="";renderList();render();msg("Nouveau brouillon local");},"auto-new");
+  const newBtn=btn("Nouveau workflow",()=>{if(busy||!discard())return;armedPort=null;current=null;doc=fresh();dirty=true;selected="start";run=null;requestKey=null;put(historyBox);put(runSelect,h("option",{value:""},"Choisir une simulation"));runBox.dataset.runOffset="";runBox.dataset.nextRun="";renderList();render();msg("Nouveau brouillon local");},"auto-new");
   const loadBtn=btn("Ouvrir",()=>act(async()=>{if(!choice.value||!discard())return;await load(choice.value);}),"auto-load");
   const validateBtn=btn("Valider le graphe",()=>act(async()=>{const v=await api("POST",base+"/validate",{document:doc});msg("Graphe valide · "+v.order.length+" blocs · droits déclarés : "+(v.required_permissions.join(", ")||"aucun"));}),"auto-validate");
   const saveBtn=btn("Enregistrer",()=>act(async()=>{const saved=await api("POST",current?url()+"/save":base+"/workflows",current?{document:doc,expected_version:current.version}:{document:doc});accept(saved);await reloadList();render();await refreshHistory();msg("Workflow enregistré · v"+current.version);}),"auto-save");
   const duplicateBtn=btn("Dupliquer",()=>act(async()=>{const name=window.prompt("Nom de la copie",doc.name+" — copie");if(!name)return;const saved=await api("POST",url()+"/duplicate",{name,expected_version:current.version});accept(saved);await reloadList();render();await refreshHistory();msg("Workflow dupliqué · v1");}),"auto-duplicate");
   const latestBtn=btn("Recharger la dernière version",()=>act(async()=>{if(discard())await load(current.workflow_id);}),"auto-latest");
   const file=h("input",{type:"file",accept:".json,application/json","aria-label":"Importer un workflow JSON",id:"auto-file"});
-  const importBtn=btn("Importer JSON",()=>act(async()=>{if(!discard()||!file.files.length)return;const f=file.files[0];if(f.size>100064)throw Error("Fichier trop grand");const response=await fetch(base+"/import",{method:"POST",headers:{"Content-Type":"application/json","X-AI-Studio":"1"},body:await f.text()});const data=await response.json();if(!response.ok)throw Error(data.error||"Import refusé");accept(data);await reloadList();render();await refreshHistory();msg("Importé en brouillon désactivé");}),"auto-import");
+  const importBtn=btn("Importer JSON",()=>act(async()=>{if(!discard()||!file.files.length)return;const f=file.files[0];if(f.size>100064)throw Error("Fichier trop grand");const response=await fetch(base+"/import",{method:"POST",headers:{"Content-Type":"application/json","X-AI-Studio":"1"},body:await f.arrayBuffer()});const data=await response.json();if(!response.ok)throw Error(data.error||"Import refusé");accept(data);await reloadList();render();await refreshHistory();msg("Importé en brouillon désactivé");}),"auto-import");
   const exportBtn=btn("Exporter JSON",()=>act(async()=>{const v=await api("POST",url()+"/export",{version:current.version});const blob=new Blob([JSON.stringify(v)],{type:"application/json"});const ref=URL.createObjectURL(blob);const a=h("a",{href:ref,download:"workflow.json"});root.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(ref),1000);msg("Définition exportée ; vérifier les textes confidentiels.");}),"auto-export");
   const startBtn=btn("Démarrer la simulation",()=>act(async()=>{if(!requestKey||requestVersion!==current.version){requestKey=uuid();requestVersion=current.version;}run=await api("POST",url()+"/simulate",{version:current.version,request_key:requestKey,mode:"simulation"});drawRun();await refreshHistory();msg("Simulation créée · 0 $ réel");}),"auto-simulate");
   const advanceBtn=btn("Étape suivante",()=>act(()=>control("advance")),"auto-advance");
@@ -77,23 +77,36 @@ async function openAutomation(){
     for(const el of content.querySelectorAll("[data-auto-edit]"))el.disabled=!canEdit();
   }
   choice.onchange=updateButtons;runSelect.onchange=updateButtons;
-  bar.append(newBtn,choice,loadBtn,prev,next,validateBtn,saveBtn,duplicateBtn,latestBtn);
+  bar.append(newBtn,choice,loadBtn,prev,next,validateBtn,saveBtn,duplicateBtn,latestBtn,btn("Centre de supervision",()=>{if(!busy)openAutomationSupervision();},"auto-supervision"));
   const exchange=h("div",{class:"auto-bar"},file,importBtn,exportBtn,h("span",{class:"muted"},initial.exchange_enabled?"Échange JSON activé localement":"Import/export désactivé par configuration locale"));
   bar.after(exchange);
-  function accept(saved){current=saved;doc=copy(saved.document);dirty=false;selected=doc.nodes[0].id;run=null;requestKey=null;}
+  function accept(saved){armedPort=null;current=saved;doc=copy(saved.document);dirty=false;selected=doc.nodes[0].id;run=null;requestKey=null;}
   async function load(id,version){const saved=await api("GET",base+"/workflows/"+id+(version?"/versions/"+version:""));accept(saved);renderList();render();await refreshHistory();msg("Workflow ouvert · v"+current.version+(historical()?" (lecture seule)":""));}
   function input(label,value,onchange,opts={}){
     const attrs={"aria-label":label,"data-auto-edit":"1",...opts};
-    const el=h("input",attrs);el.value=value;el.addEventListener("change",()=>onchange(el.type==="number"?Number(el.value):el.value));
+    const el=h("input",attrs);el.value=value;el.addEventListener(el.type==="number"?"change":"input",()=>onchange(el.type==="number"?Number(el.value):el.value));
     return h("label",{},label,el);
   }
   function select(label,values,value,onchange,editable=true){
     const el=h("select",{"aria-label":label,...(editable?{"data-auto-edit":"1"}:{})},...values.map(v=>h("option",{value:v[0]},v[1])));
     el.value=value;el.addEventListener("change",()=>onchange(el.value));return el;
   }
+  function compatible(e){
+    const a=byId(e.from),b=byId(e.to);
+    return !!a&&!!b&&e.from!==e.to&&Object.hasOwn(spec(a).outputs,e.output)&&
+      Object.hasOwn(spec(b).inputs,e.input)&&spec(a).outputs[e.output]===spec(b).inputs[e.input]&&
+      !doc.edges.some(l=>l.to===e.to&&l.input===e.input);
+  }
+  function connectEdge(e){
+    if(!canEdit())return;
+    if(!compatible(e)){err(Error("Ports incompatibles ou entrée déjà reliée"));return;}
+    if(doc.edges.length>=100){err(Error("Limite de connexions"));return;}
+    const seen=new Set(),stack=[e.to];while(stack.length){const a=stack.pop();if(a===e.from){err(Error("Cycle refusé"));return;}if(seen.has(a))continue;seen.add(a);for(const l of doc.edges)if(l.from===a)stack.push(l.to);}
+    doc.edges.push(e);armedPort=null;error.textContent="";mark();redrawGraph();redrawInspector();updateButtons();
+  }
   function redrawGraph(){
     const minX=Math.min(0,...doc.nodes.map(n=>n.position.x-20)),minY=Math.min(0,...doc.nodes.map(n=>n.position.y-20));
-    const width=Math.max(580,...doc.nodes.map(n=>n.position.x-minX+200)),height=Math.max(360,...doc.nodes.map(n=>n.position.y-minY+100));
+    const width=Math.max(580,...doc.nodes.map(n=>n.position.x-minX+200)),height=Math.max(360,...doc.nodes.map(n=>n.position.y-minY+130));
     const canvas=h("div",{class:"auto-canvas",id:"auto-canvas",style:{width:width+"px",height:height+"px"}});
     const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("class","auto-edges");svg.setAttribute("width",width);svg.setAttribute("height",height);svg.setAttribute("aria-hidden","true");
     for(const edge of doc.edges){const a=byId(edge.from),b=byId(edge.to);if(!a||!b)continue;const line=document.createElementNS(ns,"path");const x=a.position.x-minX+168,y=a.position.y-minY+34,X=b.position.x-minX,Y=b.position.y-minY+34;line.setAttribute("d","M"+x+" "+y+" C"+(x+45)+" "+y+" "+(X-45)+" "+Y+" "+X+" "+Y);line.setAttribute("stroke","#67e8f9");line.setAttribute("stroke-width","2");line.setAttribute("fill","none");svg.append(line);}
@@ -109,10 +122,28 @@ async function openAutomation(){
       });
       b.addEventListener("keydown",ev=>{const delta={ArrowLeft:[-10,0],ArrowRight:[10,0],ArrowUp:[0,-10],ArrowDown:[0,10]}[ev.key];if(!delta||!canEdit())return;ev.preventDefault();n.position.x=Math.max(-100000,Math.min(100000,n.position.x+delta[0]));n.position.y=Math.max(-100000,Math.min(100000,n.position.y+delta[1]));selected=n.id;mark();redrawGraph();redrawInspector();graphPane.querySelector('[data-node="'+n.id+'"]')?.focus();});
       canvas.append(b);
+      // Accessible two-click cable creation directly on the canvas. No untrusted HTML.
+      const portGroup=h("div",{class:"auto-port-group",style:{left:(n.position.x-minX)+"px",top:(n.position.y-minY+70)+"px"}});
+      for(const [name,type] of Object.entries(spec(n).inputs)){
+        const compatibleNow=armedPort&&compatible({...armedPort,to:n.id,input:name});
+        const port=btn("← "+name,()=>{if(!armedPort){err(Error("Sélectionnez d’abord une sortie"));return;}connectEdge({...armedPort,to:n.id,input:name});});
+        port.setAttribute("class","auto-port"+(compatibleNow?" auto-port-compatible":""));
+        port.setAttribute("aria-label","Entrée "+n.id+" "+name+" "+type);
+        port.setAttribute("data-auto-edit","1");port.setAttribute("data-port-in",n.id+":"+name);
+        portGroup.append(port);
+      }
+      for(const [name,type] of Object.entries(spec(n).outputs)){
+        const port=btn(name+" →",()=>{if(!canEdit())return;armedPort={from:n.id,output:name};error.textContent="";redrawGraph();});
+        port.setAttribute("class","auto-port"+(armedPort?.from===n.id&&armedPort.output===name?" auto-port-armed":""));
+        port.setAttribute("aria-label","Sortie "+n.id+" "+name+" "+type);
+        port.setAttribute("data-auto-edit","1");port.setAttribute("data-port-out",n.id+":"+name);
+        portGroup.append(port);
+      }
+      canvas.append(portGroup);
     }
     const addSelect=select("Type de bloc",[...blocks.values()].filter(b=>b.type!=="trigger.manual").map(b=>[b.type,labels[b.type]||b.type]),"agent.task",()=>{});
-    const add=btn("Ajouter un bloc",()=>{if(!canEdit()||doc.nodes.length>=50)return;const b=blocks.get(addSelect.value);const config=Object.fromEntries(Object.entries(b.fields).map(([k,f])=>[k,f.kind==="choice"?f.choices[0]:f.kind==="integer"?0:f.kind==="id"?"demo":"Texte fictif"]));const id="n"+uuid();doc.nodes.push({id,type:b.type,type_version:b.type_version,config,position:{x:240+(doc.nodes.length%3)*190,y:50+Math.floor(doc.nodes.length/3)*85}});selected=id;mark();redrawGraph();redrawInspector();updateButtons();},"auto-add");add.setAttribute("data-auto-edit","1");
-    put(graphPane,title("Bibliothèque et graphe"),h("div",{class:"auto-bar"},addSelect,add),h("div",{class:"auto-scroll"},canvas),h("p",{class:"muted"},"Déplacer par glisser-déposer ou avec les flèches du clavier. Les liens sont créés dans l’inspecteur."));
+    const add=btn("Ajouter un bloc",()=>{if(!canEdit()||doc.nodes.length>=50)return;const b=blocks.get(addSelect.value);const config=Object.fromEntries(Object.entries(b.fields).map(([k,f])=>[k,f.kind==="choice"?f.choices[0]:f.kind==="integer"?0:f.kind==="id"?"demo":"Texte fictif"]));const id="n"+uuid();doc.nodes.push({id,type:b.type,type_version:b.type_version,config,position:{x:240+(doc.nodes.length%3)*190,y:50+Math.floor(doc.nodes.length/3)*120}});selected=id;mark();redrawGraph();redrawInspector();updateButtons();},"auto-add");add.setAttribute("data-auto-edit","1");
+    put(graphPane,title("Bibliothèque et graphe"),h("div",{class:"auto-bar"},addSelect,add),h("div",{class:"auto-scroll"},canvas),h("p",{class:"muted",id:"auto-port-status"},armedPort?"Sortie sélectionnée : "+armedPort.from+"."+armedPort.output+" — choisir une entrée compatible.":"Déplacer par souris ou clavier ; cliquer sur une sortie puis une entrée, ou utiliser l’inspecteur."),armedPort?btn("Annuler la connexion",()=>{armedPort=null;redrawGraph();}):null);
     updateButtons();
   }
   function redrawInspector(){
@@ -121,10 +152,11 @@ async function openAutomation(){
     for(const [key,f] of Object.entries(spec(n).fields)){
       const change=v=>{n.config[key]=v;mark();};
       if(f.kind==="choice")fieldsBox.append(h("label",{},key,select(key,f.choices.map(c=>[c,c]),n.config[key],change)));
+      else if(f.kind==="text"){const area=h("textarea",{"aria-label":key,"data-auto-edit":"1",maxlength:f.maximum},n.config[key]);area.addEventListener("input",()=>change(area.value));fieldsBox.append(h("label",{},key+" (max. "+f.maximum+")",area));}
       else fieldsBox.append(input(key,n.config[key],change,f.kind==="integer"?{type:"number",min:0,max:f.maximum,step:1}:{maxlength:f.maximum||64}));
     }
     for(const axis of ["x","y"])fieldsBox.append(input("Position "+axis,n.position[axis],v=>{if(!Number.isInteger(v)||v< -100000||v>100000){err(Error("Position invalide"));return;}n.position[axis]=v;mark();redrawGraph();},{type:"number",min:-100000,max:100000,step:1}));
-    const remove=btn("Supprimer le bloc",()=>{if(!canEdit()||n.type==="trigger.manual")return;doc.nodes=doc.nodes.filter(x=>x.id!==n.id);doc.edges=doc.edges.filter(e=>e.from!==n.id&&e.to!==n.id);selected=doc.nodes[0].id;mark();redrawGraph();redrawInspector();});if(n.type!=="trigger.manual"){remove.setAttribute("data-auto-edit","1");fieldsBox.append(remove);}
+    const remove=btn("Supprimer le bloc",()=>{if(!canEdit()||n.type==="trigger.manual")return;if(armedPort?.from===n.id)armedPort=null;doc.nodes=doc.nodes.filter(x=>x.id!==n.id);doc.edges=doc.edges.filter(e=>e.from!==n.id&&e.to!==n.id);selected=doc.nodes[0].id;mark();redrawGraph();redrawInspector();});if(n.type!=="trigger.manual"){remove.setAttribute("data-auto-edit","1");fieldsBox.append(remove);}
     const connection=h("div",{class:"auto-panel"},title("Connexions typées"));
     const sources=doc.nodes.filter(a=>Object.keys(spec(a).outputs).length);
     const targets=doc.nodes.filter(a=>Object.keys(spec(a).inputs).length);
@@ -136,10 +168,7 @@ async function openAutomation(){
       function refreshTargets(){const typ=spec(byId(from.value)).outputs[out.value];const target=byId(to.value);put(inp,...Object.entries(spec(target).inputs).filter(([k,v])=>v===typ&&from.value!==to.value&&!doc.edges.some(e=>e.to===to.value&&e.input===k)).map(([k,v])=>h("option",{value:k},k+" · "+v)));}
       function refreshPorts(){put(out,...Object.entries(spec(byId(from.value)).outputs).map(([k,v])=>h("option",{value:k},k+" · "+v)));refreshTargets();}
       refreshPorts();
-      const connect=btn("Connecter",()=>{if(!canEdit()||!inp.value)return;if(doc.edges.length>=100){err(Error("Limite de connexions"));return;}const e={from:from.value,output:out.value,to:to.value,input:inp.value};const trial=copy(doc);trial.edges.push(e);
-        // Reject cycles immediately; incomplete drafts may still be repaired.
-        const seen=new Set(),stack=[e.to];while(stack.length){const a=stack.pop();if(a===e.from){err(Error("Cycle refusé"));return;}if(seen.has(a))continue;seen.add(a);for(const l of trial.edges)if(l.from===a)stack.push(l.to);}
-        doc.edges.push(e);mark();redrawGraph();redrawInspector();updateButtons();},"auto-connect");connect.setAttribute("data-auto-edit","1");
+      const connect=btn("Connecter",()=>connectEdge({from:from.value,output:out.value,to:to.value,input:inp.value}),"auto-connect");connect.setAttribute("data-auto-edit","1");
       connection.append(h("label",{},"Source",from),h("label",{},"Sortie",out),h("label",{},"Destination",to),h("label",{},"Entrée compatible",inp),connect);
     }
     doc.edges.forEach((e,i)=>{const b=btn("Retirer",()=>{if(!canEdit())return;doc.edges.splice(i,1);mark();redrawGraph();redrawInspector();});b.setAttribute("data-auto-edit","1");connection.append(h("div",{class:"auto-edge-row"},e.from+"."+e.output+" → "+e.to+"."+e.input,b));});
@@ -166,7 +195,7 @@ async function openAutomation(){
     if(run)runSelect.value=run.id;
     runBox.dataset.runOffset=String(runOffset);runBox.dataset.nextRun=rs.next_offset===null?"":String(rs.next_offset);drawRun();
   }
-  async function control(action){run=await api("POST",base+"/runs/"+run.id+"/"+action,{});if(terminal())requestKey=null;drawRun();if(terminal())await refreshHistory();}
+  async function control(action){run=await api("POST",base+"/runs/"+run.id+"/"+action,{expected_event:run.event_revision});if(terminal())requestKey=null;drawRun();if(terminal())await refreshHistory();}
   function drawRun(){
     put(runBox,title("Simulation hors ligne"),h("p",{class:"muted"},"Aucune dépense ni validation réelle. Les simulations pures n’accordent aucun droit."),h("div",{class:"auto-bar"},startBtn,runSelect,runLoad,runBox.dataset.runOffset&&Number(runBox.dataset.runOffset)>0?btn("Simulations précédentes",()=>act(()=>refreshHistory(0,Math.max(0,Number(runBox.dataset.runOffset)-50)))):null,runBox.dataset.nextRun?btn("Simulations suivantes",()=>act(()=>refreshHistory(0,Number(runBox.dataset.nextRun)))):null),h("div",{class:"auto-bar"},advanceBtn,pauseBtn,resumeBtn,cancelBtn),
       run?h("div",{id:"auto-run-state",role:"status"},"État : "+run.state+" · version "+run.version+" · "+run.simulated_cost_microusd+" micro-USD réels"):null,
@@ -174,4 +203,90 @@ async function openAutomation(){
     updateButtons();
   }
   renderList();render();
+}
+
+/* Global supervision of persisted pure simulations. No background execution. */
+async function openAutomationSupervision(){
+  const base="/api/automation",root=h("div",{class:"automation-editor",id:"auto-supervisor"});
+  const errors=h("p",{class:"auto-error",role:"alert",id:"auto-super-error"});
+  const stats=h("div",{class:"auto-columns",id:"auto-metrics"}), list=h("div",{class:"auto-panel",id:"auto-super-list"});
+  const detail=h("div",{class:"auto-panel",id:"auto-super-detail"}), comparison=h("div",{class:"auto-panel",id:"auto-comparison"});
+  const filter=h("select",{"aria-label":"État des simulations",id:"auto-super-state"},...["","queued","running","paused","succeeded","failed","cancelled"].map(x=>h("option",{value:x},x||"Tous les états")));
+  const wf=h("input",{"aria-label":"Identifiant du workflow",maxlength:64,placeholder:"Tous les workflows"});
+  let offset=0,data=null,run=null,events=[],nextAfter=null,left=null,right=null,busy=false;
+  const btn=(name,fn,id)=>h("button",{class:"btn",type:"button",id,onclick:()=>act(fn)},name);
+  const title=s=>h("h3",{},s);
+  const terminal=r=>r&&["succeeded","failed","cancelled"].includes(r.state);
+  async function act(fn){
+    if(busy)return;
+    busy=true;errors.textContent="";
+    for(const el of root.querySelectorAll("button,input,select"))el.disabled=true;
+    try{await fn();}catch(e){if(root.isConnected)errors.textContent=e.message||String(e);}
+    finally{busy=false;if(root.isConnected){for(const el of root.querySelectorAll("button,input,select"))el.disabled=false;buttons();}}
+  }
+  const filters=h("div",{class:"auto-bar"},h("label",{},"État",filter),h("label",{},"Workflow",wf),
+    btn("Appliquer les filtres",async()=>{offset=0;await refresh();},"auto-super-filter"),
+    btn("Actualiser",async()=>{await refresh();if(run)await loadRun(run.id);},"auto-super-refresh"));
+  root.append(h("p",{class:"muted"},"Supervision des simulations pures uniquement · aucun fournisseur · 0 $ réel."),filters,errors,stats,list,detail,comparison);
+  modal("Supervision des simulations",root);
+  function buttons(){
+    const toggle=(id,on)=>{const el=root.querySelector("#"+id);if(el)el.disabled=!on;};
+    toggle("auto-super-prev",offset>0);toggle("auto-super-next",data?.next_offset!==null&&data?.next_offset!==undefined);
+    toggle("auto-super-more",nextAfter!==null);
+    toggle("auto-super-advance",run&&["queued","running"].includes(run.state));
+    toggle("auto-super-pause",run&&["queued","running"].includes(run.state));
+    toggle("auto-super-resume",run?.state==="paused");toggle("auto-super-cancel",run&&!terminal(run));
+    toggle("auto-super-compare",left&&right&&left.id!==right.id&&left.workflow_id===right.workflow_id);
+  }
+  async function refresh(){
+    const params=new URLSearchParams({offset:String(offset)});
+    if(filter.value)params.set("state",filter.value);
+    if(wf.value.trim())params.set("workflow",wf.value.trim());
+    data=await api("GET",base+"/supervision?"+params);
+    put(stats,...Object.entries(data.counts).map(([state,count])=>h("div",{class:"auto-panel"},h("strong",{},count),state)),
+      h("div",{class:"auto-panel"},h("strong",{},data.total),"Simulations filtrées"),
+      h("div",{class:"auto-panel"},h("strong",{},Object.values(data.steps).reduce((a,b)=>a+b,0)),"Étapes · "+JSON.stringify(data.steps)));
+    put(list,title("Exécutions"),...data.items.map(r=>h("div",{class:"auto-panel","data-super-run":r.id},
+      h("strong",{},r.name+" · v"+r.version+" · "+r.state),h("span",{class:"muted"},r.id+" · "+r.completed+"/"+r.total+" étapes · "+r.elapsed_ms+" ms actifs"),
+      h("div",{class:"auto-bar"},btn("Examiner",()=>loadRun(r.id)),btn("Filtrer ce workflow",async()=>{wf.value=r.workflow_id;offset=0;await refresh();}),
+        terminal(r)?btn("Comparer A",async()=>{left=r;drawComparison();}):null,terminal(r)?btn("Comparer B",async()=>{right=r;drawComparison();}):null))),
+      !data.items.length?h("p",{class:"muted"},"Aucune simulation dans ce filtre."):null,
+      h("div",{class:"auto-bar"},btn("Page précédente",async()=>{offset=Math.max(0,offset-50);await refresh();},"auto-super-prev"),
+        btn("Page suivante",async()=>{if(data.next_offset!==null){offset=data.next_offset;await refresh();}},"auto-super-next")));
+    drawComparison();buttons();
+  }
+  async function loadRun(id){
+    run=await api("GET",base+"/runs/"+id);
+    events=[];nextAfter=null;
+    await moreEvents("0");drawDetail();
+  }
+  async function moreEvents(after){
+    const page=await api("GET",base+"/runs/"+run.id+"/events?after="+encodeURIComponent(after));
+    events.push(...page.items);nextAfter=page.next_after;
+  }
+  async function command(action){
+    try{run=await api("POST",base+"/runs/"+run.id+"/"+action,{expected_event:run.event_revision});}
+    catch(e){await loadRun(run.id);throw e;}
+    await loadRun(run.id);await refresh();
+  }
+  function drawDetail(){
+    if(!run){put(detail,title("Détails"),"Sélectionnez une simulation.");return;}
+    put(detail,title("Détails et chronologie"),h("p",{id:"auto-super-run-state",role:"status"},"État : "+run.state+" · v"+run.version+" · "+run.elapsed_ms+" ms actifs"),
+      h("div",{class:"auto-bar"},btn("Étape suivante",()=>command("advance"),"auto-super-advance"),btn("Pause",()=>command("pause"),"auto-super-pause"),
+        btn("Reprendre",()=>command("resume"),"auto-super-resume"),btn("Annuler",async()=>{if(window.confirm("Annuler cette simulation fictive ?"))await command("cancel");},"auto-super-cancel")),
+      title("Étapes"),...run.steps.map(s=>h("details",{},h("summary",{},s.ordinal+" · "+s.node_id+" · "+s.state),
+        h("p",{},s.finished_at||"Non terminée"),s.reason?h("p",{},s.reason):null,s.output!==null?h("pre",{class:"auto-log"},JSON.stringify(s.output,null,2)):null)),
+      title("Journal persistant"),h("div",{id:"auto-timeline"},...events.map(e=>h("div",{class:"auto-panel"},h("strong",{},e.kind+" · "+e.state),
+        h("span",{class:"muted"},e.at+" · #"+e.seq+(e.node_id?" · "+e.node_id:"")),e.diagnostic?h("p",{},e.diagnostic):null))),
+      btn("Événements suivants",async()=>{if(nextAfter!==null){await moreEvents(nextAfter);drawDetail();}},"auto-super-more"));buttons();
+  }
+  function drawComparison(result=null){
+    put(comparison,title("Comparer deux simulations terminées"),h("p",{},"A : "+(left?left.name+" v"+left.version+" "+left.id.slice(0,8):"non sélectionnée")),
+      h("p",{},"B : "+(right?right.name+" v"+right.version+" "+right.id.slice(0,8):"non sélectionnée")),
+      btn("Comparer",async()=>{const r=await api("GET",base+"/compare?"+new URLSearchParams({left:left.id,right:right.id}));drawComparison(r);},"auto-super-compare"),
+      result?h("div",{id:"auto-compare-result"},h("p",{},result.changed+" étapes différentes · A "+result.left.state+" · B "+result.right.state),
+        ...result.items.map(x=>h("div",{class:"auto-panel"},h("strong",{},x.node_id+" · "+(x.changed?"différent":"identique")),h("p",{},"A : "+(x.left?.state||"absent")+" · B : "+(x.right?.state||"absent")),
+          h("small",{},"Empreintes : "+(x.left?.output_digest?.slice(0,12)||"—")+" / "+(x.right?.output_digest?.slice(0,12)||"—"))))):null);buttons();
+  }
+  drawDetail();await act(refresh);
 }
