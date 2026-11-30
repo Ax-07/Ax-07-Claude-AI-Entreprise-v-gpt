@@ -246,7 +246,7 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 stage = "closed-post-route"
                 assert page.evaluate("async () => (await fetch('/api/chat',{method:'POST',body:'{}'})).status") == 403
                 stage = "license-missing"
-                from license_fixture import ACTIVE, EXPIRED
+                from license_fixture import ACTIVE, EXPIRED, ROTATED, REVOKED
                 licence_file = data / "license-development.json"
                 assert not licence_file.exists()
                 locked = subprocess.run(cmd + ["--license-action", "inspect"], capture_output=True, timeout=30)
@@ -261,6 +261,17 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 assert entitlement["edition"] == "demo-complete" and len(entitlement["declared_modules"]) == 5
                 assert entitlement["effective_modules"] == [] and entitlement["commercial_activation"] is False and entitlement["authorizations_granted"] is False
                 assert page.evaluate("async () => (await fetch('/api/chat',{method:'POST',body:'{}'})).status") == 403
+                stage = "license-rotation-revocation"
+                licence_file.write_bytes(ROTATED)
+                page.locator("#license-notice[data-state='active_fixture']").wait_for(timeout=15000)
+                rotated = page.evaluate("async () => (await (await fetch('/api/distribution/license')).json())")
+                assert rotated["edition"] == "demo-studio" and rotated["effective_modules"] == []
+                licence_file.write_bytes(REVOKED)
+                page.locator("#license-notice[data-state='revoked']").wait_for(timeout=15000)
+                revoked = page.evaluate("async () => (await (await fetch('/api/distribution/license')).json())")
+                assert revoked["effective_modules"] == [] and revoked["authorizations_granted"] is False
+                assert page.evaluate("async () => (await (await fetch('/api/distribution/export')).json())") == export_before[1]
+                print("COMMANDHQ PACKAGED SIGNED ROTATION REVOCATION OK")
                 stage = "license-expired"
                 licence_file.write_bytes(EXPIRED)
                 page.locator("#license-notice[data-state='expired']").wait_for(timeout=15000)
@@ -554,3 +565,49 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
     assert before == [hashlib.sha256(f.read_bytes()).hexdigest() for f in db_files]
     assert setup_digest == hashlib.sha256((data / "setup-state.json").read_bytes()).hexdigest()
     print("COMMANDHQ PACKAGED OFFLINE LICENSE LIFECYCLE OK")
+
+
+    # Simulate a persisted future high-water only in this isolated CI profile.
+    # Do not change the runner clock or supply a bypass in the real client.
+    import time
+    licence_file.write_bytes(ACTIVE)
+    clock_file = data / "license-clock-development.json"
+    future_clock = json.dumps({"version": 1, "high_water": int(time.time()) + 3600},
+                              sort_keys=True, separators=(",", ":")).encode("ascii") + b"\n"
+    clock_file.write_bytes(future_clock)
+    guarded = subprocess.Popen(cmd + ci_args, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True, encoding="utf-8")
+    try:
+        guarded_url = pipe_line(guarded, 30)
+        guarded_parts = urlsplit(guarded_url)
+        guarded_origin = "http://" + guarded_parts.netloc
+        assert guarded_parts.hostname == "127.0.0.1" and guarded_parts.fragment
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel="chrome", headless=True, chromium_sandbox=True)
+            ctx = browser.new_context(service_workers="block")
+            ctx.route("**/*", lambda route: route.continue_() if route.request.url.startswith(guarded_origin + "/") else route.abort())
+            page = ctx.new_page()
+            try:
+                page.goto(guarded_url, wait_until="domcontentloaded")
+                page.wait_for_url(guarded_origin + "/desktop", wait_until="domcontentloaded", timeout=15000)
+                page.locator("#license-notice[data-state='clock_untrusted']").wait_for(timeout=15000)
+                result = page.evaluate("async () => (await (await fetch('/api/distribution/license')).json())")
+                assert result["effective_modules"] == [] and result["authorizations_granted"] is False
+                assert page.evaluate("async () => (await (await fetch('/api/distribution/export')).json())") == export_before[1]
+                assert page.evaluate("async () => (await fetch('/api/chat',{method:'POST',body:'{}'})).status") == 403
+                page.locator("#stop-desktop").click(timeout=15000)
+                page.locator("#desktop-notice[data-state='stopping']").wait_for(timeout=15000)
+            except Exception as exc:
+                raise RuntimeError("Packaged clock rollback recipe failed (" + safe_error(exc) + ")") from None
+            finally:
+                ctx.close()
+                browser.close()
+        assert guarded.wait(timeout=20) == 0
+        assert clock_file.read_bytes() == future_clock
+        assert before == [hashlib.sha256(f.read_bytes()).hexdigest() for f in db_files]
+        assert setup_digest == hashlib.sha256((data / "setup-state.json").read_bytes()).hexdigest()
+        print("COMMANDHQ PACKAGED CLOCK ROLLBACK EXPORT OK")
+    finally:
+        if guarded.poll() is None:
+            guarded.kill()
+        guarded.communicate(timeout=15)

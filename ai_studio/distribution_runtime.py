@@ -367,7 +367,7 @@ class Session:
                     and hmac.compare_digest(self.token, candidate))
 
 
-def create_server(root, port=0, lifecycle=None):
+def create_server(root, port=0, lifecycle=None, licence_clock=None):
     from .config import Config, DEFAULTS
     from .distribution_db import initialize_fixture, QueryDB
     from . import server as legacy
@@ -497,7 +497,7 @@ def create_server(root, port=0, lifecycle=None):
                 return self._send(401, {"error": "Local session required"})
             if path in desktop_routes and path != "/api/distribution/export":
                 if path == "/api/distribution/license":
-                    return self._send(200, licence_status(root, _regular))
+                    return self._send(200, licence_status(root, _regular, licence_clock))
                 if path == "/desktop":
                     return self._send(200, DESKTOP_PAGE, "text/html; charset=utf-8")
                 if path == "/setup":
@@ -637,7 +637,10 @@ def run_desktop(root, args):
     lifecycle = DesktopLifecycle(root, _regular)
     channel = ReopenChannel(root, instance_lock, InstanceBusy)
     can_reopen = args.ci_browser_pipe or not args.no_browser
-    srv, _ = create_server(root, lifecycle=lifecycle)
+    from .distribution_license import FixtureClock
+    clock = FixtureClock(root, _regular)
+    clock.checkpoint(force=True)
+    srv, _ = create_server(root, lifecycle=lifecycle, licence_clock=clock)
     worker = threading.Thread(target=srv.serve_forever, daemon=True)
     native_reopen = threading.Event()
     tray = None
@@ -684,6 +687,7 @@ def run_desktop(root, args):
                     return 1
                 print("COMMANDHQ PACKAGED NATIVE TRAY READY", file=sys.stderr, flush=True)
         while worker.is_alive():
+            clock.checkpoint()
             if lifecycle.stop_requested.wait(0.2):
                 orderly = True
                 break
@@ -720,6 +724,7 @@ def run_desktop(root, args):
                 print("COMMANDHQ PACKAGED NATIVE TRAY REMOVED", file=sys.stderr, flush=True)
             channel.reset(False)
             if orderly and not worker.is_alive() and tray_closed:
+                clock.checkpoint(force=True)
                 lifecycle.record("stopped")
         finally:
             for sig, previous in old_handlers.items():
@@ -778,12 +783,12 @@ def main(argv=None):
             _scan(root)
             if args.license_action:
                 from .distribution_db import verify_fixture
-                from .distribution_license import manage_fixture, MAX_LICENSE_BYTES
+                from .distribution_license import manage_fixture, MAX_LICENSE_BYTES, FixtureClock
                 verify_fixture(root / "data" / "studio.db")
                 candidate = (sys.stdin.buffer.read(MAX_LICENSE_BYTES + 1)
                              if args.license_action == "install" else None)
                 report = manage_fixture(root, _regular, args.license_action,
-                                        args.license_expect, candidate)
+                                        args.license_expect, candidate, FixtureClock(root, _regular))
                 print(json.dumps(report, ensure_ascii=True), flush=True)
                 return 0
             if args.diagnostic:

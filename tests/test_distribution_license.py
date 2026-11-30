@@ -115,3 +115,72 @@ class LicenseTests(unittest.TestCase):
                         manage_fixture(root, _regular, action, unknown["record_sha256"], candidate)
                 self.assertEqual(path.read_bytes(), b"unknown")
                 self.assertEqual(list(root.glob(".license-fixture-*.tmp")), [])
+
+    def test_signed_policy_rotation_revocation_and_rollback(self):
+        from ai_studio.distribution_license import POLICY, verify_policy
+        from distribution.packaging.license_fixture import OLD_POLICY, ROTATED, REVOKED
+        from cryptography.exceptions import InvalidSignature
+        self.assertEqual(verify_policy(OLD_POLICY, minimum=1)["preferred_key"], "fixture-v1")
+        self.assertEqual(verify_policy(POLICY)["preferred_key"], "fixture-v2")
+        with self.assertRaises(ValueError):
+            verify_policy(OLD_POLICY)
+        forged = json.loads(POLICY)
+        forged["payload"]["revoked_ids"] = []
+        with self.assertRaises(InvalidSignature):
+            verify_policy(canonical(forged))
+        for raw, state in ((ACTIVE, "active_fixture"), (ROTATED, "active_fixture"), (REVOKED, "revoked")):
+            result = evaluate(raw, 1800000000)
+            self.assertEqual(result["state"], state)
+            self.assert_closed(result)
+        with patch("ai_studio.distribution_license.POLICY", canonical(forged)):
+            self.assertEqual(evaluate(ROTATED, 1800000000)["state"], "unavailable")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = prepare_home(Path(tmp).resolve() / "data")
+            from ai_studio.distribution_license import manage_fixture
+            with self.assertRaises(ValueError):
+                manage_fixture(root, _regular, "install", "absent", REVOKED)
+            self.assertFalse((root / LICENSE_FILE).exists())
+
+    def test_clock_rollback_in_process_and_after_restart(self):
+        from ai_studio.distribution_license import FixtureClock, CLOCK_FILE, manage_fixture
+        with tempfile.TemporaryDirectory() as tmp:
+            root = prepare_home(Path(tmp).resolve() / "data")
+            wall, mono = [1800000000], [100.0]
+            clock = FixtureClock(root, _regular, lambda: wall[0], lambda: mono[0])
+            self.assertTrue(clock.checkpoint(force=True))
+            (root / LICENSE_FILE).write_bytes(ACTIVE)
+            self.assertEqual(read_status(root, _regular, clock)["state"], "active_fixture")
+            wall[0] += 60
+            mono[0] += 60
+            self.assertTrue(clock.checkpoint())
+            saved = (root / CLOCK_FILE).read_bytes()
+            # Cumulative drift (small steps) must not reset the anchor.
+            for _ in range(7):
+                mono[0] += 1
+                clock.check()
+            self.assertFalse(clock.check())
+            self.assertEqual(read_status(root, _regular, clock)["state"], "clock_untrusted")
+            self.assert_closed(read_status(root, _regular, clock))
+            wall[0] -= 60
+            later = FixtureClock(root, _regular, lambda: wall[0], lambda: mono[0])
+            self.assertFalse(later.checkpoint(force=True))
+            self.assertEqual((root / CLOCK_FILE).read_bytes(), saved)
+            before = (root / LICENSE_FILE).read_bytes()
+            with self.assertRaises(ValueError):
+                manage_fixture(root, _regular, "install", __import__("hashlib").sha256(before).hexdigest(),
+                               EXPIRED, later)
+            self.assertEqual((root / LICENSE_FILE).read_bytes(), before)
+
+    def test_unknown_clock_record_retained_and_export_not_gated(self):
+        from ai_studio.distribution_license import FixtureClock, CLOCK_FILE
+        with tempfile.TemporaryDirectory() as tmp:
+            root = prepare_home(Path(tmp).resolve() / "data")
+            path = root / CLOCK_FILE
+            path.write_bytes(b'{"version":99}')
+            (root / LICENSE_FILE).write_bytes(ACTIVE)
+            clock = FixtureClock(root, _regular)
+            self.assertFalse(clock.checkpoint(force=True))
+            result = read_status(root, _regular, clock)
+            self.assertEqual(result["state"], "clock_untrusted")
+            self.assert_closed(result)
+            self.assertEqual(path.read_bytes(), b'{"version":99}')

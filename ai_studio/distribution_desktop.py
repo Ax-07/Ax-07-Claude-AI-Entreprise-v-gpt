@@ -137,7 +137,7 @@ const notice=document.querySelector('#desktop-notice'), stop=document.querySelec
 const setupNotice=document.querySelector('#setup-notice'), setupLink=document.querySelector('#setup-link');
 const licenseNotice=document.querySelector('#license-notice'), exportLink=document.querySelector('#export-link');
 let stopping=false, refreshingSetup=false, refreshingLicense=false;
-const licenceLabels={missing:'Aucune licence fictive',invalid:'Licence fictive invalide',unavailable:'Vérification de licence indisponible',not_yet_valid:'Licence fictive pas encore valable',expired:'Licence fictive expirée',active_fixture:'Licence fictive signée valide'};
+const licenceLabels={missing:'Aucune licence fictive',invalid:'Licence fictive invalide',unavailable:'Vérification de licence indisponible',not_yet_valid:'Licence fictive pas encore valable',expired:'Licence fictive expirée',revoked:'Licence fictive révoquée par la politique signée',clock_untrusted:'Horloge locale non fiable — licence suspendue',active_fixture:'Licence fictive signée valide'};
 async function refreshLicense(){
  if(stopping||refreshingLicense)return;
  refreshingLicense=true;

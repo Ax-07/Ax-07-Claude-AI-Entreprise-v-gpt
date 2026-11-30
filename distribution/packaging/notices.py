@@ -1,6 +1,7 @@
 """Collect real licence notices from the exact build environment; no network."""
 import hashlib
 import importlib.metadata as md
+import json
 import os
 import re
 import shutil
@@ -52,6 +53,31 @@ def collect_notices(root, records, exclusions):
         for i, f in enumerate(sorted(license_files, key=str)):
             add(Path(package.locate_file(f)), "%s-%d-%s" % (name, i, f.name),
                 "installed " + name + " wheel")
+    # The static OpenSSL backend is distinct from CPython's shared libssl.
+    # Require the locked wheel's upstream SBOM and its actual loaded version.
+    crypto = md.distribution("cryptography")
+    sboms = [f for f in crypto.files or [] if str(f).replace("\\", "/").endswith(".dist-info/sboms/sbom.json")
+             or (".dist-info/" in str(f).replace("\\", "/") and str(f).replace("\\", "/").endswith("/sboms/sbom.json"))]
+    if len(sboms) != 1:
+        raise ValueError("Cryptography upstream SBOM missing")
+    upstream = json.loads(Path(crypto.locate_file(sboms[0])).read_text(encoding="utf-8"))
+    versions = {c.get("version") for c in upstream.get("components", []) if c.get("name") == "openssl"}
+    from cryptography.hazmat.backends.openssl.backend import backend
+    if versions != {"4.0.3"} or not backend.openssl_version_text().startswith("OpenSSL 4.0.3 "):
+        raise ValueError("OpenSSL backend version requires new notice review")
+    upstream_license = Path(__file__).with_name("third_party") / "OpenSSL-4.0.3-LICENSE.txt"
+    # Git blob check covers the exact upstream tagged text (not PyCA's own licence).
+    raw = upstream_license.read_bytes()
+    blob = hashlib.sha1(("blob %d\0" % len(raw)).encode("ascii") + raw).hexdigest()
+    if blob != "49cc83d2ee29d13453188217f0e4edd70c7f842f":
+        # Windows checkout may use CRLF; validate the canonical source bytes.
+        raw = raw.replace(b"\r\n", b"\n")
+        blob = hashlib.sha1(("blob %d\0" % len(raw)).encode("ascii") + raw).hexdigest()
+    if blob != "49cc83d2ee29d13453188217f0e4edd70c7f842f":
+        raise ValueError("OpenSSL source notice differs")
+    dest = target / "OpenSSL-4.0.3-LICENSE.txt"
+    dest.write_bytes(raw)
+    evidence.append((dest.relative_to(root).as_posix(), "OpenSSL openssl-4.0.3 LICENSE.txt (upstream tagged source)", digest(dest)))
     for origin in sorted({r["origin"] for r in records if r.get("copyright_sha256")}):
         package = origin.split(":")[0]
         if not re.fullmatch(r"[a-z0-9][a-z0-9+.-]*", package):
@@ -65,7 +91,7 @@ def collect_notices(root, records, exclusions):
     (target / "REDISTRIBUTION-STATUS.txt").write_text(
         "DEVELOPMENT ONLY. NOT A COMMERCIAL RELEASE.\n"
         "CPython, PyInstaller and cryptographic dependency notices copied from installed distributions.\n"
-        "The bundled cryptography OpenSSL backend requires separate redistribution review.\n"
+        "The static OpenSSL 4.0.3 backend licence is included from its tagged source; remaining rights and transitive notices require review.\n"
         "SQLite: https://www.sqlite.org/copyright.html (public domain).\n"
         "Windows system UCRT/APISet exclusions: %d from analysis.\n"
         "https://learn.microsoft.com/en-us/cpp/windows/universal-crt-deployment\n"
