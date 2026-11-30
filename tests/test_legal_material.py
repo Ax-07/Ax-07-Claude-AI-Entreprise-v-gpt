@@ -129,14 +129,34 @@ class LegalMaterialTest(Base):
         row = self.db.approval(aid)
         count = legal.material_count(row)
         self.assertGreaterEqual(count, 3)
-        self.cfg.data["runtime"]["keep_full_tool_results"] = 0
+        # Ce scénario utilise exclusivement FakeLLM. La réserve pessimiste du
+        # modèle fort et du dossier long dépasse le plafond de la fixture Base.
+        # Isoler la transmission sans neutraliser le vrai BudgetGuard ni modifier
+        # la configuration de production ; aucun outil de recherche n'est requis.
+        self.cfg.data["budget"].update(per_task_usd=2.0, daily_usd=5.0, monthly_usd=10.0)
+        self.cfg.data["server_tools"]["web_search"]["enabled"] = False
+        self.cfg.data["runtime"]["max_steps_per_task"] = max(8, count + 2)
+        self.cfg.data["runtime"]["keep_full_tool_results"] = 1
         self.cfg.data["runtime"]["old_tool_result_chars"] = 40
         verdict = {"approval_id": aid, "verdict": "ok", "notes": "Avis fictif"}
         calls = [[tu("legal_read_material", {"approval_id": aid, "part": i})] for i in range(count)]
         calls[-1].append(tu("legal_review", verdict))
         calls += [[tu("legal_review", verdict)], [tu("complete_task", {"result": "Terminé"})]]
-        llm = FakeLLM(calls, usage={"input_tokens": 1, "output_tokens": 1})
+        # Vérifier l'état exact AVANT que le faux modèle rende son avis ultérieur.
+        test = self
+        class InspectLLM(FakeLLM):
+            def complete(self, model, system, messages, tools=None, max_tokens=2000):
+                if len(self.calls) == count:
+                    current = test.db.approval(aid)
+                    test.assertEqual(current["status"], "review")
+                    test.assertIsNone(current["legal_verdict"])
+                    test.assertEqual(current["legal_read_next"], count)
+                return super().complete(model, system, messages, tools, max_tokens)
+        llm = InspectLLM(calls, usage={"input_tokens": 1, "output_tokens": 1})
         self.assertEqual(run_task(self.cfg, self.db, llm, self.guard, ctx.task), "done")
+        finished = self.db.task(ctx.task["id"])
+        self.assertEqual(finished["outcome"], "completed", finished["result"])
+        self.assertEqual(len(llm.calls), count + 2, finished["result"])
         received = llm.calls[count]["messages"]
         results = [b["content"] for m in received if isinstance(m["content"], list)
                    for b in m["content"] if b.get("type") == "tool_result"]
