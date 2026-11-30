@@ -60,22 +60,25 @@ def compose_host(root):
     send='            body = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode("utf-8")\n'
     if text.count(anchor)!=1 or text.count(send)!=1:
         raise SystemExit("Host HTTP contract changed: re-audit")
-    hook="""            from .automation.native_entry import http_hook
-            automation_result = http_hook(cfg, self, method, path, qs)
-            if automation_result is not None:
-    code, payload = automation_result
-    return self._send(code, payload)
-"""
-    drain="""            if (status in (401,403) and self.command=="POST"
-        and (urlparse(self.path).path.rstrip("/") == "/api/automation"
-             or urlparse(self.path).path.startswith("/api/automation/"))):
-    from .automation.http_api import discard_rejected_body
-    discard_rejected_body(self)
-    self.close_connection=True
-"""
+    hook=(
+        '            from .automation.native_entry import http_hook\n'
+        '            automation_result = http_hook(cfg, self, method, path, qs)\n'
+        '            if automation_result is not None:\n'
+        '                code, payload = automation_result\n'
+        '                return self._send(code, payload)\n'
+    )
+    drain=(
+        '            if (status in (401,403) and self.command=="POST"\n'
+        '                    and (urlparse(self.path).path.rstrip("/") == "/api/automation"\n'
+        '                         or urlparse(self.path).path.startswith("/api/automation/"))):\n'
+        '                from .automation.http_api import discard_rejected_body\n'
+        '                discard_rejected_body(self)\n'
+        '                self.close_connection=True\n'
+    )
     composed=text.replace(anchor,hook+anchor).replace(send,drain+send)
     if composed.replace(hook,"",1).replace(drain,"",1)!=text:
         raise SystemExit("Unexpected host HTTP modification")
+    ast.parse(composed,filename=str(server))
     server.write_text(composed,encoding="utf-8")
     target=root/"ai_studio"/"automation"
     if target.exists():

@@ -46,6 +46,7 @@ def main(out):
                 expect(page.locator("#auto-status")).to_contain_text("Workflow enregistré · v1")
                 page.locator("#auto-simulate").click()
                 expect(page.locator("#auto-run-state")).to_contain_text("queued")
+                expect(page.locator("#auto-status")).to_contain_text("Simulation créée")
                 rid=page.locator("#auto-runs").input_value()
                 assert rid,"Missing saved run"
                 before=Engine(cfg.data_dir/"automation.db").get(rid)
