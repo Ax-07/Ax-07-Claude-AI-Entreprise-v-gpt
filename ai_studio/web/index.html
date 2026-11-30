@@ -707,7 +707,8 @@ function openProspect(p){const source=/^https?:\/\//i.test(p.source||"")?h("a",{
 async function openBilling(){
   const epoch=navEpoch,alive=()=>PAGE==="billing"&&epoch===navEpoch;
   const root=h("div",{class:"v2stack"}),status=h("p",{role:"status","aria-label":"État facturation"},"Chargement…"),content=h("div",{class:"v2stack"}),detail=h("pre",{class:"pre","aria-label":"Détails facturation"}),versions=h("div",{class:"topactions"});
-  let board=null,busy=false;
+  let board=null,busy=false,historyPage=null;
+  const scope=h("select",{"aria-label":"Type historique facturation"},...["documents","versions","intents","events","decisions"].map(x=>h("option",{value:x},x)));
   const path="/api/business/demo",call=p=>api("POST",path,p);
   const money=n=>new Intl.NumberFormat("fr-FR",{style:"currency",currency:"EUR"}).format(n/100);
   const input=(label,value="",attrs={})=>h("input",{"aria-label":label,value,...attrs});
@@ -743,16 +744,27 @@ async function openBilling(){
   function intention(i){
     const p={action:"billing_decide_payment",id:i.id,revision:i.revision,digest:i.digest};
     return h("div",{class:"box","data-billing-intent":i.id,"data-intent-state":i.state},
-      h("p",{},"Intention "+i.id+" · "+i.state+" · "+money(i.data.amount_cents)),h("p",{class:"small"},i.digest),
+      h("p",{},(i.data.kind==="refund"?"Remboursement ":"Intention ")+i.id+" · "+i.state+" · "+money(i.data.amount_cents)),h("p",{class:"small"},i.digest),
       i.state==="proposed"?btn("Autoriser règlement "+i.id,()=>decision({...p,decision:"approve"})):null,
       ["proposed","authorized"].includes(i.state)?btn("Refuser règlement "+i.id,()=>decision({...p,decision:"reject"})):null,
       ["authorized","succeeded","failed"].includes(i.state)?eventButtons(i):null);
+  }
+  function refundForm(d){
+    const b=d.balance,v=d.version;
+    const receipts=d.intents.filter(i=>i.state==="succeeded"&&i.data.kind!=="refund");
+    const credits=board.documents.filter(c=>c.kind==="credit"&&c.state==="issued"&&c.original_id===d.id);
+    const receipt=h("select",{"aria-label":"Reçu original "+d.id},...receipts.map(i=>h("option",{value:String(i.id)},"Reçu "+i.id+" · "+money(i.data.amount_cents))));
+    const credit=h("select",{"aria-label":"Avoir remboursement "+d.id},...credits.map(c=>h("option",{value:String(c.id)},c.number)));
+    const amount=input("Remboursement centimes "+d.id,b.refund_available_cents,{type:"number",min:1,step:1});
+    const key=crypto.randomUUID();
+    return h("div",{class:"topactions"},receipt,credit,amount,btn("Proposer remboursement "+d.id,()=>run({action:"billing_propose_refund",id:d.id,digest:v.digest,receipt_intent_id:Number(receipt.value),credit_id:Number(credit.value),amount_cents:num(amount),request_key:key})));
   }
   function doc(d){
     const v=d.version,x=v.data,b=d.balance,p="Document "+d.id;
     const due=input(p+" échéance",x.due_on,{type:"date"}),terms=input(p+" conditions",x.terms,{maxlength:1000});
     const pay=input("Règlement centimes "+d.id,b?.available_cents??0,{type:"number",min:1,step:1});
     const credit=input("Avoir centimes "+d.id,b?.available_cents??0,{type:"number",min:1,step:1}),reason=input("Motif avoir "+d.id,"",{maxlength:1000});
+    const paidCredit=input("Avoir après paiement centimes "+d.id,1,{type:"number",min:1,step:1}),paidReason=input("Motif avoir après paiement "+d.id,"",{maxlength:1000});
     const key=crypto.randomUUID();
     return h("article",{class:"box","data-billing-document":d.id,"data-billing-kind":d.kind,"data-billing-state":d.state,"data-billing-total":x.total_cents},
       h("h3",{},labels[d.kind]+" · "+(d.number||"Brouillon")+" · v"+v.seq),h("p",{},x.order_number+" · "+x.customer.email+" · "+d.state),
@@ -761,18 +773,22 @@ async function openBilling(){
       d.state==="draft"?h("div",{class:"topactions"},due,terms,btn("Enregistrer version facture "+d.id,()=>run({action:"billing_revise",id:d.id,revision:d.revision,digest:v.digest,due_on:due.value,terms:terms.value})),btn("Émettre document "+d.id,()=>decision({action:"billing_issue",id:d.id,revision:d.revision,digest:v.digest}))):null,
       h("div",{class:"topactions"},btn("PDF facture "+d.id,()=>download(d)),btn("Qualité facture "+d.id,()=>run({action:"billing_quality",id:d.id,version_id:v.id},report)),
       btn("Versions facture "+d.id,()=>run({action:"billing_versions",id:d.id},r=>{report(r);put(versions,...r.versions.map(v=>btn("PDF facture version "+v.seq,()=>download(d,v))));}))),
-      b?h("div",{"data-billing-due":b.due_cents,"data-billing-received":b.received_cents,"data-billing-credit":b.credit_cents,"data-billing-reserved":b.reserved_cents},
-        h("p",{},"Règlements fictifs : "+money(b.received_cents)+" · Avoirs : "+money(b.credit_cents)+" · Reste : "+money(b.due_cents)+" · Réservé : "+money(b.reserved_cents)),
+      b?h("div",{"data-billing-due":b.due_cents,"data-billing-received":b.received_cents,"data-billing-credit":b.credit_cents,"data-billing-reserved":b.reserved_cents,"data-billing-refund-due":b.refund_due_cents,"data-billing-refunded":b.refunded_cents},
+        h("p",{},"Règlements fictifs : "+money(b.received_cents)+" · Avoirs : "+money(b.credit_cents)+" · Reste : "+money(b.due_cents)+" · Réservé : "+money(b.reserved_cents)+" · Remboursé : "+money(b.refunded_cents)+" · À restituer : "+money(b.refund_due_cents)),
         b.available_cents>0?h("div",{class:"topactions"},pay,btn("Proposer règlement "+d.id,()=>run({action:"billing_propose_payment",id:d.id,digest:v.digest,amount_cents:num(pay),request_key:key})),credit,reason,btn("Préparer avoir "+d.id,()=>run({action:"billing_credit",id:d.id,digest:v.digest,amount_cents:num(credit),reason:reason.value}))):null,
+        b.received_cents>0&&b.total_cents>b.credit_cents?h("div",{class:"topactions"},paidCredit,paidReason,btn("Préparer avoir après paiement "+d.id,()=>decision({action:"billing_credit_paid",id:d.id,digest:v.digest,amount_cents:num(paidCredit),reason:paidReason.value}))):null,
+        b.refund_available_cents>0?refundForm(d):null,
         ...d.intents.map(intention)):null);
   }
+  function history(after=0,until=null){run({action:"billing_history",kind:scope.value,after,until,size:20},r=>{report(r);historyPage=r;});}
+  function exportHistory(fmt){if(!historyPage||historyPage.kind!==scope.value){status.textContent="Consulter d’abord une page d’historique.";return;}run({action:"billing_export",kind:historyPage.kind,after:historyPage.after,until:historyPage.until,size:20,format:fmt},r=>{const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.data),c=>c.charCodeAt(0))],{type:fmt==="csv"?"text/csv":"application/json"}));const a=h("a",{href:url,download:r.filename});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});}
   function draw(){
     const orders=board.orders.map(o=>h("div",{class:"box","data-billing-order":o.id},h("h3",{},o.number+" · "+money(o.total_cents)),h("p",{},"Mission "+o.mission.status+" · aucune exécution"),
-      o.plan_id? h("p",{"data-order-due":o.billing_summary.due_cents},o.billing_summary.status+" · Émis "+money(o.billing_summary.issued_cents)+" · Règlements fictifs "+money(o.billing_summary.received_cents)+" · Reste "+money(o.billing_summary.due_cents)+" · Brouillon "+money(o.billing_summary.draft_cents)):plan(o)));
+      o.plan_id? h("p",{"data-order-due":o.billing_summary.due_cents},o.billing_summary.status+" · Émis "+money(o.billing_summary.issued_cents)+" · Règlements fictifs "+money(o.billing_summary.received_cents)+" · Reste "+money(o.billing_summary.due_cents)+" · Brouillon "+money(o.billing_summary.draft_cents)+" · Net encaissé "+money(o.billing_summary.net_received_cents)+" · À restituer "+money(o.billing_summary.refund_due_cents)):plan(o)));
     put(content,h("h3",{},"Commandes et réconciliation"),btn("Vérifier réconciliation",()=>run({action:"billing_reconcile"},report)),...orders,h("h3",{},"Documents de facturation"),...board.documents.map(doc),
       h("h3",{},"Événements webhook fictifs"),dossierTable(["Événement","Intention","Résultat"],board.events.map(e=>h("tr",{},h("td",{},e.event_key),h("td",{},e.intent_id),h("td",{},JSON.parse(e.result).status)))));
   }
-  put(root,h("p",{class:"box"},"Finance Center — démonstration non fiscale. Aucun paiement, remboursement, transport Stripe, envoi ou lancement de mission réel."),status,content,h("h3",{},"Prévisualisation et historique"),detail,versions);
+  put(root,h("p",{class:"box"},"Finance Center — démonstration non fiscale. Aucun paiement, remboursement, transport Stripe, envoi ou lancement de mission réel."),status,content,h("h3",{},"Prévisualisation et historique"),h("div",{class:"topactions"},scope,btn("Historique facturation",()=>history()),btn("Page historique suivante",()=>{if(historyPage?.next_after!=null&&historyPage.kind===scope.value)history(historyPage.next_after,historyPage.until);}),btn("Exporter historique CSV",()=>exportHistory("csv")),btn("Exporter historique JSON",()=>exportHistory("json"))),detail,versions);
   modal("Finance Center · Facturation démo",root);await reload();if(alive())status.textContent="Données fictives uniquement.";
 }
 

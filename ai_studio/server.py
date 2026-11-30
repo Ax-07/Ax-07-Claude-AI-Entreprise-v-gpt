@@ -770,6 +770,9 @@ def make_handler(cfg, demo_path=None):
                 from .business.demo_api import dispatch
                 try:
                     body = self._body() if method == "POST" else {}
+                    action=body.get("action") if isinstance(body,dict) else None
+                    if isinstance(action,str) and action.startswith("billing_") and self.headers.get("Origin")!=f"http://{self.headers.get('Host')}":
+                        return self._send(403, {"error":"Origine exacte obligatoire pour la facturation fictive"})
                     with demo_lock:
                         return self._send(200, dispatch(demo_path,method,q("q"),body,cfg))
                 except ApiError as e:

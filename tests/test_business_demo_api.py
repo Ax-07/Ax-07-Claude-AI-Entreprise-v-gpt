@@ -1,6 +1,11 @@
 from test_server import ServerBase
 
 class DemoApiTest(ServerBase):
+    def post(self,path,body):
+        if isinstance(body.get('action'),str) and body['action'].startswith('billing_'):
+            return self.req('POST',path,body,{'X-AI-Studio':'1','Origin':f'http://127.0.0.1:{self.port}'})
+        return super().post(path,body)
+
     def test_isolation_and_protection(self):
         path="/api/business/demo"
         self.assertEqual(self.req("GET",path,session=False)[0],401)
@@ -207,3 +212,17 @@ class DemoApiTest(ServerBase):
         self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_billing_documents'"))
         for table in ("sales","tasks","costs","approvals","objectives"):
             self.assertEqual(self.db.one("SELECT count(*) FROM "+table)[0],0)
+
+    def test_billing_owner_origin_exports_and_closed_actions(self):
+        path="/api/business/demo"
+        request={"action":"billing_history","kind":"events","size":1}
+        self.assertEqual(self.req("POST",path,request,{"X-AI-Studio":"1"},session=False)[0],401)
+        self.assertEqual(self.req("POST",path,request,{"X-AI-Studio":"1"})[0],403)
+        self.assertEqual(self.req("POST",path,request,{"X-AI-Studio":"1","Origin":"https://foreign.invalid"})[0],403)
+        self.assertEqual(self.req("POST",path,request,{"X-AI-Studio":"1","Origin":f"http://127.0.0.1:{self.port}","Sec-Fetch-Site":"cross-site"})[0],403)
+        st,page,_=self.post(path,request);self.assertEqual(st,200);self.assertEqual(page["rows"],[])
+        self.assertEqual(self.post(path,{"action":"billing_export","kind":"events","format":"xlsx"})[0],400)
+        self.assertEqual(self.post(path,{"action":"billing_history","kind":"sales"})[0],400)
+        self.assertEqual(self.post(path,{"action":"billing_credit_paid","confirm":1})[0],400)
+        self.assertEqual(self.post(path,{"action":"billing_refund_real"})[0],400)
+        self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_billing_documents'"))

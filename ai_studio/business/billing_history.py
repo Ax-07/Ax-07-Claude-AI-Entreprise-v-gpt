@@ -10,16 +10,18 @@ SCOPES={
     "versions":("crm_billing_versions","id,document_id,seq,digest,created_at"),
     "intents":("crm_billing_intents","id,document_id,digest,revision,state,created_at"),
     "events":("crm_billing_events","id,intent_id,event_key,digest,result,created_at"),
+    "decisions":("crm_commercial_history","id,entity,entity_id,revision,event,digest,created_at"),
 }
 def history(b,kind,after=0,until=None,size=50):
     if not isinstance(kind,str) or kind not in SCOPES: raise ValueError("Historique inconnu")
     after=integer(after,0);size=integer(size,1,100)
     table,cols=SCOPES[kind]
+    scope=" AND substr(event,1,8)='billing_'" if kind=="decisions" else ""
     with b.crm.transaction():
         maximum=b.conn.execute("SELECT COALESCE(MAX(id),0) FROM "+table).fetchone()[0]
         until=maximum if until is None else integer(until,0,maximum)
         if after>until: raise ValueError("Curseur invalide")
-        rows=[dict(r) for r in b.conn.execute(f"SELECT {cols} FROM {table} WHERE id>? AND id<=? ORDER BY id LIMIT ?",(after,until,size+1))]
+        rows=[dict(r) for r in b.conn.execute(f"SELECT {cols} FROM {table} WHERE id>? AND id<=?{scope} ORDER BY id LIMIT ?",(after,until,size+1))]
         more=len(rows)>size;rows=rows[:size]
         for r in rows:
             if kind=="documents":

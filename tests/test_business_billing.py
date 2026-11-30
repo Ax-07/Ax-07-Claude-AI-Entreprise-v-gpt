@@ -197,3 +197,88 @@ class BillingTest(unittest.TestCase):
             # Deliberate direct SQL tamper in a temporary fixture: board must fail closed.
             self.db.conn.execute("INSERT INTO sales(id,created_at,amount,currency,customer_email,livemode,recorded_at,stage,amount_cents) VALUES ('hq-demo-payment-99','fixture',0.01,'EUR','test@example.invalid',0,'fixture','historique',1)")
         with self.assertRaises(Conflict): b.board()
+
+    def test_refund_paid_credit_and_out_of_order_events(self):
+        b,o=self.prepare();d=self.issue(b,self.plan(b,o,0)[0]);v=d["version"]["digest"]
+        paid=self.pay(b,d,358,"paid")
+        b.apply_event(paid["id"],b.fixture_event(paid["id"],"succeeded"),True)
+        credit=self.issue(b,b.credit(d["id"],v,120,"Avoir après paiement",True))
+        self.assertEqual(b.balance(d["id"])["refund_due_cents"],120)
+        with self.assertRaises(Conflict): b.propose_refund(d["id"],v,paid["id"],credit["id"],121,"excess")
+        refund=b.propose_refund(d["id"],v,paid["id"],credit["id"],120,"refund")
+        duplicate=b.propose_refund(d["id"],v,paid["id"],credit["id"],120,"refund-other")
+        with self.assertRaises(Conflict): b.apply_event(refund["id"],b.fixture_event(refund["id"],"succeeded"),True)
+        refund=b.decide_payment(refund["id"],refund["revision"],refund["digest"],"approve",True)
+        with self.assertRaises(Conflict): b.decide_payment(duplicate["id"],duplicate["revision"],duplicate["digest"],"approve",True)
+        event=b.fixture_event(refund["id"],"succeeded")
+        result=b.apply_event(refund["id"],event,True)
+        self.assertEqual(b.apply_event(refund["id"],event,True),result)
+        self.assertEqual(b.apply_event(refund["id"],b.fixture_event(refund["id"],"processing"),True)["status"],"ignored_terminal")
+        with self.assertRaises(Conflict): b.apply_event(refund["id"],b.fixture_event(refund["id"],"failed"),True)
+        self.assertEqual(b.propose_refund(d["id"],v,paid["id"],credit["id"],120,"refund"),b.intent(refund["id"]))
+        bal=b.balance(d["id"]);self.assertEqual((bal["received_cents"],bal["refunded_cents"],bal["net_received_cents"],bal["due_cents"],bal["refund_due_cents"]),(358,120,238,0,0))
+        self.assertEqual([r[0] for r in self.db.q("SELECT amount_cents FROM sales ORDER BY id")],[358,-120])
+        self.assertEqual(b.board()["orders"][0]["billing_summary"]["net_received_cents"],238)
+        self.assertEqual(b.c.mission(o["id"])["status"],"paused")
+
+    def test_refund_failed_releases_and_concurrent_replay(self):
+        from ai_studio.business.restore_guard import check
+        b,o=self.prepare();d=self.issue(b,self.plan(b,o,0)[0]);v=d["version"]["digest"]
+        paid=self.pay(b,d,358,"paid")
+        b.apply_event(paid["id"],b.fixture_event(paid["id"],"succeeded"),True)
+        credit=self.issue(b,b.credit(d["id"],v,100,"Avoir payé",True))
+        def proposal(key):
+            r=b.propose_refund(d["id"],v,paid["id"],credit["id"],100,key)
+            return b.decide_payment(r["id"],r["revision"],r["digest"],"approve",True)
+        r=proposal("failed-refund")
+        b.apply_event(r["id"],b.fixture_event(r["id"],"processing"),True)
+        b.apply_event(r["id"],b.fixture_event(r["id"],"failed"),True)
+        self.assertEqual(b.balance(d["id"])["refund_available_cents"],100)
+        r=proposal("retry-new")
+        event=b.fixture_event(r["id"],"succeeded")
+        saved=self.path.with_name("before-refund.sqlite");dest=sqlite3.connect(saved)
+        try:self.db.conn.backup(dest)
+        finally:dest.close()
+        check(self.path,saved)
+        code=("import sys,json; from ai_studio.db import DB; from ai_studio.business.crm import CRM; "
+              "from ai_studio.business.billing import Billing; db=DB(sys.argv[1]); "
+              "print(json.dumps(Billing(db,CRM(db)).apply_event(int(sys.argv[2]),json.loads(sys.argv[3]),True)))")
+        args=[sys.executable,"-c",code,str(self.path),str(r["id"]),json.dumps(event)]
+        procs=[subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True) for _ in range(2)]
+        try:
+            results=[]
+            for proc in procs:
+                out,err=proc.communicate(timeout=45);self.assertEqual(proc.returncode,0,err);results.append(json.loads(out))
+            self.assertEqual(results[0],results[1])
+        finally:
+            for proc in procs:
+                if proc.poll() is None:proc.kill();proc.wait()
+        self.assertEqual(self.db.one("SELECT count(*) FROM sales")[0],2)
+        self.assertEqual(b.balance(d["id"])["refund_due_cents"],0)
+        with self.assertRaises(ValueError): check(self.path,saved)
+        reopened=DB(self.path)
+        try:self.assertEqual(Billing(reopened,CRM(reopened)).board(),b.board())
+        finally:reopened.conn.close()
+
+    def test_history_cursor_export_and_permissions(self):
+        import base64,csv,io
+        from ai_studio.business.billing_history import history,export_page
+        b,o=self.prepare();d=self.issue(b,self.plan(b,o,0)[0])
+        i=self.pay(b,d,100,"history")
+        b.apply_event(i["id"],b.fixture_event(i["id"],"processing"),True)
+        b.apply_event(i["id"],b.fixture_event(i["id"],"succeeded"),True)
+        page=history(b,"events",size=1);self.assertEqual(len(page["rows"]),1)
+        self.assertIsNotNone(page["next_after"])
+        p2=history(b,"events",page["next_after"],page["until"],1)
+        self.assertIsNone(p2["next_after"]);self.assertNotEqual(page["rows"][0]["id"],p2["rows"][0]["id"])
+        for fmt in ("json","csv"):
+            raw=base64.b64decode(export_page(page,fmt)["data"])
+            if fmt=="json":self.assertEqual(json.loads(raw),page)
+            else:
+                rows=list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig"))))
+                self.assertEqual(rows[0]["mode"],"demo");self.assertEqual(rows[0]["event_key"],page["rows"][0]["event_key"])
+        self.assertTrue(history(b,"decisions")["rows"])
+        for bad in ("sales","sqlite_master",[]):
+            with self.assertRaises(ValueError): history(b,bad)
+        with self.assertRaises(ValueError): history(b,"events",size=101)
+        with self.assertRaises(ValueError): history(b,"events",after=999)
