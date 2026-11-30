@@ -14,6 +14,8 @@ from ai_studio.studio.guard import import_gate
 from ai_studio.studio.models import Conflict, StudioError
 from ai_studio.studio.repository import Store, EMPTY_LICENSE
 
+REAL_PROBE = media.probe
+
 
 class ArchiveTest(unittest.TestCase):
     def setUp(self):
@@ -146,3 +148,25 @@ class ArchiveTest(unittest.TestCase):
         self.assertEqual(self.store.get(p["id"]),p)
         with sqlite3.connect(self.store.path) as conn:
             self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0],2)
+
+
+    def test_real_ffprobe_backup_and_restore(self):
+        import wave
+        from ai_studio.video import _which
+        if not _which(self.cfg, "ffprobe"):
+            self.skipTest("FFprobe absent")
+        # Désactive le simulacre pour cette recette de bout en bout.
+        raw = io.BytesIO()
+        with wave.open(raw,"wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
+            w.writeframes(b"\x00\x00"*8000)
+        data = raw.getvalue()
+        # patch.object du setUp est remplacé temporairement par la vraie implémentation.
+        with patch.object(media,"probe",REAL_PROBE):
+            a = media.import_stream(self.cfg,self.store,io.BytesIO(data),"tone.wav",len(data))
+            self.assertEqual(a["duration_ticks"],240000)
+            path = self.root/"real.zip"
+            archive.export(self.store,path)
+            dest = self.root/"real-restored"
+            self.assertEqual(archive.restore_backup(self.cfg,path,dest)["assets"],1)
+            self.assertEqual(Store(self.config("real-restored")).media_list()[0]["sha256"],hashlib.sha256(data).hexdigest())

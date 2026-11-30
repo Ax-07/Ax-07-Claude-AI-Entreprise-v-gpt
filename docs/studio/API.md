@@ -12,3 +12,7 @@ POST assets/upload?name=... : octets bruts.
 POST assets/legacy : id numérique d'une capture approuvée.
 
 201 création ; 200 succès ; 400 validation ; 401 session ; 403 origine ; 404 absent ; 409 révision obsolète ; 413 taille ; 503 stockage occupé. Les réponses n'exposent pas les chemins physiques. Aucun DELETE ni publication. Le format des projets est défini et validé dans models.py. Archivage par document.archived, renommage par document.name. La liste des médias ne confère aucun droit agent.
+
+## Licences v2
+GET assets inclut license : status (unknown, owned, licensed, public_domain, restricted), holder, reference, notes.
+POST assets/{id}/license : document et expected (objet précédent complet). 409 si la déclaration a changé. Une déclaration n'est ni une approbation juridique ni une permission agent. Les opérations d'archives sont des commandes locales explicites, pas de nouvelles routes HTTP.
