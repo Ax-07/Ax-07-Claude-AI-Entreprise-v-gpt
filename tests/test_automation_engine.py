@@ -1,5 +1,4 @@
 """Offline simulation regression tests. No real provider or agent."""
-import copy
 import sqlite3
 import subprocess
 import sys

@@ -15,7 +15,7 @@ class Engine:
         self._repo = Repository(path)
 
     def start(self, workflow_id, *, version, request_key, mode="real", fixture_approval=False):
-        if mode != "simulation":
+        if type(mode) is not str or mode != "simulation":
             raise PermissionError("only explicit simulation is permitted")
         require(identifier(request_key) and type(fixture_approval) is bool, "invalid simulation request")
         require(integer(version, 1, 2**63-1), "explicit immutable version required")
