@@ -714,7 +714,7 @@ async function openCRM(){
   const query=h("input",{type:"search","aria-label":"Rechercher un contact",placeholder:"Rechercher…"});
   const orgQuery=h("input",{type:"search","aria-label":"Rechercher une entreprise",placeholder:"Rechercher une entreprise…"});
   const table=h("tbody"), orgTable=h("tbody"), history=h("pre",{class:"pre","aria-label":"Historique CRM"}), file=h("input",{type:"file",accept:".csv,.xlsx","aria-label":"Fichier CRM fictif"});
-  let contacts=d.contacts, archived=d.archived_contacts||[], orgs=d.organizations||[], busy=false;
+  let contacts=[], archived=[], orgs=[], busy=false;
   let contactPage=1, orgPage=1, contactNext=false, orgNext=false, requestSeq=0;
   const contactCount=h("p",{"aria-label":"Page contacts"}), orgCount=h("p",{"aria-label":"Page entreprises"});
   const lookupOrgs=new Map(), lookupContacts=new Map();
@@ -842,11 +842,18 @@ async function openCRM(){
   const proofContact=select("Contact pour la preuve",[["","Choisir un contact"]],"");
   const proofId=h("input",{type:"number",min:1,"aria-label":"Identifiant de preuve à retirer"});
   function proofTarget(){return contacts.find(c=>String(c.id)===proofContact.value);}
+  const retentionCategory=select("Catégorie de conservation",opts(["prospection","relation_contractuelle","preuve_opposition","document_contractuel","piece_financiere","preuve_base_legale"]),"prospection");
+  const retentionDecision=select("Décision de conservation",opts(["conserver","restreindre","soumettre_revue"]),"soumettre_revue");
+  const retentionReason=h("input",{"aria-label":"Motif de conservation",maxlength:500,placeholder:"Motif fictif de revue"});
   const proofPanel=h("div",{class:"topactions"},proofContact,proofPurpose,proofBasis,proofChannel,proofRef,proofDate,
     h("button",{class:"btn",onclick:()=>{const c=proofTarget();if(c)action({action:"legal_record",id:c.id,revision:c.revision,purpose:proofPurpose.value,channel:proofChannel.value,basis:proofBasis.value,evidence_ref:proofRef.value,review_on:proofDate.value});}},"Enregistrer preuve fictive"),
     h("button",{class:"btn",onclick:()=>{const c=proofTarget();if(c)action({action:"legal_list",id:c.id},r=>{history.textContent=JSON.stringify(r,null,2);});}},"Voir preuves"),
     proofId,h("button",{class:"btn",onclick:()=>{const c=proofTarget();if(c&&confirm("Retirer cette preuve fictive et enregistrer une opposition ?"))action({action:"legal_withdraw",id:c.id,revision:c.revision,evidence_id:Number(proofId.value)});}},"Retirer preuve"),
     h("button",{class:"btn",onclick:()=>action({action:"legal_review_queue"},r=>{history.textContent=JSON.stringify(r,null,2);})},"Revues échues"));
+  const retentionPanel=h("div",{class:"topactions"},retentionCategory,retentionDecision,retentionReason,
+    h("button",{class:"btn",onclick:()=>{const c=proofTarget();if(c&&confirm("Enregistrer cette décision locale de conservation ?"))action({action:"retention_decide",id:c.id,revision:c.revision,category:retentionCategory.value,decision:retentionDecision.value,reason:retentionReason.value});}},"Enregistrer revue de conservation"),
+    h("button",{class:"btn",onclick:()=>{const c=proofTarget();if(c)action({action:"retention_list",id:c.id},r=>{history.textContent=JSON.stringify(r,null,2);});}},"Historique conservation"),
+    h("button",{class:"btn",onclick:()=>{const c=proofTarget();if(c)action({action:"dossier",id:c.id},r=>{history.textContent=JSON.stringify(r,null,2);});}},"Consulter dossier de preuves"));
   function refreshProofContacts(){refill(proofContact,[["","Choisir un contact"],...contacts.map(c=>[String(c.id),c.email])]);}
   const pagingPanel=h("div",{class:"v2stack"},h("h3",{},"Annuaire global paginé (consultation)"),
     h("div",{class:"topactions"},pageEntity,pageQuery,pageArchive,pageSort,h("button",{class:"btn",onclick:()=>loadPage(1)},"Rechercher globalement"),
@@ -864,7 +871,7 @@ async function openCRM(){
     h("h3",{},"Contacts"),form,h("div",{class:"topactions"},query,filterKind,filterStatus,filterOpp,orgFilter,filterArchived,sort,h("button",{class:"btn",onclick:()=>{findOrg(orgFilter).then(changeFilters);}},"Chercher filtre entreprise"),contactCount,h("button",{class:"btn",onclick:()=>{if(contactPage>1){contactPage--;refresh();}}},"Contacts précédents"),h("button",{class:"btn",onclick:()=>{if(contactNext){contactPage++;refresh();}}},"Contacts suivants")),
     h("p",{class:"small muted"},"Édition paginée côté serveur (25 fiches par page) ; recherche, filtres et tri globaux. Échanges versionnés, hors sauvegarde exhaustive."),
     h("div",{class:"tablewrap"},h("table",{},h("thead",{},h("tr",{},["Email","Fiche / entreprise","Tags","Opposition","Actions"].map(x=>h("th",{scope:"col"},x)))),table)),
-    h("div",{class:"topactions"},exchangeVersion,file,h("button",{class:"btn",onclick:upload},"Importer"),h("button",{class:"btn",onclick:()=>download("csv")},"Exporter CSV"),h("button",{class:"btn",onclick:()=>download("xlsx")},"Exporter Excel")),pagingPanel,h("h3",{},"Preuves déclaratives et revue de conservation"),h("p",{class:"small muted"},"Aucune preuve déclarée ne donne un droit d’envoi. Aucune suppression automatique."),proofPanel,status,h("h3",{},"Historique détaillé"),history);
+    h("div",{class:"topactions"},exchangeVersion,file,h("button",{class:"btn",onclick:upload},"Importer"),h("button",{class:"btn",onclick:()=>download("csv")},"Exporter CSV"),h("button",{class:"btn",onclick:()=>download("xlsx")},"Exporter Excel")),pagingPanel,h("h3",{},"Preuves déclaratives et revue de conservation"),h("p",{class:"small muted"},"Aucune preuve déclarée ne donne un droit d’envoi. Aucune suppression automatique."),proofPanel,retentionPanel,status,h("h3",{},"Historique détaillé"),history);
   modal("Sales Center · CRM démo",root);
   await refresh();
 }

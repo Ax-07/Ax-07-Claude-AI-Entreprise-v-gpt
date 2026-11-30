@@ -12,6 +12,7 @@ DDL=(
        evidence_ref TEXT NOT NULL, recorded_at TEXT NOT NULL, review_on TEXT NOT NULL,
        event TEXT NOT NULL CHECK(event IN ('record','withdraw')), prior_id INTEGER REFERENCES crm_legal_evidence(id))""",
     "CREATE INDEX IF NOT EXISTS crm_legal_contact_idx ON crm_legal_evidence(contact_id,id)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS crm_legal_one_withdrawal ON crm_legal_evidence(prior_id) WHERE event='withdraw'",
     "CREATE TRIGGER IF NOT EXISTS crm_legal_no_update BEFORE UPDATE ON crm_legal_evidence BEGIN SELECT RAISE(ABORT,'Immutable evidence'); END",
     "CREATE TRIGGER IF NOT EXISTS crm_legal_no_delete BEFORE DELETE ON crm_legal_evidence BEGIN SELECT RAISE(ABORT,'Immutable evidence'); END",
     "CREATE TRIGGER IF NOT EXISTS crm_legal_no_replace BEFORE INSERT ON crm_legal_evidence WHEN EXISTS(SELECT 1 FROM crm_legal_evidence WHERE id=NEW.id) BEGIN SELECT RAISE(ABORT,'Immutable evidence'); END",
@@ -39,15 +40,25 @@ def record(crm,cid,revision,*,purpose,channel,basis,evidence_ref,review_on):
         crm._history("contact",cid,revision+1,"legal_evidence",before,{"evidence_id":eid})
         return eid
 
+# Follow actual merge provenance, not arbitrary name matches or a caller-provided identity list.
+GROUP="""WITH RECURSIVE linked(id) AS (
+ SELECT ? UNION SELECT m.target_id FROM crm_merges m JOIN linked l ON m.source_id=l.id
+ UNION SELECT m.source_id FROM crm_merges m JOIN linked l ON m.target_id=l.id
+) """
+def group_ids(crm,cid):
+    if type(cid) is not int: raise ValueError("Invalid identity")
+    crm._snapshot(cid)
+    return {r[0] for r in crm.conn.execute(GROUP+"SELECT id FROM linked",(cid,))}
+
 def withdraw(crm,cid,revision,eid):
     if type(eid) is not int: raise ValueError("Invalid evidence identity")
     with crm.transaction():
         before=crm._active(cid,revision)
-        r=crm.conn.execute("SELECT * FROM crm_legal_evidence WHERE id=? AND contact_id=? AND event='record'",(eid,cid)).fetchone()
+        r=crm.conn.execute(GROUP+"SELECT * FROM crm_legal_evidence WHERE id=? AND contact_id IN (SELECT id FROM linked) AND event='record'",(cid,eid)).fetchone()
         if not r or crm.conn.execute("SELECT 1 FROM crm_legal_evidence WHERE prior_id=?",(eid,)).fetchone():
             raise Conflict("Unknown or withdrawn evidence")
         new=crm.conn.execute("INSERT INTO crm_legal_evidence(contact_id,purpose,channel,basis,evidence_ref,recorded_at,review_on,event,prior_id) VALUES (?,?,?,?,?,?,?,'withdraw',?)",
-            (cid,r["purpose"],r["channel"],r["basis"],r["evidence_ref"],iso(),r["review_on"],eid)).lastrowid
+            (r["contact_id"],r["purpose"],r["channel"],r["basis"],r["evidence_ref"],iso(),r["review_on"],eid)).lastrowid
         # Conservative: withdrawal blocks commercial email, not just this individual declaration.
         crm._suppress(before["email"])
         crm.conn.execute("UPDATE crm_contacts SET revision=revision+1 WHERE id=?",(cid,))
@@ -57,7 +68,7 @@ def withdraw(crm,cid,revision,eid):
 def listing(crm,cid):
     if type(cid) is not int: raise ValueError("Invalid identity")
     crm._snapshot(cid)
-    return [dict(r) for r in crm.conn.execute("SELECT * FROM crm_legal_evidence WHERE contact_id=? ORDER BY id",(cid,))]
+    return [dict(r) for r in crm.conn.execute(GROUP+"SELECT * FROM crm_legal_evidence WHERE contact_id IN (SELECT id FROM linked) ORDER BY id",(cid,))]
 
 
 def review_queue(crm, today=None):
@@ -76,7 +87,7 @@ def references(crm,cid):
         # Payloads are untrusted; only executed email attachment references with a valid digest.
         for r in crm.conn.execute("SELECT id,payload,decided_at FROM approvals WHERE action='send_email' AND status='executed' ORDER BY id DESC LIMIT 10000"):
             try: p=json.loads(r["payload"])
-            except (ValueError,TypeError): continue
+            except (ValueError,TypeError,RecursionError): continue
             if not isinstance(p,dict): continue
             recipient=p.get("to")
             digest=p.get("attachment_sha256")

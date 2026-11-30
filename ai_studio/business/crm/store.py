@@ -154,6 +154,9 @@ class CRM:
             from .evidence import install
             install(self.conn)
             self.conn.execute("INSERT OR IGNORE INTO crm_schema_features VALUES ('b5',5)")
+            from .retention import install as install_retention
+            install_retention(self.conn)
+            self.conn.execute("INSERT OR IGNORE INTO crm_schema_features VALUES ('b6',6)")
 
     @contextmanager
     def transaction(self):
