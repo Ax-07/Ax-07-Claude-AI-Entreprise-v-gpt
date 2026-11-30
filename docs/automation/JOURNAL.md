@@ -17,3 +17,6 @@ CI 46433392411 sur 206a7ebfec86ab529c1d661a5d34d1674bda9ec6 : 7/7 jobs success ;
 
 ## Phase D — gouvernance mock
 Migration additive v4, contexte de run immuable et passerelle de gouvernance intégrée aux blocs à capacité déclarée, intersection de six portées plus cible agent, relecture exacte et décision unique, politique CAS, réservation micro-USD atomique, acquisition sans effet, incertitude durable et réconciliation explicite propriétaire. Seuls mocks ; contrat socle sans implémentation réelle et refus par défaut. Tests dédiés et documentation PHASE_D.md. Phase D non clôturée avant CI de tête.
+
+## Clôture D — 2026-11-30
+CI 46436461598 sur b56e1ddbdaf1f546927766d021e5b488fe5e168f : 7/7 jobs success, six suites de 406 tests dont 51 automation et 17 gouvernance, Chromium success. Journaux des sept jobs consultés. Relecture ciblée des intersections, empreintes, échéances, révisions, réservations, transitions et réconciliation sans défaut bloquant dans le périmètre fictif. D clôturée logiciellement. Ni identité de production ni autorisation d'effet réel. E : interface propriétaire locale, simulation pure uniquement ; aucune exposition des rôles et réservations fictifs comme vrais droits.
