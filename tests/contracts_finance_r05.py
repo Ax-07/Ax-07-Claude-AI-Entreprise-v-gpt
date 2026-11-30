@@ -325,6 +325,32 @@ finally:
         self.adapter.reconcile(z.job_id,z.fingerprint,0,invoice_checked=True,session=self.session)
         self.assertEqual(self.state(z),"released")
 
+    def test_mission_and_order_identity_preserved_after_receipt(self):
+        q=self.authorize(self.quote())
+        self.reserve(q)
+        self.adapter.release(q.job_id,q.fingerprint,confirmed_refusal=True)
+        for sql,args in (("DELETE FROM objectives WHERE id=?",(self.oid,)),
+                         ("UPDATE objectives SET id=id+100 WHERE id=?",(self.oid,)),
+                         ("UPDATE tasks SET id=id+100 WHERE id=?",(self.task,))):
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.db.conn.execute(sql,args)
+            self.db.conn.rollback()
+        from ai_studio.db import iso
+        stamp=iso()
+        order=self.db.run("INSERT INTO sales(id,created_at,amount,currency,recorded_at) VALUES (?,?,?,?,?)",
+                          ("fixture-order",stamp,1,"USD",stamp))
+        task=self.db.add_task("Order fixture","creative",order_ref=order)
+        z=self.authorize(self.quote("order",task))
+        self.reserve(z)
+        self.adapter.release(z.job_id,z.fingerprint,confirmed_refusal=True)
+        for sql in ("DELETE FROM sales WHERE rowid=?","UPDATE sales SET rowid=rowid+100 WHERE rowid=?",
+                    "UPDATE sales SET id='other' WHERE rowid=?"):
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.db.conn.execute(sql,(order,))
+            self.db.conn.rollback()
+        self.assertEqual(self.state(q),"released")
+        self.assertEqual(self.state(z),"released")
+
     def test_foreign_handle_cannot_settle_active(self):
         q=self.authorize(self.quote())
         self.reserve(q)

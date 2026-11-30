@@ -110,3 +110,9 @@ jobs:
           python -c "import shutil; shutil.copytree('cloud/ai_studio/multimedia','socle/ai_studio/multimedia'); shutil.copy2('cloud/tests/contracts_finance_r05.py','socle/tests/contracts_finance_r05.py')"
           cd socle
           python -m unittest discover -s tests -p contracts_finance_r05.py -v
+      - name: Recette HTTP Creative sur le socle financier réel
+        shell: bash
+        run: |
+          python -c "import shutil; shutil.copy2('cloud/ai_studio/server.py','socle/ai_studio/server.py'); shutil.copy2('cloud/ai_studio/auth.py','socle/ai_studio/auth.py'); shutil.copy2('cloud/tests/contracts_finance_http.py','socle/tests/contracts_finance_http.py')"
+          cd socle
+          python -m unittest discover -s tests -p contracts_finance_http.py -v

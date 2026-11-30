@@ -277,6 +277,11 @@ class FinanceAdapter:
             raise Conflict("receipt_identity")
         return row,quote
 
+    def view(self, job_id, *, session=None):
+        self._owner(session)
+        record,quote = self._read(self.db.conn,job_id)
+        return quote,self.status(job_id,quote.fingerprint)
+
     def status(self, job_id, fingerprint):
         record,quote = self._check(self.db.conn,job_id,fingerprint)
         rows = self.db.q("SELECT reservation_id FROM budget_operations WHERE operation_key=?", (quote.operation_key,))

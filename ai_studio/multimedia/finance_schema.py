@@ -35,6 +35,28 @@ DDL = (
        BEFORE DELETE ON tasks WHEN EXISTS (SELECT 1 FROM budget_operations
           WHERE task_id=OLD.id AND operation_key GLOB 'creative:r05:*')
        BEGIN SELECT RAISE(ABORT,'creative_financial_scope_locked'); END""",
+    """CREATE TRIGGER IF NOT EXISTS creative_r05_task_identity
+       BEFORE UPDATE OF id ON tasks WHEN NEW.id IS NOT OLD.id AND EXISTS
+         (SELECT 1 FROM budget_operations WHERE task_id=OLD.id AND operation_key GLOB 'creative:r05:*')
+       BEGIN SELECT RAISE(ABORT,'creative_financial_scope_locked'); END""",
+    """CREATE TRIGGER IF NOT EXISTS creative_r05_objective_delete
+       BEFORE DELETE ON objectives WHEN EXISTS (SELECT 1 FROM tasks t JOIN budget_operations b
+          ON b.task_id=t.id WHERE t.objective_id=OLD.id AND b.operation_key GLOB 'creative:r05:*')
+       BEGIN SELECT RAISE(ABORT,'creative_mission_preserved'); END""",
+    """CREATE TRIGGER IF NOT EXISTS creative_r05_objective_identity
+       BEFORE UPDATE OF id ON objectives WHEN NEW.id IS NOT OLD.id AND EXISTS
+         (SELECT 1 FROM tasks t JOIN budget_operations b ON b.task_id=t.id
+          WHERE t.objective_id=OLD.id AND b.operation_key GLOB 'creative:r05:*')
+       BEGIN SELECT RAISE(ABORT,'creative_mission_preserved'); END""",
+    """CREATE TRIGGER IF NOT EXISTS creative_r05_order_delete
+       BEFORE DELETE ON sales WHEN EXISTS (SELECT 1 FROM tasks t JOIN budget_operations b
+          ON b.task_id=t.id WHERE t.order_ref=OLD.rowid AND b.operation_key GLOB 'creative:r05:*')
+       BEGIN SELECT RAISE(ABORT,'creative_mission_preserved'); END""",
+    """CREATE TRIGGER IF NOT EXISTS creative_r05_order_identity
+       BEFORE UPDATE ON sales WHEN (NEW.id IS NOT OLD.id OR NEW.rowid IS NOT OLD.rowid) AND EXISTS
+         (SELECT 1 FROM tasks t JOIN budget_operations b ON b.task_id=t.id
+          WHERE t.order_ref=OLD.rowid AND b.operation_key GLOB 'creative:r05:*')
+       BEGIN SELECT RAISE(ABORT,'creative_mission_preserved'); END""",
     """CREATE TRIGGER IF NOT EXISTS creative_r05_receipt_delete
        BEFORE DELETE ON budget_operations WHEN OLD.operation_key GLOB 'creative:r05:*'
        BEGIN SELECT RAISE(ABORT,'creative_receipt_preserved'); END""",

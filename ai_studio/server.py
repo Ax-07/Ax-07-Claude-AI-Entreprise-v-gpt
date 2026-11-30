@@ -1032,7 +1032,11 @@ def make_handler(cfg):
                             return self._send(403,{"error":"finance_origin_required"})
                         from . import auth
                         from .multimedia.finance_owner import dispatch
-                        return self._send(200,dispatch(cfg,db,auth.cookie_value(self.headers),parts[2],parts[3],body))
+                        try:
+                            result = dispatch(cfg,db,auth.cookie_value(self.headers),parts[2],parts[3],body)
+                        except ValueError:
+                            raise Conflict("financial_operation_refused") from None
+                        return self._send(200,result)
                     if parts == ["creative","settings"]:
                         return self._send(200,creative.settings(body))
                     if parts == ["creative","estimate"]:

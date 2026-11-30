@@ -98,3 +98,17 @@ Première CI E2 46442366694 : les deux recettes contractuelles réelles sont ver
 le contrôle Origin de server.py (échappement de guillemets dans une f-string).
 Correction ciblée par concaténation simple, comparaison stricte identique.
 Nouvelle CI nécessaire ; pas de clôture E sur les seules recettes contractuelles.
+
+## E2 complément — interface propriétaire et missions
+CI 46442683482 / 76215c1 : 9/9 jobs, 437 tests par configuration, 16 R05 par OS ;
+neuf journaux consultés. Aucun correctif de régression nécessaire.
+Écran séparé de consentement financier par tâche Runway, devis/empreinte, confirmation,
+révocation, consultation persistante et rapprochement explicite en micro-USD. Aucun
+bouton de réservation ni transport ; refus R05 sur le socle historique testé dans
+Chromium. Nouvelle opération view authentifiée sans divulguer preuve HMAC ni secret.
+Les triggers protègent aussi les identifiants de tâches, objectifs et commandes et
+la suppression des missions liées aux reçus, même terminaux. Recette sur le vrai
+socle : serveur HTTP cloud et auth cloud copiés dans checkout CI séparé, DB/LLM/
+process_lock du socle inchangés ; création, devis, autorisation, refus CSRF/origine,
+révocation, état après redémarrage, rapprochement et idempotence. Réservation locale
+fictive en test uniquement. Tests à valider avant clôture E.

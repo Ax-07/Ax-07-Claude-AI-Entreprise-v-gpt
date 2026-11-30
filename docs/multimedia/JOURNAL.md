@@ -76,3 +76,8 @@ Socle épinglé a8151a09d65e75699863cf8e48b4ec08544b8f5f ; aucune fusion, aucun 
 E2 : 46442366694, 16/16 tests contractuels réussis sur Linux et Windows.
 Régression démontrée : SyntaxError server.py contrôle Origin. Correction ciblée
 sans changement du contrôle ni affaiblissement des tests. CI corrective à vérifier.
+
+E2 corrective validée : 46442683482, 9/9, 437 tests/configuration, 16 R05/OS.
+Complément : interface propriétaire, lecture persistante, protection missions,
+recette HTTP réelle sur le socle épinglé, Chromium historique refus sécurisé.
+Aucun paiement ni fusion. CI complément à vérifier.

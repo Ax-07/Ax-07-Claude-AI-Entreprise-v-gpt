@@ -1036,6 +1036,49 @@ async function openCreative(offset=0){
     field("Durée (secondes)",duration),field("Ratio",ratio),refField,quote,
     h("button",{class:"btn",onclick:()=>act(async()=>{const snapshot=req(), q=await api("POST","/api/creative/estimate",snapshot);if(JSON.stringify(snapshot)===JSON.stringify(req()))quote.textContent="Devis vérifié : "+fmt(q.estimated_microusd)+" · payable : 0,00 $";},false)},"Vérifier le devis"),create);
   const stateNames={draft:"Brouillon",awaiting_approval:"À valider",ready:"Prêt",submitting:"Soumission interrompue ou active",accepted:"Accepté",running:"En cours",succeeded:"Terminé",failed:"Échec",cancelled:"Annulé",uncertain:"Incertain"};
+  function financePanel(j){
+    const route="/api/creative/finance/"+j.id+"/";
+    const panel=h("details",{},h("summary",{},"Validation financière propriétaire"));
+    const note=h("p",{class:"small",role:"status"},"Consentement distinct de la simulation. Aucune réservation ni génération depuis cet écran.");
+    const task=h("input",{type:"number",min:"1",step:"1","aria-label":"Identifiant de tâche financière"});
+    const body=h("div",{class:"v2stack"});
+    let pending=false;
+    const call=async(action,payload)=>{
+      if(pending)return;pending=true;
+      const controls=[...panel.querySelectorAll("button,input")], old=controls.map(x=>x.disabled);
+      controls.forEach(x=>x.disabled=true);
+      try{
+        const data=await api("POST",route+action,payload);
+        if(data.live_enabled!==false)throw Error("État inattendu");
+        if(action==="prepare"||action==="view"){render(data);}
+        else{render(await api("POST",route+"view",{}));}
+      }catch(e){note.textContent=e.message==="r05_required"?"R05 requis : validation financière indisponible sur ce socle. Aucun débit.": "Action financière refusée : "+e.message;}
+      finally{pending=false;controls.forEach((x,i)=>x.disabled=old[i]);}
+    };
+    function render(data){
+      const q=data.quote, fp=data.fingerprint;
+      if(!q||!fp)throw Error("Devis indisponible");
+      note.textContent="Consentement : "+data.consent+" · état financier : "+(data.financial_state||"aucun reçu")+" · génération verrouillée.";
+      const display=h("div",{class:"box"},h("b",{},"Devis financier immuable"),h("p",{},q.model+" · maximum "+fmt(q.upper_microusd)+" USD · tâche "+q.task_id+" · mission "+(q.order_ref??q.objective_id??"aucune")),h("p",{class:"small"},q.catalog_version+" · "+q.price_checked),h("p",{class:"small pre",style:{overflowWrap:"anywhere"}},"Empreinte : "+fp));
+      put(body,display);
+      if(data.consent==="prepared"||data.consent==="authorized"){
+        const check=h("input",{type:"checkbox","aria-label":"Confirmer le devis financier distinct"});
+        const authButton=h("button",{class:"btn",disabled:true,onclick:()=>{if(check.checked)call("authorize",{fingerprint:fp,confirmed:true});}},"Autoriser le devis financier");
+        const revoke=h("button",{class:"btn",onclick:()=>{if(confirm("Révoquer définitivement ce consentement ?"))call("revoke",{fingerprint:fp,confirmed:true});}},"Révoquer le consentement");
+        if(data.consent==="prepared"){check.onchange=()=>authButton.disabled=!check.checked;body.append(h("label",{},check," Je confirme ce devis financier distinct. Ceci ne déclenche aucun paiement."),authButton);}
+        body.append(revoke);
+      }
+      if(["active","uncertain","settled","released"].includes(data.financial_state)){
+        const amount=h("input",{type:"text",inputmode:"numeric","aria-label":"Facture vérifiée en micro-USD",placeholder:"0"});
+        const invoice=h("input",{type:"checkbox","aria-label":"Facture vérifiée"});
+        const settle=h("button",{class:"btn",disabled:true,onclick:()=>{if(invoice.checked&&/^[0-9]{1,13}$/.test(amount.value)&&Number(amount.value)<=1e12&&confirm("Confirmer le montant vérifié ? Aucun paiement ne sera lancé."))call("reconcile",{fingerprint:fp,actual_microusd:Number(amount.value),invoice_checked:true});}},"Réconcilier la facture");
+        invoice.onchange=()=>settle.disabled=!invoice.checked;
+        body.append(field("Montant réel vérifié (micro-USD ; 1 USD = 1 000 000)",amount),h("label",{},invoice," J’ai vérifié la facture ; zéro uniquement si absence de facturation confirmée."),settle);
+      }
+    }
+    panel.append(note,field("Tâche du socle",task),h("button",{class:"btn",onclick:()=>{if(/^[1-9][0-9]{0,14}$/.test(task.value))call("prepare",{task_id:Number(task.value)});}},"Préparer le devis financier"),h("button",{class:"btn",onclick:()=>call("view",{})},"Consulter le consentement financier"),body);
+    return panel;
+  }
   const jobCard=j=>{
     const route="/api/creative/jobs/"+j.id+"/";
     const button=(label,action,body={})=>h("button",{class:"btn",onclick:()=>act(()=>api("POST",route+action,body))},label);
@@ -1057,7 +1100,9 @@ async function openCreative(offset=0){
     if(j.state==="succeeded"&&!j.preview_url)actions.append(button("Récupérer le média","download"));
     if(j.preview_url){const warning=h("p",{class:"small muted",role:"status"},"");const player=h("video",{controls:true,preload:"metadata",src:j.preview_url,"aria-label":"Aperçu vidéo fictif",style:{width:"100%",maxWidth:"480px",maxHeight:"280px",background:"#000"},onerror:()=>warning.textContent="Lecture indisponible dans ce navigateur. Ouvre le MP4 vérifié."}, "Aperçu vidéo fictif");card.append(player,warning,h("a",{class:"link",href:j.preview_url,target:"_blank",rel:"noopener"},"Ouvrir le MP4 vérifié"));}
     const history=h("details",{},h("summary",{},"Historique de la tâche"));history.addEventListener("toggle",async()=>{if(!history.open||history.dataset.loaded)return;try{const x=await api("GET",route+"history");history.dataset.loaded="1";history.append(h("div",{class:"small"},x.events.map(e=>h("p",{},stateNames[e.state]||e.state," · ",new Date(e.at).toLocaleString("fr-FR")))));}catch(e){history.append(h("p",{},e.message));}});
-    card.append(actions,history);return card;};
+    card.append(actions,history);
+    if(j.request.provider==="runway")card.append(financePanel(j));
+    return card;};
   root.append(live,settings,form,result,h("h3",{},"Historique persistant"),...d.jobs.map(jobCard),
     h("div",{class:"topactions"},h("button",{class:"btn",onclick:()=>openCreative(offset).catch(e=>toast(e.message,false))},"Actualiser"),
       offset>0?h("button",{class:"btn",onclick:()=>openCreative(Math.max(0,offset-50)).catch(e=>toast(e.message,false))},"Précédent"):null,

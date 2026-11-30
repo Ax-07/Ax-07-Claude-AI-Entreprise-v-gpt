@@ -10,7 +10,7 @@ def dispatch(cfg,db,session,job_id,action,body):
     if type(session) is not str or not auth.valid(cfg,session):
         raise Conflict("owner_session_required")
     shapes = {"prepare":{"task_id"},"authorize":{"fingerprint","confirmed"},
-              "revoke":{"fingerprint","confirmed"},"status":{"fingerprint"},
+              "revoke":{"fingerprint","confirmed"},"status":{"fingerprint"},"view":set(),
               "reconcile":{"fingerprint","actual_microusd","invoice_checked"}}
     if action not in shapes or type(body) is not dict or set(body)!=shapes[action]:
         raise InvalidRequest("invalid_finance_action")
@@ -18,7 +18,10 @@ def dispatch(cfg,db,session,job_id,action,body):
     adapter=FinanceAdapter(cfg,db,Repository(cfg.data_dir/"multimedia"/"jobs.sqlite3"))
     if action=="prepare":
         q=adapter.prepare(job_id,body["task_id"])
-        return {"quote":asdict(q),"fingerprint":q.fingerprint,"live_enabled":False}
+        return {"quote":asdict(q),"fingerprint":q.fingerprint,**adapter.status(job_id,q.fingerprint),"live_enabled":False}
+    if action=="view":
+        q,state=adapter.view(job_id,session=session)
+        return {"quote":asdict(q),"fingerprint":q.fingerprint,**state,"live_enabled":False}
     fp=body["fingerprint"]
     if action=="authorize":
         adapter.authorize(job_id,fp,confirmed=body["confirmed"],session=session)
