@@ -5,7 +5,7 @@ import io
 from urllib.parse import urlsplit
 from .crm import CRM, Conflict
 from .crm.store import email_key
-from .crm import excel, exchange, paging
+from .crm import excel, exchange, paging, evidence
 from ..db import DB
 
 def fictional(email):
@@ -43,6 +43,16 @@ def dispatch(path, method, query, body):
             return {"mode":"demo","contacts":entries(False),"archived_contacts":entries(True),
                     "organizations":crm.organizations(),"limit":200}
         action=body.get("action")
+        if action=="references":
+            return evidence.references(crm,body.get("id"))
+        if action=="legal_list":
+            return {"evidence":evidence.listing(crm,body.get("id"))}
+        if action=="legal_review_queue":
+            return {"reviews":evidence.review_queue(crm)}
+        if action=="legal_record":
+            return {"id":evidence.record(crm,body.get("id"),body.get("revision"),purpose=body.get("purpose"),channel=body.get("channel"),basis=body.get("basis"),evidence_ref=body.get("evidence_ref"),review_on=body.get("review_on"))}
+        if action=="legal_withdraw":
+            return {"id":evidence.withdraw(crm,body.get("id"),body.get("revision"),body.get("evidence_id"))}
         if action=="page":
             return paging.page(crm,body.get("options",{}))
         if action in ("export_csv_v2","export_xlsx_v2"):

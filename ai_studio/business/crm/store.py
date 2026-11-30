@@ -151,6 +151,9 @@ class CRM:
                     "WHEN NEW.archived=0 AND NEW.organization_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM crm_organizations WHERE id=NEW.organization_id AND archived=0) "
                     "BEGIN SELECT RAISE(ABORT,'Unknown or archived organization'); END")
             self.conn.execute("INSERT OR IGNORE INTO crm_schema_features VALUES ('b4',4)")
+            from .evidence import install
+            install(self.conn)
+            self.conn.execute("INSERT OR IGNORE INTO crm_schema_features VALUES ('b5',5)")
 
     @contextmanager
     def transaction(self):
