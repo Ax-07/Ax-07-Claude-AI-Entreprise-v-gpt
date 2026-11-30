@@ -446,3 +446,111 @@ class FullBackupTest(Base):
             with self.assertRaisesRegex(backup.BackupError, "File IA locale occupée"):
                 backup.make_backup(self.cfg, self.db, "sauv")
         self.assertTrue(backup.make_backup(self.cfg, self.db, "sauv").exists())
+
+    def _crash_child(self, mode, stage_name):
+        """Arrêt du vrai processus, sans finally ni gestion d'exception Python."""
+        import subprocess
+        import sys
+        script = (
+            "import os, sys\n"
+            "from pathlib import Path\n"
+            "from ai_studio import backup\n"
+            "from ai_studio.config import load_config\n"
+            "cfg=load_config(Path(sys.argv[1]))\n"
+            "real=os.replace\n"
+            "def crash(src,dst):\n"
+            "    if Path(src).name==sys.argv[3]:\n"
+            "        os._exit(73)\n"
+            "    return real(src,dst)\n"
+            "backup.os.replace=crash\n"
+            "if sys.argv[2]=='restore':\n"
+            "    backup.restore(cfg,'sauv')\n"
+            "else:\n"
+            "    backup.recover_restore(cfg)\n"
+        )
+        return subprocess.run([sys.executable, "-c", script, str(self.dir), mode, stage_name],
+                              capture_output=True, text=True, timeout=45)
+
+    def _recover_cli(self):
+        import subprocess
+        import sys
+        return subprocess.run([sys.executable, "-m", "ai_studio", "recuperer-restauration"],
+                              env=dict(os.environ, AI_STUDIO_HOME=str(self.dir)),
+                              capture_output=True, text=True, timeout=45)
+
+    def test_real_process_exit_then_cli_recovers_workspace_and_database(self):
+        from ai_studio.process_lock import journal_path, MaintenanceBusy
+        backup.make_backup(self.cfg, self.db, "sauv")
+        self.db.add_objective("État précédent à conserver")
+        self.report.write_text("Version actuelle", encoding="utf-8")
+        self.db.conn.close()
+        result = self._crash_child("restore", "workspace.restauration")
+        self.assertEqual(result.returncode, 73, result.stderr)
+        self.assertFalse(self.cfg.workspace.exists())
+        self.assertTrue(journal_path(self.cfg.db_path).exists())
+        with self.assertRaises(MaintenanceBusy):
+            DB(self.cfg.db_path)
+        recovered = self._recover_cli()
+        self.assertEqual(recovered.returncode, 0, recovered.stdout + recovered.stderr)
+        self.assertFalse(journal_path(self.cfg.db_path).exists())
+        self.db = DB(self.cfg.db_path)
+        self.assertEqual(self.report.read_text(encoding="utf-8"), "Version actuelle")
+        self.assertEqual(len(self.db.q("SELECT * FROM objectives")), 2)
+
+    def test_real_process_exit_during_queue_restore_and_rollback(self):
+        from ai_studio import local_ai
+        from ai_studio.process_lock import journal_path, MaintenanceBusy
+        jid = local_ai.enqueue(self.cfg, {"kind": "install"}, start=lambda cfg: None)["id"]
+        with local_ai.store(self.cfg) as conn:
+            conn.execute("UPDATE jobs SET kind='generate', state='done' WHERE id=?", (jid,))
+        outputs = local_ai.root(self.cfg) / "outputs"
+        outputs.mkdir()
+        video = outputs / f"{jid}.mp4"
+        video.write_bytes(b"ancienne video")
+        backup.make_backup(self.cfg, self.db, "sauv")
+        local_ai.update(self.cfg, jid, message="etat recent")
+        video.write_bytes(b"video recente")
+        self.db.conn.close()
+        crashed = self._crash_child("restore", "engine.sqlite.restauration")
+        self.assertEqual(crashed.returncode, 73, crashed.stderr)
+        self.assertTrue(journal_path(self.cfg.db_path).exists())
+        with self.assertRaises(MaintenanceBusy):
+            with local_ai.store(self.cfg):
+                pass
+        crashed_again = self._crash_child("rollback", "local_ai_outputs")
+        self.assertEqual(crashed_again.returncode, 73, crashed_again.stderr)
+        recovered = self._recover_cli()
+        self.assertEqual(recovered.returncode, 0, recovered.stdout + recovered.stderr)
+        self.assertFalse(journal_path(self.cfg.db_path).exists())
+        self.db = DB(self.cfg.db_path)
+        self.assertEqual(local_ai.output(self.cfg, jid), b"video recente")
+        with local_ai.store(self.cfg) as conn:
+            self.assertEqual(conn.execute("SELECT message FROM jobs WHERE id=?", (jid,)).fetchone()[0], "etat recent")
+
+    def test_recovery_refuses_missing_original_and_keeps_marker(self):
+        from ai_studio.process_lock import journal_path
+        from unittest.mock import patch
+        backup.make_backup(self.cfg, self.db, "sauv")
+        self.db.conn.close()
+        replace = os.replace
+
+        def crash(src, dst):
+            if Path(src).name == "workspace.restauration":
+                raise SystemExit("interruption")
+            return replace(src, dst)
+        with patch.object(backup.os, "replace", side_effect=crash):
+            with self.assertRaises(SystemExit):
+                backup.restore(self.cfg, "sauv")
+        marker = journal_path(self.cfg.db_path)
+        journal = json.loads(marker.read_text(encoding="utf-8"))
+        original = self.cfg.data_dir / "archives" / journal["archive"] / "workspace"
+        moved = original.with_name("workspace.test-deplace")
+        os.replace(original, moved)
+        try:
+            with self.assertRaisesRegex(backup.BackupError, "État précédent incomplet"):
+                backup.recover_restore(self.cfg)
+            self.assertTrue(marker.exists())
+        finally:
+            os.replace(moved, original)
+            backup.recover_restore(self.cfg)
+            self.db = DB(self.cfg.db_path)

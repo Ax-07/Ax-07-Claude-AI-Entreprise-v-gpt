@@ -80,7 +80,7 @@ def propose_page(ctx: ToolContext, file: str, page_path: str, title: str, reason
     aid = ctx.db.add_approval(ctx.agent, ctx.task["id"] if ctx.task is not None else None, "publish_page",
                               {"path": page_path, "url": url, "title": title, "file": file, "html": html},
                               reason + note)
-    ctx.db.log(ctx.agent, "approval", f"Page {url} en attente de validation (#{aid})")
+    ctx.db.log(ctx.agent, "approval", f"Page en attente de validation (#{aid})")
     return f"Page #{aid} ({url}) en attente de validation par le propriétaire.{note}"
 
 
@@ -160,7 +160,7 @@ def save_prospect(ctx: ToolContext, email: str, source: str, name: str = "", com
                                   notes.strip()[:400], ctx.agent, oid)
     p = prospects.get(ctx.db, email)
     if created:
-        ctx.db.log(ctx.agent, "prospect", f"Prospect enregistré : {p['email']} ({p['company'] or p['site'] or '—'})")
+        ctx.db.log(ctx.agent, "prospect", "Prospect enregistré")
         return f"Prospect #{pid} enregistré ({p['email']}). Tu peux lui écrire avec send_email (modèle de prospection)."
     why = prospects.check_send(ctx.db, email, "")
     return (f"Prospect #{pid} déjà connu ({prospects.STATUSES[p['status']]}) : fiche complétée."
@@ -280,7 +280,7 @@ def set_order_status(ctx: ToolContext, order: int, status: str, note: str = "") 
                     "Pour lui poser une question, envoie d'abord l'email (send_email).")
     from ..db import iso
     ctx.db.run("UPDATE sales SET stage=?, stage_note=?, last_nudge_at=? WHERE rowid=?", (status, note[:300], iso(), int(order)))
-    ctx.db.log(ctx.agent, "commande", f"Commande n°{order} → {status}. {note}".strip())
+    ctx.db.log(ctx.agent, "commande", f"Commande n°{order} → {status}.")
     if status == "a_livrer":
         from ..commerce import start_clock
         start_clock(ctx.db, int(order), note[:80] or "informations jugées complètes")

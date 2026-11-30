@@ -403,7 +403,7 @@ def propose_agent_rule(ctx: ToolContext, agent: str, rule: str, evidence: str) -
     aid = ctx.db.add_approval(ctx.agent, ctx.task["id"] if ctx.task is not None else None, "agent_rule",
                               {"agent": agent, "rule": rule, "evidence": evidence[:800], "current": cur},
                               f"Consigne permanente proposée pour {agent}")
-    ctx.db.log(ctx.agent, "rh", f"Consigne proposée pour {agent} (#{aid}) : {rule[:100]}")
+    ctx.db.log(ctx.agent, "rh", f"Consigne proposée pour {agent} (#{aid})")
     return f"Consigne #{aid} soumise au propriétaire : elle s'appliquera à toutes les tâches de {agent} s'il la valide."
 
 
@@ -499,7 +499,7 @@ def search_library(ctx: ToolContext, query: str, limit: int = 8) -> str:
 def request_owner_decision(ctx: ToolContext, question: str, context: str = "") -> str:
     aid = ctx.db.add_approval(ctx.agent, ctx.task["id"] if ctx.task is not None else None,
                               "decision", {"question": question, "context": context}, question)
-    ctx.db.log(ctx.agent, "approval", f"Décision demandée (#{aid}) : {question}")
+    ctx.db.log(ctx.agent, "approval", f"Décision demandée (#{aid})")
     return f"Demande #{aid} envoyée au propriétaire. Tu seras recontacté via une nouvelle tâche quand il aura répondu."
 
 

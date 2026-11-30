@@ -771,8 +771,11 @@ def _queue_reply_task(cfg, db, r, pst) -> int:
         + (f"\n- Ce client a la commande n°{order['n']} en cours : utilise ses réponses pour faire avancer la livraison "
            f"(list_orders ; délègue au PDG si la production doit reprendre)." if order and not waiting_info else ""),
         priority=1 if order else 2, created_by="systeme", order_ref=order["n"] if order else None)
-    _notify(cfg, db, "Email reçu",
-            (("⚠ Suspect — " if alerts else "") + "Consulter le tableau de bord" + (f" (commande n°{order['n']})" if order else "")
+    private = cfg.get("notifications", "private_previews", default=False)
+    title = "Email reçu" if private else f"Email reçu de {name or addr}"[:80]
+    preview = "Consulter le tableau de bord" if private else subject[:120]
+    _notify(cfg, db, title,
+            (("⚠ Suspect — " if alerts else "") + preview + (f" (commande n°{order['n']})" if order else "")
              + f" → {agent}"), "emails")
     db.log(agent, "email", f"Email #{iid} reçu → tâche #{tid}")
     return tid

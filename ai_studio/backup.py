@@ -535,6 +535,18 @@ def _rollback(cfg):
     if set(state["present"]) != {key for key, _, _, _ in entries}:
         raise BackupError("Journal de restauration incomplet.")
     _require_no_sqlite_sidecars(Path(cfg.db_path))
+    # Préflight : ne pas déclarer récupéré un état dont un élément d'origine manque.
+    for key, live, stage, old in entries:
+        displaced = keep / (key + ".restauration-interrompue")
+        if type(state["present"][key]) is not bool:
+            raise BackupError("Journal de restauration invalide.")
+        if state["present"][key] and not old.exists():
+            if not live.exists() or (not stage.exists() and not displaced.exists()):
+                raise BackupError("État précédent incomplet : intervention manuelle requise.")
+        if old.exists() and live.exists() and (stage.exists() or displaced.exists()):
+            raise BackupError("Versions de restauration ambiguës : intervention manuelle requise.")
+        if not state["present"][key] and (old.exists() or (stage.exists() and live.exists())):
+            raise BackupError("Versions de restauration ambiguës : intervention manuelle requise.")
     for key, live, stage, old in reversed(entries):
         displaced = keep / (key + ".restauration-interrompue")
         if old.exists() or (not state["present"][key] and not stage.exists()):

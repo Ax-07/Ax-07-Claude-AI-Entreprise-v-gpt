@@ -59,7 +59,7 @@ def set_status(db, email: str, status: str, note: str = "", **dates) -> bool:
         sets.append("notes=trim(notes || char(10) || ?)"); vals.append(f"[{iso()[:10]}] {note}"[:500])
     db.run(f"UPDATE prospects SET {', '.join(sets)} WHERE id=?", (*vals, p["id"]))
     if p["status"] != status:
-        db.log("systeme", "prospect", f"Prospect {p['email']} : {STATUSES[p['status']]} → {STATUSES[status]}" + (f" ({note[:80]})" if note else ""))
+        db.log("systeme", "prospect", f"Prospect : {STATUSES[p['status']]} → {STATUSES[status]}")
     return True
 
 
@@ -147,7 +147,7 @@ def due_followups(cfg, db) -> dict:
                           "C'est la seule relance : s'il ne répond pas, il sera classé sans suite automatiquement.",
                           priority=3, created_by="systeme", objective_id=p["objective_id"])
         db.run("UPDATE prospects SET next_action_at=NULL, updated_at=? WHERE id=?", (t, p["id"]))
-        db.log("systeme", "prospect", f"Relance de {p['email']} à préparer (tâche #{tid})", tid)
+        db.log("systeme", "prospect", f"Relance de prospect à préparer (tâche #{tid})", tid)
         out["followups"].append(p["email"])
     for p in db.q("SELECT * FROM prospects WHERE status='relance' AND next_action_at IS NOT NULL AND next_action_at<=?", (t,)):
         set_status(db, p["email"], "sans_suite", "pas de réponse après la relance", next_action_at=None)

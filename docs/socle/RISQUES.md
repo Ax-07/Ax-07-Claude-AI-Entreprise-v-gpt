@@ -29,3 +29,6 @@ Manifestes v2 incluent médias et vidéos, rollback compatible v1/v2 ; contrôle
 
 ### Suivi P0 — file et journaux commerciaux
 File IA locale et outputs capturés ensemble sous verrou exclusif spécifique ; v3 compatible v1/v2, vérification des jobs terminés. Modèles/venv exclus, pas de relance automatique à la restauration ; jobs queued préservés et susceptibles d'être repris au lancement ultérieur du worker. Journaux commerciaux/approbations minimisés, résultats métier et historiques non purgés. CI précédente a détecté une perte de catégorie notification, corrigée sans affaiblir le test. R01/R02/R06 restent ouverts jusqu'à CI complète et validation des limites décrites dans AUDIT_P0.md.
+
+### Revue de clôture complémentaire
+R01 : tests d'arrêt réel de processus (os._exit), reprise via CLI et blocage si archive d'origine manque, à confirmer par CI. R02 : contrat notifications locales historique maintenu, option private_previews pour aperçus email/validation ; journaux persistants minimisés, autres notifications et événements libres (titres tâches/objectif/missions, chemins, alertes sécurité) à revoir. R06 : cohérence globale optimiste et durabilité électrique non démontrées ; aucune clôture définitive. P1 reporté tant que critères P0 non satisfaits.

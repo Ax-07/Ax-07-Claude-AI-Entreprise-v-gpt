@@ -83,7 +83,9 @@ def check(cfg, db, stats: dict) -> list[str]:
             if len(new) == 1:
                 a = new[0]
                 title = f"Validation demandée : {ACTIONS.get(a['action'], a['action'])}"
-                msg = f"Agent {a['agent']} — à valider dans le tableau de bord"
+                preview = ("à valider dans le tableau de bord" if n.get("private_previews", False)
+                           else a["reason"] or "à valider dans le tableau de bord")
+                msg = f"Agent {a['agent']} — {preview}"
             else:
                 title = f"{len(new)} nouvelles validations demandées"
                 msg = ", ".join(f"{ACTIONS.get(a['action'], a['action'])} ({a['agent']})" for a in new[:4])

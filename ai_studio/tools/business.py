@@ -160,7 +160,7 @@ def send_email(ctx: ToolContext, to: str, reason: str, subject: str = "", body: 
                               reason)
     if prospect:
         prospects.set_status(ctx.db, to, "a_valider", f"email #{aid} soumis" + (f" (modèle {used['id']})" if used else ""))
-    ctx.db.log(ctx.agent, "approval", f"Email pour {to} en attente de validation (#{aid})")
+    ctx.db.log(ctx.agent, "approval", f"Email en attente de validation (#{aid})")
     from ..approvals import missing_setup
     later = missing_setup("send_email")
     note = (f" La boîte d'envoi n'est pas encore configurée ({later}) : l'email partira dès que le propriétaire "

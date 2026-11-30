@@ -76,7 +76,8 @@ DEFAULTS: dict = {
         "web_fetch": {"enabled": False, "type": "web_fetch_20260209", "max_uses": 3, "max_content_tokens": 6000},
     },
     # Notifications Windows : nouvelle validation à faire, budget atteint, erreur bloquante.
-    "notifications": {"windows": True, "approvals": True, "budget": True, "errors": True, "sales": True, "emails": True, "reports": True},
+    "notifications": {"windows": True, "approvals": True, "budget": True, "errors": True, "sales": True, "emails": True, "reports": True,
+                      "private_previews": False},  # True : masquer expéditeur/sujet et motif de validation dans les toasts
     # Boucle commerciale : fréquence de lecture de Stripe et de la boîte mail, plafond de réponses par jour.
     # Relecture juridique avant ta décision (l'avis s'affiche sur la carte de validation, sans la bloquer).
     # Emails de prospection : désactivé par défaut (coût), à activer quand la prospection démarre.
@@ -199,7 +200,10 @@ def load_config(root: Path | None = None) -> Config:
         user = json.loads(cfg_file.read_text(encoding="utf-8"))
     cfg = Config(_deep_merge(DEFAULTS, user), root)
     # Ne pas recréer un workspace déplacé par une restauration interrompue.
-    from .process_lock import journal_path
+    from .process_lock import journal_path, acquire
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
     if not journal_path(cfg.db_path).exists():
-        cfg.ensure_dirs()
+        # Le contrôle et la création de workspace doivent être protégés par la même barrière.
+        with acquire(cfg.db_path):
+            cfg.ensure_dirs()
     return cfg

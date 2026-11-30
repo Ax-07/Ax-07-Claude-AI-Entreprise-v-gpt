@@ -44,6 +44,14 @@ class NotifyTest(Base):
         self.assertEqual(sent, ["2 nouvelles validations demandées"])
         self.assertIn("3 en attente au total", self.toasts[-1])
 
+    def test_private_approval_preview_keeps_reason_out_of_toast(self):
+        self.cfg.data["notifications"]["private_previews"] = True
+        self.approval(reason="Motif confidentiel fictif")
+        self.assertEqual(notify.check(self.cfg, self.db, {}), ["Validation demandée : Envoi d'email"])
+        self.assertNotIn("Motif confidentiel fictif", self.toasts[0])
+        self.assertIn("tableau de bord", self.toasts[0])
+        self.assertEqual(notify.check(self.cfg, self.db, {}), [])
+
     def test_agent_text_cannot_break_toast(self):
         self.approval(reason='<script>"&\'; Remove-Item C:\\ -Recurse')
         notify.check(self.cfg, self.db, {})
