@@ -270,6 +270,7 @@ def restore(cfg, name: str, force: bool = False) -> dict:
     staged = {}
     for zname, live in (("livrables.zip", Path(cfg.workspace)), ("pieces_validees.zip", _vault(cfg))):
         # Never erase a previous interrupted staging directory.
+        live.parent.mkdir(parents=True,exist_ok=True)
         stage = Path(tempfile.mkdtemp(prefix=live.name+".restauration-",dir=live.parent))
         with zipfile.ZipFile(src / zname) as z:
             for member in z.namelist():                  # pas de chemin qui sorte du dossier
@@ -305,10 +306,13 @@ def restore(cfg, name: str, force: bool = False) -> dict:
     except (ValueError, sqlite3.Error) as e:
         raise BackupError(str(e)) from e
     # Offline only: the previous coherent snapshot is already archived.
-    for ext in ("-wal", "-shm"):
+    for ext in ("-wal", "-shm", "-journal"):
         sidecar=Path(str(db_path)+ext)
         if sidecar.exists():
-            os.replace(sidecar, keep / sidecar.name)
+            # Never attach the original raw WAL to the independent SQLite archive.
+            raw=keep / "journaux-bruts"
+            raw.mkdir(exist_ok=True)
+            os.replace(sidecar, raw / sidecar.name)
     os.replace(db_stage,db_path)
     db_stage.parent.rmdir()
     # 3) dossiers : l'actuel est mis de côté, le restauré prend sa place

@@ -21,3 +21,10 @@ class DemoApiTest(ServerBase):
         data=base64.b64encode(b"email,name,source,opposed\na@example.invalid,A,fixture,0\nb@example.com,B,fixture,0\n").decode()
         self.assertEqual(self.post(path,{"action":"import_csv","data":data})[0],400)
         self.assertEqual(len(self.req("GET",path)[1]["contacts"]),1)
+
+    def test_bad_csv_is_client_error_without_partial_import(self):
+        import base64
+        path="/api/business/demo"
+        data=base64.b64encode(b'email,name,source,opposed\na@example.invalid,A,fixture,0\n"unterminated').decode()
+        self.assertEqual(self.post(path,{"action":"import_csv","data":data})[0],400)
+        self.assertEqual(len(self.req("GET",path)[1]["contacts"]),1)

@@ -102,10 +102,12 @@ def main():
                     page.get_by_role("button",name="Exporter Excel").click()
                 assert downloaded.value.suggested_filename=="contacts-demo.xlsx"
                 from openpyxl import load_workbook
-                book=load_workbook(downloaded.value.path(),read_only=True)
-                try:
-                    assert any(r[0]=="chromium@example.invalid" and r[3]=="1" for r in book.active.values)
-                finally: book.close()
+                # Playwright stores downloads under a temporary extensionless filename.
+                with downloaded.value.path().open("rb") as stream:
+                    book=load_workbook(stream,read_only=True)
+                    try:
+                        assert any(r[0]=="chromium@example.invalid" and r[3]=="1" for r in book.active.values)
+                    finally: book.close()
                 page.get_by_label("Fichier CRM fictif").set_input_files({"name":"fixture.csv","mimeType":"text/csv","buffer":b"email,name,source,opposed\nmerge@example.invalid,Merge fixture,fixture,0\n"})
                 page.get_by_role("button",name="Importer",exact=True).click()
                 source=page.locator('#workbody tr[data-crm-email="merge@example.invalid"]')

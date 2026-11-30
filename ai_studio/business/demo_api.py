@@ -48,12 +48,15 @@ def dispatch(path, method, query, body):
             data=base64.b64decode(encoded,validate=True)
             if action=="import_xlsx":
                 data=excel.to_csv(data)
-            reader=csv.reader(io.StringIO(data.decode("utf-8-sig"),newline=""),strict=True)
-            next(reader,None)
-            for row in reader:
-                if not row: raise ValueError("Invalid row")
-                fictional(row[0])
-            return {"count":crm.import_csv(data)}
+            try:
+                reader=csv.reader(io.StringIO(data.decode("utf-8-sig"),newline=""),strict=True)
+                next(reader,None)
+                for row in reader:
+                    if not row: raise ValueError("Invalid row")
+                    fictional(row[0])
+                return {"count":crm.import_csv(data)}
+            except csv.Error as e:
+                raise ValueError("CSV invalide") from e
         if action in ("export_csv","export_xlsx"):
             data=excel.export_xlsx(crm) if action=="export_xlsx" else crm.export_csv()
             return {"data":base64.b64encode(data).decode("ascii")}

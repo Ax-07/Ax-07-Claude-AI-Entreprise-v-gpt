@@ -4,8 +4,8 @@ import sqlite3
 TABLES = ("crm_suppressions","crm_aliases","crm_identity_edges","crm_contacts","crm_organizations",
           "crm_history","crm_history_details","crm_merges","crm_tags")
 
-def connect_ro(path):
-    return sqlite3.connect(path.resolve().as_uri()+"?mode=ro", uri=True, timeout=30)
+def connect_ro(path, immutable=False):
+    return sqlite3.connect(path.resolve().as_uri()+"?mode=ro"+("&immutable=1" if immutable else ""), uri=True, timeout=30)
 
 def rows(conn,table):
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
@@ -18,7 +18,7 @@ def check(current, saved):
     live = connect_ro(current)
     old = None
     try:
-        old = connect_ro(saved)
+        old = connect_ro(saved,immutable=True)
         for table in TABLES:
             if not rows(live,table).issubset(rows(old,table)):
                 raise ValueError("Restauration refusée : preuves CRM plus récentes ou divergentes ("+table+")")

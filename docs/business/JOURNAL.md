@@ -14,3 +14,5 @@ B2 CI 46433569150 : 6 succès, Windows 3.11 annulé (12/12 tests CRM B2 déjà o
 Recette B3 : CI 46436398549 six matrices 388 tests réussis, Chromium échec strict mode locator ambigu, corrigé sans réduire les assertions. Revue résiduelle : remplacement SQL des preuves, formules Unicode, coordonnées XLSX ; tests et parcours renforcés. Validation complète attendue.
 
 Recette B3 : collisions d'identifiants legacy et alias durcies, préparation de restauration préservant staging antérieur, refus des sidecars non manifestés et contrôle tardif de preuves. Tests associés. Audit hors ligne, pas de clôture B tant que CI et critères non validés.
+
+CI 46438242967 : Chromium progresse jusqu'au téléchargement ; lecture openpyxl du chemin sans extension corrigée par flux binaire. Journaux bruts isolés de la copie SQLite cohérente ; CSV malformé 400. Tests maintenus, phase B ouverte.
