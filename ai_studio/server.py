@@ -973,6 +973,41 @@ def make_handler(cfg):
                 raise ApiError(400, "invalid_fields")
             return body
 
+        def _creative_preview(self, data):
+            """Serve byte ranges only from the already authenticated and verified bytes."""
+            size = len(data)
+            ranges = self.headers.get_all("Range", [])
+            status, start, end = 200, 0, size - 1
+            if ranges:
+                match = re.fullmatch(r"bytes=([0-9]{0,10})-([0-9]{0,10})", ranges[0]) if len(ranges)==1 else None
+                if match and (match[1] or match[2]):
+                    if match[1]:
+                        start = int(match[1])
+                        end = min(int(match[2]), size-1) if match[2] else size-1
+                    else:
+                        count = int(match[2])
+                        start = max(0, size-count)
+                    status = 206 if 0 <= start <= end < size else 416
+                else:
+                    status = 416
+            body = data[start:end+1] if status != 416 else b""
+            self.send_response(status)
+            self.send_header("Content-Type","video/mp4")
+            self.send_header("Content-Disposition","inline")
+            self.send_header("Content-Length",str(len(body)))
+            self.send_header("Accept-Ranges","bytes")
+            if status == 206:
+                self.send_header("Content-Range",f"bytes {start}-{end}/{size}")
+            elif status == 416:
+                self.send_header("Content-Range",f"bytes */{size}")
+            self.send_header("Cache-Control","no-store")
+            self.send_header("X-Content-Type-Options","nosniff")
+            self.send_header("Cross-Origin-Resource-Policy","same-origin")
+            self.send_header("Referrer-Policy","no-referrer")
+            self.send_header("X-Frame-Options","DENY")
+            self.end_headers()
+            self.wfile.write(body)
+
         def _creative(self, method, parts, q, db):
             # Existing owner cookie, Host and CSRF checks have already run.
             from .multimedia.creative import Creative
@@ -987,7 +1022,7 @@ def make_handler(cfg):
                         return self._send(200, creative.status(int(raw)))
                     if len(parts)==4 and parts[1]=="jobs":
                         if parts[3]=="preview":
-                            return self._preview(creative.preview(parts[2]), "video/mp4")
+                            return self._creative_preview(creative.preview(parts[2]))
                         if parts[3]=="history":
                             return self._send(200,creative.history(parts[2]))
                 elif method == "POST":

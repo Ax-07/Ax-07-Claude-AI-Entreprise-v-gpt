@@ -1019,10 +1019,10 @@ async function openCreative(offset=0){
   }
   function updateModels(){const previous=model.value;put(model,...options(d.catalog.filter(x=>x.provider===provider.value&&x.mode===mode.value).map(x=>x.model)));
     if([...model.options].some(o=>o.value===previous))model.value=previous;updateParams();}
-  provider.onchange=mode.onchange=updateModels;model.onchange=updateParams;duration.onchange=updateQuote;updateModels();
+  provider.onchange=mode.onchange=updateModels;model.onchange=updateParams;duration.onchange=ratio.onchange=ref.onchange=prompt.oninput=updateQuote;updateModels();
   const preference=h("select",{"aria-label":"Fournisseur préféré"},options(["demo","runway"]));preference.value=d.settings.preferred_provider;
   let busy=false, pendingKey=null, pendingPayload=null;
-  async function act(fn,refresh=true){if(busy)return;busy=true;const buttons=[...root.querySelectorAll("button")], prior=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);
+  async function act(fn,refresh=true){if(busy)return;busy=true;const buttons=[...root.querySelectorAll("button,input,select,textarea")], prior=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);
     try{const msg=await fn();if(epoch!==navEpoch)return;if(refresh)await openCreative(offset);else if(msg)result.textContent=msg;}
     catch(e){if(epoch===navEpoch){const labels={poll_too_soon:"Attends au moins cinq secondes entre deux demandes de suivi Runway.",queue_busy:"Une autre tâche est active ou incertaine.",operation_busy:"Une opération est déjà en cours.",media_integrity:"Le média ne correspond plus à son empreinte.",confirmation_required:"Une confirmation explicite est requise."};result.textContent="Action refusée : "+(labels[e.message]||e.message);}}
     finally{busy=false;buttons.forEach((b,i)=>b.disabled=prior[i]);}}
@@ -1034,7 +1034,7 @@ async function openCreative(offset=0){
   })},"Préparer la demande");
   const form=h("div",{class:"box"},h("h3",{},"Nouvelle vidéo"),field("Fournisseur",provider),field("Mode",mode),field("Modèle",model),field("Prompt",prompt),
     field("Durée (secondes)",duration),field("Ratio",ratio),refField,quote,
-    h("button",{class:"btn",onclick:()=>act(async()=>{const q=await api("POST","/api/creative/estimate",req());quote.textContent="Devis vérifié : "+fmt(q.estimated_microusd)+" · payable : 0,00 $";},false)},"Vérifier le devis"),create);
+    h("button",{class:"btn",onclick:()=>act(async()=>{const snapshot=req(), q=await api("POST","/api/creative/estimate",snapshot);if(JSON.stringify(snapshot)===JSON.stringify(req()))quote.textContent="Devis vérifié : "+fmt(q.estimated_microusd)+" · payable : 0,00 $";},false)},"Vérifier le devis"),create);
   const stateNames={draft:"Brouillon",awaiting_approval:"À valider",ready:"Prêt",submitting:"Soumission interrompue ou active",accepted:"Accepté",running:"En cours",succeeded:"Terminé",failed:"Échec",cancelled:"Annulé",uncertain:"Incertain"};
   const jobCard=j=>{
     const route="/api/creative/jobs/"+j.id+"/";
@@ -1055,7 +1055,7 @@ async function openCreative(offset=0){
     if(["draft","awaiting_approval","ready","accepted","running"].includes(j.state))actions.append(h("button",{class:"btn",onclick:()=>{if(confirm("Confirmer l’annulation de cette simulation ?"))act(()=>api("POST",route+"cancel",{confirmed:true}));}},"Annuler"));
     if(j.state==="uncertain"||j.state==="submitting")actions.append(h("button",{class:"btn",onclick:()=>{if(confirm("Confirmer la récupération fictive sans nouvelle soumission ?"))act(()=>api("POST",route+(j.state==="submitting"?"recover":"resolve"),{confirmed:true}));}},"Résoudre l’incertitude"));
     if(j.state==="succeeded"&&!j.preview_url)actions.append(button("Récupérer le média","download"));
-    if(j.preview_url){card.append(h("video",{controls:true,preload:"metadata",src:j.preview_url,style:{width:"100%",maxWidth:"480px",maxHeight:"280px",background:"#000"}}, "Aperçu vidéo fictif"));}
+    if(j.preview_url){const warning=h("p",{class:"small muted",role:"status"},"");const player=h("video",{controls:true,preload:"metadata",src:j.preview_url,"aria-label":"Aperçu vidéo fictif",style:{width:"100%",maxWidth:"480px",maxHeight:"280px",background:"#000"},onerror:()=>warning.textContent="Lecture indisponible dans ce navigateur. Ouvre le MP4 vérifié."}, "Aperçu vidéo fictif");card.append(player,warning,h("a",{class:"link",href:j.preview_url,target:"_blank",rel:"noopener"},"Ouvrir le MP4 vérifié"));}
     const history=h("details",{},h("summary",{},"Historique de la tâche"));history.addEventListener("toggle",async()=>{if(!history.open||history.dataset.loaded)return;try{const x=await api("GET",route+"history");history.dataset.loaded="1";history.append(h("div",{class:"small"},x.events.map(e=>h("p",{},stateNames[e.state]||e.state," · ",new Date(e.at).toLocaleString("fr-FR")))));}catch(e){history.append(h("p",{},e.message));}});
     card.append(actions,history);return card;};
   root.append(live,settings,form,result,h("h3",{},"Historique persistant"),...d.jobs.map(jobCard),

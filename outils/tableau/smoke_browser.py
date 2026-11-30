@@ -127,6 +127,10 @@ def main():
                 page.get_by_label("Modèle Creative").select_option("gen4_turbo")
                 page.get_by_label("Prompt Creative").fill("Image fictive")
                 expect(page.locator("#creative-quote")).to_contain_text("0,25")
+                page.get_by_role("button",name="Vérifier le devis").click()
+                expect(page.locator("#creative-quote")).to_contain_text("Devis vérifié")
+                page.get_by_label("Prompt Creative").fill("Image fictive modifiée")
+                expect(page.locator("#creative-quote")).to_contain_text("Estimation indicative")
                 page.get_by_role("button",name="Préparer la demande").click()
                 expect(page.get_by_role("button",name="Valider la simulation")).to_be_disabled()
                 page.once("dialog",lambda d:d.accept())
@@ -147,6 +151,17 @@ def main():
                 response=page.request.get(base+video.get_attribute("src"))
                 assert response.ok and response.headers["content-type"]=="video/mp4"
                 assert response.body()[4:8]==b"ftyp"
+                partial=page.request.get(base+video.get_attribute("src"),headers={"Range":"bytes=4-7"})
+                assert partial.status==206 and partial.body()==b"ftyp"
+                expect(page.get_by_role("link",name="Ouvrir le MP4 vérifié")).to_be_visible()
+                if video.evaluate("(v) => !!v.canPlayType(\x27video/mp4; codecs=\"avc1.42E01E\"\x27)"):
+                    page.wait_for_function("() => {const v=document.querySelector(\x27#workbody video\x27);return v && v.readyState>=2 && v.videoWidth===160 && Math.abs(v.duration-2)<0.2;}",timeout=15000)
+                    video.evaluate("async v => {v.muted=true;await v.play();}")
+                    page.wait_for_function("() => document.querySelector(\x27#workbody video\x27).currentTime>0.1",timeout=10000)
+                    video.evaluate("v => v.pause()")
+                    print("Creative : décodage et lecture Chromium H.264 validés")
+                else:
+                    print("Creative : codec H.264 absent de Chromium, octets/range validés ; décodage FFmpeg en CI Python")
                 page.reload(wait_until="domcontentloaded")
                 expect(page.locator("#workbody video")).to_be_visible(timeout=20000)
                 page.screenshot(path=str(out/"creative-1440.png"),animations="disabled")

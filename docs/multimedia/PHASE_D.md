@@ -36,3 +36,13 @@ Content-Length unique, refus Transfer-Encoding, MIME JSON, doublons, NaN et UTF-
 invalides. Tests API de refus et annulation incertaine Runway, tests responsive
 Chromium 768/375 et messages de suivi. Le test du verrou HTTPS invoque réellement
 la fonction originale (pas une exception inventée par le mock).
+
+## D2 — audit UX et lecture vidéo
+Le devis vérifié est invalidé dès modification des champs ; les contrôles sont
+neutralisés pendant une requête et la réponse est liée à son instantané. Le lecteur
+propose un lien de secours et un message explicite si le codec n'est pas disponible.
+Les plages HTTP simples (206/416) sont servies uniquement à partir des octets déjà
+vérifiés, après authentification, sans cache ni accès cross-origin. Les plages
+multiples ou malformées sont refusées. Tests de décodage FFmpeg sans erreur, ranges,
+corruption et authentification ; Chromium vérifie la lecture effective si le codec
+est disponible (sinon fallback explicite et décodage par FFmpeg en CI Python).

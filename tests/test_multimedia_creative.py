@@ -3,6 +3,7 @@ from contextlib import closing
 import http.client
 import json
 import os
+import subprocess
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -128,8 +129,25 @@ class CreativeTests(ServerBase):
         repo=Repository(self.cfg.data_dir/"multimedia"/"jobs.sqlite3")
         media=repo.media_history(a["id"])[-1]
         final=repo.path.with_name(repo.path.name+".media")/media["token"]/"result.mp4"
+        # Decode the actual served media, not just its MP4 header.
+        from ai_studio.multimedia.media import _tool
+        subprocess.run([_tool("ffmpeg"),"-nostdin","-v","error","-xerror","-i",str(final),"-f","null","-"],
+                       check=True,timeout=20,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        for range_value,expected,content in (("bytes=4-7",206,b"ftyp"),("bytes=-4",206,raw[-4:]),
+                ("bytes=4-",206,raw[4:]),("bytes=9999999999-",416,b""),("bytes=0-1,4-7",416,b"")):
+            with self.subTest(range=range_value):
+                conn=http.client.HTTPConnection("127.0.0.1",self.port,timeout=10)
+                try:
+                    conn.request("GET",url,headers={"Cookie":f"{COOKIE}={get_key(self.cfg)}","Range":range_value})
+                    response=conn.getresponse();data=response.read()
+                    self.assertEqual((response.status,data),(expected,content))
+                    self.assertEqual(response.getheader("Accept-Ranges"),"bytes")
+                finally:
+                    conn.close()
         final.write_bytes(b"corrupt")
         self.assertEqual(self.req("GET",url)[0],409)
+        self.assertEqual(self.req("GET",url,headers={"Range":"bytes=0-7"})[0],409)
+        self.assertEqual(self.req("GET",url,headers={"Range":"bytes=0-7"},session=False)[0],401)
 
     def test_runway_persistent_fixture_and_media(self):
         a=self.create(provider="runway",model="gen4.5")

@@ -45,3 +45,7 @@ Tests API et Chromium ajoutés ; CI de ce lot à vérifier. Aucun appel payant.
 
 D1 complément : garde HTTPS originale testée, corps JSON Creative strict et borné,
 annulation Runway incertaine et tests responsive Creative. CI à vérifier.
+
+D2 : devis vérifié invalidé après édition, contrôles bloqués pendant requête,
+lecteur avec fallback, plages HTTP authentifiées sur les octets vérifiés,
+tests décodage FFmpeg et Chromium conditionnel au codec.
