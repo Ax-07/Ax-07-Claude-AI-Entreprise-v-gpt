@@ -41,8 +41,32 @@ try {
   if (Test-Path -LiteralPath $sidKey) { Remove-Item -LiteralPath $sidKey }
  }
  Progress-Step 'fixture HKCU mapping verified'
- # Native known-folder API receives an explicit current-user token, rather
- # than relying on .NET's default cached folder resolution.
+ # The CI account has never logged on interactively. Its shell-folder
+ # registry values can resolve outside the newly loaded profile. Initialize
+ # the four standard folders only in this disposable SID's own hive.
+ $folderValues = [ordered]@{
+  'Local AppData' = (Join-Path $registered 'AppData\Local')
+  'AppData' = (Join-Path $registered 'AppData\Roaming')
+  'Desktop' = (Join-Path $registered 'Desktop')
+  'Programs' = (Join-Path $registered 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs')
+  'Start Menu' = (Join-Path $registered 'AppData\Roaming\Microsoft\Windows\Start Menu')
+ }
+ foreach ($pair in $folderValues.GetEnumerator()) {
+  $candidate = [IO.Path]::GetFullPath($pair.Value)
+  if (-not $candidate.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'Fixture folder escaped profile' }
+  New-Item -ItemType Directory -Path $candidate -Force | Out-Null
+ }
+ foreach ($subkey in @('User Shell Folders','Shell Folders')) {
+  $key = "Registry::HKEY_USERS\$ExpectedSid\Software\Microsoft\Windows\CurrentVersion\Explorer\$subkey"
+  New-Item -Path $key -Force | Out-Null
+  foreach ($pair in $folderValues.GetEnumerator()) {
+   New-ItemProperty -LiteralPath $key -Name $pair.Key -Value $pair.Value -PropertyType String -Force | Out-Null
+  }
+ }
+ New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null
+ Progress-Step 'fixture shell folders initialized'
+ # Native known-folder API uses the verified current account and its
+ # initialized hive rather than .NET's cached folder resolution.
  Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -57,7 +81,7 @@ public static class CommandHQKnownFolder {
   $guid = [Guid]$FolderId
   $ptr = [IntPtr]::Zero
   try {
-   $hr = [CommandHQKnownFolder]::SHGetKnownFolderPath([ref]$guid,0x4000,$id.Token,[ref]$ptr)
+   $hr = [CommandHQKnownFolder]::SHGetKnownFolderPath([ref]$guid,0x4000,[IntPtr]::Zero,[ref]$ptr)
    if ($hr -ne 0 -or $ptr -eq [IntPtr]::Zero) { throw "Known folder resolution failed: $Name ($hr)" }
    $candidate = [IO.Path]::GetFullPath([Runtime.InteropServices.Marshal]::PtrToStringUni($ptr))
   } finally { if ($ptr -ne [IntPtr]::Zero) { [CommandHQKnownFolder]::CoTaskMemFree($ptr) } }
