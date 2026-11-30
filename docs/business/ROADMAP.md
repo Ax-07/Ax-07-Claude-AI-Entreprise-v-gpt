@@ -3,3 +3,5 @@ A audit/conception accepté ; B CRM (B1 stockage, contacts/entreprises, historiq
 Recette MVP : entreprise, prospect, qualification, opportunité, mouvement pipeline, sélection offre, devis PDF, acceptation simulée, commande, paiement simulé, mission, livrable vérifié, facture démo, livraison simulée, satisfaction, indicateurs, historique. Zéro réseau/clé/dépense. Chaque lot : tests, CI, commits, docs, PR brouillon, aucune fusion. Pas de lancement réel sans autorisation séparée.
 
 État vérifié : B clôturée logiciel local au commit 9643a0a, CI 46447432495 verte 7/7. C engagé, voir PHASE_C.md ; recette C non encore certifiée. Prérequis production distincts dans PHASE_B7.md.
+
+C : premier lot validé 7/7 (46449968912, 426 tests par matrice). Complément statistiques cohorte/horizon livré, validation attendue avant clôture C et démarrage D. B non rouverte.

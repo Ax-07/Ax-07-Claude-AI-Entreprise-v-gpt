@@ -738,6 +738,33 @@ async function openPipeline(){
     return action({action:"pipeline_move",id:o.id,revision:o.revision,stage_id:s.id,board_revision:revision,loss_reason:reason});
   }
   function showHistory(entity,id,after=0){return action({action:"pipeline_history",entity,id,after},r=>{historyPage={entity,id,next:r.next_after};history.textContent=JSON.stringify(r.rows,null,2);});}
+  let selectedCohort="";
+  function analyticsPanel(){
+    const a=board.analytics;
+    const percent=bps=>bps==null?"—":new Intl.NumberFormat("fr-FR",{style:"percent",maximumFractionDigits:2}).format(bps/10000);
+    const horizonTable=h("div",{class:"tablewrap"},h("table",{"aria-label":"Prévisions par horizon"},
+      h("thead",{},h("tr",{},["Horizon","Opportunités ouvertes","Potentiel","Pondéré"].map(x=>h("th",{scope:"col"},x)))),
+      h("tbody",{},a.horizons.map(r=>h("tr",{"data-pipeline-horizon":r.key,"data-weighted-cents":r.weighted_cents,"data-amount-cents":r.amount_cents},
+        h("th",{scope:"row"},r.label),h("td",{},r.count),h("td",{},money(r.amount_cents)),h("td",{},money(r.weighted_cents)))))));
+    if(!a.cohorts.some(c=>c.month===selectedCohort))selectedCohort=a.cohorts[0]?.month||"";
+    const cohort=select("Cohorte de création",a.cohorts.map(c=>[c.month,c.month]),selectedCohort);
+    const detail=h("div",{class:"v2stack","aria-label":"Détail cohorte"});
+    function renderCohort(){
+      selectedCohort=cohort.value;
+      const c=a.cohorts.find(x=>x.month===selectedCohort);
+      if(!c){put(detail,h("p",{class:"small muted"},"Aucune opportunité créée."));return;}
+      put(detail,h("div",{"data-pipeline-cohort":c.month,"data-created":c.created,"data-won":c.won,"data-lost":c.lost,"data-open":c.open},
+        metricTiles([["Créées",c.created],["Ouvertes",c.open],["Gagnées",c.won],["Perdues",c.lost],
+          ["Gagnées / créées",percent(c.won_rate_bps)],["Gagnées / clôturées",percent(c.closed_win_rate_bps)]])),
+        h("h3",{},"Étapes réellement atteintes"),
+        dossierTable(["Étape","Opportunités distinctes","Part de la cohorte"],c.stages.map(s=>h("tr",{"data-reached-stage":s.stage_id},h("td",{},s.name+(s.archived?" (archivée)":"")),h("td",{},s.reached),h("td",{},percent(s.share_bps))))),
+        h("h3",{},"Transitions directes observées"),
+        dossierTable(["Origine","Destination","Opportunités distinctes","Part des opportunités ayant atteint l’origine"],c.transitions.map(t=>h("tr",{"data-transition":t.from_id+"-"+t.to_id},h("td",{},t.from_name),h("td",{},t.to_name),h("td",{},t.count),h("td",{},percent(t.share_bps))))));
+    }
+    cohort.onchange=renderCohort;renderCohort();
+    return h("div",{class:"v2stack"},h("h3",{},"Prévisions par horizon"),h("p",{class:"small muted"},"Date de référence "+a.as_of+" · classes disjointes, opportunités ouvertes uniquement. La date dépassée et l’absence de date sont isolées."),horizonTable,
+      h("h3",{},"Conversions par cohorte mensuelle"),h("p",{class:"small muted"},"Cohorte du mois de création, état actuel. Les retours et passages répétés ne gonflent pas les comptes ; les étapes sautées ne sont pas inventées. Les taux de transitions ne constituent pas une distribution de probabilités."),cohort,detail);
+  }
   function draw(){
     const stages=activeStages(),revision=board.revision,stats=board.stats;
     const email=input("Email contact opportunité","demo@example.invalid",{type:"email",required:true}), create=fields("Nouvelle opportunité");
@@ -790,7 +817,7 @@ async function openPipeline(){
     }));
     put(content,metricTiles([["Potentiel ouvert",money(stats.open_cents)],["Prévision pondérée",money(stats.weighted_cents)],["Gagné fictif",money(stats.won_cents)],["Conversions clôturées",stats.won+stats.lost?Math.round(stats.won*100/(stats.won+stats.lost))+" %":"—"],["Rappels échus",stats.due]]),
       h("p",{class:"small muted"},"Probabilités réglables et indicatives, pas des probabilités statistiques ni du chiffre d’affaires réel. Montants en centimes EUR."),
-      h("h3",{},"Nouvelle opportunité"),form,config,h("h3",{},"Kanban commercial"),columns);
+      h("h3",{},"Nouvelle opportunité"),form,config,h("h3",{},"Kanban commercial"),columns,analyticsPanel());
   }
   put(root,h("p",{class:"box"},"Pipeline commercial fictif — attribution indicative, aucun agent lancé, aucune action extérieure. Glisser-déposer ou sélectionner une destination."),
     status,content,h("h3",{},"Historique"),button("Historique suivant",()=>{if(historyPage?.next!=null)showHistory(historyPage.entity,historyPage.id,historyPage.next);}),history);
