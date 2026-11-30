@@ -13,6 +13,7 @@ from .directory_schema import migrate_directory
 from .exchange_schema import migrate_exchange
 from .design_schema import migrate_design
 from .library_schema import migrate_library
+from .native_contract import access
 from .validation import (canonical, parse, validate, require, identifier, integer, fields,
                          MAX_EXCHANGE_BYTES)
 
@@ -92,7 +93,7 @@ class Repository:
 
     @contextmanager
     def _transaction(self):
-        with closing(sqlite3.connect(str(self.path), timeout=5, isolation_level=None)) as db:
+        with access(self.path), closing(sqlite3.connect(str(self.path), timeout=5, isolation_level=None)) as db:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("PRAGMA synchronous=FULL")

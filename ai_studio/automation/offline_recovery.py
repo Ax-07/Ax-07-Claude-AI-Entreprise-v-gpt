@@ -68,13 +68,14 @@ def readiness(db):
     return {"schema_version":db.execute("PRAGMA user_version").fetchone()[0],
             "active_runs":db.execute("SELECT COUNT(*) FROM automation_runs WHERE state IN ('queued','running','paused')").fetchone()[0],
             "ready_schedules":db.execute("SELECT COUNT(*) FROM automation_schedules WHERE state='ready'").fetchone()[0],
+            "non_disabled_schedules":db.execute("SELECT COUNT(*) FROM automation_schedules WHERE state!='disabled'").fetchone()[0],
             "unresolved_mock_operations":db.execute("SELECT COUNT(*) FROM automation_mock_operations WHERE state NOT IN ('settled','released','denied')").fetchone()[0],
             "pending_designs":db.execute("""SELECT COUNT(DISTINCT p.series_id) FROM automation_design_proposals p
                 WHERE NOT EXISTS(SELECT 1 FROM automation_design_decisions d WHERE d.series_id=p.series_id)""").fetchone()[0],
             "authorization":False,"global_restore_allowed":False,"real_cost_microusd":0,
             "integration":"native_host_adapter_required"}
 
-def _audit(db,reference):
+def _audit(db,reference,*,native=False):
     with _readonly(reference) as blank:
         check(db.execute("PRAGMA user_version").fetchone()[0]==SCHEMA and _schema(db)==_schema(blank),
               "unexpected V10 schema")
@@ -83,6 +84,8 @@ def _audit(db,reference):
     state=readiness(db)
     check(not any(state[k] for k in ("active_runs","ready_schedules","unresolved_mock_operations","pending_designs")),
           "nonterminal or pending fixture state")
+    if native:
+        check(state["non_disabled_schedules"]==0,"native coordination requires disabled schedules")
     repo=Repository(reference)
     for row in db.execute("SELECT id FROM automation_workflows"):
         repo._head(db,row["id"])
@@ -151,7 +154,7 @@ def _audit(db,reference):
                 workflows=db.execute("SELECT COUNT(*) FROM automation_workflows").fetchone()[0],
                 connector_receipts=db.execute("SELECT COUNT(*) FROM automation_connector_receipts").fetchone()[0])
 
-def inspect_offline(path):
+def inspect_offline(path,*,native=False):
     """Read-only preflight on an existing, stopped V10 store; host lock is a precondition.
 
     No native service opens the source. Its schema and semantic checks are
@@ -163,7 +166,12 @@ def inspect_offline(path):
             reference=Path(tmp)/"automation.db"
             Repository(reference)
             with _readonly(path) as db:
-                return _audit(db,reference)
+                if native:
+                    with Path(path).open('rb') as stream:
+                        header=stream.read(100)
+                    check(header[:16]==b'SQLite format 3\x00' and header[18:20]==b'\x01\x01',
+                          'native coordination requires rollback-journal SQLite')
+                return _audit(db,reference,native=native)
     except OfflineRefusal:
         raise
     except (OSError,sqlite3.Error,ValueError,RuntimeError,LookupError,PermissionError,TypeError,KeyError,AttributeError) as exc:

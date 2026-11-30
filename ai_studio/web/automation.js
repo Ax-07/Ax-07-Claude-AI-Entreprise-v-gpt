@@ -848,7 +848,7 @@ async function openAutomationReadiness(){
     try{
       const data=await api("GET","/api/automation/integration-readiness");
       details.textContent=JSON.stringify(data,null,2);
-      status.textContent=(data.active_runs||data.ready_schedules||data.unresolved_mock_operations||data.pending_designs)?
+      status.textContent=(data.active_runs||data.non_disabled_schedules||data.unresolved_mock_operations||data.pending_designs)?
         "État non terminal : recette hors ligne refusée":"Aucun état non terminal recensé · intégration non autorisée";
     }catch(e){errors.textContent=e.message||String(e);}
     finally{reload.disabled=false;}

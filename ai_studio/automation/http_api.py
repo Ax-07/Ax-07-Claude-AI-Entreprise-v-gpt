@@ -14,6 +14,7 @@ from .design import Design, catalogue as design_catalogue
 from .library import Library, catalogue as template_catalogue
 from .connectors import Connectors, catalogue as connector_catalogue
 from .offline_recovery import readiness
+from .native_contract import profile_access, HostMaintenance
 from .governance_rules import CAPABILITIES
 
 MAX_REQUEST = 100512
@@ -377,7 +378,8 @@ def handle(cfg,handler,method,path,qs):
         elif method!="GET":
             fail(405,"Méthode refusée")
         parts=path.split("/")[3:]
-        return 200,dispatch(cfg,method,parts,qs,body)
+        with profile_access(cfg):
+            return 200,dispatch(cfg,method,parts,qs,body)
     except HttpError as exc:
         return exc.status,{"error":exc.message}
     except InvalidWorkflow as exc:
@@ -388,7 +390,7 @@ def handle(cfg,handler,method,path,qs):
         return 409,{"error":"Conflit de révision ou d'exécution : rechargez les données"}
     except (ExchangeDisabled,PermissionError):
         return 403,{"error":"Opération désactivée ou interdite"}
-    except sqlite3.OperationalError:
+    except (sqlite3.OperationalError, HostMaintenance):
         return 503,{"error":"Stockage Automation indisponible"}
     except Exception:
         return 500,{"error":"Erreur interne Automation"}
