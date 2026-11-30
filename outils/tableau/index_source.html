@@ -112,6 +112,24 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
 @media(max-width:600px){.kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kpi-grid .kpi{padding:10px;gap:8px;min-height:100px}.kpi-grid .kpi .ic{width:28px;height:28px}.kpi-grid .kpi .ic svg{width:17px;height:17px}.grid2>aside{grid-template-columns:minmax(0,1fr)}.topbar h1{font-size:22px}.maptools .btn,.maptools select{min-height:44px}.topbar .topactions{width:100%}.topbar .topactions .btn{flex:1}.toast{right:10px;bottom:10px;max-width:calc(100vw - 20px)}.side #company{font-size:15px!important}.workspace{padding:12px}}
 #workspace select,#workspace audio{max-width:100%;min-width:0}#workspace input[type=number]{max-width:150px}#workspace .brief-field{flex:none;align-items:flex-start}#workspace .brief-field select{width:min(100%,520px)}#workspace [data-tab=settings]{min-height:40px}
 .integration-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:12px}.integration-card{min-width:0;overflow-wrap:anywhere}.integration-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.integration-head h3{margin:0}.integration-primary{border:1px solid #6366f1;gap:10px}.integration-primary p,.integration-card p{margin:0}.integration-primary .topactions{flex-wrap:wrap}
+
+/* F: retain real table semantics; use labelled rows instead of narrow
+   columns on small screens. Scoped to indicators, not other modules. */
+.indicator-table .indicator-cell-label{display:none}
+.indicator-table td{overflow-wrap:normal;word-break:normal;font-variant-numeric:tabular-nums}
+.indicator-table th{overflow-wrap:normal;word-break:normal}
+@media(max-width:800px){
+ .indicator-table{overflow:visible;min-width:0}
+ .indicator-table table,.indicator-table tbody{display:block;width:100%}
+ .indicator-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .indicator-table tbody tr{display:block;border:1px solid var(--line);border-radius:8px;margin:0 0 10px;padding:8px 10px;min-width:0}
+ .indicator-table tbody td{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:10px;padding:5px 0;align-items:start;min-width:0}
+ .indicator-table tbody td:first-child{font-weight:600}
+ .indicator-table tbody td:last-child{border-bottom:0}
+ .indicator-table .indicator-cell-label{display:block;color:var(--muted);font-size:12px;font-weight:400;overflow-wrap:normal}
+ .indicator-table .indicator-cell-value{text-align:right;min-width:0;overflow-wrap:break-word}
+ .indicator-table td.empty{display:block;text-align:left}
+}
 </style>
 </head>
 <body>
@@ -795,6 +813,22 @@ async function openBilling(){
     const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.data),c=>c.charCodeAt(0))],{type:fmt==="csv"?"text/csv":"application/json"}));
     const a=h("a",{href:url,download:r.filename});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
   });
+  function indicatorTable(headers,rows){
+    const wrapper=dossierTable(headers,rows);
+    wrapper.classList.add("indicator-table");
+    const table=wrapper.querySelector("table");
+    table.setAttribute("role","table");
+    for(const group of table.querySelectorAll("thead,tbody"))group.setAttribute("role","rowgroup");
+    for(const row of table.querySelectorAll("tr"))row.setAttribute("role","row");
+    for(const head of table.querySelectorAll("th"))head.setAttribute("role","columnheader");
+    for(const row of rows)Array.from(row.cells).forEach((cell,i)=>{
+      cell.setAttribute("role","cell");
+      const value=h("span",{class:"indicator-cell-value"});
+      while(cell.firstChild)value.append(cell.firstChild);
+      cell.append(h("span",{class:"indicator-cell-label","aria-hidden":"true"},headers[i]),value);
+    });
+    return wrapper;
+  }
   function showIndicators(r){
     const f=r.finance,p=r.pipeline.stats,c=r.commercial;
     const percent=n=>n==null?"—":(n/100).toLocaleString("fr-FR")+" %";
@@ -802,23 +836,23 @@ async function openBilling(){
     put(indicators,h("h3",{},"Indicateurs commerciaux — données fictives"),h("p",{class:"small muted"},"Historique intégral à la date "+r.as_of+" ; prévisions, commandes et encaissements ne s’additionnent pas. Aucun chiffre d’affaires réel."),
       h("div",{class:"metricgrid"},tile("contacts","Contacts actifs",r.crm.active_contacts,r.crm.active_contacts),tile("open","Opportunités ouvertes",p.open,p.open),tile("weighted","Prévision pondérée",p.weighted_cents,money(p.weighted_cents)),tile("win_rate","Taux gagné sur clôturées",r.pipeline.closed_win_rate_bps,percent(r.pipeline.closed_win_rate_bps)),tile("orders","Commandes fictives",c.orders,c.orders),tile("ordered","Commandé TTC",c.ordered_cents,money(c.ordered_cents)),tile("quote_rate","Devis acceptés sur décidés",c.accepted_rate_bps,percent(c.accepted_rate_bps)),tile("issued","Facturé TTC brut",f.issued_cents,money(f.issued_cents)),tile("credits","Avoirs émis",f.credit_cents,money(f.credit_cents)),tile("gross","Encaissements bruts",f.received_cents,money(f.received_cents)),tile("refunds","Remboursements",f.refunded_cents,money(f.refunded_cents)),tile("net","Encaissements nets",f.net_received_cents,money(f.net_received_cents)),tile("due","Créances",f.due_cents,money(f.due_cents)),tile("refund_due","À restituer",f.refund_due_cents,money(f.refund_due_cents))),
       h("p",{"data-indicator":"reconciled","data-value":String(r.reconciled)},"Rapprochement documents, commandes et reçus : vérifié."),
-      h("h3",{},"Prévisions par horizon"),dossierTable(["Horizon","Nombre","Montant","Pondéré"],r.pipeline.horizons.map(x=>h("tr",{},h("td",{},x.label),h("td",{},x.count),h("td",{},money(x.amount_cents)),h("td",{},money(x.weighted_cents))))),
-      h("h3",{},"Encaissements par mois d’enregistrement"),dossierTable(["Mois","Brut","Remboursé","Net"],r.receipt_months.map(x=>h("tr",{},h("td",{},x.month),h("td",{},money(x.received_cents)),h("td",{},money(x.refunded_cents)),h("td",{},money(x.net_received_cents))))));
+      h("h3",{},"Prévisions par horizon"),indicatorTable(["Horizon","Nombre","Montant","Pondéré"],r.pipeline.horizons.map(x=>h("tr",{},h("td",{},x.label),h("td",{},x.count),h("td",{},money(x.amount_cents)),h("td",{},money(x.weighted_cents))))),
+      h("h3",{},"Encaissements par mois d’enregistrement"),indicatorTable(["Mois","Brut","Remboursé","Net"],r.receipt_months.map(x=>h("tr",{},h("td",{},x.month),h("td",{},money(x.received_cents)),h("td",{},money(x.refunded_cents)),h("td",{},money(x.net_received_cents))))));
     const w=r.periods.current,prev=r.periods.previous,profit=r.profitability;
     indicatorStart.value=w.start;indicatorEnd.value=w.end;
     const fmt=(n,key)=>key.endsWith("_cents")?(n==null?"—":money(n)):String(n??"—");
     const labels={quotes_created:"Devis créés",quotes_accepted:"Devis acceptés",quotes_refused:"Devis refusés",orders:"Commandes",ordered_cents:"Commandé TTC",issued_cents:"Facturé TTC",credit_cents:"Avoirs",received_cents:"Encaissements bruts",refunded_cents:"Remboursements",net_received_cents:"Encaissements nets"};
     indicators.append(h("h3",{},"Comparaison des flux datés"),h("p",{class:"small muted"},"Période "+w.start+" au "+w.end+" · précédente "+prev.start+" au "+prev.end+" ; les soldes ci-dessus restent actuels."),
-      dossierTable(["Mesure","Période","Précédente","Écart"],Object.entries(labels).map(([k,label])=>h("tr",{},h("td",{},label),h("td",{"data-period-metric":k,"data-value":w.flow[k]},fmt(w.flow[k],k)),h("td",{},fmt(prev.flow[k],k)),h("td",{},fmt(r.periods.delta[k],k))))),
-      h("h3",{},"Cohortes de devis — mois de création, état actuel"),dossierTable(["Mois","Créés","Ouverts","Acceptés","Convertis","Refusés","Taux décidés"],r.quote_cohorts.map(x=>h("tr",{},h("td",{},x.month),h("td",{},x.created),h("td",{},x.open),h("td",{},x.accepted),h("td",{},x.converted),h("td",{},x.refused),h("td",{},percent(x.accepted_rate_bps))))),
-      h("h3",{},"Cohortes d’opportunités — état actuel"),dossierTable(["Mois","Créées","Ouvertes","Gagnées","Perdues"],r.pipeline_cohorts.map(x=>h("tr",{},h("td",{},x.month),h("td",{},x.created),h("td",{},x.open),h("td",{},x.won),h("td",{},x.lost)))),
-      h("h3",{},"Offres commandées sur la période"),dossierTable(["Offre","Commandes","Quantité","HT","TTC","Coût estimé","Marge estimée"],r.offers.map(x=>h("tr",{},h("td",{},x.reference),h("td",{},x.orders),h("td",{},x.quantity),h("td",{},money(x.net_cents)),h("td",{},money(x.total_cents)),h("td",{},fmt(x.estimated_cost_cents,"_cents")),h("td",{},fmt(x.estimated_margin_cents,"_cents"))))),
+      indicatorTable(["Mesure","Période","Précédente","Écart"],Object.entries(labels).map(([k,label])=>h("tr",{},h("td",{},label),h("td",{"data-period-metric":k,"data-value":w.flow[k]},fmt(w.flow[k],k)),h("td",{},fmt(prev.flow[k],k)),h("td",{},fmt(r.periods.delta[k],k))))),
+      h("h3",{},"Cohortes de devis — mois de création, état actuel"),indicatorTable(["Mois","Créés","Ouverts","Acceptés","Convertis","Refusés","Taux décidés"],r.quote_cohorts.map(x=>h("tr",{},h("td",{},x.month),h("td",{},x.created),h("td",{},x.open),h("td",{},x.accepted),h("td",{},x.converted),h("td",{},x.refused),h("td",{},percent(x.accepted_rate_bps))))),
+      h("h3",{},"Cohortes d’opportunités — état actuel"),indicatorTable(["Mois","Créées","Ouvertes","Gagnées","Perdues"],r.pipeline_cohorts.map(x=>h("tr",{},h("td",{},x.month),h("td",{},x.created),h("td",{},x.open),h("td",{},x.won),h("td",{},x.lost)))),
+      h("h3",{},"Offres commandées sur la période"),indicatorTable(["Offre","Commandes","Quantité","HT","TTC","Coût estimé","Marge estimée"],r.offers.map(x=>h("tr",{},h("td",{},x.reference),h("td",{},x.orders),h("td",{},x.quantity),h("td",{},money(x.net_cents)),h("td",{},money(x.total_cents)),h("td",{},fmt(x.estimated_cost_cents,"_cents")),h("td",{},fmt(x.estimated_margin_cents,"_cents"))))),
       metricTiles([["Coût estimé total",fmt(profit.estimated_cost_cents,"_cents")],["Marge estimée totale",fmt(profit.estimated_margin_cents,"_cents")],["Composantes sans coût",profit.unknown_components],["Coût / marge réalisés","Non disponibles"]]),
       h("p",{class:"small muted"},"Estimations HT issues des versions figées, non des dépenses API en USD. Une composante inconnue rend l’estimation totale indisponible. Export recalculé sur un instantané au moment du téléchargement."),
       h("h3",{},"Cohortes de commandes — mois de création, soldes actuels"),
-      dossierTable(["Mois","Commandes","Commandé TTC","Net encaissé","Créance","À restituer","Sans plan","Qualité approuvée"],r.order_cohorts.map(x=>h("tr",{},h("td",{},x.month),h("td",{"data-order-cohort-count":x.orders},x.orders),h("td",{},money(x.ordered_cents)),h("td",{},money(x.net_received_cents)),h("td",{},money(x.due_cents)),h("td",{},money(x.refund_due_cents)),h("td",{},x.unbilled),h("td",{},x.quality_approved)))),
+      indicatorTable(["Mois","Commandes","Commandé TTC","Net encaissé","Créance","À restituer","Sans plan","Qualité approuvée"],r.order_cohorts.map(x=>h("tr",{},h("td",{},x.month),h("td",{"data-order-cohort-count":x.orders},x.orders),h("td",{},money(x.ordered_cents)),h("td",{},money(x.net_received_cents)),h("td",{},money(x.due_cents)),h("td",{},money(x.refund_due_cents)),h("td",{},x.unbilled),h("td",{},x.quality_approved)))),
       h("h3",{},"Échéancier des créances actuelles"),
-      dossierTable(["Échéance","Documents","Créance"],r.receivable_ageing.map(x=>h("tr",{},h("td",{},x.label),h("td",{},x.count),h("td",{"data-ageing":x.key,"data-value":x.due_cents},money(x.due_cents))))),
+      indicatorTable(["Échéance","Documents","Créance"],r.receivable_ageing.map(x=>h("tr",{},h("td",{},x.label),h("td",{},x.count),h("td",{"data-ageing":x.key,"data-value":x.due_cents},money(x.due_cents))))),
       h("h3",{},"Qualité des livrables — dernière version"),
       metricTiles([["Approuvés",r.quality.approved],["Refusés",r.quality.rejected],["En attente",r.quality.pending],["Sans revue",r.quality.without_review],["Coût d’acquisition","Non disponible"],["Satisfaction client","Non disponible"]]),
       h("p",{class:"small muted"},"Une revue qualité interne ne constitue pas un avis client. Aucun coût d’acquisition ni satisfaction sans source qualifiée."));

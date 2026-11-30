@@ -540,7 +540,11 @@ def main():
                 page.screenshot(path=str(out / "business-indicators-period-demo-1440.png"), animations="disabled")
                 expect(page.locator("[data-order-cohort-count]")).to_have_attribute("data-order-cohort-count","1")
                 expect(page.locator('[data-ageing="future"]')).to_have_attribute("data-value","0")
-                page.get_by_label("Indicateurs commerciaux",exact=True).screenshot(path=str(out / "business-indicators-complet-1440.png"),animations="disabled")
+                panel=page.get_by_label("Indicateurs commerciaux",exact=True)
+                assert panel.locator(".indicator-table").count()==7
+                expect(panel.locator(".indicator-cell-label").first).not_to_be_visible()
+                assert panel.locator(".indicator-table table").evaluate_all("(tables)=>tables.every(t=>getComputedStyle(t).display==='table')")
+                panel.screenshot(path=str(out / "business-indicators-complet-1440.png"),animations="disabled")
                 page.get_by_label("Début période indicateurs",exact=True).fill("2000-01-01")
                 expect(page.locator("[data-indicators-stale]")).to_be_visible()
                 expect(page.locator('[data-indicator="net"]')).to_have_count(0)
@@ -619,7 +623,18 @@ def main():
                     expect(page.locator('[data-indicator="net"]')).to_have_attribute("data-value","300")
                     expect(page.locator("[data-order-cohort-count]")).to_have_attribute("data-order-cohort-count","1")
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), "Débordement indicateurs"
-                    page.get_by_label("Indicateurs commerciaux",exact=True).screenshot(path=str(out / f"business-indicators-complet-{width}.png"),animations="disabled")
+                    panel=page.get_by_label("Indicateurs commerciaux",exact=True)
+                    assert panel.locator(".indicator-table").count()==7
+                    # A zero page overflow check alone allowed unreadable columns.
+                    # Verify every visible value has a readable labelled row.
+                    assert panel.locator(".indicator-table tbody td:not(.empty)").evaluate_all("""cells=>cells.every(c=>{
+                        const l=c.querySelector('.indicator-cell-label'),v=c.querySelector('.indicator-cell-value');
+                        if(!l||!v||getComputedStyle(c).display!=='grid'||getComputedStyle(l).display==='none')return false;
+                        const a=l.getBoundingClientRect(),b=v.getBoundingClientRect();
+                        return a.width>=90&&b.width>=90&&a.right<=b.left&&l.scrollWidth<=l.clientWidth+1&&v.scrollWidth<=v.clientWidth+1;
+                    })"""), "Cellules indicateurs mobiles fragmentées ou masquées"
+                    expect(panel.locator('[data-period-metric="net_received_cents"] .indicator-cell-value')).to_have_text("3,00 €")
+                    panel.screenshot(path=str(out / f"business-indicators-complet-{width}.png"),animations="disabled")
                     page.locator("#navtoggle").click()
                     page.locator('[data-page="home"]').click()
                     expect(page.locator("#toast")).not_to_be_visible()
