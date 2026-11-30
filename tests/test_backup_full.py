@@ -173,3 +173,11 @@ class FullBackupTest(Base):
                 backup.make_backup(self.cfg, self.db, name)
             with self.assertRaises(backup.BackupError):
                 backup.restore(self.cfg, name, force=True)
+
+    def test_restore_heartbeat_probe_does_not_create_sidecars(self):
+        self.db.conn.close()
+        try:
+            self.assertFalse(backup.engine_running(self.cfg, immutable=True))
+            backup._require_no_sqlite_sidecars(self.cfg.db_path)
+        finally:
+            self.db = DB(self.cfg.db_path)

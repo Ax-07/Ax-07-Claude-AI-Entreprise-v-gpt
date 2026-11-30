@@ -55,7 +55,7 @@ def _vault(cfg) -> Path:
 def _operation_lock(root: Path):
     """Verrou interprocessus des opérations de sauvegarde ; libéré à l'arrêt du processus."""
     root.mkdir(parents=True, exist_ok=True)
-    with (root / ".operations.lock").open("a+b") as handle:
+    with root.with_name(root.name + ".operations.lock").open("a+b") as handle:
         handle.seek(0)
         try:
             if os.name == "nt":
@@ -281,10 +281,13 @@ def list_backups(cfg) -> list[dict]:
     return out
 
 
-def engine_running(cfg) -> bool:
+def engine_running(cfg, *, immutable: bool = False) -> bool:
     """Le moteur a-t-il fait un cycle il y a moins de 3 minutes ? (restaurer pendant qu'il tourne mélangerait tout)"""
     try:
-        con = sqlite3.connect(f"file:{cfg.db_path}?mode=ro", uri=True)
+        uri = Path(cfg.db_path).resolve().as_uri() + "?mode=ro"
+        if immutable:
+            uri += "&immutable=1"
+        con = sqlite3.connect(uri, uri=True)
         try:
             row = con.execute("SELECT v FROM kv WHERE k='last_cycle_at'").fetchone()
         finally:
@@ -311,7 +314,7 @@ def _require_no_sqlite_sidecars(db_path: Path):
     # Un WAL peut contenir des transactions confirmées absentes du fichier principal.
     # Même --forcer ne doit jamais autoriser leur suppression.
     if any(Path(str(db_path) + ext).exists() for ext in ("-wal", "-shm", "-journal")):
-        raise BackupError("Fichiers SQLite auxiliaires présents : arrêter toutes les connexions et vérifier la base avant restauration.")
+        raise BackupError("Fichiers SQLite auxiliaires présents : arrêter le moteur et toutes les connexions, puis vérifier la base avant restauration.")
 
 
 def _restore(cfg, name: str, force: bool) -> dict:
@@ -322,9 +325,12 @@ def _restore(cfg, name: str, force: bool) -> dict:
     problems = verify_dir(src)
     if problems:
         raise BackupError(f"Sauvegarde {name} non restaurable : " + " ; ".join(problems))
-    if not force and engine_running(cfg):
-        raise BackupError("le moteur semble tourner (cycle il y a moins de 3 min) : arrête-le avant de restaurer.")
     db_path = Path(cfg.db_path)
+    _require_no_sqlite_sidecars(db_path)
+    # Une lecture SQLite classique en mode WAL peut créer elle-même les sidecars.
+    # Lecture immutable uniquement après contrôle d'absence des sidecars ; ne remplace pas un verrou moteur.
+    if not force and engine_running(cfg, immutable=True):
+        raise BackupError("le moteur semble tourner (cycle il y a moins de 3 min) : arrête-le avant de restaurer.")
     _require_no_sqlite_sidecars(db_path)
     data = Path(cfg.data_dir)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
