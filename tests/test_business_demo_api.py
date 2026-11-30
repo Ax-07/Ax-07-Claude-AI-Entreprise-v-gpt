@@ -28,3 +28,21 @@ class DemoApiTest(ServerBase):
         data=base64.b64encode(b'email,name,source,opposed\na@example.invalid,A,fixture,0\n"unterminated').decode()
         self.assertEqual(self.post(path,{"action":"import_csv","data":data})[0],400)
         self.assertEqual(len(self.req("GET",path)[1]["contacts"]),1)
+
+    def test_organization_lifecycle_and_isolation(self):
+        path="/api/business/demo"
+        self.assertEqual(self.post(path,{"action":"organization_create","name":"Real","profile":{"website":"https://example.com"}})[0],400)
+        st,r,_=self.post(path,{"action":"organization_create","name":"Entreprise fixture","profile":{"kind":"partenaire","website":"https://fixture.invalid"}})
+        self.assertEqual(st,200)
+        oid=r["id"]
+        self.assertEqual(self.post(path,{"action":"organization_create","name":"ENTREPRISE FIXTURE"})[0],400)
+        st,r,_=self.post(path,{"action":"create","email":"linked@example.invalid","organization_id":oid,"profile":{"first_name":"Fictif"}})
+        self.assertEqual(st,200)
+        cid=r["id"]
+        self.assertEqual(self.post(path,{"action":"organization_archive","id":oid,"revision":1})[0],400)
+        self.assertEqual(self.post(path,{"action":"organization_update","id":oid,"revision":1,"name":"Fixture renommée"})[0],200)
+        self.assertEqual(self.post(path,{"action":"update","id":cid,"revision":1,"name":"Fictif","organization_id":None})[0],200)
+        self.assertEqual(self.post(path,{"action":"organization_archive","id":oid,"revision":2})[0],200)
+        self.assertEqual(len(self.post(path,{"action":"organization_history","id":oid})[1]["history"]),3)
+        self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_organizations'"))
+        self.assertEqual(self.db.one("SELECT count(*) FROM approvals")[0],0)

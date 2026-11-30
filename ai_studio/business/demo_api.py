@@ -2,6 +2,7 @@
 import base64
 import csv
 import io
+from urllib.parse import urlsplit
 from .crm import CRM, Conflict
 from .crm.store import email_key
 from .crm import excel
@@ -13,22 +14,52 @@ def fictional(email):
         raise ValueError("Adresse fictive .invalid obligatoire")
     return email
 
+def fictional_profile(data):
+    if data is None:
+        return None
+    if not isinstance(data,dict):
+        raise ValueError("Profil invalide")
+    website=data.get("website","")
+    if not isinstance(website,str):
+        raise ValueError("Site fictif invalide")
+    if website and not (urlsplit(website).hostname or "").lower().endswith(".invalid"):
+        raise ValueError("Site fictif .invalid obligatoire")
+    return data
+
+
 def dispatch(path, method, query, body):
     db=DB(path)
     try:
         crm=CRM(db)
         if not db.kv_get("crm_demo_initialized"):
             with crm.transaction():
-                crm._contact("demo@example.invalid","Contact fictif",None,"demo")
+                oid=crm._organization("Entreprise fictive",{"sector":"Démonstration","website":"https://example.invalid"})
+                crm._contact("demo@example.invalid","Contact fictif",oid,"demo")
                 db.conn.execute("INSERT INTO kv(k,v) VALUES ('crm_demo_initialized','1')")
         if method=="GET":
-            rows=crm.search(query,200)
-            return {"mode":"demo","contacts":[{**crm._snapshot(r["id"]),"opposed":crm.is_suppressed(r["email"])} for r in rows]}
+            def entries(archived):
+                return [{**crm._snapshot(r["id"]),"opposed":crm.is_suppressed(r["email"])}
+                        for r in crm.search(query,200,archived=archived)]
+            return {"mode":"demo","contacts":entries(False),"archived_contacts":entries(True),
+                    "organizations":crm.organizations(),"limit":200}
         action=body.get("action")
         if action=="create":
-            return {"id":crm.contact(fictional(body.get("email")),body.get("name",""),source="demo")}
+            return {"id":crm.contact(fictional(body.get("email")),body.get("name",""),
+                    organization_id=body.get("organization_id"),source="demo",profile=fictional_profile(body.get("profile")))}
         if action=="update":
-            return {"revision":crm.update_contact(body.get("id"),body.get("revision"),name=body.get("name"))}
+            args={"name":body.get("name"),"profile":fictional_profile(body.get("profile"))}
+            if "organization_id" in body:
+                args["organization_id"]=body["organization_id"]
+            return {"revision":crm.update_contact(body.get("id"),body.get("revision"),**args)}
+        if action=="organization_create":
+            return {"id":crm.organization(body.get("name"),fictional_profile(body.get("profile")))}
+        if action=="organization_update":
+            return {"revision":crm.update_organization(body.get("id"),body.get("revision"),name=body.get("name"),
+                    profile=fictional_profile(body.get("profile")))}
+        if action=="organization_archive":
+            return {"revision":crm.archive_organization(body.get("id"),body.get("revision"))}
+        if action=="organization_history":
+            return {"history":crm.history(body.get("id"),"organization")}
         if action=="tags":
             return {"revision":crm.tags(body.get("id"),body.get("revision"),body.get("tags"))}
         if action=="suppress":
