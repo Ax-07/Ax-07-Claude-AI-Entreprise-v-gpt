@@ -14,7 +14,7 @@ from .guard import import_gate
 from .media import FORMATS, MAX_BYTES, MAX_TOTAL, filename, import_locked
 from .models import StudioError, fields, ident, integer, label, require, validate
 from .repository import Store, asset_with_license, asset_license, license_document
-from .security import checked, digest, sync_dir
+from .security import checked, sync_dir
 from .templates import portable
 from .templates.models import ALLOWED_LICENSES
 from .file_identity import OPEN_FLAGS, descriptor_identity, verify_path
@@ -89,6 +89,7 @@ def export(store, path, pid=None, template_id=None):
                     z.writestr("manifest.sha256",hashlib.sha256(raw).hexdigest())
                     for a in manifest["assets"]:
                         src=checked(store.blobs/Path(asset_entry(a)).name,"file")
+                        require(src.is_file(),"Média manquant ou altéré")
                         with os.fdopen(os.open(src,OPEN_FLAGS),"rb") as source:
                             identity=descriptor_identity(source.fileno())
                             require(identity[2]==a["size"],"Média manquant ou altéré")
@@ -168,7 +169,7 @@ def validate_manifest(m):
                 require(row["project_id"] == pid and type(row["revision"]) is int and row["revision"] == n, "Révision incohérente")
                 label(row["created"], 100)
                 require(isinstance(row["document"], str) and len(row["document"]) <= 80000, "Document invalide")
-                doc = json.loads(row["document"])
+                doc = portable.strict_json(row["document"])
                 canonical = validate(doc, assets)
                 action = row["kind"]
                 if n == 1:
@@ -215,7 +216,7 @@ def read_archive(path, expected_kind):
                     and z.getinfo("manifest.sha256").file_size == 64, "Manifeste hors limites")
             raw = z.read("manifest.json")
             require(hashlib.sha256(raw).hexdigest().encode() == z.read("manifest.sha256"), "Manifeste altéré")
-            m = json.loads(raw)
+            m = portable.strict_json(raw)
             assets = validate_manifest(m)
             require(m["kind"] == expected_kind, "Type d'archive inattendu")
             require(names == {"manifest.json","manifest.sha256"} | {asset_entry(a) for a in assets.values()}, "Entrées inattendues")

@@ -7,13 +7,29 @@ from ..repository import uid
 from .models import MAX_TEMPLATES, MAX_VERSIONS, category, freeze
 from .repository import ensure_schema
 
-MAX_PAYLOAD=160_000
+MAX_PAYLOAD=512*1024
 MAX_CATALOG=48*1024*1024
 ROW_KEYS=("template_id","version","name","category","source_project","source_revision","payload","created")
 
 
 def canonical(value):
     return json.dumps(value,ensure_ascii=True,allow_nan=False,separators=(",",":"),sort_keys=True)
+
+
+def strict_json(raw):
+    def unique(pairs):
+        obj={}
+        for key,value in pairs:
+            require(key not in obj,"Clé JSON dupliquée")
+            obj[key]=value
+        return obj
+    try:
+        return json.loads(raw,object_pairs_hook=unique)
+    except (ValueError,TypeError,RecursionError) as exc:
+        from ..models import StudioError
+        if isinstance(exc,StudioError):
+            raise
+        raise StudioError("JSON d’archive invalide") from None
 
 
 def snapshot(conn,tid=None):
@@ -66,7 +82,7 @@ def validate_catalog(catalog,assets):
             require(isinstance(raw,str) and len(raw)<=MAX_PAYLOAD,"Version de template hors limites")
             total+=len(raw)
             require(total<=MAX_CATALOG,"Catalogue trop volumineux")
-            payload=json.loads(raw)
+            payload=strict_json(raw)
             fields(payload,("schema","document","media","parameters"))
             rebuilt=freeze(payload["document"],assets)
             # Comparaison canonique typée, y compris valeurs, clés, ordre des paramètres et empreintes.
@@ -93,7 +109,7 @@ def import_catalog(conn,item,mapping,assets):
     clone["id"]=tid
     for row in clone["versions"]:
         row["template_id"]=tid
-        doc=json.loads(row["payload"])["document"]
+        doc=strict_json(row["payload"])["document"]
         doc["asset_ids"]=[mapping[a] for a in doc["asset_ids"]]
         for t in doc["tracks"]:
             for c in t["clips"]:

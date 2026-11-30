@@ -50,3 +50,5 @@ Les deux jobs Chromium réussissent (artefacts 15379913754 et 15378759934). Les 
 
 ## Validation G1 et recette G2
 73e8736 : 14/14 jobs verts, 409 tests push/414 PR, rendu réel, concurrence, droits et Chromium confirmés. G2 : test_studio_template_archives.py (restauration toutes versions et historique, portabilité/déduplication, licences locales, faux manifeste rehashé, corruption, verrou, v1, rendu FFmpeg après import/restauration). Suite G2 à vérifier avant clôture G.
+
+G2 : ajout de cas de clés JSON dupliquées (manifeste et payload) et de portabilité d'un template valide de 48 clips avec libellés Unicode longs.

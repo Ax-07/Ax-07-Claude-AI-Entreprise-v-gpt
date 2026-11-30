@@ -133,7 +133,7 @@ class TemplateArchiveTest(unittest.TestCase):
         with zipfile.ZipFile(original) as z:
             entries={i.filename:z.read(i) for i in z.infolist()}
         manifest=json.loads(entries["manifest.json"])
-        for mode in ("parameter","fingerprint","version","duplicate","traversal","blob"):
+        for mode in ("parameter","fingerprint","version","duplicate","traversal","blob","duplicate_key","duplicate_payload_key"):
             m=copy.deepcopy(manifest)
             row=m["templates"][0]["versions"][0]
             payload=json.loads(row["payload"])
@@ -146,7 +146,11 @@ class TemplateArchiveTest(unittest.TestCase):
             elif mode=="duplicate":
                 m["templates"].append(copy.deepcopy(m["templates"][0]))
             row["payload"]=canonical(payload)
+            if mode=="duplicate_payload_key":
+                row["payload"]='{"schema":999,'+row["payload"][1:]
             raw=canonical(m).encode()
+            if mode=="duplicate_key":
+                raw=b'{"version":999,'+raw[1:]
             path=self.root/(mode+".zip")
             with zipfile.ZipFile(path,"w",compression=zipfile.ZIP_STORED) as z:
                 z.writestr("manifest.json",raw)
@@ -177,6 +181,36 @@ class TemplateArchiveTest(unittest.TestCase):
             archive.export(self.store,path,template_id=self.tid)
         self.assertFalse(path.exists())
         self.assertFalse(list(self.root.glob(".studio-archive-*.pending")))
+
+    def test_large_valid_unicode_template_remains_portable(self):
+        # 48 clips vidéo, noms Unicode longs : les libellés des paramètres
+        # répètent les noms de pistes et dépassent l'ancien plafond de 160 ko.
+        from ai_studio.studio.repository import uid
+        with patch.object(media,"probe",return_value=("video",3*TICKS,64,64,"h264")):
+            video=self.asset(self.store,self.cfg,b"video","v.mp4")
+        grant(self.store,video)
+        p=self.store.create("Unicode")
+        doc=p["document"]
+        doc["asset_ids"]=[video["id"]]
+        for n in range(24):
+            t=base.track("video",video,duration=1)
+            t["name"]="🎬"*120
+            other=copy.deepcopy(t["clips"][0])
+            other.update(id=uid(),start=TICKS)
+            t["clips"].append(other)
+            doc["tracks"].append(t)
+        p=self.store.change(p["id"],1,"save",doc)
+        model=self.catalog.capture(p["id"],2,"Unicode","autre")
+        m=archive.snapshot(self.store,template_id=model["template_id"])
+        self.assertGreater(len(m["templates"][0]["versions"][0]["payload"]),160000)
+        path=self.root/"unicode.zip"
+        archive.export(self.store,path,template_id=model["template_id"])
+        cfg=self.config("unicode")
+        store=Store(cfg)
+        result=archive.import_template(cfg,store,path)
+        restored=Catalog(store).get(result["template_id"],1)
+        self.assertEqual(len(restored["parameters"]),len(model["parameters"]))
+        self.assertEqual(restored["document"]["tracks"][0]["name"],"🎬"*120)
 
     def test_legacy_backup_still_restorable(self):
         cfg=self.config("legacy")
