@@ -77,7 +77,7 @@ async function openAutomation(){
     for(const el of content.querySelectorAll("[data-auto-edit]"))el.disabled=!canEdit();
   }
   choice.onchange=updateButtons;runSelect.onchange=updateButtons;
-  bar.append(newBtn,choice,loadBtn,prev,next,validateBtn,saveBtn,duplicateBtn,latestBtn,btn("Centre de supervision",()=>{if(!busy&&discard())openAutomationSupervision();},"auto-supervision"),btn("Planificateur fictif",()=>{if(!busy&&discard())openAutomationScheduler(current?.workflow_id,current?.version);},"auto-scheduler"),btn("Agents et équipes fictifs",()=>{if(!busy&&discard())openAutomationDirectory(current?.workflow_id,current?.version);},"auto-directory"),btn("Échanges métier fictifs",()=>{if(!busy&&discard())openAutomationExchanges();},"auto-exchanges"),btn("Assistant GPT fictif",()=>{if(!busy&&discard())openAutomationDesign(current?.workflow_id,current?.version);},"auto-design"));
+  bar.append(newBtn,choice,loadBtn,prev,next,validateBtn,saveBtn,duplicateBtn,latestBtn,btn("Centre de supervision",()=>{if(!busy&&discard())openAutomationSupervision();},"auto-supervision"),btn("Planificateur fictif",()=>{if(!busy&&discard())openAutomationScheduler(current?.workflow_id,current?.version);},"auto-scheduler"),btn("Agents et équipes fictifs",()=>{if(!busy&&discard())openAutomationDirectory(current?.workflow_id,current?.version);},"auto-directory"),btn("Échanges métier fictifs",()=>{if(!busy&&discard())openAutomationExchanges();},"auto-exchanges"),btn("Assistant GPT fictif",()=>{if(!busy&&discard())openAutomationDesign(current?.workflow_id,current?.version);},"auto-design"),btn("Bibliothèque de templates",()=>{if(!busy&&discard())openAutomationLibrary();},"auto-library"),btn("Connecteurs fictifs",()=>{if(!busy&&discard())openAutomationConnectors();},"auto-connectors"));
   const exchange=h("div",{class:"auto-bar"},file,importBtn,exportBtn,h("span",{class:"muted"},initial.exchange_enabled?"Échange JSON activé localement":"Import/export désactivé par configuration locale"));
   bar.after(exchange);
   function accept(saved){armedPort=null;current=saved;doc=copy(saved.document);dirty=false;selected=doc.nodes[0].id;run=null;requestKey=null;}
@@ -710,4 +710,129 @@ async function openAutomationDesign(workflowId=null,version=null){
   await act(async()=>{meta=await api("GET",base+"/catalogue");
     put(examples,h("h3",{},"Instructions reconnues"),...meta.instructions.map(t=>btn(t,async()=>{instruction.value=t;controls();})));
     await refreshHistory();});
+}
+
+async function openAutomationLibrary(){
+  const base="/api/automation/templates",meta=await api("GET",base+"/catalogue");
+  const root=h("div",{class:"automation-editor",id:"auto-library-view"});
+  const errors=h("p",{role:"alert",id:"auto-library-error"}),status=h("p",{role:"status",id:"auto-library-status"});
+  const list=h("div",{}),history=h("div",{}),detail=h("pre",{class:"auto-log",id:"auto-library-preview"});
+  const tid=h("input",{id:"auto-library-id","aria-label":"Identifiant du template",maxlength:64});
+  const recipe=h("select",{id:"auto-library-recipe","aria-label":"Recette"},...meta.recipes.map(x=>h("option",{value:x},x)));
+  const name=h("input",{id:"auto-library-name","aria-label":"Nom du brouillon",maxlength:200});
+  const duration=h("input",{id:"auto-library-duration","aria-label":"Durée maximale",type:"number",min:1,max:900,step:1});
+  const dest=h("input",{id:"auto-library-destination","aria-label":"Identifiant de destination",maxlength:64});
+  const exchange=h("textarea",{id:"auto-library-json","aria-label":"Échange JSON",maxlength:100000});
+  const confirm=h("input",{id:"auto-library-confirm",type:"checkbox","aria-label":"Confirmer l'aperçu exact"});
+  let selected=null,preview=null,busy=false,dirty=false,offset=0,nextOffset=null,historyOffset=0,nextHistoryOffset=null,key=null,keySignature=null;
+  const btn=(title,fn,id)=>h("button",{type:"button",class:"btn",id,onclick:()=>act(fn)},title);
+  const label=(title,e)=>h("label",{},title,e);
+  function params(){return {name:name.value,duration_seconds:Number(duration.value)};}
+  function path(){return base+"/"+selected.template_id+"/versions/"+selected.revision;}
+  function current(){return selected&&selected.revision===selected.head;}
+  function valid(){return !!name.value.trim()&&Number.isInteger(Number(duration.value))&&Number(duration.value)>=1&&Number(duration.value)<=900;}
+  function controls(){
+    for(const e of root.querySelectorAll("button,input,textarea,select"))e.disabled=busy;
+    tid.disabled=busy||!!selected;recipe.disabled=busy||!!selected&&!current();
+    save.disabled=busy||!tid.value.trim()||!valid()||!!selected&&(!current()||!dirty);
+    duplicate.disabled=busy||!current()||!dest.value.trim()||dirty;
+    previewBtn.disabled=busy||!selected||!valid()||recipe.value!==selected.document.recipe;
+    confirm.disabled=busy||!preview||!current();instantiate.disabled=busy||!preview||!current()||!confirm.checked;
+    exportBtn.disabled=busy||!selected||!meta.exchange_enabled;
+    importBtn.disabled=busy||!meta.exchange_enabled||!dest.value.trim()||!exchange.value.trim();
+    exchange.disabled=busy||!meta.exchange_enabled;
+    prev.disabled=busy||offset===0;next.disabled=busy||nextOffset===null;
+    prevHist.disabled=busy||!selected||historyOffset===0;nextHist.disabled=busy||!selected||nextHistoryOffset===null;
+  }
+  async function act(fn){if(busy)return;busy=true;errors.textContent="";controls();
+    try{await fn();}catch(e){if(root.isConnected)errors.textContent=e.message||String(e);}
+    finally{busy=false;if(root.isConnected)controls();}}
+  function invalidate(){preview=null;confirm.checked=false;detail.textContent="";controls();}
+  function reset(){selected=null;tid.value="";recipe.value=meta.recipes[0];name.value="Brouillon fictif";duration.value="300";
+    dirty=false;historyOffset=0;nextHistoryOffset=null;put(history,h("p",{},"Aucun template sélectionné."));invalidate();status.textContent="Nouveau template désactivé";}
+  function select(v){selected=v;tid.value=v.template_id;recipe.value=v.document.recipe;name.value=v.document.defaults.name;
+    duration.value=String(v.document.defaults.duration_seconds);dirty=false;invalidate();
+    status.textContent="Template "+v.template_id+" · v"+v.revision+" / "+v.head+" · désactivé";}
+  function discard(){return !dirty||window.confirm("Abandonner les modifications locales ?");}
+  async function loadList(){const data=await api("GET",base+"?offset="+offset);nextOffset=data.next_offset;
+    put(list,h("h3",{},"Templates désactivés"),...data.items.map(v=>btn(v.template_id+" · v"+v.revision,async()=>{
+      if(!discard())return;select(await api("GET",base+"/"+v.template_id+"/versions/"+v.revision));historyOffset=0;await loadHistory();
+    },"auto-library-open-"+v.template_id)));controls();}
+  async function loadHistory(){if(!selected)return;
+    const data=await api("GET",base+"/"+selected.template_id+"/history?offset="+historyOffset);nextHistoryOffset=data.next_offset;
+    put(history,h("h3",{},"Historique immuable"),...data.items.map(v=>btn("Version "+v.revision,async()=>{
+      if(discard())select(await api("GET",base+"/"+v.template_id+"/versions/"+v.revision));
+    },"auto-library-version-"+v.revision)));controls();}
+  function mark(){dirty=true;invalidate();}
+  recipe.onchange=mark;name.oninput=mark;duration.oninput=mark;tid.oninput=controls;dest.oninput=controls;exchange.oninput=controls;confirm.onchange=controls;
+  const newBtn=btn("Nouveau template",async()=>{if(discard())reset();},"auto-library-new");
+  const save=btn("Enregistrer le template",async()=>{
+    select(await api("POST",base+"/save",{mode:"simulation",template_id:tid.value.trim(),expected_revision:selected?.revision||0,
+      document:{schema_version:1,enabled:false,recipe:recipe.value,defaults:params()}}));
+    offset=historyOffset=0;await loadList();await loadHistory();},"auto-library-save");
+  const duplicate=btn("Dupliquer",async()=>{select(await api("POST",path()+"/duplicate",{mode:"simulation",destination:dest.value.trim()}));
+    offset=historyOffset=0;await loadList();await loadHistory();},"auto-library-duplicate");
+  const previewBtn=btn("Aperçu du brouillon",async()=>{preview=await api("POST",path()+"/preview",{mode:"simulation",parameters:params()});
+    confirm.checked=false;detail.textContent=JSON.stringify(preview,null,2);status.textContent="Aperçu fictif · "+preview.preview_digest;},"auto-library-preview-btn");
+  const instantiate=btn("Instancier le brouillon désactivé",async()=>{
+    if(!preview||!confirm.checked)return;
+    const signature=JSON.stringify([selected.template_id,selected.revision,preview.preview_digest,params()]);
+    if(keySignature!==signature){const b=new Uint8Array(16);crypto.getRandomValues(b);key=Array.from(b,x=>x.toString(16).padStart(2,"0")).join("");keySignature=signature;}
+    const result=await api("POST",path()+"/instantiate",{mode:"simulation",request_key:key,parameters:params(),preview_digest:preview.preview_digest,confirmed:true});
+    status.textContent="Brouillon créé · "+result.workflow_id+" · v"+result.version+" · désactivé";detail.textContent=JSON.stringify(result,null,2);confirm.checked=false;
+  },"auto-library-instantiate");
+  const exportBtn=btn("Exporter JSON",async()=>{exchange.value=JSON.stringify(await api("POST",path()+"/export",{mode:"simulation"}),null,2);},"auto-library-export");
+  const importBtn=btn("Importer JSON",async()=>{select(await api("POST",base+"/import",{mode:"simulation",template_id:dest.value.trim(),exchange_json:exchange.value}));
+    offset=historyOffset=0;await loadList();await loadHistory();},"auto-library-import");
+  const prev=btn("Templates précédents",async()=>{offset=Math.max(0,offset-50);await loadList();});
+  const next=btn("Templates suivants",async()=>{if(nextOffset!==null){offset=nextOffset;await loadList();}});
+  const prevHist=btn("Versions précédentes",async()=>{historyOffset=Math.max(0,historyOffset-50);await loadHistory();});
+  const nextHist=btn("Versions suivantes",async()=>{if(nextHistoryOffset!==null){historyOffset=nextHistoryOffset;await loadHistory();}});
+  root.append(h("p",{class:"muted"},"Recettes fermées, paramètres typés, budget nul. Aucun effet réel."),errors,status,list,h("div",{class:"auto-bar"},prev,next,newBtn),
+    label("Identifiant du template",tid),label("Recette",recipe),label("Nom du brouillon",name),label("Durée maximale",duration),save,
+    history,h("div",{class:"auto-bar"},prevHist,nextHist),previewBtn,detail,label("Confirmer l'aperçu exact",confirm),instantiate,
+    label("Identifiant de destination",dest),duplicate,label("Échange JSON (désactivé par défaut)",exchange),h("div",{class:"auto-bar"},exportBtn,importBtn));
+  modal("Bibliothèque de templates",root);reset();await act(loadList);
+}
+
+async function openAutomationConnectors(){
+  const base="/api/automation",path=base+"/connectors",meta=await api("GET",path+"/catalogue"),root=h("div",{class:"automation-editor",id:"auto-connectors-view"});
+  const errors=h("p",{role:"alert",id:"auto-connector-error"}),status=h("p",{role:"status",id:"auto-connector-status"});
+  const choice=h("select",{id:"auto-connector-choice","aria-label":"Connecteur fictif"},...meta.connectors.map(c=>h("option",{value:c.id},c.id)));
+  const source=h("select",{id:"auto-connector-source","aria-label":"Reçu métier source"});
+  const contract=h("pre",{class:"auto-log",id:"auto-connector-contract"}),detail=h("pre",{class:"auto-log",id:"auto-connector-detail"});
+  const records=h("div",{id:"auto-connector-records"}),confirm=h("input",{type:"checkbox",id:"auto-connector-confirm","aria-label":"Confirmer le connecteur fictif"});
+  let sources=[],busy=false,offset=0,nextOffset=null,sourceOffset=0,nextSourceOffset=null;
+  const btn=(title,fn,id)=>h("button",{type:"button",class:"btn",id,onclick:()=>act(fn)},title);
+  const selected=()=>meta.connectors.find(c=>c.id===choice.value);
+  const label=(title,e)=>h("label",{},title,e);
+  function controls(){for(const e of root.querySelectorAll("button,input,select"))e.disabled=busy;
+    confirm.disabled=busy||!source.value;submit.disabled=busy||!source.value||!confirm.checked||!selected();
+    prev.disabled=busy||offset===0;next.disabled=busy||nextOffset===null;
+    prevSource.disabled=busy||sourceOffset===0;nextSource.disabled=busy||nextSourceOffset===null;}
+  async function act(fn){if(busy)return;busy=true;errors.textContent="";controls();
+    try{await fn();}catch(e){if(root.isConnected)errors.textContent=e.message||String(e);}
+    finally{busy=false;if(root.isConnected)controls();}}
+  function select(){const c=selected();contract.textContent=c?JSON.stringify(c,null,2):"";
+    put(source,...sources.filter(x=>x.action===c?.source_action).map(x=>h("option",{value:x.id},x.reference.id+" · "+x.run_id.slice(0,8))));
+    confirm.checked=false;controls();}
+  async function loadSources(){const data=await api("GET",base+"/business-exchanges?offset="+sourceOffset);sources=data.items;nextSourceOffset=data.next_offset;select();}
+  async function loadRecords(){const data=await api("GET",path+"/receipts?offset="+offset);nextOffset=data.next_offset;
+    put(records,h("h3",{},"Reçus de connecteurs"),...data.items.map(x=>h("div",{"data-connector-receipt":x.id,class:"auto-panel"},
+      h("strong",{},x.connector+" · "+x.action),h("small",{},x.reference.id),
+      btn("Examiner le reçu",async()=>{detail.textContent=JSON.stringify(await api("GET",path+"/receipts/"+x.id),null,2);}))));
+    controls();}
+  choice.onchange=select;source.onchange=()=>{confirm.checked=false;controls();};confirm.onchange=controls;
+  const submit=btn("Simuler le connecteur",async()=>{const c=selected(),result=await api("POST",path+"/receipts",
+    {schema_version:1,contract_version:c.contract_version,mode:"simulation",connector:c.id,action:c.action,source_id:source.value,confirmed:true});
+    status.textContent="Reçu fictif · "+result.connector+" · aucun effet externe";detail.textContent=JSON.stringify(result,null,2);
+    confirm.checked=false;offset=0;await loadRecords();},"auto-connector-submit");
+  const prev=btn("Reçus précédents",async()=>{offset=Math.max(0,offset-50);await loadRecords();});
+  const next=btn("Reçus suivants",async()=>{if(nextOffset!==null){offset=nextOffset;await loadRecords();}});
+  const prevSource=btn("Sources précédentes",async()=>{sourceOffset=Math.max(0,sourceOffset-50);await loadSources();});
+  const nextSource=btn("Sources suivantes",async()=>{if(nextSourceOffset!==null){sourceOffset=nextSourceOffset;await loadSources();}});
+  root.append(h("p",{class:"muted"},"Contrats fictifs sans OAuth, secret, contact, dépôt, fichier, webhook ou transport."),errors,status,
+    label("Connecteur fictif",choice),contract,label("Reçu métier source",source),h("div",{class:"auto-bar"},prevSource,nextSource),
+    label("Confirmer le connecteur fictif",confirm),submit,records,h("div",{class:"auto-bar"},prev,next),detail);
+  modal("Connecteurs fictifs",root);await act(async()=>{await loadSources();await loadRecords();});
 }

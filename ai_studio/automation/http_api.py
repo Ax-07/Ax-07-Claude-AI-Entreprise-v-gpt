@@ -246,9 +246,14 @@ def dispatch(cfg,method,parts,qs,body):
             return Library(storage(cfg)).save(body["template_id"],body["expected_revision"],body["document"],mode=body["mode"])
         if parts==["templates","import"]:
             require(not qs,"unknown template parameter")
-            fields(body,"mode template_id exchange")
+            fields(body,"mode template_id exchange_json")
+            require(type(body["exchange_json"]) is str,"template JSON text required")
+            try:
+                raw=body["exchange_json"].encode("utf-8")
+            except UnicodeError as exc:
+                raise InvalidWorkflow("invalid template JSON") from exc
             return Library(storage(cfg),exchange_enabled=exchange_enabled(cfg)).import_json(
-                body["template_id"],canonical(body["exchange"]),mode=body["mode"])
+                body["template_id"],raw,mode=body["mode"])
         if len(parts)==5 and parts[0]=="templates" and parts[2]=="versions":
             require(not qs,"unknown template parameter")
             revision=page_number({"revision":[parts[3]]},"revision",0,2**53-1)
