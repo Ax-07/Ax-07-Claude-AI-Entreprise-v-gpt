@@ -26,6 +26,8 @@ MAX_RECONCILE = 5
 
 def send_email(cfg, payload: dict) -> str:
     from .outgoing import check_recipient, frozen_path
+    from .business.suppression import check_path
+    check_path(cfg.db_path, payload.get("to"))
     check_recipient(cfg, payload.get("to"))              # mode test : contrôle final, quel que soit le chemin suivi
     attached = frozen_path(cfg, payload) if payload.get("attachment") else None   # empreinte vérifiée AVANT toute connexion
     host = os.environ.get("SMTP_HOST"); user = os.environ.get("SMTP_USER"); pwd = os.environ.get("SMTP_PASSWORD")
@@ -57,6 +59,7 @@ def send_email(cfg, payload: dict) -> str:
         if port != 465:
             s.starttls()
         s.login(user, pwd)
+        check_path(cfg.db_path, payload.get("to"))  # recheck immediately before DATA
         try:
             s.send_message(msg)
         except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused, smtplib.SMTPDataError,
@@ -216,6 +219,10 @@ def execute(cfg, db, approval_id: int, action: str, payload: dict) -> tuple[str,
                     payload=json.dumps(payload, ensure_ascii=False))
     run = dict(payload, _exec_key=key)
     try:
+        if action == "send_email":
+            from .business.suppression import blocked
+            if blocked(db.conn, run.get("to")) or (run.get("prospect") and blocked(db.conn, run["prospect"])):
+                raise ValueError("Opposition commerciale : envoi bloqué")
         res = EXECUTORS[action](cfg, run)
     except Uncertain as e:
         db.set_approval(approval_id, status="uncertain", result=str(e))

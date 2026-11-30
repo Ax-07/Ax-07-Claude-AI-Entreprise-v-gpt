@@ -1,0 +1,86 @@
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
+from ai_studio import prospects, approvals
+from ai_studio.business.crm import CRM, Conflict
+from ai_studio.business.demo import demo
+from ai_studio.db import DB
+from test_business_crm import CRMTest
+
+class B2Test(CRMTest):
+    def test_legacy_reimport_and_raw_status(self):
+        self.crm.suppress("stop@example.invalid")
+        prospects.save(self.db,"stop@example.invalid","fixture")
+        self.assertEqual(prospects.get(self.db,"stop@example.invalid")["status"],"stop")
+        self.assertFalse(prospects.set_status(self.db,"stop@example.invalid","client"))
+        self.db.run("UPDATE prospects SET status='nouveau' WHERE email=?",("stop@example.invalid",))
+        self.assertEqual(prospects.get(self.db,"stop@example.invalid")["status"],"stop")
+        self.assertTrue(prospects.check_send(self.db,"stop@example.invalid",""))
+        with self.assertRaises(Exception):
+            self.db.run("DELETE FROM crm_suppressions")
+        self.db.conn.rollback()
+
+    def test_unknown_stop(self):
+        self.assertEqual(prospects.on_reply(self.db,"unknown@example.invalid","STOP"),"stop")
+        self.assertTrue(self.crm.is_suppressed("unknown@example.invalid"))
+
+    def test_csv_atomic_and_formula(self):
+        header=b"email,name,source,opposed\n"
+        with self.assertRaises(Conflict):
+            self.crm.import_csv(header+b"a@example.invalid,A,fixture,0\na@example.invalid,B,fixture,0\n")
+        self.assertEqual(self.crm.search(),[])
+        with self.assertRaises(ValueError):
+            self.crm.import_csv(header+b"a@example.invalid,=1+1,fixture,0\n")
+        self.assertEqual(self.crm.import_csv(header+b"a@example.invalid,A,fixture,1\n"),1)
+        self.assertTrue(self.crm.is_suppressed("a@example.invalid"))
+        self.crm.contact("b@example.invalid","=1+1")
+        self.assertIn(b"'=1+1",self.crm.export_csv())
+
+    def test_merge_tags_and_future_stop(self):
+        a=self.crm.contact("a@example.invalid")
+        b=self.crm.contact("b@example.invalid")
+        self.crm.tags(a,1,["Lead"])
+        self.crm.tags(b,1,["VIP"])
+        self.crm.merge(a,2,b,2)
+        self.assertEqual(len(self.crm.segment("vip")),1)
+        self.assertEqual(len(self.crm.history(b)),3)
+        self.crm.suppress("b@example.invalid")
+        self.assertTrue(self.crm.is_suppressed("a@example.invalid"))
+        prospects.save(self.db,"a@example.invalid","fixture")
+        self.assertEqual(prospects.get(self.db,"a@example.invalid")["status"],"stop")
+        with self.assertRaises(Conflict):
+            self.crm.merge(a,2,b,2)
+
+    def test_concurrent_merge(self):
+        a=self.crm.contact("a@example.invalid")
+        b=self.crm.contact("b@example.invalid")
+        c=self.crm.contact("c@example.invalid")
+        def attempt(target):
+            db=DB(self.path)
+            try:
+                try:
+                    CRM(db).merge(target,1,b,1)
+                    return True
+                except Conflict:
+                    return False
+            finally:
+                db.conn.close()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sorted(pool.map(attempt,[a,c])),[False,True])
+
+    def test_pending_email_refused(self):
+        email="stop@example.invalid"
+        payload={"to":email,"subject":"Demo","body":"Demo"}
+        aid=self.db.add_approval("support",None,"send_email",payload,"fixture")
+        self.crm.suppress(email)
+        with patch.dict(approvals.EXECUTORS,{"send_email":lambda *a: self.fail("Transport reached")}):
+            self.assertEqual(approvals.execute(None,self.db,aid,"send_email",payload)[0],"error")
+
+    def test_demo_isolated(self):
+        self.crm.contact("other@example.invalid")
+        with patch("socket.create_connection",side_effect=AssertionError("network")), demo() as crm:
+            self.assertEqual([r["email"] for r in crm.search()],["demo@example.invalid"])
+            crm.suppress("demo@example.invalid")
+        self.assertFalse(self.crm.is_suppressed("demo@example.invalid"))
+        with demo() as crm:
+            self.assertFalse(crm.is_suppressed("demo@example.invalid"))

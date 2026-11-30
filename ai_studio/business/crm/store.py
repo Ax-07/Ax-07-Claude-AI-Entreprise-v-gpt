@@ -1,5 +1,9 @@
 """Additive CRM storage on the existing DB connection. No network or send permission."""
 import re
+import csv
+import io
+import json
+from .. import suppression
 from contextlib import contextmanager
 
 from ...db import iso
@@ -20,7 +24,7 @@ def clean(value, limit=200, required=False):
 
 def email_key(value):
     value = clean(value, 254, True).lower()
-    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value):
+    if not re.fullmatch(r"[a-z0-9.!#$%&\x27*+/=?^_\x60{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+", value, re.ASCII):
         raise ValueError("Invalid email")
     return value
 
@@ -37,6 +41,9 @@ DDL = (
         archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS crm_suppressions (
         email TEXT PRIMARY KEY, created_at TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS crm_tags (contact_id INTEGER NOT NULL REFERENCES crm_contacts(id), tag TEXT NOT NULL, PRIMARY KEY(contact_id,tag))""",
+    """CREATE TABLE IF NOT EXISTS crm_merges (source_id INTEGER PRIMARY KEY REFERENCES crm_contacts(id), target_id INTEGER NOT NULL REFERENCES crm_contacts(id), created_at TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS crm_history_details (id INTEGER PRIMARY KEY REFERENCES crm_history(id), before_json TEXT NOT NULL, after_json TEXT NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS crm_history (
         id INTEGER PRIMARY KEY, entity TEXT NOT NULL, entity_id INTEGER NOT NULL,
         revision INTEGER NOT NULL, action TEXT NOT NULL, created_at TEXT NOT NULL)""",
@@ -66,9 +73,10 @@ class CRM:
             self.conn.rollback()
             raise
 
-    def _history(self, entity, entity_id, revision, action):
-        self.conn.execute("INSERT INTO crm_history(entity,entity_id,revision,action,created_at) VALUES (?,?,?,?,?)",
-                          (entity, entity_id, revision, action, iso()))
+    def _history(self, entity, entity_id, revision, action, before=None, after=None):
+        hid = self.conn.execute("INSERT INTO crm_history(entity,entity_id,revision,action,created_at) VALUES (?,?,?,?,?)",
+                          (entity, entity_id, revision, action, iso())).lastrowid
+        self.conn.execute("INSERT INTO crm_history_details VALUES (?,?,?)", (hid, json.dumps(before, ensure_ascii=False), json.dumps(after, ensure_ascii=False)))
 
     def organization(self, name):
         name = clean(name, required=True)
@@ -84,19 +92,22 @@ class CRM:
             raise ValueError("Unknown organization")
 
     def contact(self, email, name="", organization_id=None, source="manual"):
-        email, name, source = email_key(email), clean(name), clean(source, 500, True)
         with self.transaction():
-            self._check_org(organization_id)
-            if self.conn.execute("SELECT 1 FROM crm_contacts WHERE email=?", (email,)).fetchone():
-                raise Conflict("Contact already exists")
-            legacy = self.conn.execute("SELECT id FROM prospects WHERE lower(trim(email))=? ORDER BY id LIMIT 2", (email,)).fetchall()
-            if legacy:
-                raise Conflict("Existing prospect: project legacy first")
-            cid = self.conn.execute(
-                "INSERT INTO crm_contacts(email,name,organization_id,source,created_at) VALUES (?,?,?,?,?)",
-                (email, name, organization_id, source, iso())).lastrowid
-            self._history("contact", cid, 1, "created")
-            return cid
+            return self._contact(email, name, organization_id, source)
+
+    def _contact(self, email, name, organization_id, source):
+        email, name, source = email_key(email), clean(name), clean(source, 500, True)
+        self._check_org(organization_id)
+        if self.conn.execute("SELECT 1 FROM crm_contacts WHERE email=?", (email,)).fetchone():
+            raise Conflict("Contact already exists")
+        legacy = self.conn.execute("SELECT id FROM prospects WHERE lower(trim(email))=? ORDER BY id LIMIT 2", (email,)).fetchall()
+        if legacy:
+            raise Conflict("Existing prospect: project legacy first")
+        cid = self.conn.execute(
+            "INSERT INTO crm_contacts(email,name,organization_id,source,created_at) VALUES (?,?,?,?,?)",
+            (email, name, organization_id, source, iso())).lastrowid
+        self._history("contact", cid, 1, "created", after=self._snapshot(cid))
+        return cid
 
     def update_contact(self, cid, expected_revision, *, name, organization_id=None):
         name = clean(name)
@@ -104,24 +115,26 @@ class CRM:
             raise ValueError("Invalid identity or revision")
         with self.transaction():
             self._check_org(organization_id)
+            before = self._snapshot(cid)
             cur = self.conn.execute(
                 "UPDATE crm_contacts SET name=?,organization_id=?,revision=revision+1 WHERE id=? AND revision=? AND archived=0",
                 (name, organization_id, cid, expected_revision))
             if cur.rowcount != 1:
                 raise Conflict("Missing, archived or stale contact")
-            self._history("contact", cid, expected_revision+1, "updated")
+            self._history("contact", cid, expected_revision+1, "updated", before, self._snapshot(cid))
             return expected_revision+1
 
     def archive(self, cid, expected_revision):
         if type(cid) is not int or type(expected_revision) is not int or expected_revision < 1:
             raise ValueError("Invalid identity or revision")
         with self.transaction():
+            before = self._snapshot(cid)
             cur = self.conn.execute(
                 "UPDATE crm_contacts SET archived=1,revision=revision+1 WHERE id=? AND revision=? AND archived=0",
                 (cid, expected_revision))
             if cur.rowcount != 1:
                 raise Conflict("Missing, archived or stale contact")
-            self._history("contact", cid, expected_revision+1, "archived")
+            self._history("contact", cid, expected_revision+1, "archived", before, self._snapshot(cid))
 
     def _suppress(self, email):
         self.conn.execute("INSERT OR IGNORE INTO crm_suppressions VALUES (?,?)", (email, iso()))
@@ -158,7 +171,7 @@ class CRM:
                 cid = self.conn.execute(
                     "INSERT INTO crm_contacts(email,name,source,legacy_prospect_id,created_at) VALUES (?,?,?,?,?)",
                     (email, row["name"], row["source"], row["id"], iso())).lastrowid
-                self._history("contact", cid, 1, "projected")
+                self._history("contact", cid, 1, "projected", after=self._snapshot(cid))
                 created += 1
         return created
 
@@ -169,3 +182,101 @@ class CRM:
         return [dict(row) for row in self.conn.execute(
             "SELECT * FROM crm_contacts WHERE archived=0 AND (instr(lower(name),lower(?))>0 "
             "OR instr(email,lower(?))>0) ORDER BY id LIMIT ?", (query, query, limit))]
+
+    def _snapshot(self, cid):
+        row = self.conn.execute("SELECT * FROM crm_contacts WHERE id=?", (cid,)).fetchone()
+        if row is None:
+            raise Conflict("Unknown contact")
+        return {**dict(row), "tags": [r[0] for r in self.conn.execute(
+            "SELECT tag FROM crm_tags WHERE contact_id=? ORDER BY tag", (cid,))]}
+
+    def _active(self, cid, revision):
+        if type(cid) is not int or type(revision) is not int or revision < 1:
+            raise ValueError("Invalid identity or revision")
+        row = self._snapshot(cid)
+        if row["archived"] or row["revision"] != revision:
+            raise Conflict("Archived or stale contact")
+        return row
+
+    def tags(self, cid, revision, tags):
+        if not isinstance(tags, (list, tuple)) or len(tags)>30:
+            raise ValueError("Invalid tags")
+        values = sorted({clean(t, 50, True).casefold() for t in tags})
+        with self.transaction():
+            before = self._active(cid, revision)
+            self.conn.execute("DELETE FROM crm_tags WHERE contact_id=?", (cid,))
+            self.conn.executemany("INSERT INTO crm_tags VALUES (?,?)", [(cid,t) for t in values])
+            self.conn.execute("UPDATE crm_contacts SET revision=revision+1 WHERE id=?", (cid,))
+            self._history("contact", cid, revision+1, "tags", before, self._snapshot(cid))
+            return revision+1
+
+    def segment(self, tag):
+        tag = clean(tag, 50, True).casefold()
+        return [dict(r) for r in self.conn.execute("SELECT c.* FROM crm_contacts c JOIN crm_tags t "
+            "ON c.id=t.contact_id WHERE c.archived=0 AND t.tag=? ORDER BY c.id LIMIT 200", (tag,))]
+
+    def merge(self, target, target_revision, source, source_revision):
+        if target == source:
+            raise ValueError("Same contact")
+        with self.transaction():
+            dst, src = self._active(target,target_revision), self._active(source,source_revision)
+            if dst["organization_id"] and src["organization_id"] and dst["organization_id"] != src["organization_id"]:
+                raise Conflict("Organization conflict; resolve explicitly")
+            # No deletion/reassignment of legacy sales, prospects, or inbox. Archive source with all identifiers.
+            self.conn.execute("INSERT INTO crm_merges VALUES (?,?,?)", (source,target,iso()))
+            self.conn.execute("UPDATE crm_aliases SET root_email=? WHERE root_email=?", (dst["email"],src["email"]))
+            self.conn.execute("INSERT INTO crm_aliases VALUES (?,?)", (src["email"],dst["email"]))
+            self.conn.execute("INSERT OR IGNORE INTO crm_tags SELECT ?,tag FROM crm_tags WHERE contact_id=?", (target,source))
+            self.conn.execute("UPDATE crm_contacts SET name=?,organization_id=?,revision=revision+1 WHERE id=?",
+                (dst["name"] or src["name"],dst["organization_id"] or src["organization_id"],target))
+            self.conn.execute("UPDATE crm_contacts SET archived=1,revision=revision+1 WHERE id=?", (source,))
+            suppression.enforce(self.conn)
+            self._history("contact",target,target_revision+1,"merge_target",dst,self._snapshot(target))
+            self._history("contact",source,source_revision+1,"merge_source",src,self._snapshot(source))
+            return target_revision+1
+
+    def history(self, cid):
+        if type(cid) is not int:
+            raise ValueError("Invalid identity")
+        return [dict(r) for r in self.conn.execute("SELECT h.*,d.before_json,d.after_json FROM crm_history h "
+            "LEFT JOIN crm_history_details d ON h.id=d.id WHERE entity='contact' AND entity_id=? ORDER BY h.id", (cid,))]
+
+    def import_csv(self, data):
+        """Strict UTF-8 bytes, bounded, all-or-nothing, no update or consent inferred."""
+        if not isinstance(data, bytes) or len(data)>1_000_000:
+            raise ValueError("Invalid CSV size")
+        reader = csv.reader(io.StringIO(data.decode("utf-8-sig"), newline=""), strict=True)
+        if next(reader, None) != ["email","name","source","opposed"]:
+            raise ValueError("Invalid CSV header")
+        rows = []
+        for row in reader:
+            if len(rows)>=1000 or len(row)!=4 or row[3] not in ("0","1"):
+                raise ValueError("Invalid CSV row")
+            if any(v.lstrip().startswith(("=","+","-","@","'")) for v in row):
+                raise ValueError("Unsafe CSV cell")
+            rows.append((email_key(row[0]),clean(row[1]),clean(row[2],500,True),row[3]))
+        with self.transaction():
+            for email,name,source,opposed in rows:
+                self._contact(email,name,None,source)
+                if opposed=="1":
+                    self._suppress(email)
+        return len(rows)
+
+    def export_csv(self):
+        def safe(value):
+            if value.lstrip().startswith(("=","+","-","@","'")) or any(ord(c)<32 for c in value):
+                return "'"+value
+            return value
+        with self.transaction():
+            rows = self.conn.execute("SELECT email,name,source FROM crm_contacts WHERE archived=0 ORDER BY id LIMIT 1001").fetchall()
+            if len(rows)>1000:
+                raise ValueError("Export limit exceeded")
+            output = io.StringIO(newline="")
+            writer = csv.writer(output, quoting=csv.QUOTE_ALL)
+            writer.writerow(["email","name","source","opposed"])
+            for row in rows:
+                writer.writerow([safe(v) for v in row]+["1" if self.is_suppressed(row["email"]) else "0"])
+            data = output.getvalue().encode("utf-8")
+            if len(data)>1_000_000:
+                raise ValueError("Export size exceeded")
+            return data

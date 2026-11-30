@@ -253,6 +253,8 @@ class DB:
             self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
         self._migrate()
+        from .business.suppression import install
+        install(self.conn)
         self.conn.commit()
 
     # Colonnes ajoutées après coup : ajoutées aux bases existantes sans perte de données.

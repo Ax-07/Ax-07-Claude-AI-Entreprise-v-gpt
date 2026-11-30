@@ -54,6 +54,8 @@ def set_status(db, email: str, status: str, note: str = "", **dates) -> bool:
         return False                        # une opposition est définitive
     sets, vals = ["status=?", "updated_at=?"], [status, iso()]
     for k, v in dates.items():
+        if k not in {"first_contact_at", "last_contact_at", "next_action_at", "replied_at"}:
+            raise ValueError("Invalid date field")
         sets.append(f"{k}=?"); vals.append(v)
     if note:
         sets.append("notes=trim(notes || char(10) || ?)"); vals.append(f"[{iso()[:10]}] {note}"[:500])
@@ -65,6 +67,9 @@ def set_status(db, email: str, status: str, note: str = "", **dates) -> bool:
 
 def check_send(db, email: str, template: str) -> str | None:
     """Raison de refuser un email de prospection vers cette adresse, ou None."""
+    from .business.suppression import blocked
+    if blocked(db.conn, email):
+        return "ce prospect a exercé son opposition"
     p = get(db, email)
     if not p:
         return ("prospect non enregistré : appelle d'abord save_prospect (adresse, source publique où tu l'as trouvée, "
@@ -117,10 +122,13 @@ def own_text(body: str) -> str:
 def on_reply(db, email: str, body: str) -> str | None:
     """Email reçu d'un prospect. → nouveau statut (stop, refus, repondu) ou None si ce n'est pas un prospect."""
     p = get(db, email)
-    if not p or p["status"] in ("stop", "client"):
-        return None
     text = own_text(body)
     first = "\n".join(text.splitlines()[:6])
+    if STOP_RE.search(first) and isinstance(email, str) and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email.strip()):
+        db.run("INSERT OR IGNORE INTO crm_suppressions VALUES (?,?)", (email.strip().lower(), iso()))
+        return "stop"
+    if not p or p["status"] in ("stop", "client"):
+        return None
     status = "stop" if STOP_RE.search(first) else "refus" if REFUS_RE.search(first) else "repondu"
     if status == "repondu" and p["status"] in ("interesse",):
         status = "interesse"
