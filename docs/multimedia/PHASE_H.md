@@ -271,3 +271,18 @@ locale revendiquée. Le code est source seulement : Studio et socle
 doivent encore accepter la nouvelle provenance et le scope au moment
 de l'import et de l'usage, aucune importation brute ou licence locale
 de substitution. H reste ouverte ; qualification CI requise.
+
+### Protection du témoin de profil et commande native
+Audit du nouveau contrat : le garde historique _has_history et
+_contains_creative ne reconnaissait que creative:r05:* ; un profil
+sans reçu R05 avec autorisation source et perte des deux identifiants
+pouvait être considéré non lié malgré son historique source. Étendre
+ces deux requêtes au préfixe creative:source:v1:* ; aucune modification
+des reçus ni du schéma ni du digest R05. Neuvième recette native sur
+profil temporaire sans coût : vraie commande native liée, consentement
+refusé avant première liaison, réutilisation du témoin existant au premier
+consentement, lecture exacte, commande livrée refusée, révocation, perte
+simulée du marqueur et de la clé avec store déplacé, refus de nouvelle
+liaison et restauration commune historique, zéro coût/réservation.
+470 tests principaux, 35 R05 et neuf natives H par OS attendus.
+CI obligatoire ; aucune qualification locale complète revendiquée.

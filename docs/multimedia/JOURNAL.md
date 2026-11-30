@@ -231,3 +231,11 @@ qualifié : refus, octets exacts et révocation, ancien bundle refusé,
 restauration courante, R05 intact. 470 principaux, 35 R05 et huit natives
 H/OS attendus. Provenance destination et coordinateur encore incompatibles,
 H ouverte, CI requise, aucun appel payant.
+
+H : garde de récupération existante reconnaît également creative:source:v1:*
+dans _has_history et _contains_creative ; sans reçu R05, perte des deux
+identifiants ne peut plus autoriser nouvelle liaison si l'historique
+source subsiste. Neuvième recette native : commande native, premier
+consentement sur profil sans R05, fermeture, révocation, perte simulée
+des deux preuves et du store, refus réinitialisation/restauration, zéro
+coût. 470 principaux, 35 R05 et neuf natives H/OS attendus. H ouverte.

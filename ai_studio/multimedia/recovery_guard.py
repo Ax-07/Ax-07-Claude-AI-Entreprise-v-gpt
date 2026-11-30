@@ -60,7 +60,7 @@ def _db_id(conn):
 
 
 def _has_history(conn):
-    return bool(conn.execute("SELECT 1 FROM kv WHERE k GLOB 'creative:r05:*' LIMIT 1").fetchone()
+    return bool(conn.execute("SELECT 1 FROM kv WHERE k GLOB 'creative:r05:*' OR k GLOB 'creative:source:v1:*' LIMIT 1").fetchone()
                 or conn.execute("SELECT 1 FROM budget_operations WHERE operation_key GLOB 'creative:r05:*' LIMIT 1").fetchone())
 
 
@@ -117,7 +117,7 @@ def _contains_creative(path):
             uri=path.resolve().as_uri()+"?mode=ro&immutable=1"
         conn=sqlite3.connect(uri,uri=True)
         try:
-            if conn.execute("SELECT 1 FROM kv WHERE k=? OR k GLOB 'creative:r05:*' LIMIT 1",(KEY,)).fetchone():
+            if conn.execute("SELECT 1 FROM kv WHERE k=? OR k GLOB 'creative:r05:*' OR k GLOB 'creative:source:v1:*' LIMIT 1",(KEY,)).fetchone():
                 return True
             if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='budget_operations'").fetchone():
                 return bool(conn.execute("SELECT 1 FROM budget_operations WHERE operation_key GLOB 'creative:r05:*' LIMIT 1").fetchone())

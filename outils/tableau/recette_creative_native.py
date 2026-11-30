@@ -338,6 +338,69 @@ class NativeCreativeH(Base):
         self.assertTrue(self.cloud.path.is_file())
 
 
+class NativeUnboundSourceH(Base):
+    def test_order_first_binding_and_lost_profile_refusal(self):
+        from ai_studio.db import iso
+        from ai_studio.multimedia.recovery_guard import KEY, marker_path, check_binding, assert_before_db_open, assert_legacy_restore_allowed
+        store=Store(self.cfg)
+        project=store.create("Commande fictive")
+        pid=project["id"]
+        stamp=iso()
+        self.db.run("INSERT INTO sales(id,created_at,amount,currency,customer_email,livemode,recorded_at,stage) VALUES (?,?,?,?,?,?,?,?)",
+                    ("source-order",stamp,1,"EUR","fixture@example.invalid",0,stamp,"a_livrer"))
+        order=self.db.one("SELECT rowid FROM sales WHERE id='source-order'")[0]
+        scope=bind_order_owner(self.cfg,store,self.db,pid,order,confirmed=True)
+        cloud=Repository(self.cfg.data_dir/"multimedia"/"jobs.sqlite3")
+        service=Service(cloud)
+        job=service.create("first-source",Request("demo","demo-image","text_to_image","Fixture",1,"1:1"))
+        jid=job["id"]
+        cloud.request_approval(jid)
+        cloud.approve_demo(jid,job["request_hash"],"first-source-approval")
+        service.submit_next(jid)
+        service.poll(jid)
+        self.assertEqual(service.poll(jid)["state"],"succeeded")
+        self.assertEqual(service.download(jid)["state"],"verified")
+        ref=verified_media_reference(cloud,jid)
+        session=auth.get_key(self.cfg)
+        marker=marker_path(self.cfg)
+        self.assertFalse(marker.exists())
+        with self.assertRaises(Conflict):
+            authorize_source(self.cfg,store,self.db,cloud,pid,ref,expected_version=0,
+                             session=session,confirmed=False)
+        self.assertFalse(marker.exists())
+        self.assertIsNone(self.db.kv_get(KEY))
+        record=authorize_source(self.cfg,store,self.db,cloud,pid,ref,expected_version=0,
+                                session=session,confirmed=True)
+        self.assertEqual(record["binding"],scope)
+        self.assertEqual(check_binding(self.cfg,self.db.conn),self.db.kv_get(KEY))
+        with authorized_source(self.cfg,store,self.db,cloud,pid,ref,expected_version=1,session=session) as (proof,data):
+            self.assertEqual(proof,record)
+            self.assertEqual(len(data),ref["size_bytes"])
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM costs")[0],0)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations")[0],0)
+        self.db.run("UPDATE sales SET stage='livree' WHERE rowid=?",(order,))
+        with self.assertRaisesRegex(Conflict,"source_mission_scope_required"):
+            with authorized_source(self.cfg,store,self.db,cloud,pid,ref,expected_version=1,session=session):
+                self.fail("Closed order")
+        revoked=revoke_source(self.cfg,self.db,ref,expected_version=1,session=session,confirmed=True)
+        self.assertEqual(revoked["state"],"revoked")
+        # Simulate the loss of both profile identifiers in a disposable profile
+        # with no financial history. The surviving source history must veto a
+        # fresh binding and a legacy common restore, even after store loss.
+        marker.rename(marker.with_name("preserved-source-binding"))
+        self.db.run("DELETE FROM kv WHERE k=?",(KEY,))
+        cloud.path.parent.rename(self.cfg.data_dir/"preserved-source-store")
+        with self.assertRaisesRegex(Conflict,"creative_financial_recovery_required"):
+            check_binding(self.cfg,self.db.conn,allow_unbound=True)
+        with self.assertRaisesRegex(Conflict,"creative_financial_recovery_required"):
+            assert_before_db_open(self.cfg)
+        with self.assertRaisesRegex(Conflict,"creative_common_restore_forbidden"):
+            assert_legacy_restore_allowed(self.cfg)
+        self.assertFalse(marker.exists())
+        self.assertFalse(cloud.path.parent.exists())
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM costs")[0],0)
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 2 and sys.argv[2] == "--crash":
         cfg = load_config(Path(sys.argv[3]))
@@ -353,6 +416,6 @@ if __name__ == "__main__":
         raise SystemExit(84)
     program = unittest.main(argv=[sys.argv[0]], verbosity=2, exit=False)
     result = program.result
-    if result.testsRun != 8 or result.skipped:
-        raise SystemExit("Native Creative H: eight tests required without skips")
+    if result.testsRun != 9 or result.skipped:
+        raise SystemExit("Native Creative H: nine tests required without skips")
     raise SystemExit(0 if result.wasSuccessful() else 1)

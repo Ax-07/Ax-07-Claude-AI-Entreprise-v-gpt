@@ -210,5 +210,5 @@ jobs:
           ref: 74ab7b468187671fae3a0ef519bedcd58be59634
           path: native-h/crm
           persist-credentials: false
-      - name: H - sauvegarde native P2 et références Creative (huit recettes obligatoires)
+      - name: H - sauvegarde native P2 et références Creative (neuf recettes obligatoires)
         run: python cloud/outils/tableau/recette_creative_native.py native-h/socle
