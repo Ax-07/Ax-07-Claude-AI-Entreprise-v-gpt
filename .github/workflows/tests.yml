@@ -115,7 +115,7 @@ jobs:
   finance-contract:
     name: R04/R05 Creative · ${{ matrix.os }} (socle épinglé, données fictives)
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -187,3 +187,28 @@ jobs:
           python -c "import shutil; shutil.copy2('cloud/tests/contracts_finance_maintenance.py','socle/tests/contracts_finance_maintenance.py')"
           cd socle
           python -m unittest discover -s tests -p contracts_finance_maintenance.py -v
+
+      # Keep the historical R05 pin above unchanged. The native candidate
+      # has its own qualified pin and source checkouts, all read-only.
+      - uses: actions/checkout@v4
+        with:
+          ref: 33071c88723bbf74e497294cd0e415df823ea5ba
+          path: native-h/socle
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 9bd42806c72e78c18c9f11c2cb4466a7acd15acf
+          path: native-h/studio
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 682c5090d7095ea1f2826c07a7e79da9a069d630
+          path: native-h/automation
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: eac4156d1f485660400e1830b2c7d3762cabaa26
+          path: native-h/crm
+          persist-credentials: false
+      - name: H - sauvegarde native P2 et références Creative (quatre recettes obligatoires)
+        run: python cloud/outils/tableau/recette_creative_native.py native-h/socle

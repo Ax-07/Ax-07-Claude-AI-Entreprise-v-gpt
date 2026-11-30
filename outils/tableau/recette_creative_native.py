@@ -1,0 +1,249 @@
+"""Creative H against real, pinned native P2/Studio/Automation/CRM packages.
+
+Run only on disposable CI checkouts and temporary profiles. No host files are
+patched; no native validator, financial service or maintenance gate replaced.
+"""
+import importlib.util
+import os
+from pathlib import Path
+import subprocess
+import sys
+import unittest
+
+CLOUD = Path(__file__).resolve().parents[2]
+ROOT = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+REFS = {
+    "studio": ("studio", "9bd42806c72e78c18c9f11c2cb4466a7acd15acf"),
+    "automation": ("automation", "682c5090d7095ea1f2826c07a7e79da9a069d630"),
+    "business": ("crm", "eac4156d1f485660400e1830b2c7d3762cabaa26"),
+}
+
+
+def head(path):
+    return subprocess.check_output(["git", "-C", str(path), "rev-parse", "HEAD"], text=True).strip()
+
+
+def mount():
+    if head(ROOT) != "33071c88723bbf74e497294cd0e415df823ea5ba":
+        raise RuntimeError("Unexpected native P2 reference")
+    import ai_studio
+    sources = {"multimedia": CLOUD}
+    for package, (folder, sha) in REFS.items():
+        path = ROOT.parent / folder
+        if head(path) != sha:
+            raise RuntimeError("Unexpected native module: " + package)
+        sources[package] = path
+    for package, checkout in sources.items():
+        path = checkout / "ai_studio" / package
+        name = "ai_studio." + package
+        if name in sys.modules:
+            raise RuntimeError("Unexpected preloaded package: " + name)
+        spec = importlib.util.spec_from_file_location(name, path / "__init__.py",
+                submodule_search_locations=[str(path)])
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+        setattr(ai_studio, package, module)
+    print("Native H pins:", head(ROOT), head(CLOUD), REFS, flush=True)
+
+
+mount()
+from ai_studio import auth, backup, medias, module_native_backup as native
+from ai_studio.config import load_config
+from ai_studio.db import DB
+from ai_studio.module_maintenance import CoordinationError
+from ai_studio.process_lock import MaintenanceBusy
+from ai_studio.studio.repository import Store, EMPTY_LICENSE
+from ai_studio.studio.integration import transfer_media
+from ai_studio.studio.mission import bind_owner
+from ai_studio.studio.models import StudioError
+from ai_studio.studio.provenance import history
+from ai_studio.automation.workflows import Repository as AutomationRepository
+from ai_studio.multimedia.repository import Repository
+from ai_studio.multimedia.service import Service
+from ai_studio.multimedia.catalog import AUDIO_FORMAT
+from ai_studio.multimedia.contracts import Request, Conflict
+from ai_studio.multimedia.finance import FinanceAdapter
+from ai_studio.multimedia.studio_source import verified_media_reference, revalidate_reference, verify_native_bundle_reference
+from test_core import Base
+
+
+def automation_document():
+    def node(id, kind, config):
+        return {"id": id, "type": kind, "type_version": 1, "config": config,
+                "position": {"x": 0, "y": 0}}
+    return {"schema_version": 1, "name": "Fixture", "description": "", "autonomy": 3, "enabled": False,
+            "nodes": [node("start", "trigger.manual", {}),
+                      node("research", "agent.task", {"agent_id": "recherche", "instruction": "Fictif"}),
+                      node("review", "control.approval", {"action": "accept_draft"})],
+            "edges": [{"from": "start", "output": "event", "to": "research", "input": "trigger"},
+                      {"from": "research", "output": "result", "to": "review", "input": "document"}],
+            "budget": {"currency": "USD", "max_run_microusd": 0, "max_day_microusd": 0,
+                       "max_month_microusd": 0, "max_step_microusd": 0},
+            "limits": {"max_steps": 10, "max_iterations": 0, "max_parallel_steps": 1,
+                       "max_duration_seconds": 300, "max_retries": 0}}
+
+
+class NativeCreativeH(Base):
+    def setUp(self):
+        super().setUp()
+        self.cfg.data["budget"].update(daily_usd=5, monthly_usd=5, per_task_usd=5)
+        self.cfg.data["missions"]["max_usd_per_mission"] = 5
+        self.store = Store(self.cfg)
+        self.project = self.store.create("Mission fictive")
+        self.objective = self.db.add_objective("Fictif")
+        bind_owner(self.cfg, self.store, self.db, self.project["id"], self.objective, confirmed=True)
+        # Genuine legacy Studio provenance and license, distinct from Creative.
+        image = self.cfg.data_dir / "medias" / "independent.png"
+        image.parent.mkdir(exist_ok=True)
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+                        "color=c=red:s=64x64", "-frames:v", "1", "-threads", "1", str(image)],
+                       check=True, capture_output=True, timeout=30)
+        mid = medias.register(self.cfg, self.db, image, "Fixture", "", "fixture", status="approved")
+        row = self.db.one("SELECT sha256,updated_at FROM medias WHERE id=?", (mid,))
+        self.asset = transfer_media(self.cfg, self.store, self.db,
+                    {"version": 2, "kind": "socle_image", "id": mid,
+                     "sha256": row["sha256"], "updated_at": row["updated_at"]})["asset"]
+        self.store.set_license(self.asset["id"], dict(EMPTY_LICENSE, status="owned", holder="Fixture"),
+                               EMPTY_LICENSE, expected_version=1)
+        self.auto = AutomationRepository(self.cfg.data_dir / "automation.db")
+        self.wid = self.auto.create(automation_document(), author="owner")
+        self.cloud = Repository(self.cfg.data_dir / "multimedia" / "jobs.sqlite3")
+        service = Service(self.cloud)
+        self.refs = []
+        requests = (
+            Request("demo", "demo-video", "text_to_video", "Fixture", 2, "16:9"),
+            Request("demo", "demo-image", "text_to_image", "Fixture", 1, "1:1"),
+            Request("elevenlabs", "fixture-tts", "text_to_speech", "Fixture", 2, AUDIO_FORMAT, "fixture-voice-a"),
+        )
+        for i, request in enumerate(requests):
+            job = service.create("h-" + str(i), request)
+            jid = job["id"]
+            self.cloud.request_approval(jid)
+            self.cloud.approve_demo(jid, job["request_hash"], "h-approval-" + str(i))
+            service.submit_next(jid)
+            service.poll(jid)
+            self.assertEqual(service.poll(jid)["state"], "succeeded")
+            self.assertEqual(service.download(jid)["state"], "verified")
+            self.refs.append(verified_media_reference(self.cloud, jid))
+        # Actual terminal R05 receipt, distinct from all zero-cost media.
+        adapter = FinanceAdapter(self.cfg, self.db, self.cloud)
+        task = self.db.add_task("Mission financière fictive", "creative", objective_id=self.objective)
+        paid = self.cloud.create_runway_simulation("native-finance",
+                    Request("runway", "gen4.5", "text_to_video", "Fixture", 2, "16:9"))
+        self.quote = adapter.prepare(paid["id"], task)
+        adapter.authorize(self.quote.job_id, self.quote.fingerprint, confirmed=True, session=auth.get_key(self.cfg))
+        adapter.reserve(self.quote.job_id, self.quote.fingerprint)
+        adapter.settle(self.quote.job_id, self.quote.fingerprint, 120000)
+        self.cloud.cancel_local(paid["id"])
+
+    def snapshot(self):
+        self.db.conn.close()
+        return native.capture(self.cfg, "bundle")
+
+    def move_stores(self):
+        preserved = self.dir / "preserved"
+        preserved.mkdir()
+        for key in native.TARGETS:
+            (self.cfg.data_dir / key).rename(preserved / key)
+
+    def verify_restored(self):
+        self.assertEqual(Store(self.cfg).get(self.project["id"]), self.project)
+        with Store(self.cfg).transaction() as conn:
+            record = history(conn, self.asset["id"])
+            self.assertEqual(len(record["versions"]), 2)
+            self.assertEqual(record["versions"][-1]["license"]["status"], "owned")
+        self.assertEqual(AutomationRepository(self.cfg.data_dir / "automation.db").get(self.wid)["document"],
+                         automation_document())
+        reopened = Repository(self.cloud.path)
+        for ref in self.refs:
+            self.assertEqual(revalidate_reference(reopened, ref), ref)
+            self.assertEqual(len(reopened.media_history(ref["id"])), 1)
+        self.db = DB(self.cfg.db_path)
+        adapter = FinanceAdapter(self.cfg, self.db, reopened)
+        self.assertEqual(adapter.status(self.quote.job_id, self.quote.fingerprint)["financial_state"], "settled")
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM costs")[0], 1)
+        with self.assertRaises(Conflict):
+            adapter.reserve(self.quote.job_id, self.quote.fingerprint)
+
+    def test_native_roundtrip_three_formats_and_receipt(self):
+        dest, digest = self.snapshot()
+        self.assertEqual(native.verify(self.cfg, "bundle", digest)["stores"], list(native.TARGETS))
+        before = native._inventory(dest)
+        for ref in self.refs:
+            self.assertEqual(verify_native_bundle_reference(self.cfg, "bundle", digest, ref), ref)
+        self.assertEqual(native._inventory(dest), before)
+        with self.assertRaises(CoordinationError):
+            verify_native_bundle_reference(self.cfg, "bundle", "0" * 64, self.refs[0])
+        with self.assertRaisesRegex(Conflict, "stale_creative_reference"):
+            verify_native_bundle_reference(self.cfg, "bundle", digest, dict(self.refs[0], sha256="a" * 64))
+        common_hash = backup._sha256(self.cfg.db_path)
+        with self.assertRaisesRegex(CoordinationError, "existant"):
+            native.restore_missing(self.cfg, "bundle", digest, confirmed=True)
+        self.move_stores()
+        self.assertEqual(native.restore_missing(self.cfg, "bundle", digest, confirmed=True), list(native.TARGETS))
+        self.assertEqual(backup._sha256(self.cfg.db_path), common_hash)
+        self.verify_restored()
+
+    def test_studio_native_refusal_even_with_bound_mission(self):
+        before = self.store.media_list()
+        for ref in self.refs:
+            with self.assertRaises(StudioError):
+                transfer_media(self.cfg, self.store, self.db, ref)
+        self.assertEqual(self.store.media_list(), before)
+        self.assertEqual(self.store.get(self.project["id"]), self.project)
+        with self.store.transaction() as conn:
+            self.assertEqual(len(history(conn, self.asset["id"])["versions"]), 2)
+        for ref in self.refs:
+            self.assertEqual(revalidate_reference(self.cloud, ref), ref)
+
+    def test_native_crash_recovery_then_restore(self):
+        dest, digest = self.snapshot()
+        before = backup._sha256(self.cfg.db_path)
+        self.move_stores()
+        p = subprocess.run([sys.executable, str(Path(__file__).resolve()), str(ROOT),
+                            "--crash", str(self.dir), digest], capture_output=True, text=True, timeout=120)
+        self.assertEqual(p.returncode, 83, p.stderr)
+        with self.assertRaises(MaintenanceBusy):
+            DB(self.cfg.db_path)
+        with self.assertRaises(Conflict):
+            Repository(self.cloud.path)
+        keep = backup.recover_restore(self.cfg)
+        self.assertTrue((keep / "studio-arrangement.restauration-interrompue").is_dir())
+        self.assertFalse(any((self.cfg.data_dir / k).exists() for k in native.TARGETS))
+        self.assertEqual(native.restore_missing(self.cfg, "bundle", digest, confirmed=True), list(native.TARGETS))
+        self.assertEqual(backup._sha256(self.cfg.db_path), before)
+        self.verify_restored()
+
+    def test_tampered_bundle_refused_without_restoration(self):
+        dest, digest = self.snapshot()
+        ref = self.refs[1]
+        path = dest / "multimedia" / "jobs.sqlite3.media" / ref["token"] / "result.png"
+        path.write_bytes(b"tamper")
+        with self.assertRaises(CoordinationError):
+            verify_native_bundle_reference(self.cfg, "bundle", digest, ref)
+        self.assertEqual(path.read_bytes(), b"tamper")
+        self.assertTrue(self.cloud.path.is_file())
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 2 and sys.argv[2] == "--crash":
+        cfg = load_config(Path(sys.argv[3]))
+        original = os.rename
+        def crash(source, dest):
+            if Path(source).name == "multimedia.restauration":
+                os._exit(83)
+            return original(source, dest)
+        # The same fault injection technique as the qualified native P2 recipe:
+        # interrupt publication, not validation or maintenance.
+        native.os.rename = crash
+        native.restore_missing(cfg, "bundle", sys.argv[4], confirmed=True)
+        raise SystemExit(84)
+    program = unittest.main(argv=[sys.argv[0]], verbosity=2, exit=False)
+    result = program.result
+    if result.testsRun != 4 or result.skipped:
+        raise SystemExit("Native Creative H: four tests required without skips")
+    raise SystemExit(0 if result.wasSuccessful() else 1)

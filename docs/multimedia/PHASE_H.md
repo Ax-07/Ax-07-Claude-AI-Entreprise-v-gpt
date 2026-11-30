@@ -64,3 +64,42 @@ coordination des vrais stores par le socle P2 qualifié et recette Chromium
 intégrée. Ne pas exposer de transfert ou de droits avant ces preuves ; aucune
 phase intermédiaire artificielle. Pas de fusion, migration réelle,
 activation fournisseur ou appel payant.
+
+## Qualification du contrat source et intégration native P2
+CI 46467410343 / 05ecf7c : 9/9, neuf journaux, 464 tests par environnement
+(2784), 35 contrats R05 par OS (70), six nouveaux tests H sur six suites (36),
+aucun skip média, FFmpeg/FFprobe réels, Chromium H.264/PNG/WAV/JSON/R05
+positif, artefact 15400393906. Pas de régression G ni de correction métier
+démontrée. Contrat source v1 validé sur son périmètre.
+
+CI socle 46463695914 / 33071c8 : 7/7, sept journaux, 530 tests + sept
+recettes natives par environnement (3180 + 42), aucun skip, Chromium
+15399053831. Correction mutex Windows et vrai bundle P2 qualifiés sur
+les sources épinglées. Nouveau candidat 7e714b45 (CI 46468569586 en cours au
+relevé) et Studio 812958f consultés en lecture seule : provenance encore
+socle_image v2, _studio_sources du socle encore lié à medias ; Automation
+f51433c inchangée. Ne pas promouvoir le candidat avant qualification.
+
+Port hôte d'inspection verify_native_bundle_reference : vérification réelle
+du bundle P2 et de son digest indépendant par module_native_backup.verify,
+lecture immutable du store Cloud de l'archive après contrôle des sidecars,
+mêmes vérificateurs natifs MP4/PNG/WAV et référence exacte, recontrôle complet
+du bundle. Barrière P0 partagée ; aucun Repository instancié dans l'archive,
+pas de mutation de l'archive, pas de restauration ni droit accordé. Pas de
+fallback historique. Le socle reste seul propriétaire du journal et du
+mécanisme de capture/restauration.
+
+Quatre recettes supplémentaires sur le socle qualifié 33071c8 et ses pins
+Studio 9bd4280, Automation 682c509, CRM eac4156, avec Cloud courant monté
+uniquement dans le processus de recette. Stores natifs réels, les trois
+formats Creative, provenance/versions Studio indépendantes et mission liée,
+workflow Automation désactivé, reçu R05 terminal. Vérification du bundle
+sans modification, refus digest/référence divergents, refus natif du
+transfert même si projet lié à une mission, crash interprocessus avant
+publication Cloud, blocage P0, récupération et restauration des trois stores
+sans remplacement de la base commune, altération archive refusée. Aucun
+patch des checkouts ni contournement de validateurs. 464 tests principaux,
+35 contrats R05 et quatre recettes natives H par OS attendus ; les anciennes
+recettes Chromium sont maintenues. La nouvelle CI doit qualifier ce lot.
+H reste ouverte : aucune importation Creative native, ACL média et licence
+source non disponibles, Chromium global de transfert impossible à ce stade.

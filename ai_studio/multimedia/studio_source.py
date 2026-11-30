@@ -6,6 +6,7 @@ cross this boundary. Do not expose it as an agent tool or HTTP route.
 """
 from contextlib import closing
 from dataclasses import asdict
+from pathlib import Path
 import hashlib
 import json
 import re
@@ -16,6 +17,7 @@ from .backup_bridge import _open, _regular
 from .catalog import AUDIO_VERSION, IMAGE_VERSION, VERSION, estimate_local, is_local_fixture, is_transcript
 from .contracts import Conflict, InvalidRequest, Request
 from .media import MAX_FILE, TOKEN, MediaError, _digest, _inspect, media_content_type, media_filename
+from .repository import Repository
 
 REFERENCE_VERSION = 1
 KIND = "creative_verified_media"
@@ -73,15 +75,22 @@ def _identity(path):
 
 def _read_locked(repository, job_id):
     """Caller holds the repository's existing operation/P0 gate."""
-    path = repository.path
+    return _read_source(repository.path, job_id)
+
+
+def _read_source(path, job_id, *, immutable=False):
+    """Same native verification for live evidence or an independently verified archive."""
     _regular(path.parent, True)
     _regular(path)
-    with closing(_open(path)) as db:
+    if immutable and any(Path(str(path) + suffix).exists() or Path(str(path) + suffix).is_symlink()
+                         for suffix in ("-wal", "-shm", "-journal")):
+        raise Conflict("creative_source_integrity")
+    with closing(_open(path, immutable=immutable)) as db:
         db.row_factory = sqlite3.Row
         db.execute("BEGIN")
         if db.execute("PRAGMA user_version").fetchone()[0] != 3:
             raise Conflict("unsupported_schema")
-        job = repository._get(db, job_id)
+        job = Repository._get(db, job_id)
         if job["state"] != "succeeded" or not job["approval_id"]:
             raise Conflict("creative_source_not_verified")
         if db.execute("SELECT 1 FROM runway_simulations WHERE job_id=?", (job_id,)).fetchone():
@@ -151,3 +160,50 @@ def revalidate_reference(repository, ref):
     if current != expected:
         raise Conflict("stale_creative_reference")
     return current
+
+
+def verify_native_bundle_reference(cfg, name, expected_digest, ref):
+    """Inspect a reference in the real P2 bundle; never restore or grant rights.
+
+    Requires the native coordinator and its independently supplied manifest
+    digest. No fallback to the historical Cloud-only backup, no Repository
+    construction against an archive, no acquisition of its operation mutex.
+    The host remains solely responsible for verifying and restoring bundles.
+    """
+    expected = validate_reference(ref)
+    try:
+        from .. import module_native_backup as native
+        from ..module_maintenance import module_access
+    except ImportError as exc:
+        # A missing host is not permission to use a different archive format.
+        if getattr(exc, "name", None) not in (
+                "ai_studio", "ai_studio.module_native_backup", "ai_studio.module_maintenance"):
+            raise
+        raise Conflict("native_p2_contract_required") from None
+    if type(name) is not str or not native.NAME.fullmatch(name):
+        raise InvalidRequest("invalid_native_bundle")
+    if not _match(SHA, expected_digest):
+        raise InvalidRequest("invalid_native_bundle")
+    root = Path(cfg.data_dir) / native.ROOT / name
+    # Do not let a read-only request create a snapshot directory.
+    try:
+        _regular(Path(cfg.db_path))
+        _regular(root.parent, True)
+        _regular(root, True)
+    except OSError:
+        raise Conflict("creative_source_integrity") from None
+    with module_access(cfg):
+        manifest = native.verify(cfg, name, expected_digest)
+        if "multimedia" not in manifest["stores"]:
+            raise Conflict("creative_source_not_verified")
+        try:
+            actual = _read_source(root / "multimedia" / "jobs.sqlite3", expected["id"], immutable=True)
+        except (OSError, sqlite3.Error, MediaError, subprocess.SubprocessError,
+                ValueError, TypeError, KeyError, OverflowError):
+            raise Conflict("creative_source_integrity") from None
+        if actual != expected:
+            raise Conflict("stale_creative_reference")
+        # Recheck the whole bundle, not just the requested media. This is
+        # inspection on trusted local storage, not a hostile-OS guarantee.
+        native.verify(cfg, name, expected_digest)
+        return actual

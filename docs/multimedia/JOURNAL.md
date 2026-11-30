@@ -154,3 +154,20 @@ coordinateur natif P2 candidat, CI 46463695914 non acquise au relevé.
 Automation f51433c relue. Transfert natif, ACL/mission, licence et recette
 globale H restent ouverts ; aucun contournement, aucun code interbranche
 modifié, aucune activation réelle. Clonage local DNS indisponible, CI requise.
+
+H : CI 46467410343 / 05ecf7c, 9/9, neuf journaux, 464 tests par
+environnement, 35 R05 par OS, 36/36 nouveaux tests H, aucun skip média,
+Chromium 15400393906. Contrat source validé. Socle 33071c8 / 46463695914 :
+7/7, sept journaux, 530 + 7 natifs par environnement, 42/42 recettes natives,
+aucun skip ; correction mutex Windows qualifiée. Studio 812958f, socle
+7e714b45 et Automation f51433c relus en lecture seule ; provenance Creative
+non prise en charge par Studio et contrôle _studio_sources encore socle_image.
+
+H : port d'inspection de références dans bundle P2, délégation verify native,
+digest indépendant, lecture immutable sans ouverture Repository, recontrôle
+bundle et barrière P0. Quatre recettes croisées obligatoires par OS sur le
+socle qualifié et ses pins métier (Cloud courant) : MP4/PNG/WAV, restauration
+réelle des stores manquants, reçu R05, mission/versions Studio historiques,
+veto transfert Creative, altération et arrêt brutal/reprise. Anciennes
+recettes intactes. CI à vérifier ; 464 + 35 par OS + quatre natives par OS
+attendus. H ouverte, aucun transfert ou droit artificiel, aucun appel payant.
