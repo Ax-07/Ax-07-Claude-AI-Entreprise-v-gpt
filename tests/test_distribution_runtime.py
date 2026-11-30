@@ -158,6 +158,40 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(os.environ.get("OPENAI_API_KEY"), old)
         self.assertFalse((root / "data/cle-tableau-de-bord.txt").exists())
 
+    @unittest.skipUnless(os.name == "nt", "Windows native ACL")
+    def test_windows_acl_refuses_broad_grant(self):
+        root = dist.prepare_home(self.home, self.program)
+        f = root / "fictif.txt"
+        f.write_text("unchanged")
+        tool = Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe"
+        result = subprocess.run([str(tool), str(f), "/grant", "*S-1-5-32-545:(R)"],
+                                capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0)
+        with self.assertRaises(ValueError):
+            dist.prepare_home(root, self.program)
+        self.assertEqual(f.read_text(), "unchanged")
+
+    @unittest.skipUnless(os.name == "nt", "Windows aliases")
+    def test_windows_unsafe_aliases(self):
+        for suffix in ("x:stream", "NUL.txt", "trailing.", "trailing "):
+            with self.assertRaises(ValueError):
+                dist._check_path(self.base / suffix)
+
+    def test_encoder_diagnostic_explicit_only(self):
+        root = dist.prepare_home(self.home, self.program)
+        binary = self.base / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+        binary.write_bytes(b"fixture")
+        with patch.object(dist.subprocess, "run") as call:
+            self.assertEqual(dist.diagnostics(root)["encoders"]["status"], "not-probed")
+            call.assert_not_called()
+            call.return_value.stdout = b" V..... libx264 fixture\n V..... h264_nvenc fixture\n A..... aac fixture\n"
+            result = dist.probe_encoders(binary)
+            self.assertEqual(result["encoders"], ["aac", "h264_nvenc", "libx264"])
+            self.assertFalse(result["hardware_execution_verified"])
+            self.assertEqual(call.call_args.args[0], [str(binary), "-hide_banner", "-encoders"])
+        with self.assertRaises(ValueError):
+            dist.probe_encoders(Path("ffmpeg"))
+
 
 if __name__ == "__main__":
     unittest.main()

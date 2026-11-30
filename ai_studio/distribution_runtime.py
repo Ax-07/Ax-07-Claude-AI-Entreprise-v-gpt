@@ -7,6 +7,8 @@ import json
 import hmac
 import secrets
 import stat
+import re
+import subprocess
 import time
 import os
 import platform
@@ -48,6 +50,14 @@ def _linked(p):
 
 
 def _check_path(p):
+    if os.name == "nt":
+        # Local drive only: no UNC, device namespace, ADS, reserved aliases.
+        if not re.fullmatch(r"[A-Za-z]:", p.drive):
+            raise ValueError("Local drive required")
+        for part in p.parts[1:]:
+            if (":" in part or part.endswith((" ", ".")) or
+                    re.fullmatch(r"(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\..*)?", part, re.I)):
+                raise ValueError("Unsafe Windows path component")
     for part in (p, *p.parents):
         if _linked(part):
             raise ValueError("Linked data path refused")
@@ -60,6 +70,10 @@ def _regular(p):
 
 
 def _scan(root):
+    if os.name == "nt":
+        from . import distribution_acl as acl
+        sid = acl.current_sid()
+        acl.verify_private(root, sid, root=True)
     def fail(err):
         raise err
     for folder, dirs, files in os.walk(root, topdown=True, followlinks=False, onerror=fail):
@@ -69,6 +83,8 @@ def _scan(root):
                 raise ValueError("Linked data entry refused")
             if name in files:
                 _regular(p)
+            if os.name == "nt":
+                acl.verify_private(p, sid)
 
 
 def prepare_home(home, program=None):
@@ -82,8 +98,17 @@ def prepare_home(home, program=None):
     for protected in (program, executable_dir):
         if root == protected or root in protected.parents or protected in root.parents:
             raise ValueError("Program and data must not overlap")
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    _check_path(root)
+    if os.name == "nt":
+        from . import distribution_acl as acl
+        if not root.exists():
+            root.parent.mkdir(parents=True, exist_ok=True)
+            _check_path(root)
+            acl.create_private_root(root)
+        _check_path(root)
+        acl.verify_private(root, acl.current_sid(), root=True)
+    else:
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        _check_path(root)
     if os.name != "nt" and (root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077):
         raise ValueError("Private data directory required")
     marker = root / MARKER
@@ -184,6 +209,34 @@ def memory_bytes():
     return {"total": None, "available": None}
 
 
+ENCODERS = frozenset({"libx264", "libx265", "h264_nvenc", "hevc_nvenc",
+                      "h264_qsv", "hevc_qsv", "h264_amf", "hevc_amf", "libvpx-vp9", "aac"})
+
+
+def probe_encoders(path):
+    """Explicit local CLI opt-in only. Trust of the chosen binary is the caller's responsibility."""
+    p = Path(path)
+    if not p.is_absolute() or ".." in p.parts:
+        raise ValueError("Absolute FFmpeg binary required")
+    _check_path(p)
+    _regular(p)
+    if p.name.lower() not in ("ffmpeg", "ffmpeg.exe"):
+        raise ValueError("FFmpeg binary required")
+    # No media, URLs or caller-controlled arguments; no inherited provider secrets.
+    result = subprocess.run([str(p), "-hide_banner", "-encoders"],
+                            capture_output=True, timeout=10, check=True,
+                            env=isolated_environment(os.environ), cwd=str(p.parent))
+    if len(result.stdout) > 1024 * 1024:
+        raise ValueError("Unexpected encoder output")
+    found = set()
+    for line in result.stdout.decode("utf-8", "replace").splitlines():
+        fields = line.split()
+        if len(fields) >= 2 and re.fullmatch(r"[VAS][A-Z.]{5}", fields[0]):
+            found.add(fields[1])
+    return {"status": "reported-by-explicit-binary", "encoders": sorted(found & ENCODERS),
+            "hardware_execution_verified": False}
+
+
 def diagnostics(root):
     """No executable runs, network, GPU probes, paths or secret values."""
     return {
@@ -192,6 +245,7 @@ def diagnostics(root):
         "disk_free_bytes": shutil.disk_usage(root).free,
         "ffmpeg_present": bool(shutil.which("ffmpeg")),
         "ffprobe_present": bool(shutil.which("ffprobe")),
+        "encoders": {"status": "not-probed", "hardware_execution_verified": False},
         "gpu_required": False, "local_ai_enabled": False,
         "external_operations_enabled": False, "mode": "development-read-only",
     }
@@ -418,6 +472,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description="Command HQ development distribution (read-only)")
     p.add_argument("--data-dir", type=Path)
     p.add_argument("--diagnostic", action="store_true")
+    p.add_argument("--probe-ffmpeg", type=Path, help="Explicit trusted local FFmpeg binary; diagnostic only")
     p.add_argument("--self-test", action="store_true")
     p.add_argument("--no-browser", action="store_true")
     p.add_argument("--ci-browser-pipe", action="store_true", help=argparse.SUPPRESS)
@@ -425,13 +480,18 @@ def main(argv=None):
     if args.ci_browser_pipe and (not args.data_dir or not args.no_browser or sys.stdout.isatty()
                                 or args.self_test or args.diagnostic):
         p.error("CI pipe requires explicit data directory and redirected stdout")
+    if args.probe_ffmpeg and not args.diagnostic:
+        p.error("--probe-ffmpeg requires --diagnostic")
     isolate_process_environment()
     try:
         root = prepare_home(args.data_dir or default_home())
         with instance_lock(root):
             _scan(root)
             if args.diagnostic:
-                print(json.dumps(diagnostics(root), ensure_ascii=True))
+                report = diagnostics(root)
+                if args.probe_ffmpeg:
+                    report["encoders"] = probe_encoders(args.probe_ffmpeg)
+                print(json.dumps(report, ensure_ascii=True))
                 return 0
             if args.self_test:
                 smoke(root)
@@ -452,7 +512,7 @@ def main(argv=None):
             finally:
                 srv.server_close()
         return 0
-    except (OSError, ValueError):
+    except (OSError, ValueError, subprocess.SubprocessError):
         print("Command HQ: data directory or instance unavailable.", file=sys.stderr)
         return 1
 

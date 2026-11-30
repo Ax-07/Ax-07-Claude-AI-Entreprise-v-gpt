@@ -17,7 +17,7 @@ jobs:
       matrix:
         include:
           - os: windows-2025
-            python: '3.11.9'
+            python: '3.13.17'
           - os: ubuntu-24.04
             python: '3.11.18'
     runs-on: ${{ matrix.os }}
@@ -49,7 +49,8 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Browser test dependencies (not bundled)
-        run: python -m pip --isolated install --index-url https://pypi.org/simple playwright==1.51.0 pyee==12.0.0 greenlet==3.1.1 typing-extensions==4.12.2
+        run: |
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r distribution/packaging/requirements-browser.txt
       - name: Chromium actual packaged executable
         run: python distribution/packaging/smoke_browser.py dist/CommandHQ-Development
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
