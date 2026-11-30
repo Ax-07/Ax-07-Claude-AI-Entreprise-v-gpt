@@ -163,14 +163,23 @@ def revalidate_reference(repository, ref):
 
 
 def verify_native_bundle_reference(cfg, name, expected_digest, ref):
-    """Inspect a reference in the real P2 bundle; never restore or grant rights.
+    """Inspect one reference using the same closed, native batch contract."""
+    return verify_native_bundle_references(cfg, name, expected_digest, [ref])[0]
 
-    Requires the native coordinator and its independently supplied manifest
-    digest. No fallback to the historical Cloud-only backup, no Repository
+
+def verify_native_bundle_references(cfg, name, expected_digest, refs):
+    """Inspect one group of source references in the same real P2 bundle.
+
+    Bounded and all-or-nothing: no partially validated group is returned.
+    No transfer authorization, no fallback to historical backup, no Repository
     construction against an archive, no acquisition of its operation mutex.
-    The host remains solely responsible for verifying and restoring bundles.
+    The native host alone verifies and restores bundles.
     """
-    expected = validate_reference(ref)
+    if type(refs) is not list or not 1 <= len(refs) <= 32:
+        raise InvalidRequest("invalid_creative_reference_group")
+    expected = [validate_reference(ref) for ref in refs]
+    if len({ref["id"] for ref in expected}) != len(expected):
+        raise InvalidRequest("invalid_creative_reference_group")
     try:
         from .. import module_native_backup as native
         from ..module_maintenance import module_access
@@ -196,14 +205,17 @@ def verify_native_bundle_reference(cfg, name, expected_digest, ref):
         manifest = native.verify(cfg, name, expected_digest)
         if "multimedia" not in manifest["stores"]:
             raise Conflict("creative_source_not_verified")
-        try:
-            actual = _read_source(root / "multimedia" / "jobs.sqlite3", expected["id"], immutable=True)
-        except (OSError, sqlite3.Error, MediaError, subprocess.SubprocessError,
-                ValueError, TypeError, KeyError, OverflowError):
-            raise Conflict("creative_source_integrity") from None
-        if actual != expected:
-            raise Conflict("stale_creative_reference")
+        result = []
+        for ref in expected:
+            try:
+                actual = _read_source(root / "multimedia" / "jobs.sqlite3", ref["id"], immutable=True)
+            except (OSError, sqlite3.Error, MediaError, subprocess.SubprocessError,
+                    ValueError, TypeError, KeyError, OverflowError):
+                raise Conflict("creative_source_integrity") from None
+            if actual != ref:
+                raise Conflict("stale_creative_reference")
+            result.append(actual)
         # Recheck the whole bundle, not just the requested media. This is
         # inspection on trusted local storage, not a hostile-OS guarantee.
         native.verify(cfg, name, expected_digest)
-        return actual
+        return result

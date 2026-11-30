@@ -171,3 +171,17 @@ réelle des stores manquants, reçu R05, mission/versions Studio historiques,
 veto transfert Creative, altération et arrêt brutal/reprise. Anciennes
 recettes intactes. CI à vérifier ; 464 + 35 par OS + quatre natives par OS
 attendus. H ouverte, aucun transfert ou droit artificiel, aucun appel payant.
+
+H : b28efb4 / 46469600897, 35 R05 et quatre natives H par OS réussis,
+8/8 natives H, zéro skip média. Chromium timeout PNG 512x512 (après H.264),
+cause non démontrée ; diagnostic de réponse image réelle et capture
+d'échec, assertions conservées, aucun changement moteur. Au relevé
+7/9 success, 1 failure, 1 Windows 3.10 en cours ; cinq suites 464 OK.
+Socle 7e714b45 / 46468569586 7/7, sept journaux, 530+9 par suite,
+54/54 natifs, zéro skip. Socle P3 eb0ed97, Studio 06dc764 et Automation
+bed1bf8 relus seulement. Pins natifs H avancés au socle P2 qualifié et
+ses pins métier ; R05 historique intact. Inspection groupée exacte
+1..32 références, aucune réponse partielle, vraie vérification P2 et
+archive immutable ; cinquième recette et refus P0 pendant journal actif.
+464 principaux, 35 R05, 5 natives H par OS attendus. H ouverte : Studio
+source_scope/mission améliorés mais provenance Creative non adoptée.

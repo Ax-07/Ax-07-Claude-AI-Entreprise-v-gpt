@@ -187,12 +187,27 @@ def main():
                 image_card.get_by_role("button",name="Soumettre la simulation").click()
                 image_card.get_by_role("button",name="Suivre la génération").click()
                 image_card.get_by_role("button",name="Suivre la génération").click()
-                image_card.get_by_role("button",name="Récupérer le média").click()
+                # Capture the actual browser image response, not a successful
+                # independent GET that could conceal a failed first preview.
+                image_id=image_card.get_attribute("data-creative-job")
+                preview_url=base+"/api/creative/jobs/"+image_id+"/preview"
                 img=image_card.get_by_alt_text("Aperçu PNG fictif vérifié")
-                expect(img).to_be_visible(timeout=20000)
-                page.wait_for_function("() => [...document.images].some(i=>i.alt==='Aperçu PNG fictif vérifié' && i.complete && i.naturalWidth===512 && i.naturalHeight===512)")
-                png=page.request.get(base+img.get_attribute("src"))
-                assert png.ok and png.headers["content-type"]=="image/png" and png.body().startswith(b"\x89PNG\r\n\x1a\n")
+                try:
+                    with page.expect_response(lambda r:r.url==preview_url and r.request.resource_type=="image",timeout=30000) as captured:
+                        image_card.get_by_role("button",name="Récupérer le média").click()
+                    received=captured.value
+                    print("Creative PNG Chromium : HTTP",received.status,received.headers.get("content-type"),flush=True)
+                    assert received.ok, "Preview PNG navigateur : HTTP "+str(received.status)+" "+received.text()[:300]
+                    assert received.headers.get("content-type")=="image/png"
+                    assert received.body().startswith(b"\x89PNG\r\n\x1a\n")
+                    expect(img).to_be_visible(timeout=20000)
+                    page.wait_for_function("() => [...document.images].some(i=>i.alt==='Aperçu PNG fictif vérifié' && i.complete && i.naturalWidth===512 && i.naturalHeight===512)")
+                    png=page.request.get(base+img.get_attribute("src"))
+                    assert png.ok and png.headers["content-type"]=="image/png" and png.body().startswith(b"\x89PNG\r\n\x1a\n")
+                except Exception:
+                    print("Creative PNG Chromium : état DOM",img.evaluate_all("(images)=>images.map(i=>({complete:i.complete,width:i.naturalWidth,height:i.naturalHeight}))"),flush=True)
+                    page.screenshot(path=str(out/"creative-png-failure.png"),animations="disabled")
+                    raise
                 page.reload(wait_until="domcontentloaded")
                 expect(img).to_be_visible(timeout=20000)
                 page.screenshot(path=str(out/"creative-image-1440.png"),animations="disabled")

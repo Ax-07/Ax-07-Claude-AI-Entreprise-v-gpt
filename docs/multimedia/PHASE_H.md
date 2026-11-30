@@ -103,3 +103,44 @@ patch des checkouts ni contournement de validateurs. 464 tests principaux,
 recettes Chromium sont maintenues. La nouvelle CI doit qualifier ce lot.
 H reste ouverte : aucune importation Creative native, ACL média et licence
 source non disponibles, Chromium global de transfert impossible à ce stade.
+
+## Recettes H validées sur 33071c8 et qualification du socle P2 final
+46469600897 / b28efb4 : les deux jobs contractuels réussissent 35 R05 et
+quatre natives H par OS, huit recettes H au total, sans skip, FFmpeg/FFprobe
+réels. Inspection immutable, trois formats, reçus, droits Studio historiques,
+veto natif et arrêt brutal des trois stores validés. Chromium 142027567001
+échoue sur l'assertion de décodage PNG 512x512 (timeout 30 s, ligne 193),
+après H.264 réussi ; WAV/JSON/R05 Chromium non atteints. Cause exacte
+non établie, aucun défaut du moteur démontré. Instrumenter la réponse HTTP
+image réellement reçue par Chromium (statut, MIME, octets), conserver
+l'assertion de dimensions, GET indépendant et capture d'échec. Pas de retry
+automatique, pas de skip, pas de modification du moteur média.
+Au relevé avant publication : 7/9 jobs success, un failure, un Windows
+3.10 encore en cours ; cinq suites 464/464 sans skip. Journal restant
+à récupérer à la fin de la CI ; relance ciblée du seul job en échec
+si disponible et pertinente, aucun résultat anticipé.
+
+Socle 7e714b45 / 46468569586 : 7/7 jobs et sept journaux, six fois
+530+9 tests (3234/3234, 54/54 natifs), zéro skip. Qualification de la
+facturation CRM et des références Cloud, clôture logicielle P2 par le socle.
+Nouveau socle eb0ed97 (P3), Studio 06dc764 et Automation bed1bf8 relus
+en lecture seule : Studio ajoute bind_media_owner, bind_order_owner et
+source_scope avant analyse/validation/export, mais validate_source reste
+socle_image v2. Le coordinateur _studio_sources reste lié à medias.
+Ne pas simuler une liaison de mission ni une licence pour Creative.
+Pins H natifs avancés vers le socle qualifié 7e714b45 et ses pins
+Studio 812958f, Automation f51433c, CRM 74ab7b4, Cloud courant. Le pin
+R05 historique reste inchangé. Le nouveau Studio n'est pas adopté
+sans sa qualification propre.
+
+Port verify_native_bundle_references : groupe fermé 1..32 références
+distinctes, validation intégrale avant inspection, même digest natif,
+même verrou P0, vérification native complète avant et après lecture
+immutable, aucune réponse partielle sur divergence. Le port unitaire
+délègue à ce même code. Aucune licence ou autorisation de transfert.
+Cinquième recette native : ordre exact, doublons/limites refusés, référence
+périmée, archive inchangée et aucune recréation de store manquant.
+Recette crash étendue au refus du nouveau port sous journal P0 actif.
+464 tests principaux, 35 R05 et cinq recettes natives H par OS attendus.
+CI requise. H reste ouverte ; transfert réel et Chromium intégré
+bloqués par la provenance native et les permissions source manquantes.

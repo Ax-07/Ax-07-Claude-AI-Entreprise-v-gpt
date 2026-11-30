@@ -192,23 +192,23 @@ jobs:
       # has its own qualified pin and source checkouts, all read-only.
       - uses: actions/checkout@v4
         with:
-          ref: 33071c88723bbf74e497294cd0e415df823ea5ba
+          ref: 7e714b45ac0c1a68dae3f1456f0faa60b060e40e
           path: native-h/socle
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 9bd42806c72e78c18c9f11c2cb4466a7acd15acf
+          ref: 812958fb44689ad86e571c6076d87bfe0cc25128
           path: native-h/studio
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 682c5090d7095ea1f2826c07a7e79da9a069d630
+          ref: f51433c99926d530b975ccfdb6efc04546571dfc
           path: native-h/automation
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: eac4156d1f485660400e1830b2c7d3762cabaa26
+          ref: 74ab7b468187671fae3a0ef519bedcd58be59634
           path: native-h/crm
           persist-credentials: false
-      - name: H - sauvegarde native P2 et références Creative (quatre recettes obligatoires)
+      - name: H - sauvegarde native P2 et références Creative (cinq recettes obligatoires)
         run: python cloud/outils/tableau/recette_creative_native.py native-h/socle

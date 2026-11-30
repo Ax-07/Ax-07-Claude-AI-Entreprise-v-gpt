@@ -16,9 +16,9 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 REFS = {
-    "studio": ("studio", "9bd42806c72e78c18c9f11c2cb4466a7acd15acf"),
-    "automation": ("automation", "682c5090d7095ea1f2826c07a7e79da9a069d630"),
-    "business": ("crm", "eac4156d1f485660400e1830b2c7d3762cabaa26"),
+    "studio": ("studio", "812958fb44689ad86e571c6076d87bfe0cc25128"),
+    "automation": ("automation", "f51433c99926d530b975ccfdb6efc04546571dfc"),
+    "business": ("crm", "74ab7b468187671fae3a0ef519bedcd58be59634"),
 }
 
 
@@ -27,7 +27,7 @@ def head(path):
 
 
 def mount():
-    if head(ROOT) != "33071c88723bbf74e497294cd0e415df823ea5ba":
+    if head(ROOT) != "7e714b45ac0c1a68dae3f1456f0faa60b060e40e":
         raise RuntimeError("Unexpected native P2 reference")
     import ai_studio
     sources = {"multimedia": CLOUD}
@@ -65,9 +65,10 @@ from ai_studio.automation.workflows import Repository as AutomationRepository
 from ai_studio.multimedia.repository import Repository
 from ai_studio.multimedia.service import Service
 from ai_studio.multimedia.catalog import AUDIO_FORMAT
-from ai_studio.multimedia.contracts import Request, Conflict
+from ai_studio.multimedia.contracts import Request, Conflict, InvalidRequest
 from ai_studio.multimedia.finance import FinanceAdapter
-from ai_studio.multimedia.studio_source import verified_media_reference, revalidate_reference, verify_native_bundle_reference
+from ai_studio.multimedia.studio_source import (verified_media_reference, revalidate_reference,
+    verify_native_bundle_reference, verify_native_bundle_references)
 from test_core import Base
 
 
@@ -209,6 +210,8 @@ class NativeCreativeH(Base):
         self.assertEqual(p.returncode, 83, p.stderr)
         with self.assertRaises(MaintenanceBusy):
             DB(self.cfg.db_path)
+        with self.assertRaises(MaintenanceBusy):
+            verify_native_bundle_references(self.cfg, "bundle", digest, self.refs)
         with self.assertRaises(Conflict):
             Repository(self.cloud.path)
         keep = backup.recover_restore(self.cfg)
@@ -217,6 +220,25 @@ class NativeCreativeH(Base):
         self.assertEqual(native.restore_missing(self.cfg, "bundle", digest, confirmed=True), list(native.TARGETS))
         self.assertEqual(backup._sha256(self.cfg.db_path), before)
         self.verify_restored()
+
+    def test_batch_reference_group_exact_and_immutable(self):
+        dest, digest = self.snapshot()
+        before = native._inventory(dest)
+        ordered = list(reversed(self.refs))
+        self.assertEqual(verify_native_bundle_references(self.cfg, "bundle", digest, ordered), ordered)
+        for group in ([], [self.refs[0]] * 2, tuple(self.refs), [self.refs[0]] * 33):
+            with self.assertRaisesRegex(InvalidRequest, "invalid_creative_reference_group"):
+                verify_native_bundle_references(self.cfg, "bundle", digest, group)
+        stale = [self.refs[0], dict(self.refs[1], revision=self.refs[1]["revision"] + 1), self.refs[2]]
+        with self.assertRaisesRegex(Conflict, "stale_creative_reference"):
+            verify_native_bundle_references(self.cfg, "bundle", digest, stale)
+        self.assertEqual(native._inventory(dest), before)
+        self.assertEqual(verify_native_bundle_references(self.cfg, "bundle", digest, self.refs), self.refs)
+        # Archive inspection can never recreate a live missing store.
+        self.move_stores()
+        self.assertEqual(verify_native_bundle_references(self.cfg, "bundle", digest, self.refs), self.refs)
+        self.assertFalse(any((self.cfg.data_dir / k).exists() for k in native.TARGETS))
+        self.assertEqual(native._inventory(dest), before)
 
     def test_tampered_bundle_refused_without_restoration(self):
         dest, digest = self.snapshot()
@@ -244,6 +266,6 @@ if __name__ == "__main__":
         raise SystemExit(84)
     program = unittest.main(argv=[sys.argv[0]], verbosity=2, exit=False)
     result = program.result
-    if result.testsRun != 4 or result.skipped:
-        raise SystemExit("Native Creative H: four tests required without skips")
+    if result.testsRun != 5 or result.skipped:
+        raise SystemExit("Native Creative H: five tests required without skips")
     raise SystemExit(0 if result.wasSuccessful() else 1)
