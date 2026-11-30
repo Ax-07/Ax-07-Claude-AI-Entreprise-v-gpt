@@ -77,6 +77,32 @@ jobs:
           persist-credentials: false
       - name: Recettes natives V10 et veto P2
         run: python outils/tableau/ci_automation_socle.py --socle _socle_native_fixture --native
+      - name: Coordinateur natif V10 qualifié (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 33071c88723bbf74e497294cd0e415df823ea5ba
+          path: _socle_integrated
+          persist-credentials: false
+      - name: Studio natif de référence (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 9bd42806c72e78c18c9f11c2cb4466a7acd15acf
+          path: _studio_integrated
+          persist-credentials: false
+      - name: Cloud natif de référence (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: acd63102f09db45e1417c83e261fd7cb97bbce36
+          path: _cloud_integrated
+          persist-credentials: false
+      - name: CRM natif de référence (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: eac4156d1f485660400e1830b2c7d3762cabaa26
+          path: _crm_integrated
+          persist-credentials: false
+      - name: Vrais stores fictifs coordonnés par P2 (7 + 3 recettes)
+        run: python outils/tableau/ci_automation_integrated.py --socle _socle_integrated --studio _studio_integrated --cloud _cloud_integrated --crm _crm_integrated --automation-sha "${{ github.sha }}"
 
   browser:
     name: UX · Chromium (données fictives)
