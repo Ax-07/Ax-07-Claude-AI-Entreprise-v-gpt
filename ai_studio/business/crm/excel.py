@@ -38,6 +38,10 @@ def inspect(data):
                 raise ValueError("Unsafe XLSX archive")
             for m in members:
                 root=xml.fromstring(archive.read(m),forbid_dtd=True,forbid_entities=True,forbid_external=True)
+                if m.filename=="xl/worksheets/sheet1.xml":
+                    for row in root.iter("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}row"):
+                        if any(c.attrib.get("r","")[1:]!=row.attrib.get("r") for c in row if c.tag.endswith("}c")):
+                            raise ValueError("Worksheet cell/row mismatch")
                 seen_rows, seen_cells = set(), set()
                 for node in root.iter():
                     tag=node.tag.rsplit("}",1)[-1]
@@ -57,7 +61,7 @@ def inspect(data):
                         seen_cells.add(addr)
                     if tag=="Relationship":
                         target=node.attrib.get("Target","")
-                        if node.attrib.get("TargetMode","Internal")!="Internal" or ":" in target or "\\" in target or ".." in target.split("/"):
+                        if node.attrib.get("TargetMode","Internal")!="Internal" or ":" in target or "\\" in target or ".." in target.split("/") or target.startswith("//"):
                             raise ValueError("External or unsafe relationship")
     except Exception as e:
         raise ValueError("Invalid workbook") from e

@@ -3,6 +3,7 @@ import re
 import csv
 import io
 import json
+import unicodedata
 from .. import suppression
 from contextlib import contextmanager
 
@@ -13,8 +14,13 @@ class Conflict(ValueError):
     pass
 
 
+def unsafe_cell(value):
+    normalized = unicodedata.normalize("NFKC", value)
+    return normalized.lstrip().startswith(("=","+","-","@","\x27")) or any(unicodedata.category(c) in {"Cc","Cf"} for c in value)
+
+
 def clean(value, limit=200, required=False):
-    if not isinstance(value, str) or len(value) > limit or any(ord(c) < 32 for c in value):
+    if not isinstance(value, str) or len(value) > limit or any(unicodedata.category(c) in {"Cc","Cf"} for c in value):
         raise ValueError("Invalid text")
     value = value.strip()
     if required and not value:
@@ -277,7 +283,7 @@ class CRM:
         for row in reader:
             if len(rows)>=1000 or len(row)!=4 or row[3] not in ("0","1"):
                 raise ValueError("Invalid CSV row")
-            if any(v.lstrip().startswith(("=","+","-","@","'")) for v in row):
+            if any(unsafe_cell(v) for v in row):
                 raise ValueError("Unsafe CSV cell")
             rows.append((email_key(row[0]),clean(row[1]),clean(row[2],500,True),row[3]))
         with self.transaction():
@@ -289,7 +295,7 @@ class CRM:
 
     def export_csv(self):
         def safe(value):
-            if value.lstrip().startswith(("=","+","-","@","'")) or any(ord(c)<32 for c in value):
+            if unsafe_cell(value):
                 return "'"+value
             return value
         with self.transaction():

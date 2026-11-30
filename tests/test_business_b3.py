@@ -93,3 +93,25 @@ class B3Test(unittest.TestCase):
         with self.assertRaises(ValueError):
             with send_gate(self.path,"edited@example.invalid","original@example.invalid"):
                 self.fail("admitted")
+
+    def test_replace_does_not_change_opposition_evidence(self):
+        self.crm.suppress("proof@example.invalid")
+        before=self.db.one("SELECT created_at FROM crm_suppressions WHERE email=?",("proof@example.invalid",))[0]
+        self.db.run("INSERT OR REPLACE INTO crm_suppressions VALUES (?,?)",("proof@example.invalid","forged"))
+        self.assertEqual(self.db.one("SELECT created_at FROM crm_suppressions WHERE email=?",("proof@example.invalid",))[0],before)
+        a=self.crm.contact("a@example.invalid")
+        b=self.crm.contact("b@example.invalid")
+        self.crm.merge(a,1,b,1)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.run("INSERT OR REPLACE INTO crm_aliases VALUES (?,?)",("b@example.invalid","other@example.invalid"))
+        self.db.conn.rollback()
+        self.crm.suppress("a@example.invalid")
+        self.assertTrue(self.crm.is_suppressed("b@example.invalid"))
+
+    def test_csv_unicode_formula_and_controls(self):
+        for name in ("＝1+1","\u200b=1+1","\x7ftext"):
+            data=("email,name,source,opposed\na@example.invalid,"+name+",fixture,0\n").encode()
+            with self.assertRaises(ValueError): self.crm.import_csv(data)
+        self.assertEqual(self.crm.search(),[])
+        self.crm.contact("a@example.invalid","＝1+1")
+        self.assertIn("'＝1+1".encode(),self.crm.export_csv())

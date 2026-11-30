@@ -87,9 +87,9 @@ def main():
                 page.get_by_label("Email fictif").fill("chromium@example.invalid")
                 page.get_by_label("Nom du contact", exact=True).fill("Parcours fictif")
                 page.get_by_role("button",name="Créer un contact").click()
-                expect(page.locator("#workbody")).to_contain_text("chromium@example.invalid")
+                row=page.locator('#workbody tr[data-crm-email="chromium@example.invalid"]')
+                expect(row).to_have_count(1)
                 page.get_by_label("Tags chromium@example.invalid").fill("vip")
-                row=page.locator("#workbody tbody tr").filter(has_text="chromium@example.invalid")
                 row.get_by_role("button",name="Enregistrer tags").click()
                 expect(row).to_contain_text("Révision 2")
                 page.once("dialog",lambda dialog:dialog.accept())
@@ -101,10 +101,31 @@ def main():
                 with page.expect_download() as downloaded:
                     page.get_by_role("button",name="Exporter Excel").click()
                 assert downloaded.value.suggested_filename=="contacts-demo.xlsx"
+                from openpyxl import load_workbook
+                book=load_workbook(downloaded.value.path(),read_only=True)
+                try:
+                    assert any(r[0]=="chromium@example.invalid" and r[3]=="1" for r in book.active.values)
+                finally: book.close()
+                page.get_by_label("Fichier CRM fictif").set_input_files({"name":"fixture.csv","mimeType":"text/csv","buffer":b"email,name,source,opposed\nmerge@example.invalid,Merge fixture,fixture,0\n"})
+                page.get_by_role("button",name="Importer",exact=True).click()
+                source=page.locator('#workbody tr[data-crm-email="merge@example.invalid"]')
+                expect(source).to_have_count(1)
+                source.get_by_label("Fusionner vers merge@example.invalid").select_option(label="chromium@example.invalid")
+                page.once("dialog",lambda dialog:dialog.accept())
+                source.get_by_role("button",name="Fusionner",exact=True).click()
+                expect(source).to_have_count(0)
+                expect(row).to_contain_text("Opposition enregistrée")
+                expect(row).to_contain_text("Révision 3")
+                # Verify the real application DB is not the demo DB, even after browser mutations.
+                live=DB(cfg.db_path)
+                try:
+                    assert live.one("SELECT 1 FROM sqlite_master WHERE name=\x27crm_contacts\x27") is None
+                    assert live.one("SELECT 1 FROM crm_suppressions WHERE email=?",("chromium@example.invalid",)) is None
+                finally: live.conn.close()
                 page.screenshot(path=str(out / "crm-demo-1440.png"), animations="disabled")
                 page.locator('[data-page="home"]').click()
                 page.locator('[data-page="crm"]').click()
-                expect(page.locator("#workbody")).to_contain_text("chromium@example.invalid")
+                expect(page.locator('#workbody tr[data-crm-email="chromium@example.invalid"]')).to_have_count(1)
                 for key, title in (("sales", "Clients et commandes"), ("studio", "Studio vidéo"),
                                    ("maintenance", "Maintenance"), ("local-ai", "IA locales"), ("settings", "Paramètres"),
                                    ("objectives", "Objectifs")):

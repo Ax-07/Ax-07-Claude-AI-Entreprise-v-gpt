@@ -54,3 +54,16 @@ class ExcelTest(unittest.TestCase):
                 for n in src.namelist(): dst.writestr(n,src.read(n))
                 dst.writestr(name,content)
             with self.assertRaises(ValueError): import_xlsx(self.crm,out.getvalue())
+
+    def test_mismatched_row_coordinate_refused(self):
+        data=self.workbook([["email","name","source","opposed"],["a@example.invalid","A","fixture",0]])
+        out=io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(data)) as src,zipfile.ZipFile(out,"w") as dst:
+            for n in src.namelist():
+                payload=src.read(n)
+                if n=="xl/worksheets/sheet1.xml":
+                    self.assertIn(b'r="A2"',payload)
+                    payload=payload.replace(b'r="A2"',b'r="A3"')
+                dst.writestr(n,payload)
+        with self.assertRaises(ValueError): import_xlsx(self.crm,out.getvalue())
+        self.assertEqual(self.crm.search(),[])

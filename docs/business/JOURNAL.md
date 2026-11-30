@@ -10,3 +10,5 @@ Revue finale B2 : refus des destinataires SMTP multiples/ambigus, garde des prop
 B3 : migration atomique, graphe d'identités, admission SMTP sérialisée, garde restauration conservateur, preuve append-only, tests interprocessus. Aucun service réel activé.
 
 B2 CI 46433569150 : 6 succès, Windows 3.11 annulé (12/12 tests CRM B2 déjà ok) par lancement B3. B3 XLSX sécurisé, UI Sales Center démo, tests API/Chromium, preuve opposition, restauration intégrale et corrections de revue. Pas de clôture B.
+
+Recette B3 : CI 46436398549 six matrices 388 tests réussis, Chromium échec strict mode locator ambigu, corrigé sans réduire les assertions. Revue résiduelle : remplacement SQL des preuves, formules Unicode, coordonnées XLSX ; tests et parcours renforcés. Validation complète attendue.

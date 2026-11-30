@@ -50,6 +50,16 @@ B3 = (
     BEGIN INSERT OR IGNORE INTO crm_identity_edges VALUES (OLD.email,OLD.root_email);
           INSERT OR IGNORE INTO crm_identity_edges VALUES (NEW.email,NEW.root_email); END""",
     "CREATE TABLE IF NOT EXISTS crm_guard_version (version INTEGER PRIMARY KEY CHECK(version=3))",
+    """CREATE TRIGGER IF NOT EXISTS crm_stop_no_replace BEFORE INSERT ON crm_suppressions
+    WHEN EXISTS(SELECT 1 FROM crm_suppressions WHERE email=NEW.email)
+    BEGIN SELECT RAISE(IGNORE); END""",
+    """CREATE TRIGGER IF NOT EXISTS crm_edges_no_replace BEFORE INSERT ON crm_identity_edges
+    WHEN EXISTS(SELECT 1 FROM crm_identity_edges WHERE email=NEW.email AND peer=NEW.peer)
+    BEGIN SELECT RAISE(IGNORE); END""",
+    """CREATE TRIGGER IF NOT EXISTS crm_alias_no_replace BEFORE INSERT ON crm_aliases
+    WHEN EXISTS(SELECT 1 FROM crm_aliases WHERE email=NEW.email)
+    BEGIN SELECT RAISE(ABORT,'Alias already exists'); END""",
+    "CREATE INDEX IF NOT EXISTS crm_edges_peer_idx ON crm_identity_edges(peer)",
     """CREATE TRIGGER IF NOT EXISTS crm_edge_propagate AFTER INSERT ON crm_identity_edges
     BEGIN UPDATE prospects SET status='stop',next_action_at=NULL WHERE status<>'stop'
     AND lower(trim(email)) IN (SELECT email FROM crm_blocked_emails); END""",
