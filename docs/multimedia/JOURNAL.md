@@ -51,3 +51,11 @@ lecteur avec fallback, plages HTTP authentifiées sur les octets vérifiés,
 tests décodage FFmpeg et Chromium conditionnel au codec.
 
 D2 complément : concurrence HTTP et redémarrage du serveur local sur la même base.
+
+D1 validée : 9d72ed6 / 46433830867, 7/7, 428 tests par environnement Python.
+D2 : 2be3c85 / 46435718636, Chromium réussi (lecture H.264 effective), six jobs
+Python en échec sur un seul test concurrent (430 tests chacun, HTTP 401).
+Correction ciblée auth.get_key : publication atomique sans remplacement et tests
+thread/processus, préservation de la clé, échec fermé. Aucun test supprimé.
+Contrat R04/R05 relu sur socle 1f2512645ff2e3b1ca947ed784af8c01b60ca7ba ;
+E reste conditionnée à la CI D2 corrective. Aucun appel payant.

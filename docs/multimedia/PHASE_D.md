@@ -51,3 +51,22 @@ Tests additionnels : appels HTTP concurrents (même clé et soumission ciblée, 
 seul gagnant), arrêt puis réouverture du serveur HTTP sur le même répertoire,
 persistance des préférences, validation, tâche, média et historique, absence de
 nouveau POST simulé. Ce test redémarre le serveur dans le même processus, pas le système.
+
+## D2 — correction du démarrage concurrent
+CI 46435718636 / 2be3c85 : 1/7 vert (Chromium, décodage H.264 effectif),
+six configurations Python : 430 tests, un échec identique chacune,
+test_concurrent_requests_and_targeted_submit HTTP 401 pendant la création simultanée.
+Le code historique auth.get_key publie via O_TRUNC après lecture absente ; plusieurs
+premiers accès peuvent écraser la clé du propriétaire. Correction sur la branche cloud
+uniquement : écrire et fsync un fichier privé temporaire, publier par lien dur atomique
+sans remplacement, relire la clé gagnante. Aucun changement de cookie, Host, CSRF,
+autorisation ou emplacement ; une clé existante n'est jamais écrasée. Clé endommagée
+ou système sans liens durs : échec fermé ; intervention propriétaire nécessaire.
+Les fichiers temporaires créés par l'appel sont retirés ; un arrêt brutal avant nettoyage
+peut laisser un fichier temporaire privé, à contrôler en maintenance. Aucun ancien fichier
+supprimé. Compatible NTFS et systèmes POSIX avec liens durs, pas de garantie FAT/exFAT.
+Arrêter les anciens binaires avant exploitation concurrente. Le test HTTP original reste
+inchangé ; cinq tests ajoutés (barrière de threads, processus distincts, conservation,
+clé endommagée, refus en cas d'échec de publication). CI corrective à vérifier.
+Signaler au chantier socle : même get_key historique constaté sur 1f251264, aucune écriture
+sur cette branche. D non clôturée tant que la CI corrective n'est pas entièrement verte.

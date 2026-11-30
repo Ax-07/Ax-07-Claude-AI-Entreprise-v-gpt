@@ -11,6 +11,7 @@ from __future__ import annotations
 import hmac
 import os
 import secrets
+import tempfile
 from pathlib import Path
 
 COOKIE = "studio_session"
@@ -21,25 +22,48 @@ def key_path(cfg) -> Path:
     return Path(cfg.data_dir) / "cle-tableau-de-bord.txt"
 
 
+def _read_key(path: Path) -> str:
+    key = path.read_text(encoding="utf-8").strip()
+    if len(key) < 32 or not key.isascii() or any(c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for c in key):
+        # Preserve existing data; a damaged key requires explicit owner recovery.
+        raise OSError("Clé locale invalide : récupération propriétaire requise.")
+    return key
+
+
 def get_key(cfg) -> str:
-    """Clé du tableau de bord (créée au premier appel, lisible par le seul compte utilisateur si possible)."""
+    """Publish a complete first key atomically, without ever replacing another."""
     p = key_path(cfg)
     try:
-        k = p.read_text(encoding="utf-8").strip()
-        if len(k) >= 32:
-            return k
-    except OSError:
+        return _read_key(p)
+    except FileNotFoundError:
         pass
     p.parent.mkdir(parents=True, exist_ok=True)
-    k = secrets.token_urlsafe(32)
-    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(k + "\n")
-    return k
+    key = secrets.token_urlsafe(32)
+    fd, name = tempfile.mkstemp(prefix=".session-init-", dir=p.parent)
+    staged = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(key + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            # Same directory: atomic no-replace publication on NTFS/POSIX.
+            # No reader can observe an empty or partially written key.
+            os.link(staged, p)
+        except FileExistsError:
+            pass  # Another process won; all callers read the winner.
+        return _read_key(p)
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def valid(cfg, candidate: str | None) -> bool:
-    return bool(candidate) and hmac.compare_digest(str(candidate).encode(), get_key(cfg).encode())
+    if not candidate:
+        return False
+    try:
+        return hmac.compare_digest(str(candidate).encode(), get_key(cfg).encode())
+    except (OSError, UnicodeError):
+        return False
 
 
 def cookie_value(headers) -> str | None:
