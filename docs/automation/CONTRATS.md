@@ -20,3 +20,6 @@ Route /api/automation : adaptateur propriétaire loopback via session du serveur
 
 ## Phase F
 Journal de simulation pur, écrit dans la même transaction SQLite que l'état. Les commandes HTTP d'avancement/pause/reprise/annulation exigent maintenant expected_event (chaîne décimale du dernier événement du run, non un timestamp). Le moteur vérifie sous BEGIN IMMEDIATE avant modification. Les contrats du socle réel restent non raccordés. Supervision/compare/events ne donnent aucun droit ni accès aux runs mock gouvernés ou à fixture_approval=True. Les diagnostics sont des messages fermés, jamais une exception ou un secret. Voir PHASE_F.md.
+
+## Phase G
+Scheduler et Engine._start_tx partagent la transaction BEGIN IMMEDIATE ; une occurrence fictive et la simulation queued associée sont atomiques. Aucun agent, ordonnanceur réel, tâche système, abonnement événementiel ou worker lancé. Les déclencheurs sont des métadonnées hors définition du workflow et ne confèrent aucune permission. Une demande future de planification réelle exigera une autorisation distincte, le socle commun, la sauvegarde et maintenance ; aucun adaptateur réel fourni. Les routes /api/automation/schedules conservent la session et les protections Origin/CSRF. Voir PHASE_G.md.

@@ -140,6 +140,34 @@ class SchedulerTest(unittest.TestCase):
         self.assertEqual(sum(r["occurrence"] is not None for r in result),1)
         self.assertEqual(len(self.s.occurrences(s["id"])["items"]),1)
 
+    def test_process_due_race(self):
+        s=self.arm(self.create({"kind":"once","due_at":self.base+10}))
+        script="""
+import sys
+from unittest.mock import patch
+from ai_studio.automation.scheduler import Scheduler
+with patch('ai_studio.automation.scheduler.clock',return_value=int(sys.argv[3])):
+    r=Scheduler(sys.argv[1]).tick(sys.argv[2])
+    print(r['occurrence']['state'] if r['occurrence'] else 'none',flush=True)
+"""
+        ps=[]
+        try:
+            for _ in range(4):
+                ps.append(subprocess.Popen([sys.executable,"-c",script,str(self.path),s["id"],str(self.base+10)],
+                    stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True))
+            result=[]
+            for p in ps:
+                out,err=p.communicate(timeout=30)
+                self.assertEqual(p.returncode,0,err)
+                result.append(out.strip())
+            self.assertEqual(sorted(result),["none","none","none","queued"])
+            self.assertEqual(len(self.s.occurrences(s["id"])["items"]),1)
+        finally:
+            for p in ps:
+                if p.poll() is None:
+                    p.kill()
+                    p.communicate()
+
     def test_process_event_race(self):
         s=self.arm(self.create())
         script="""

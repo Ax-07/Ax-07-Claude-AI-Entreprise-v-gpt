@@ -18,3 +18,5 @@ Depuis C, Repository migre également le stockage vers user_version=3 (tables d'
 Depuis D, migration additive SQLite user_version=4 pour gouvernance fictive, format de définition JSON inchangé v1. Voir PHASE_D.md ; aucune autorisation ou réserve exportable dans la définition.
 
 Depuis F, migration additive SQLite user_version=5 pour le journal persistant des simulations. Les définitions et empreintes demeurent inchangées ; aucune métadonnée de supervision n'est exportée avec un workflow. Voir PHASE_F.md.
+
+Depuis G, user_version=6 ajoute planifications et occurrences hors définition. Le JSON v1 et les empreintes des workflows restent inchangés. Aucune planification ni occurrence exportée/importée avec un workflow ; import toujours désactivé par défaut. Voir PHASE_G.md.

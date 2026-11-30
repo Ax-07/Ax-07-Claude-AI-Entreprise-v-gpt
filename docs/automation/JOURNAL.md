@@ -32,3 +32,6 @@ CI 46440046724 / 5ff0a92ea47b91e518b9124c56ae0fdab1f2ed16 : 7/7 jobs success, si
 
 ## Clôture F — 2026-11-30
 CI 46442589071 / c24113655dbfc979396e0288ca8f236810b7aaa5 : 7/7 jobs success, six suites de 423 tests chacune dont 68 automation et 9 supervision, Chromium success (artefact 15391200313). Sept journaux récupérés et examinés. Audit ciblé des transactions journal/étape, migration V5, CAS, concurrence interprocessus, routes et comparaison : aucun défaut bloquant démontré. F clôturée logiciellement sur ce SHA. G reste exclusivement simulation manuelle, sans worker ni effet externe.
+
+## Phase G — planificateur fictif
+8b5e70a : clôture F, migration additive V6, identité immuable des planifications/occurrences et acquisition commune du moteur sous transaction. e0b88f7 : calendrier quotidien IANA, date unique UTC, événements fictifs, pause/désactivation, délai de grâce et saut des échéances manquées, clé de simulation réservée, aucune activation automatique. b1d6405 : routes propriétaire, interface calendrier et historique, aperçu de sept dates, commandes CAS. 8e77982 : tests DST, migration, concurrence, reprise/crash, sécurité et Chromium. Tests supplémentaires de concurrence horaire interprocessus et documentation PHASE_G.md. CI de tête obligatoire avant clôture G. Aucune activation réelle, aucun appel fournisseur.
