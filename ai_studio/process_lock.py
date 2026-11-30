@@ -11,12 +11,12 @@ def journal_path(db_path):
     return Path(db_path).resolve().with_name("restauration-en-cours.json")
 
 
-def acquire(db_path, *, exclusive=False):
+def acquire(db_path, *, exclusive=False, lock_name="studio.maintenance.lock"):
     """Retourne un descripteur à conserver jusqu'à la fin de l'accès.
     Windows : chaque lecteur détient un octet exclusif distinct ; la maintenance
     verrouille la plage entière. Linux : flock partagé/exclusif.
     """
-    path = Path(db_path).resolve().with_name("studio.maintenance.lock")
+    path = Path(db_path).resolve().with_name(lock_name)
     handle = path.open("a+b")
     try:
         if os.name == "nt":
@@ -46,3 +46,13 @@ def acquire(db_path, *, exclusive=False):
     except BaseException:
         handle.close()
         raise
+
+
+def task_gate(db_path, *, exclusive=False):
+    """Exécution partagée, récupération exclusive ; jamais de suppression du fichier."""
+    return acquire(db_path, exclusive=exclusive, lock_name="studio.tasks.lock")
+
+
+def scheduler_gate(db_path):
+    """Un seul cycle d'orchestration ou une seule récupération à la fois."""
+    return acquire(db_path, exclusive=True, lock_name="studio.scheduler.lock")

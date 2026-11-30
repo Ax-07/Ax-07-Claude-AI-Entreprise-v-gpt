@@ -29,9 +29,19 @@ class Studio:
         self._paused_reason = None
 
     def recover(self) -> None:
-        """Après un arrêt brutal, les tâches « running » repassent en attente."""
-        n = self.db.run("UPDATE tasks SET status='pending' WHERE status='running'")
-        self.db.log("systeme", "start", "Démarrage du moteur")
+        """Récupération exclusive : ne jamais rejouer automatiquement un travail interrompu."""
+        from .process_lock import scheduler_gate, task_gate
+        with scheduler_gate(self.cfg.db_path), task_gate(self.cfg.db_path, exclusive=True):
+            reason = ("Exécution interrompue : vérifier les effets déjà produits et les validations "
+                      "avant une relance explicite par le propriétaire.")
+            cur = self.db.conn.execute(
+                "UPDATE tasks SET status='blocked', updated_at=?, "
+                "result=COALESCE(result || char(10) || char(10), '') || ? WHERE status='running'",
+                (iso(), reason))
+            self.db.conn.commit()
+            if cur.rowcount:
+                self.db.log("systeme", "start", f"{cur.rowcount} tâche(s) interrompue(s) à vérifier avant relance")
+            self.db.log("systeme", "start", "Démarrage du moteur")
 
     def _adopt_orphan_storyboards(self) -> None:
         """Storyboards valides écrits avant la mise en attente automatique (ou dont le rendu n'a jamais eu lieu) :
@@ -174,6 +184,15 @@ class Studio:
         return created
 
     def cycle(self) -> dict:
+        from .process_lock import scheduler_gate, MaintenanceBusy
+        try:
+            handle = scheduler_gate(self.cfg.db_path)
+        except MaintenanceBusy:
+            return {"ran": 0, "paused": None, "reviews": 0, "error": None, "busy": True}
+        with handle:
+            return self._cycle_locked()
+
+    def _cycle_locked(self) -> dict:
         backup.daily(self.cfg, self.db)
         day = iso()[:10]
         if self.db.kv_get("cache_purged_on") != day:           # bibliothèque de recherches : 30 jours de rétention
@@ -228,8 +247,9 @@ class Studio:
             t = nxt[0]
             tried.add(t["id"])
             try:
-                run_task(self.cfg, self.db, self.llm, self.guard, t)
-                stats["ran"] += 1
+                status = run_task(self.cfg, self.db, self.llm, self.guard, t)
+                if status != "skipped":
+                    stats["ran"] += 1
             except BudgetExceeded as e:
                 self.db.log("finance", "budget", f"Pause : {e}")
                 self._paused_reason = str(e)

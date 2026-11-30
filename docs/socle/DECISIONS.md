@@ -3,3 +3,5 @@
 - ADR-002 (direction approuvée) : Python/SQLite conservés, modularisation progressive, interface Command HQ préservée.
 - ADR-003 (direction approuvée) : OpenAI prioritaire pour nouvelles installations, ElevenLabs voix privilégiée ; préserver configurations existantes.
 - ADR-004 (direction approuvée) : IA locale optionnelle ; semi-autonomie cible avec validation humaine obligatoire. Implémentation détaillée à documenter et changements majeurs à autoriser.
+
+- ADR-005 (P1, implémenté à valider) : CAS transactionnel SQLite sur état/tentative, barrière de cycle et d'exécution, récupération conservatrice des tâches interrompues. Pas de nouveau schéma ni de lease temporel ; priorité à l'absence de double exécution automatique, vérification humaine avant reprise d'une tâche interrompue.

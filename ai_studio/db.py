@@ -425,6 +425,27 @@ class DB:
         cols = ", ".join(f"{k}=?" for k in fields)
         self.run(f"UPDATE tasks SET {cols} WHERE id=?", (*fields.values(), task_id))
 
+    def claim_task(self, task_id: int, expected_attempts: int):
+        """Acquisition atomique ; retourne la ligne fraîche du gagnant, sinon None.
+
+        La sélection n'est qu'une proposition. Aucun appel modèle ni effet métier
+        ne doit précéder la transition conditionnelle et sa validation durable.
+        """
+        if self.conn.in_transaction:
+            raise RuntimeError("Acquisition de tâche dans une transaction ouverte refusée.")
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            cur = self.conn.execute(
+                "UPDATE tasks SET status='running', attempts=attempts+1, updated_at=? "
+                "WHERE id=? AND status='pending' AND attempts=?",
+                (iso(), task_id, expected_attempts))
+            row = self.task(task_id) if cur.rowcount == 1 else None
+            self.conn.commit()
+            return row
+        except BaseException:
+            self.conn.rollback()
+            raise
+
     def next_tasks(self, limit: int):
         return self.q("SELECT * FROM tasks WHERE status='pending' ORDER BY priority, id LIMIT ?", (limit,))
 

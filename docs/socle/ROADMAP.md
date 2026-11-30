@@ -7,3 +7,6 @@
 | P3 | Performance et UX | Mesures, parcours 375/768/1440 px |
 | P4 | Distribution, démonstration, licences | Démarrage Windows/Linux sans GPU ni API payante |
 | Sortie | Audit comparatif, PR non fusionnée | CI et risques résiduels documentés, validation PC distincte |
+
+## Suivi de phase
+P0 logiciel clos sur efca193 (CI 7/7, 400 tests par suite Python), recette matérielle séparée. P1 R03 engagé (acquisition, concurrence, récupération), CI à valider ; budgets et réconciliation restent dans les lots suivants.

@@ -96,21 +96,37 @@ def _briefing(db, task, cfg=None) -> str:
 
 
 def run_task(cfg, db, llm, guard, task) -> str:
-    """Exécute une tâche. Retourne le statut final. Lève BudgetExceeded si le budget jour/mois est épuisé."""
+    """Exécute seulement une tâche acquise ; skipped si un autre acteur l'a prise."""
+    from .process_lock import task_gate, MaintenanceBusy
+    try:
+        handle = task_gate(cfg.db_path)
+    except MaintenanceBusy:
+        return "skipped"
+    with handle:
+        claimed = db.claim_task(task["id"], task["attempts"])
+        if claimed is None:
+            return "skipped"
+        # Le corps historique utilise le nombre d'essais AVANT cette acquisition
+        # pour ses limites et pour restituer un essai en cas de pause budgétaire.
+        fresh = dict(claimed)
+        fresh["attempts"] -= 1
+        return _run_claimed(cfg, db, llm, guard, fresh)
+
+
+def _run_claimed(cfg, db, llm, guard, task) -> str:
     role = ROLES.get(task["agent"])
     if not role:
-        db.set_task(task["id"], status="failed", result=f"Agent inconnu : {task['agent']}")
+        db.set_task(task["id"], status="failed", attempts=task["attempts"], result=f"Agent inconnu : {task['agent']}")
         return "failed"
     rt = cfg["runtime"]
     from .missions import over_cap, wake_pm
     cap = over_cap(cfg, db, task)
     if cap:
-        db.set_task(task["id"], status="blocked", result=f"En attente : {cap}. Le propriétaire peut relever "
+        db.set_task(task["id"], status="blocked", attempts=task["attempts"], result=f"En attente : {cap}. Le propriétaire peut relever "
                     "missions.max_usd_per_mission dans config.json puis relancer la tâche.")
         db.log(role.name, "budget", f"Tâche #{task['id']} suspendue : {cap}", task["id"])
         return "blocked"
     model = _model_for(cfg, role)
-    db.set_task(task["id"], status="running", attempts=task["attempts"] + 1)
     db.log(role.name, "start", f"Début : tâche #{task['id']}", task["id"])
 
     ctx = ToolContext(cfg, db, role.name, task, list(ROLES.keys()))

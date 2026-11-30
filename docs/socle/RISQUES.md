@@ -43,3 +43,6 @@ CI intégralement verte 7/7, six suites de 394 tests. R06 : défaut de rétentio
 
 ### Validation 983a167
 CI 1/7 (Chromium), six suites Python 398/399, unique erreur commune : copie locale nouvellement publiée supprimée par la rétention avant copie externe. R06 : garde du chemin publié local/externe, un test supplémentaire, anciens tests inchangés. R02 : les deux tests de confidentialité du dernier lot passent dans les six suites ; aucun changement de confidentialité supplémentaire. R01 : scénarios déjà testés. Clôture logicielle conditionnée à nouvelle CI complète, recette matérielle distincte, P1 non engagé.
+
+### Clôture logicielle P0 — efca193
+CI 7/7, 400/400 par environnement Python, aucune annulation ; R01/R02/R06 clos pour le périmètre logiciel vérifié. Conditions d'exploitation et recette matérielle restent ouvertes, pas de déploiement ni fusion. R03 P1 : claim atomique, protection cycle et récupération, blocage des tâches interrompues pour vérification humaine ; sept tests nouveaux en attente de CI. R03 reste ouvert jusqu'à preuve CI ; R04/R05/R07/R08/R09 non traités. Le mécanisme n'offre pas d'exécution exactement une fois des effets externes, notamment retries API et anciennes versions non coopératives.
