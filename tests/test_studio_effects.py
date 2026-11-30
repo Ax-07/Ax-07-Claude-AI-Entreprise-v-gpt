@@ -133,7 +133,7 @@ class EffectsRenderTest(base.RealRenderTest):
         graph=";".join(video_filters(plan,{}))
         self.assertNotIn(text,graph)
         self.assertIn("expansion=none",graph)
-        self.assertIn("caption-0.txt",graph)
+        self.assertIn("textfile=inputs-work/caption-0.txt",graph)
         def white_rows(ts):
             raw=self.ff("-ss",str(ts),"-i",str(out),"-frames:v","1","-pix_fmt","rgb24","-f","rawvideo","-")
             self.assertEqual(len(raw),64*64*3)

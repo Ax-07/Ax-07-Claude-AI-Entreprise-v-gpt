@@ -22,7 +22,7 @@ def video_filters(plan, indexes):
             # Le texte reste dans un fichier UTF-8 privé, jamais dans le graphe.
             size=max(10,round(h*(.08 if c["kind"]=="text" else .05)))
             y="h*0.1" if c["kind"]=="text" else "h-text_h-h*0.08"
-            filters.append(f"[{previous}]drawtext=fontfile=caption-font.ttf:textfile=caption-{n}.txt:"
+            filters.append(f"[{previous}]drawtext=fontfile=inputs-work/caption-font.ttf:textfile=inputs-work/caption-{n}.txt:"
                            f"expansion=none:fontsize={size}:fontcolor=white:box=1:boxcolor=black@0.65:"
                            f"x=(w-text_w)/2:y={y}:enable='gte(t,{start})*lt(t,{end})'[{target}]")
             previous=target

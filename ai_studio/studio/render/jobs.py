@@ -122,6 +122,12 @@ class Queue:
                 conn.execute("UPDATE export_jobs SET progress=MAX(progress,?) WHERE id=?",(min(99,max(0,int(value))),jid))
             return row["status"]=="cancelling"
 
+    def block(self,jid,error):
+        with self.transaction() as conn:
+            row=self.row(conn,jid)
+            require(row["status"] in ("running","cancelling"),"Export non actif")
+            conn.execute("UPDATE export_jobs SET error=? WHERE id=?",(error,jid))
+
     def finish(self,jid,result=None,error=None,publish=None):
         with self.transaction() as conn:
             row=self.row(conn,jid)

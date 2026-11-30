@@ -21,3 +21,5 @@
 2026-11-30 — E1 : CI e8e78c3, 8/14 jobs ; défaut d’arrêt Windows lors de l’annulation. Superviseur confiné par Job Object avant démarrage du descendant, arrêt confirmé avant nettoyage ; blocage si incertitude. Tests renforcés. Phase F non engagée avant validation.
 
 2026-11-30 — E1 validée : 7b99408, 14/14 jobs, arrêt FFmpeg Windows 6/6. F1 engagé : format de document v2 rétrocompatible en lecture v1, effets audio/visuels, fondus, titres/sous-titres, inspecteur, rendu et tests. Test ciblé local FFmpeg réussi ; CI F1 à contrôler. Aucune fusion ni intervention sur le socle.
+
+2026-11-30 — F1 : 13/14 jobs verts sur 9cf43e3, effets et archives 12/12, Chromium 2/2. Un défaut de nettoyage après annulation Windows 3.13 : cwd stable, vérification de suppression des temporaires, blocage explicite en cas d’échec ; nouveaux tests. G conditionnée à la CI verte.

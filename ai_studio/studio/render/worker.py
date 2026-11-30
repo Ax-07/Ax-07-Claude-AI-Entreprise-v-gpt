@@ -1,8 +1,6 @@
 """Un export par invocation explicite. Aucun agent, aucune exécution shell."""
 import hashlib
 import os
-import subprocess
-import tempfile
 import time
 
 from ..models import StudioError, require
@@ -15,6 +13,39 @@ import shutil
 
 MAX_DISK=8*1024*1024*1024
 MAX_SECONDS=1800
+WORK_NAME="inputs-work"
+
+
+class CleanupUnconfirmed(StudioError):
+    """Arrêt confirmé, mais nettoyage non confirmé : aucun état terminal."""
+
+
+def cleanup_inputs(temp):
+    # Seulement le dossier de travail exclusif de ce job. Une attente bornée
+    # couvre la libération différée des handles Windows après l'arrêt confirmé.
+    for attempt in range(21):
+        try:
+            checked(temp,"dir")
+            try:
+                temp.lstat()
+            except FileNotFoundError:
+                return
+            shutil.rmtree(temp)
+            # Ne jamais traiter un retour de rmtree comme une preuve suffisante.
+            try:
+                temp.lstat()
+            except FileNotFoundError:
+                return
+            raise CleanupUnconfirmed("Dossier temporaire encore présent ; récupération requise")
+        except OSError as exc:
+            if getattr(exc,"winerror",None) in (5,32,33,145) and attempt<20:
+                time.sleep(.2)
+                continue
+            raise CleanupUnconfirmed("Nettoyage du dossier temporaire non confirmé ; récupération requise") from exc
+        except StudioError as exc:
+            if isinstance(exc,CleanupUnconfirmed):
+                raise
+            raise CleanupUnconfirmed("Dossier temporaire non sûr ; récupération requise") from exc
 
 
 def disk_usage(root):
@@ -61,13 +92,13 @@ def copy_inputs(queue,job,temp):
     return paths
 
 
-def run_process(queue,job,args,folder,cwd=None):
+def run_process(queue,job,args,folder):
     progress_path=folder/"progress.txt"
     errors_path=folder/"errors.txt"
     started=time.monotonic()
     value=0
     with progress_path.open("xb") as progress,errors_path.open("xb") as errors:
-        with managed_process(args,progress,errors,cwd=(cwd or folder).resolve()) as proc:
+        with managed_process(args,progress,errors,cwd=folder.resolve()) as proc:
             while proc.poll() is None:
                 if progress_path.stat().st_size>4*1024*1024 or errors_path.stat().st_size>4*1024*1024:
                     raise StudioError("Journal FFmpeg hors quota")
@@ -89,7 +120,6 @@ def run_process(queue,job,args,folder,cwd=None):
 
 
 def run_one(cfg,queue):
-    from pathlib import Path
     with queue.worker_gate():
         job=queue.claim()
         if job is None:
@@ -99,7 +129,8 @@ def run_one(cfg,queue):
             folder=queue.root/jid
             folder.mkdir(mode=0o700)  # jamais réutiliser un dossier existant
             output=folder/"result.pending.mp4"
-            temp=Path(tempfile.mkdtemp(prefix="inputs-",dir=folder))
+            temp=folder/WORK_NAME
+            temp.mkdir(mode=0o700)  # création exclusive dans le nouveau dossier du job
             confirmed=True
             try:
                 paths=copy_inputs(queue,job,temp)
@@ -119,7 +150,7 @@ def run_one(cfg,queue):
                     raise StudioError("Export annulé")
                 from .captions import prepare
                 prepare(cfg,job["plan"],temp)
-                run_process(queue,job,command(cfg,job["plan"],paths,has_audio,output),folder,cwd=temp)
+                run_process(queue,job,command(cfg,job["plan"],paths,has_audio,output),folder)
                 if queue.progress(jid,99):
                     raise StudioError("Export annulé")
                 result=validate_output(cfg,job["plan"],output)
@@ -131,7 +162,7 @@ def run_one(cfg,queue):
                 raise
             finally:
                 if confirmed:
-                    shutil.rmtree(temp)  # seulement les copies créées pour ce job
+                    cleanup_inputs(temp)
             sync_dir(queue.root)
             result["filename"]=jid+"/result.mp4"
             def publish():
@@ -141,8 +172,9 @@ def run_one(cfg,queue):
                 output.unlink()  # seulement le fichier temporaire créé pour cet export
                 sync_dir(folder)
             return queue.finish(jid,result=result,publish=publish)
-        except ProcessUnconfirmed:
-            # Ne jamais annoncer une annulation ou libérer la file sans preuve d’arrêt.
+        except (ProcessUnconfirmed,CleanupUnconfirmed) as exc:
+            # Aucun statut terminal sans preuve d’arrêt ET de nettoyage.
+            queue.block(jid,str(exc))
             raise
         except Exception as exc:
             # Aucun chemin ni commande brute dans le statut HTTP ; logs dans le dossier privé.

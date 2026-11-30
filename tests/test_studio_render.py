@@ -100,6 +100,55 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(self.queue.cancel(job["id"])["status"],"cancelled")
         self.assertIsNone(worker.run_one(self.cfg,self.queue))
 
+    def test_cleanup_failure_does_not_confirm_cancellation(self):
+        job=self.enqueue()
+        def cancel_during_copy(*args):
+            self.queue.cancel(job["id"])
+            raise StudioError("Export annulé")
+        with patch.object(worker,"copy_inputs",side_effect=cancel_during_copy), \
+             patch.object(worker.shutil,"rmtree",side_effect=PermissionError("locked")):
+            with self.assertRaises(worker.CleanupUnconfirmed):
+                worker.run_one(self.cfg,self.queue)
+        result=self.queue.get(job["id"])
+        self.assertEqual(result["status"],"cancelling")
+        self.assertIn("Nettoyage",result["error"])
+        self.assertIsNone(result["finished"])
+        self.assertIsNone(result["result"])
+        folder=self.queue.root/job["id"]
+        self.assertTrue((folder/worker.WORK_NAME).is_dir())
+        self.assertFalse((folder/"result.mp4").exists())
+        with self.assertRaises(Conflict):
+            worker.run_one(self.cfg,self.queue)
+        self.assertEqual(self.queue.recover(True),1)
+        self.assertEqual(self.queue.get(job["id"])["status"],"interrupted")
+        self.assertTrue((folder/worker.WORK_NAME).is_dir())
+
+    def test_cleanup_retries_sharing_violation_but_checks_absence(self):
+        temp=self.queue.root/"test-private"
+        temp.mkdir()
+        (temp/"copy.bin").write_bytes(b"fixture")
+        error=PermissionError("sharing violation")
+        error.winerror=32
+        real=worker.shutil.rmtree
+        with patch.object(worker.shutil,"rmtree",side_effect=[error,None]) as remove, \
+             patch.object(worker.time,"sleep") as sleep:
+            with self.assertRaises(worker.CleanupUnconfirmed):
+                worker.cleanup_inputs(temp)
+            self.assertEqual(remove.call_count,2)
+            sleep.assert_called_once_with(.2)
+        self.assertTrue(temp.exists())
+        attempts=[]
+        def delayed(path):
+            attempts.append(path)
+            if len(attempts)==1:
+                raise error
+            real(path)
+        with patch.object(worker.shutil,"rmtree",side_effect=delayed), \
+             patch.object(worker.time,"sleep"):
+            worker.cleanup_inputs(temp)
+        self.assertEqual(len(attempts),2)
+        self.assertFalse(temp.exists())
+
     def test_reject_corrupt_source_before_ffmpeg(self):
         j=self.enqueue()
         blob=self.store.blobs/(self.a["sha256"]+".wav")
@@ -246,7 +295,8 @@ class RealRenderTest(unittest.TestCase):
         folder=self.queue.root/job["id"]
         self.assertFalse((folder/"result.mp4").exists())
         self.assertEqual(list(folder.glob("inputs-*")),[])
-        # Vérifier que les fichiers ne sont plus verrouillés, sans retry ni ignore_errors.
+        self.assertIsNone(result["error"])
+        # Vérification externe : pas de retry dans le test, ni ignore_errors.
         for path in (folder/"progress.txt",folder/"errors.txt"):
             moved=path.with_suffix(".closed")
             path.rename(moved)

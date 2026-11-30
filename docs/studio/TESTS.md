@@ -40,3 +40,7 @@ Les deux jobs Chromium réussissent (artefacts 15379913754 et 15378759934). Les 
 
 ## Validation E1 et tests F1
 7b99408 : 14/14 jobs verts (46429517788 et 46429529710), 394 tests push et 399 PR par environnement ; test Windows spécifique ignoré sur Linux seulement. Annulation réelle 12/12, descendants Windows 6/6, blocage si arrêt non confirmé 12/12, composition/mixage 12/12, Chromium 2/2. F1 ajoute test_studio_effects.py, recette archive v2 et extension Chromium avec export réel. Voir PHASE_F.md. Tests de graphe FFmpeg ciblés locaux réussis ; suite complète du nouveau SHA à vérifier.
+
+
+## Diagnostic F1 9cf43e3
+46432105111 et 46432116691 : 13/14 jobs verts (400 tests push, 405 PR par environnement, un skip Windows spécifique sur Linux). Tous les tests F1 réussissent dans les douze jobs Python ; Chromium 2/2 (artefacts 15384984157, 15384464959). Un échec PR Windows 3.13 : dossier inputs-* présent après annulation. Correctif cwd stable et nettoyage bloquant, attente bornée et vérification d'absence, tests supplémentaires de refus d'état terminal et de partage transitoire. Aucun affaiblissement du test réel. Voir PHASE_F.md.
