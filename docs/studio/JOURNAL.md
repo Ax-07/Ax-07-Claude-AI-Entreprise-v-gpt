@@ -11,3 +11,6 @@
 
 
 2026-11-30 — C1 validée : 5bc3cf3, 14/14 jobs. D1 : streaming local authentifié, HTTP Range, contrôle SHA-256, lecture native et horloge de projet. Tests HTTP et Chromium réels (WebM/WAV synthétiques). Pas de compositing ni rendu, aucun changement de socle. CI D1 à vérifier.
+
+
+2026-11-30 — diagnostic D1 : Chromium réel réussi dans les deux workflows fa75031, régression Windows 3.13 du contrôle d'identité du fichier. Correction native par descripteur, tests de distinction de fichiers et renforcement de la recette synchronisation/persistance. Pas de contournement des vérifications. Phase E différée jusqu'à validation.

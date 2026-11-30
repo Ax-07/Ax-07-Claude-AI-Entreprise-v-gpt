@@ -25,3 +25,7 @@ Le parcours C1 couvre aussi le bouton plein écran, le filtre par type et le ref
 
 ## Validation C1 et D1
 5bc3cf3 : 14/14 jobs verts (46421135683 et 46421146727), 374 tests push et 379 PR par environnement, restauration complète réelle 12/12. Chromium réussi dans les deux workflows, artefacts 15379131813 et 15379076500. C1 clôturée logiciel. Ajout du test HTTP Range test_studio_stream.py et du parcours réel smoke_studio_preview.py ; voir PHASE_D.md. Ne pas déclarer D1 validée avant la CI du SHA final.
+
+
+## Diagnostic D1 fa75031
+Les deux jobs Chromium réussissent (artefacts 15379913754 et 15378759934). Les journaux Windows Python 3.13 des deux workflows révèlent 9 assertions en échec dans test_full_and_ranges, test_invalid_ranges et test_concurrency_limit ; la lecture d'un média intact est refusée par le contrôle d'identité (400). Correctif natif Windows dans file_identity.py, maintien de tous les contrôles, tests supplémentaires et recette Chromium renforcée. Vérifier la matrice complète du correctif avant de commencer E.

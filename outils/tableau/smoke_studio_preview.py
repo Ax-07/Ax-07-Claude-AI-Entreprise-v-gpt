@@ -66,7 +66,9 @@ def check_preview(page,cfg,out,base):
         page.get_by_role("button",name="Lire",exact=True).click()
         page.wait_for_function("""() => {
             const v=document.querySelector('#monitor video'),a=document.querySelector('#monitor audio');
-            return v&&a&&!v.paused&&!a.paused&&Number(document.querySelector('#time').value)>1.7;
+            const t=Number(document.querySelector('#time').value);
+            return v&&a&&!v.paused&&!a.paused&&t>1.7&&t<2.8
+              &&Math.abs(v.currentTime-t)<.25&&Math.abs(a.currentTime-(t+1))<.25;
         }""",timeout=15000)
         page.get_by_role("button",name="Pause",exact=True).click()
         expect(page.get_by_role("button",name="Lire",exact=True)).to_be_visible()
@@ -88,7 +90,14 @@ def check_preview(page,cfg,out,base):
         expect(video).to_have_count(0)
         expect(page.locator("#monitor")).to_contain_text("Aucun clip")
         assert store.get(pid)["revision"] == 3
-        assert store.get(pid)["document"]["tracks"][1]["muted"]
+        expected_document = store.get(pid)["document"]
+        assert expected_document["tracks"][1]["muted"]
+        page.reload(wait_until="domcontentloaded")
+        expect(page.locator("#status")).to_have_text("Enregistré · Révision 3")
+        assert store.get(pid)["document"] == expected_document
+        seek(1.5)
+        page.wait_for_function("() => {const v=document.querySelector('#monitor video');return v&&v.readyState>=2&&!v.seeking&&Math.abs(v.currentTime-1.5)<.12;}",timeout=15000)
+        expect(audio).to_have_count(0)
         assert 206 in response_codes, f"Aucune réponse Range native : {response_codes}"
         # Test Range explicite depuis le navigateur authentifié.
         result = page.evaluate("""async id => {

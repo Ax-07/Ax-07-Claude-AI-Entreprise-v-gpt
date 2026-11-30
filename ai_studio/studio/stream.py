@@ -3,11 +3,11 @@ from contextlib import contextmanager
 import hashlib
 import os
 import re
-import stat
 import threading
 
 from .models import Missing, StudioError, ident, require
 from .security import checked
+from .file_identity import OPEN_FLAGS, descriptor_identity, verify_path
 
 MIME = {".mp4":"video/mp4", ".mov":"video/quicktime", ".webm":"video/webm",
         ".mkv":"video/x-matroska", ".wav":"audio/wav", ".mp3":"audio/mpeg",
@@ -35,10 +35,6 @@ def byte_range(value, size):
     return start, end
 
 
-def fingerprint(st):
-    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
-
-
 @contextmanager
 def verified_blob(store, aid):
     with store.transaction() as conn:
@@ -53,13 +49,13 @@ def verified_blob(store, aid):
     checked(store.blobs,"dir")
     path = checked(store.blobs / (sha+suffix),"file")
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os,"O_BINARY",0) | getattr(os,"O_NOFOLLOW",0) | getattr(os,"O_NONBLOCK",0))
+        fd = os.open(path, OPEN_FLAGS)
     except OSError:
         raise Missing("Média indisponible") from None
     with os.fdopen(fd,"rb") as stream:
-        before = os.fstat(stream.fileno())
-        require(stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and before.st_size == size, "Média altéré")
-        require(fingerprint(before) == fingerprint(path.lstat()), "Média modifié")
+        identity = descriptor_identity(stream.fileno())
+        require(identity[2] == size, "Média altéré")
+        verify_path(path, identity)
         h = hashlib.sha256()
         remaining = size
         while remaining:
@@ -68,10 +64,11 @@ def verified_blob(store, aid):
             h.update(data)
             remaining -= len(data)
         require(not stream.read(1), "Média agrandi")
-        require(h.hexdigest() == sha and fingerprint(before) == fingerprint(os.fstat(stream.fileno())),
+        require(h.hexdigest() == sha and identity == descriptor_identity(stream.fileno()),
                 "Média altéré")
+        verify_path(path, identity)
         stream.seek(0)
-        yield stream, asset, fingerprint(before)
+        yield stream, asset, identity
 
 
 def serve(handler, store, aid):
@@ -120,11 +117,11 @@ def serve(handler, store, aid):
             stream.seek(start)
             remaining = end-start+1
             while remaining:
-                if fingerprint(os.fstat(stream.fileno())) != identity:
+                if descriptor_identity(stream.fileno()) != identity:
                     handler.close_connection = True
                     return
                 data = stream.read(min(CHUNK,remaining))
-                if not data:
+                if not data or descriptor_identity(stream.fileno()) != identity:
                     handler.close_connection = True
                     return
                 handler.wfile.write(data)

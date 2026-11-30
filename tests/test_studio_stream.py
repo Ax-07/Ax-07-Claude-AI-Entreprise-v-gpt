@@ -1,11 +1,17 @@
 """HTTP réel : authentification, plages, refus de corruption et chemins."""
 import http.client
 import io
+import os
+import tempfile
+import unittest
+from pathlib import Path
 from unittest.mock import patch
 from ai_studio.auth import COOKIE, get_key
 from ai_studio.studio import media
 from ai_studio.studio.repository import Store
 from ai_studio.studio.stream import byte_range, SLOTS
+from ai_studio.studio.file_identity import descriptor_identity, verify_path, OPEN_FLAGS
+from ai_studio.studio.models import StudioError
 from test_server import ServerBase
 
 
@@ -31,7 +37,8 @@ class StreamTest(ServerBase):
 
     def test_full_and_ranges(self):
         status,h,data = self.get()
-        self.assertEqual((status,data),(200,self.data))
+        self.assertEqual(status,200,repr(data[:200]))
+        self.assertEqual(data,self.data)
         self.assertEqual(h["Content-Type"],"audio/wav")
         self.assertEqual(h["Accept-Ranges"],"bytes")
         self.assertEqual(h["Cross-Origin-Resource-Policy"],"same-origin")
@@ -78,3 +85,54 @@ class StreamTest(ServerBase):
             for _ in range(acquired):
                 SLOTS.release()
         self.assertEqual(self.get({"Range":"bytes=0-1"})[0],206)
+
+
+    def test_blob_identity_distinguishes_same_size_same_content(self):
+        blob = self.store.blobs/(self.asset["sha256"]+".wav")
+        other = self.store.blobs/"other.wav"
+        other.write_bytes(self.data)
+        # Compare même contenu, même taille et mêmes dates de modification.
+        st = blob.stat()
+        os.utime(other,ns=(st.st_atime_ns,st.st_mtime_ns))
+        first = os.open(blob,OPEN_FLAGS)
+        try:
+            identity = descriptor_identity(first)
+            verify_path(blob,identity)
+            with self.assertRaises(StudioError):
+                verify_path(other,identity)
+        finally:
+            os.close(first)
+        self.assertEqual(self.get({"Range":"bytes=0-1"})[0],206)
+
+    def test_symlink_blob_is_rejected(self):
+        blob = self.store.blobs/(self.asset["sha256"]+".wav")
+        other = self.store.blobs/"original-test.wav"
+        blob.rename(other)
+        try:
+            blob.symlink_to(other)
+        except OSError:
+            self.skipTest("Création de lien symbolique non autorisée sur cette machine")
+        self.assertEqual(self.get()[0],400)
+
+    def test_hardlink_blob_is_rejected(self):
+        blob = self.store.blobs/(self.asset["sha256"]+".wav")
+        other = self.store.blobs/"hardlink-test.wav"
+        try:
+            os.link(blob,other)
+        except OSError:
+            self.skipTest("Création de lien physique non autorisée sur cette machine")
+        self.assertEqual(self.get()[0],400)
+
+
+class DescriptorIdentityTest(unittest.TestCase):
+    def test_descriptor_identity_stable_across_open_and_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)/"blob.bin"
+            p.write_bytes(b"synthetic")
+            with p.open("rb") as a, p.open("rb") as b:
+                identity = descriptor_identity(a.fileno())
+                self.assertEqual(identity,descriptor_identity(b.fileno()))
+                self.assertEqual(identity[2],9)
+                self.assertEqual(a.read(),b"synthetic")
+                self.assertEqual(identity,descriptor_identity(a.fileno()))
+                verify_path(p,identity)
