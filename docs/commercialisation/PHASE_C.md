@@ -8,3 +8,5 @@ CI : compte local standard fictif temporaire créé par le harness du runner, SI
 
 ## Première CI
 46453456223 : Linux vert, Windows build/smoke/FFmpeg/Chromium/inventaire et artefact réussis. Compilation setup bloquée avant ISCC : ProductVersion PE = 0.0.0.0. Vérification corrigée vers bannière propre du compilateur, version 6.7.1 maintenue ; recette standard non exécutée sur ce premier run.
+
+46453918844 : Linux vert et Windows programme/FFmpeg/Chromium/inventaire verts ; /? affiche uniquement usage et pas version moteur. Correctif : capturer la sortie de compilation réelle, vérifier code retour et version exacte avant exécution/upload de Setup. Pas de relâchement du contrôle, pas d'artefact Setup sur échec.

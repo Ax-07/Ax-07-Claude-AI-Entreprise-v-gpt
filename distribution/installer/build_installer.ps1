@@ -12,18 +12,18 @@ if (Test-Path -LiteralPath $out) { throw 'Installer output already exists' }
 New-Item -ItemType Directory -Path $out | Out-Null
 $compiler = Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Inno Setup 6\ISCC.exe'
 if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) { throw 'Runner compiler missing; no automatic download' }
-# ISCC.exe may report 0.0.0.0 in PE ProductVersion. Verify the
-# compiler's own banner instead; do not broaden the allowed version.
-$banner = (& $compiler '/?' 2>&1 | Out-String)
+# ISCC 6 help does not load the compiler engine. Capture the actual
+# compilation banner and fail closed before any execution or artifact upload.
+$sig = Get-AuthenticodeSignature -LiteralPath $compiler
+$compileOutput = & $compiler (Join-Path $PSScriptRoot 'commandhq-development.iss') 2>&1
+$code = $LASTEXITCODE
+$banner = $compileOutput | Out-String
 Write-Output $banner
-if ($banner -notmatch '(?im)^\s*Compiler engine version:\s*(?:Inno Setup\s+)?(6\.7\.1)(?![\d.])' -and
-    $banner -notmatch '(?im)^\s*Inno Setup\s+(6\.7\.1)(?![\d.])') {
- throw 'Compiler banner does not attest reviewed Inno Setup 6.7.1'
+if ($code -ne 0) { throw "Inno compilation failed ($code)" }
+if ($banner -notmatch '(?im)^\s*Compiler engine version:\s*(?:Inno Setup\s+)?(6\.7\.1)(?![\d.])') {
+ throw 'Compilation did not attest reviewed Inno Setup 6.7.1; no execution or upload'
 }
 $version = '6.7.1'
-$sig = Get-AuthenticodeSignature -LiteralPath $compiler
-& $compiler (Join-Path $PSScriptRoot 'commandhq-development.iss')
-if ($LASTEXITCODE -ne 0) { throw 'Inno compilation failed' }
 $setup = Join-Path $out 'CommandHQ-Development-Setup.exe'
 Copy-Item -LiteralPath $manifest -Destination $out
 Copy-Item -LiteralPath $sbom -Destination $out
