@@ -105,6 +105,8 @@ def decide_owner(cfg, db, aid, body):
     with approval_gate(cfg.db_path):
         db.conn.execute("BEGIN IMMEDIATE")
         try:
+            from .module_witness import check, seal
+            check(db.path, db.conn)
             row = db.approval(aid)
             if row is None or row["action"] != ACTION:
                 raise ModuleContractError("Demande financière inconnue.")
@@ -133,6 +135,7 @@ def decide_owner(cfg, db, aid, body):
                 (status, token, proof, iso(), aid, row["status"], row["payload"], ACTION))
             if cur.rowcount != 1:
                 raise ModuleContractError("Décision concurrente.")
+            seal(db.path, db.conn)
             db.conn.commit()
             return {"id": aid, "status": status, "digest": body["digest"]}
         except BaseException:

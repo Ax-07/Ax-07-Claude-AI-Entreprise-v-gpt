@@ -59,7 +59,13 @@ def require_safe_restore(cfg, archived_db):
     """Sous verrou P0 exclusif et sans sidecars : pas de retour arrière du ledger P2."""
     require_covered(cfg)
     try:
+        from .module_witness import before_open, check, WitnessError
+        before_open(cfg.db_path)
+        for path in (Path(cfg.db_path), Path(archived_db)):
+            if path.exists():
+                with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as conn:
+                    check(cfg.db_path, conn)
         if _snapshot(Path(cfg.db_path)) != _snapshot(Path(archived_db)):
             raise CoordinationError("Historique financier P2 différent : restauration refusée.")
-    except sqlite3.Error as exc:
-        raise CoordinationError("Historique financier P2 illisible.") from exc
+    except (sqlite3.Error, WitnessError) as exc:
+        raise CoordinationError("Historique financier P2 illisible ou témoin divergent.") from exc

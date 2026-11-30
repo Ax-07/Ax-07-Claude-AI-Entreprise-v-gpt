@@ -568,7 +568,7 @@ function renderApprovals(list){
 
 // Centre de décisions : même composant de validation, sans dupliquer les actions.
 async function openDecisions(){
-  const list=await viewApi("/api/approvals");if(PAGE!=="decisions")return;
+  const list=(await viewApi("/api/approvals")).filter(a=>a.action!=="module_finance_simulation");if(PAGE!=="decisions")return;
   const pending=list.filter(a=>!a.uncertain&&!a.in_review), incidents=list.filter(a=>a.uncertain), review=list.filter(a=>a.in_review);
   const summary=h("p",{class:"muted"},pending.length+" à décider · "+incidents.length+" incident(s) · "+review.length+" en relecture");
   const area=h("div",{class:"decisiongrid"});
@@ -576,7 +576,7 @@ async function openDecisions(){
   function draw(){const shown=[...incidents,...pending,...review].filter(a=>filter.value==="all"||a.action===filter.value);put(area,shown.length?shown.map(a=>h("div",{class:"appr",style:{borderColor:a.uncertain?"#f87171":a.in_review?"#64748b":"#a67736"}},
     h("b",{}, "#"+a.id+" · "+(ACTION[a.action]||a.action)),h("span",{class:"small muted"},a.agent+" · "+(a.uncertain?"Résultat incertain":a.in_review?"Relecture juridique":a.legal_block?"Bloquée juridiquement":"À décider")),
     h("pre",{class:"pre"},approvalLines(a)),a.uncertain?h("div",{},h("p",{class:"small"},a.result||"Vérifie le résultat dans le service externe avant de décider."),... [true,false].map(done=>h("button",{class:"btn",onclick:async e=>{if(!confirm(done?"Confirmer l’exécution réelle ?":"Confirmer l’absence d’exécution ?"))return;const btn=e.currentTarget;btn.disabled=true;try{const r=await api("POST","/api/approvals/"+a.id+"/resolve",{done});toast(r.message,["executed","pending"].includes(r.status));await refresh();if(PAGE==="decisions")openDecisions();}catch(err){toast(err.message,false);btn.disabled=false;}}},done?"Action effectuée":"Action non effectuée"))):a.in_review?h("span",{class:"muted small"},"En attente de l’avis juridique"):h("button",{class:"btn pri",onclick:()=>openApproval(a)},"Examiner et décider"))):h("p",{class:"empty"},"Aucune demande pour ce filtre."));}
-  filter.onchange=draw;draw();workStack=[];currentWork="";modal("Centre de décisions",h("div",{},summary,h("div",{class:"topactions",style:{marginBottom:"14px"}},filter,h("button",{class:"btn",onclick:openDecisions},"Actualiser")),area));
+  filter.onchange=draw;draw();workStack=[];currentWork="";modal("Centre de décisions",h("div",{},summary,h("div",{class:"topactions",style:{marginBottom:"14px"}},filter,h("button",{class:"btn",onclick:openDecisions},"Actualiser"),h("a",{class:"btn",href:"/module-finance"},"Autorisations fictives")),area));
 }
 // ------------------------------------------------ performance (séries réelles)
 document.querySelectorAll(".seg [data-days]").forEach(b => b.onclick = () => { DAYS = +b.dataset.days; loadInsights(); });

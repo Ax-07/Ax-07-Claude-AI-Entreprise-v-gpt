@@ -283,6 +283,8 @@ class DB:
         from .process_lock import acquire
         handle = acquire(self.path) if self.path != ":memory:" else None
         try:
+            from .module_witness import before_open
+            before_open(self.path)
             self.conn = sqlite3.connect(self.path, timeout=30, factory=_GuardedConnection)
         except BaseException:
             if handle is not None:
@@ -298,6 +300,8 @@ class DB:
             schema.migrate(self.conn, schema.STUDIO_MIGRATIONS, (self._baseline_r09,))
             # R05 : adoption métier permanente, distincte du versionnement.
             self._adopt_missing_budget_reservations()
+            from .module_witness import verify_open
+            verify_open(self.path, self.conn)
         except BaseException:
             self.conn.close()
             raise

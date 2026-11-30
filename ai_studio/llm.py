@@ -371,6 +371,8 @@ class BudgetGuard:
             raise RuntimeError("Réservation dans une transaction ouverte refusée.")
         conn.execute("BEGIN IMMEDIATE")
         try:
+            from .module_witness import check
+            check(self.db.path, conn)
             self.db.adopt_budget_reservations()
         except BaseException:
             conn.rollback()
@@ -430,6 +432,9 @@ class BudgetGuard:
                                (f"R05:{rid}", authorization_id))
             if cur.rowcount != 1:
                 raise ValueError("Reçu d'autorisation financière incohérent.")
+        if isinstance(operation_key, str) and operation_key.startswith("module:p2:"):
+            from .module_witness import seal
+            seal(self.db.path, conn)
         conn.commit()
         self._handles[rid] = handle
         return rid
@@ -495,7 +500,18 @@ class BudgetGuard:
         if conn.in_transaction:
             raise RuntimeError("Transaction financière imbriquée refusée.")
         conn.execute("BEGIN IMMEDIATE")
+        try:
+            from .module_witness import check
+            check(self.db.path, conn)
+        except BaseException:
+            conn.rollback()
+            raise
         return conn
+
+    def _seal_module_operation(self, conn, row):
+        if (row["operation_key"] or "").startswith("module:p2:"):
+            from .module_witness import seal
+            seal(self.db.path, conn)
 
     def _settle(self, rid, agent, task_id, model, usd, inp, out, searches, *, manual=False):
         from .db import iso
@@ -535,6 +551,7 @@ class BudgetGuard:
             if _booked_micros(usd) > _booked_micros(row["reserved_usd"]):
                 conn.execute("INSERT INTO events(ts,agent,kind,message,task_id) VALUES (?,?,?,?,?)",
                              (iso(), "systeme", "budget", f"Réservation #{rid} : coût supérieur au montant réservé", task_id))
+            self._seal_module_operation(conn, row)
             conn.commit()
             self._close_handle(rid)
             return usd
@@ -568,6 +585,7 @@ class BudgetGuard:
                              "WHERE reservation_id=?", (iso(), rid))
             elif row["state"] != "released":
                 raise ValueError("Une réservation incertaine ou réglée ne peut pas être libérée.")
+            self._seal_module_operation(conn, row)
             conn.commit()
         except BaseException:
             conn.rollback()
@@ -582,8 +600,17 @@ class BudgetGuard:
         if rid not in self._handles:
             return
         try:
-            self.db.run("UPDATE budget_operations SET state='uncertain', resolution='unknown', updated_at=? "
-                        "WHERE reservation_id=? AND state='active'", (iso(), rid))
+            conn = self._transaction()
+            try:
+                row = self._operation(rid)
+                conn.execute("UPDATE budget_operations SET state='uncertain', resolution='unknown', updated_at=? "
+                             "WHERE reservation_id=? AND state='active'", (iso(), rid))
+                if row is not None:
+                    self._seal_module_operation(conn, row)
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
         finally:
             self._close_handle(rid)
 
@@ -654,6 +681,7 @@ class BudgetGuard:
                 conn.execute("DELETE FROM budget_reservations WHERE id=?", (rid,))
                 conn.execute("UPDATE budget_operations SET state='released', actual_usd=0, resolution='manual', updated_at=? "
                              "WHERE reservation_id=?", (iso(), rid))
+                self._seal_module_operation(conn, row)
                 conn.commit()
                 return 0.0
             except BaseException:

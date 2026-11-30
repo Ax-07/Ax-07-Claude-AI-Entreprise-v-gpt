@@ -761,6 +761,10 @@ def make_handler(cfg):
                 return
             if method == "GET" and path == "/" and not session_ok:
                 return self._send(401, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
+            if method == "GET" and path in ("/module-finance", "/module-finance.html"):
+                if not session_ok:
+                    return self._send(401, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
+                return self._static("/module-finance.html")
             if method == "GET" and not path.startswith("/api"):
                 return self._static(path)
             if not session_ok:                                            # audit SEC-04 : clé secrète obligatoire
@@ -774,10 +778,18 @@ def make_handler(cfg):
                     return self._send(403, {"error": "Origine refusée"})
                 if (self.headers.get("Sec-Fetch-Site") or "same-origin") not in ("same-origin", "none"):
                     return self._send(403, {"error": "Requête d'un autre site refusée"})
-            db = self._db()
+            from .module_witness import WitnessError
+            try:
+                db = self._db()
+            except WitnessError:
+                return self._send(503, {"error": "Historique P2 incohérent : intervention propriétaire requise."})
             try:
                 parts = path.split("/")[2:]          # /api/<a>/<b>
                 if method == "GET":
+                    if parts == ["module-finance"]:
+                        from .module_authorization import receipt
+                        return self._send(200, [receipt(cfg, db, row[0]) for row in db.q(
+                            "SELECT id FROM approvals WHERE action='module_finance_simulation' ORDER BY id DESC LIMIT 100")])
                     if len(parts) == 2 and parts[0] == "module-finance" and parts[1].isdigit():
                         from .module_authorization import receipt
                         try:

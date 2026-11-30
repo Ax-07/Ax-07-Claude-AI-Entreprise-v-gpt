@@ -133,6 +133,32 @@ def main():
                     expect(page.locator("#toast")).not_to_be_visible()
                     page.screenshot(path=str(out / f"cockpit-{width}.png"), animations="disabled")
                     page.screenshot(path=str(out / f"cockpit-{width}-complet.png"), full_page=True, animations="disabled")
+                # Recette dédiée : aucune demande fictive créée avant les assertions historiques.
+                from ai_studio.module_authorization import propose, fixture_reference, receipt
+                from ai_studio.tools import ToolContext
+                db = DB(cfg.db_path)
+                try:
+                    task = db.add_task("Mission financière fictive", "pdg")
+                    row = db.claim_task(task, 0)
+                    ctx = ToolContext(cfg, db, "pdg", row, ["pdg"])
+                    req = propose(ctx, module_id="demo_write", operation_id="chromium",
+                                  micros=1000, reference=fixture_reference("demo", 1, b"fictif"))
+                finally:
+                    db.conn.close()
+                page.goto(base + "/module-finance", wait_until="domcontentloaded")
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.get_by_role("button", name="Approuver la simulation").click()
+                expect(page.locator("article h2")).to_contain_text("approved")
+                page.screenshot(path=str(out / "module-finance.png"), full_page=True)
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.get_by_role("button", name="Refuser / révoquer").click()
+                expect(page.locator("article h2")).to_contain_text("rejected")
+                db = DB(cfg.db_path)
+                try:
+                    assert receipt(cfg, db, req["id"])["status"] == "rejected"
+                    assert db.one("SELECT COUNT(*) FROM budget_operations")[0] == 0
+                finally:
+                    db.conn.close()
                 assert not errors, f"Exceptions JavaScript : {errors}"
                 browser.close()
         finally:

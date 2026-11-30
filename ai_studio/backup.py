@@ -30,10 +30,12 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
-FILES = ("studio.db", "livrables.zip", "pieces_validees.zip", "config.json", "medias.zip", "videos.zip", "engine.sqlite", "local_ai_outputs.zip")
+from . import module_snapshot as ms
+
+FILES = ("studio.db", "livrables.zip", "pieces_validees.zip", "config.json", "medias.zip", "videos.zip", "engine.sqlite", "local_ai_outputs.zip", ms.ARCHIVE)
 MEDIA_ARCHIVES = {"medias": "medias.zip", "videos": "videos.zip"}
 LOCAL_ARCHIVES = {"local_ai_outputs": "local_ai_outputs.zip"}
-RESTORE_ARCHIVES = {**MEDIA_ARCHIVES, **LOCAL_ARCHIVES}
+RESTORE_ARCHIVES = {**MEDIA_ARCHIVES, **LOCAL_ARCHIVES, ms.STORE: ms.ARCHIVE}
 LOCAL_PAIR = ("engine.sqlite", "local_ai_outputs.zip")
 
 
@@ -233,6 +235,15 @@ def _make_backup(cfg, db, label: str, *, offline=False) -> Path:
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
     sources = _backup_sources(cfg)
+    fixture = ms.present(cfg)
+    if fixture:
+        if not offline:
+            raise BackupError("Store P2 fictif : capture hors ligne obligatoire.")
+        try:
+            ms.validate_tree(Path(cfg.data_dir) / ms.STORE)
+        except (ms.SnapshotError, sqlite3.Error, OSError) as exc:
+            raise BackupError("Store P2 fictif incohérent.") from exc
+        sources[ms.STORE] = Path(cfg.data_dir) / ms.STORE
     queue = _queue_path(cfg)
     outputs = queue.parent / "outputs"
     if queue.exists():
@@ -248,6 +259,13 @@ def _make_backup(cfg, db, label: str, *, offline=False) -> Path:
         db.conn.backup(target)
     finally:
         target.close()
+    from .module_witness import check as check_witness, WitnessError
+    try:
+        from contextlib import closing
+        with closing(sqlite3.connect((tmp / "studio.db").resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as copied:
+            check_witness(cfg.db_path, copied)
+    except (WitnessError, sqlite3.Error) as exc:
+        raise BackupError("Historique P2 incohérent : capture refusée.") from exc
     if queue.exists():
         source = sqlite3.connect(queue.resolve().as_uri() + "?mode=ro", uri=True)
         try:
@@ -278,7 +296,7 @@ def _make_backup(cfg, db, label: str, *, offline=False) -> Path:
             raise BackupError("Configuration modifiée pendant la sauvegarde : réessayer.")
     if _config_fingerprint(conf) != config_digest:
         raise BackupError("Configuration modifiée pendant la sauvegarde : réessayer.")
-    manifest = {"version": 3, "capture": "offline" if offline else "optimistic",
+    manifest = {"version": 4 if fixture else 3, "capture": "offline" if offline else "optimistic",
                 "local_ai_included": queue.exists(), "created_at": datetime.now().isoformat(timespec="seconds"), "files": {
         f.name: {"sha256": _sha256(f), "size": f.stat().st_size} for f in sorted(tmp.iterdir()) if f.is_file()}}
     (tmp / "manifeste.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -313,8 +331,10 @@ def verify_dir(d: Path) -> list[str]:
     if not isinstance(manifest, dict) or not isinstance(manifest.get("files"), dict):
         return ["manifeste invalide"]
     version = manifest.get("version", 1)
-    if type(version) is not int or version not in (1, 2, 3):
+    if type(version) is not int or version not in (1, 2, 3, 4):
         return ["version de manifeste inconnue"]
+    if (ms.ARCHIVE in manifest["files"]) != (version == 4) or (version == 4 and manifest.get("capture") != "offline"):
+        return ["contrat multibase P2 incompatible"]
     for name, info in manifest["files"].items():
         if name not in FILES or not isinstance(info, dict) or not {"size", "sha256"} <= info.keys():
             return ["entrée de manifeste invalide"]
@@ -327,7 +347,7 @@ def verify_dir(d: Path) -> list[str]:
     if version >= 2:
         required += tuple(MEDIA_ARCHIVES.values())
     local = [name for name in LOCAL_PAIR if name in manifest["files"]]
-    if version == 3:
+    if version >= 3:
         if type(manifest.get("local_ai_included")) is not bool or len(local) != (2 if manifest["local_ai_included"] else 0):
             return ["file IA locale et productions doivent être sauvegardées ensemble"]
     elif local:
@@ -348,7 +368,7 @@ def verify_dir(d: Path) -> list[str]:
     finally:
         if con is not None:
             con.close()
-    for name in (n for n in manifest["files"] if n.endswith(".zip")):
+    for name in (n for n in manifest["files"] if n.endswith(".zip") and n != ms.ARCHIVE):
         try:
             with zipfile.ZipFile(d / name) as z:
                 bad = z.testzip()
@@ -361,6 +381,11 @@ def verify_dir(d: Path) -> list[str]:
             _queue_integrity(d / "engine.sqlite", _zip_inventory(d / "local_ai_outputs.zip"))
         except (BackupError, sqlite3.Error, OSError, zipfile.BadZipFile):
             problems.append("file IA locale ou productions incohérentes")
+    if not problems and version == 4:
+        try:
+            ms.validate_archive(d / ms.ARCHIVE)
+        except (ms.SnapshotError, BackupError, sqlite3.Error, OSError, zipfile.BadZipFile):
+            problems.append("store fictif P2 incohérent")
     return problems
 
 
@@ -539,6 +564,14 @@ def _restore(cfg, name: str, force: bool) -> dict:
         raise BackupError(f"Sauvegarde {name} non restaurable : " + " ; ".join(problems))
     db_path = Path(cfg.db_path)
     _require_no_sqlite_sidecars(db_path)
+    if ms.present(cfg):
+        manifest_preview = json.loads((src / "manifeste.json").read_text(encoding="utf-8"))
+        if ms.ARCHIVE not in manifest_preview["files"]:
+            raise BackupError("Store P2 fictif absent de la sauvegarde.")
+        try:
+            ms.validate_tree(Path(cfg.data_dir) / ms.STORE)
+        except (ms.SnapshotError, sqlite3.Error, OSError) as exc:
+            raise BackupError("Store P2 fictif actuel incohérent.") from exc
     from .module_maintenance import require_safe_restore, CoordinationError
     try:
         require_safe_restore(cfg, src / "studio.db")
@@ -573,6 +606,11 @@ def _restore(cfg, name: str, force: bool) -> dict:
                     if stage.resolve() not in target.parents and target != stage.resolve():
                         raise BackupError(f"{zname} : chemin refusé ({member})")
                 z.extractall(stage)
+    if ms.STORE in extra:
+        try:
+            ms.validate_tree(keep / (ms.STORE + ".restauration"))
+        except (ms.SnapshotError, sqlite3.Error, OSError) as exc:
+            raise BackupError("Store P2 fictif restauré incohérent.") from exc
     for file in _vault_files(keep / "pieces_validees.restauration"):
         os.chmod(file, stat.S_IREAD)
     _require_no_sqlite_sidecars(db_path)
