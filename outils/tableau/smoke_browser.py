@@ -413,6 +413,80 @@ def main():
                     assert live.one("SELECT count(*) FROM sales")[0]==0
                     assert live.one("SELECT count(*) FROM objectives")[0]==1
                 finally: live.conn.close()
+                page.locator('[data-page="billing"]').click()
+                expect(page.get_by_label("État facturation")).to_contain_text("Données fictives")
+                page.get_by_role("button",name="Préparer facturation 1",exact=True).click()
+                bill1=page.locator('[data-billing-document="1"]')
+                bill2=page.locator('[data-billing-document="2"]')
+                expect(bill1).to_have_attribute("data-billing-total","107")
+                expect(bill2).to_have_attribute("data-billing-total","251")
+                bill1.get_by_label("Document 1 conditions").fill("Version fictive corrigée")
+                bill1.get_by_role("button",name="Enregistrer version facture 1").click()
+                expect(bill1).to_contain_text("v2")
+                for bill,n in ((bill1,1),(bill2,2)):
+                    page.once("dialog",lambda d:d.accept())
+                    bill.get_by_role("button",name="Émettre document "+str(n),exact=True).click()
+                    expect(bill).to_have_attribute("data-billing-state","issued")
+                with page.expect_download(timeout=120000) as invoice_file:
+                    bill1.get_by_role("button",name="PDF facture 1",exact=True).click()
+                assert invoice_file.value.suggested_filename=="FAC-DEMO-000001-v2.pdf"
+                invoice_pdf=out / "facture-acompte-demo.pdf";invoice_file.value.save_as(invoice_pdf)
+                assert invoice_pdf.read_bytes().startswith(b"%PDF-") and page_count(invoice_pdf)>=1
+                txt=subprocess.check_output(["pdftotext","-enc","UTF-8",str(invoice_pdf),"-"],timeout=30).decode("utf-8")
+                assert "FAC-DEMO-000001" in txt and "1,07 EUR" in txt and "DEMONSTRATION FICTIVE" in txt
+                expect(page.get_by_label("État facturation")).to_contain_text("Opération fictive enregistrée")
+                bill1.get_by_label("Règlement centimes 1").fill("100")
+                bill1.get_by_role("button",name="Proposer règlement 1",exact=True).click()
+                intent=page.locator('[data-billing-intent="1"]')
+                expect(intent).to_have_attribute("data-intent-state","proposed")
+                page.once("dialog",lambda d:d.accept())
+                intent.get_by_role("button",name="Autoriser règlement 1").click()
+                expect(intent).to_have_attribute("data-intent-state","authorized")
+                for _ in range(2):
+                    intent.get_by_role("button",name="Préparer événement succeeded 1").click()
+                    expect(page.get_by_label("Détails facturation")).to_contain_text("evt-demo-1-succeeded")
+                    page.once("dialog",lambda d:d.accept())
+                    page.get_by_role("button",name="Appliquer événement succeeded 1").click()
+                    expect(bill1.locator("[data-billing-received]")).to_have_attribute("data-billing-received","100")
+                    expect(page.get_by_label("État facturation")).to_contain_text("Opération fictive enregistrée")
+                expect(bill1.locator("[data-billing-due]")).to_have_attribute("data-billing-due","7")
+                bill1.get_by_label("Avoir centimes 1").fill("7")
+                bill1.get_by_label("Motif avoir 1").fill("Correction fictive")
+                bill1.get_by_role("button",name="Préparer avoir 1").click()
+                credit=page.locator('[data-billing-document="3"]')
+                expect(credit).to_have_attribute("data-billing-kind","credit")
+                page.once("dialog",lambda d:d.accept())
+                credit.get_by_role("button",name="Émettre document 3",exact=True).click()
+                expect(credit).to_have_attribute("data-billing-state","issued")
+                expect(bill1.locator("[data-billing-due]")).to_have_attribute("data-billing-due","0")
+                with page.expect_download(timeout=120000) as credit_file:
+                    credit.get_by_role("button",name="PDF facture 3",exact=True).click()
+                assert credit_file.value.suggested_filename=="AV-DEMO-000003-v1.pdf"
+                credit_pdf=out / "avoir-demo.pdf";credit_file.value.save_as(credit_pdf)
+                assert credit_pdf.read_bytes().startswith(b"%PDF-") and page_count(credit_pdf)>=1
+                txt=subprocess.check_output(["pdftotext","-enc","UTF-8",str(credit_pdf),"-"],timeout=30).decode("utf-8")
+                assert "AV-DEMO-000003" in txt and "FAC-DEMO-000001" in txt and "0,07 EUR" in txt
+                expect(page.get_by_label("État facturation")).to_contain_text("Opération fictive enregistrée")
+                bill2.get_by_role("button",name="Proposer règlement 2",exact=True).click()
+                i2=page.locator('[data-billing-intent="2"]')
+                expect(i2).to_have_attribute("data-intent-state","proposed")
+                page.once("dialog",lambda d:d.accept())
+                i2.get_by_role("button",name="Autoriser règlement 2").click()
+                expect(i2).to_have_attribute("data-intent-state","authorized")
+                i2.get_by_role("button",name="Préparer événement succeeded 2").click()
+                expect(page.get_by_label("Détails facturation")).to_contain_text("evt-demo-2-succeeded")
+                page.once("dialog",lambda d:d.accept())
+                page.get_by_role("button",name="Appliquer événement succeeded 2").click()
+                expect(bill2.locator("[data-billing-due]")).to_have_attribute("data-billing-due","0")
+                expect(page.locator('[data-billing-order="1"] [data-order-due]')).to_have_attribute("data-order-due","0")
+                expect(page.locator('[data-billing-order="1"]')).to_contain_text("paused")
+                page.screenshot(path=str(out / "billing-demo-1440.png"), animations="disabled")
+                live=DB(cfg.db_path)
+                try:
+                    assert live.one("SELECT 1 FROM sqlite_master WHERE name='crm_billing_documents'") is None
+                    assert live.one("SELECT count(*) FROM sales")[0]==0
+                    assert live.one("SELECT count(*) FROM objectives")[0]==1
+                finally: live.conn.close()
                 for key, title in (("sales", "Clients et commandes"), ("studio", "Studio vidéo"),
                                    ("maintenance", "Maintenance"), ("local-ai", "IA locales"), ("settings", "Paramètres"),
                                    ("objectives", "Objectifs")):

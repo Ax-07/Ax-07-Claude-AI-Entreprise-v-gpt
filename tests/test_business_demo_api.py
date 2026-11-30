@@ -168,3 +168,42 @@ class DemoApiTest(ServerBase):
         self.assertEqual(self.post(path,decision)[0],200)
         self.assertEqual(self.post(path,decision)[0],400)
         self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_demo_deliverables'"))
+
+    def test_billing_demo_cycle_api_permissions_and_no_real_effect(self):
+        from test_business_commercial import offer,quote
+        from test_business_billing import due
+        path="/api/business/demo"
+        self.assertEqual(self.req("POST",path,{"action":"billing_board"},session=False)[0],401)
+        self.assertEqual(self.req("POST",path,{"action":"billing_board"})[0],403)
+        p=self.post(path,{"action":"commercial_offer","reference":"BILLING","fields":offer()})[1]
+        i=self.post(path,{"action":"commercial_offer_decide","id":p["offer_id"],"revision":p["revision"],"digest":p["pending_version"]["digest"],"decision":"approve","confirm":True})[1]
+        st,q,_=self.post(path,{"action":"commercial_quote","contact_id":1,"contact_revision":1,"fields":quote(i["offer_id"],i["current_version"]["id"])})
+        self.assertEqual(st,200)
+        for decision in ("submit","validate","accept"):
+            st,q,_=self.post(path,{"action":"commercial_quote_decide","id":q["id"],"revision":q["revision"],"digest":q["version"]["digest"],"decision":decision,"confirm":True})
+            self.assertEqual(st,200)
+        st,o,_=self.post(path,{"action":"commercial_convert","id":q["id"],"revision":q["revision"],"digest":q["version"]["digest"],"confirm":True})
+        self.assertEqual(st,200)
+        st,result,_=self.post(path,{"action":"billing_plan","id":o["id"],"digest":o["digest"],"deposit_bps":0,"due_on":due(),"balance_due_on":due(60),"terms":"Fixture"})
+        self.assertEqual(st,200);d=result["documents"][0]
+        issue={"action":"billing_issue","id":d["id"],"revision":d["revision"],"digest":d["version"]["digest"],"confirm":True}
+        self.assertEqual(self.post(path,{**issue,"confirm":False})[0],400)
+        st,d,_=self.post(path,issue);self.assertEqual(st,200)
+        st,i,_=self.post(path,{"action":"billing_propose_payment","id":d["id"],"digest":d["version"]["digest"],"amount_cents":358,"request_key":"api-fixture"})
+        self.assertEqual(st,200)
+        event=self.post(path,{"action":"billing_event_fixture","id":i["id"],"kind":"succeeded"})[1]
+        apply={"action":"billing_event_apply","id":i["id"],"event":event,"confirm":True}
+        self.assertEqual(self.post(path,apply)[0],400)
+        self.assertEqual(self.post(path,{"action":"billing_decide_payment","id":i["id"],"revision":i["revision"],"digest":i["digest"],"decision":"approve","confirm":True})[0],200)
+        self.assertEqual(self.post(path,{**apply,"event":{**event,"currency":"USD"}})[0],400)
+        self.assertEqual(self.post(path,apply)[0],200)
+        self.assertEqual(self.post(path,apply)[0],200)
+        board=self.post(path,{"action":"billing_board"})[1]
+        self.assertEqual(board["documents"][0]["balance"]["received_cents"],358)
+        self.assertEqual(board["documents"][0]["balance"]["due_cents"],0)
+        self.assertEqual(len(board["events"]),1)
+        self.assertEqual(self.post(path,{"action":"billing_pay_real","id":i["id"]})[0],400)
+        self.assertEqual(self.post(path,{"action":"billing_pdf","id":d["id"],"version_id":999})[0],400)
+        self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_billing_documents'"))
+        for table in ("sales","tasks","costs","approvals","objectives"):
+            self.assertEqual(self.db.one("SELECT count(*) FROM "+table)[0],0)
