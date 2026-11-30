@@ -23,7 +23,8 @@ def dependencies():
     return openpyxl, ElementTree
 
 
-def inspect(data):
+def inspect(data, columns=4):
+    if columns not in (3,4): raise ValueError("Invalid workbook profile")
     _, xml = dependencies()
     if not isinstance(data,bytes) or len(data)>1_000_000:
         raise ValueError("Invalid XLSX size")
@@ -52,7 +53,7 @@ def inspect(data):
                         if not r.isdigit() or not 1<=int(r)<=1001 or r in seen_rows:
                             raise ValueError("Invalid worksheet row")
                         seen_rows.add(r)
-                    if tag=="c" and not re.fullmatch(r"[A-D][1-9][0-9]{0,3}",node.attrib.get("r","")):
+                    if tag=="c" and not re.fullmatch(r"[A-"+chr(64+columns)+r"][1-9][0-9]{0,3}",node.attrib.get("r","")):
                         raise ValueError("Invalid worksheet cell")
                     if tag=="c":
                         addr=node.attrib["r"]
@@ -67,9 +68,9 @@ def inspect(data):
         raise ValueError("Invalid workbook") from e
 
 
-def to_csv(data):
+def to_csv(data, columns=4):
     openpyxl,_=dependencies()
-    inspect(data)
+    inspect(data,columns)
     try:
         book=openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=False, keep_links=False)
     except Exception as e:
@@ -79,22 +80,22 @@ def to_csv(data):
             raise ValueError("Exactly one sheet required")
         sheet=book.active
         # The XML dimension is advisory; iterate actual cells with reset_dimensions.
-        if (sheet.max_row or 0)>1001 or (sheet.max_column or 0)>4:
+        if (sheet.max_row or 0)>1001 or (sheet.max_column or 0)>columns:
             raise ValueError("Workbook limits exceeded")
         sheet.reset_dimensions()
         out=io.StringIO(newline="")
         writer=csv.writer(out)
         for i,row in enumerate(sheet.iter_rows()):
-            if i>=1001 or len(row)!=4:
+            if i>=1001 or len(row)!=columns:
                 raise ValueError("Invalid worksheet size")
             values=[]
             for j,cell in enumerate(row):
                 value=cell.value
                 if cell.data_type=="f":
                     raise ValueError("Formula refused")
-                if j==3 and i>0 and type(value) is int and value in (0,1):
+                if columns==4 and j==3 and i>0 and type(value) is int and value in (0,1):
                     value=str(value)
-                if value is None and j==1 and i>0:
+                if columns==4 and value is None and j==1 and i>0:
                     value=""
                 if not isinstance(value,str):
                     raise ValueError("Only text cells accepted")

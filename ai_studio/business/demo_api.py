@@ -5,7 +5,7 @@ import io
 from urllib.parse import urlsplit
 from .crm import CRM, Conflict
 from .crm.store import email_key
-from .crm import excel
+from .crm import excel, exchange, paging
 from ..db import DB
 
 def fictional(email):
@@ -43,6 +43,17 @@ def dispatch(path, method, query, body):
             return {"mode":"demo","contacts":entries(False),"archived_contacts":entries(True),
                     "organizations":crm.organizations(),"limit":200}
         action=body.get("action")
+        if action=="page":
+            return paging.page(crm,body.get("options",{}))
+        if action in ("export_csv_v2","export_xlsx_v2"):
+            data=exchange.export_xlsx(crm) if action=="export_xlsx_v2" else exchange.export_csv(crm)
+            return {"data":base64.b64encode(data).decode("ascii")}
+        if action in ("import_csv_v2","import_xlsx_v2"):
+            encoded=body.get("data")
+            if not isinstance(encoded,str) or len(encoded)>80_000: raise ValueError("Fichier de démonstration limité à 60 ko")
+            data=base64.b64decode(encoded,validate=True)
+            if action=="import_xlsx_v2": data=excel.to_csv(data,columns=3)
+            return exchange.import_csv(crm,data,fictional,fictional_profile)
         if action=="create":
             return {"id":crm.contact(fictional(body.get("email")),body.get("name",""),
                     organization_id=body.get("organization_id"),source="demo",profile=fictional_profile(body.get("profile")))}
