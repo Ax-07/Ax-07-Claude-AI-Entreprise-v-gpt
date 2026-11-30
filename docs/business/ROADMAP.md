@@ -9,3 +9,5 @@ C : premier lot validé 7/7 (46449968912, 426 tests par matrice). Complément st
 C clôturée logiciel local : CI 46451794146 / 3ec9379, 7/7, 430 tests par matrice. D engagé : catalogue versionné, devis et PDF fictifs, conversion non payée et mission en pause ; recette D attendue, voir PHASE_D.md. E non engagée.
 
 D : D1 recette partielle 4/7 (PDF Chromium réel et 440 tests Linux ; défaut encodage Windows corrigé), compléments fonctionnels et nouvelle CI à valider. E non engagée. B/C restent clôturées.
+
+D clôturée logiciel local : CI 46457247851 / 7c8d514, 7/7, 446 tests par matrice, 2 PDF indépendamment vérifiés. E engagé : factures/acomptes/avoirs versionnés, règlements fictifs ancrés dans sales démo, événements fermés et réconciliation, voir PHASE_E.md. CI E à valider, F non engagée.
