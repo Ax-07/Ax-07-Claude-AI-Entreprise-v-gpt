@@ -1,0 +1,187 @@
+"""Owner-session-only dashboard adapter. No real or mock-governance dispatch."""
+import sqlite3
+from .registry import BLOCKS
+from .validation import (parse, canonical, validate, fields, identifier, integer,
+                         require, InvalidWorkflow, MAX_EXCHANGE_BYTES)
+from .workflows import Repository, Conflict, NotFound, ExchangeDisabled
+from .engine import Engine
+
+MAX_REQUEST = 100512
+OWNER = "owner"
+
+class HttpError(Exception):
+    def __init__(self,status,message):
+        self.status,self.message=status,message
+
+def fail(status,message):
+    raise HttpError(status,message)
+
+def storage(cfg):
+    # Fixed trusted local path, not a workflow parameter or user-supplied path.
+    return cfg.data_dir / "automation.db"
+
+def exchange_enabled(cfg):
+    options=cfg.data.get("automation",{})
+    return type(options) is dict and options.get("exchange_enabled") is True
+
+def read_body(handler):
+    headers=handler.headers
+    if headers.get("Transfer-Encoding") is not None:
+        fail(400,"Transfert non accepté")
+    lengths=headers.get_all("Content-Length") or []
+    if len(lengths)!=1 or not lengths[0].isascii() or not lengths[0].isdigit() or len(lengths[0])>9:
+        fail(400,"Longueur invalide")
+    length=int(lengths[0])
+    if not 0<length<=MAX_REQUEST:
+        fail(413,"Requête trop grande ou vide")
+    types=headers.get_all("Content-Type") or []
+    if len(types)!=1 or types[0].split(";")[0].strip().lower()!="application/json":
+        fail(415,"JSON requis")
+    raw=handler.rfile.read(length)
+    if len(raw)!=length:
+        fail(400,"Requête incomplète")
+    return parse(raw,max_bytes=MAX_REQUEST)
+
+def catalogue():
+    return [{"type":kind,"type_version":version,"inputs":dict(spec.inputs),
+             "outputs":dict(spec.outputs),"permissions":list(spec.permissions),
+             "fields":{name:{"kind":field.kind,"maximum":field.maximum,"choices":list(field.choices)}
+                       for name,field in spec.fields}}
+            for (kind,version),spec in BLOCKS.items()]
+
+def page_number(qs,key,default,maximum=1000000):
+    values=qs.get(key)
+    if values is None:
+        return default
+    require(len(values)==1 and values[0].isascii() and values[0].isdigit() and len(values[0])<=19,
+            "invalid page parameter")
+    number=int(values[0])
+    require(integer(number,0,maximum),"invalid page parameter")
+    return number
+
+def list_workflows(repo,offset):
+    with repo._transaction() as db:
+        rows=db.execute("SELECT id,head FROM automation_workflows ORDER BY created_at DESC,id LIMIT 51 OFFSET ?",(offset,)).fetchall()
+        items=[]
+        for row in rows[:50]:
+            repo._head(db,row["id"])
+            rev=repo._revision(db,row["id"],row["head"])
+            items.append({"id":row["id"],"version":row["head"],"name":rev["document"]["name"],
+                          "created_at":rev["created_at"]})
+        return {"items":items,"next_offset":offset+50 if len(rows)>50 else None}
+
+def history(repo,wid,offset):
+    with repo._transaction() as db:
+        repo._head(db,wid)
+        rows=db.execute("SELECT version,digest,author,created_at FROM automation_versions WHERE workflow_id=? ORDER BY version DESC LIMIT 51 OFFSET ?",(wid,offset)).fetchall()
+        return {"items":[dict(r) for r in rows[:50]],"next_offset":offset+50 if len(rows)>50 else None}
+
+def runs(repo,wid,offset):
+    with repo._transaction() as db:
+        repo._head(db,wid)
+        rows=db.execute("""SELECT r.id,r.version,r.state,r.created_at FROM automation_runs r
+            WHERE r.workflow_id=? AND r.mode='simulation' AND NOT EXISTS
+            (SELECT 1 FROM automation_mock_contexts c WHERE c.run_id=r.id)
+            ORDER BY r.created_at DESC,r.id LIMIT 51 OFFSET ?""",(wid,offset)).fetchall()
+        return {"items":[dict(r) for r in rows[:50]],"next_offset":offset+50 if len(rows)>50 else None}
+
+def pure_run(engine,rid):
+    run=engine.get(rid)
+    if run["mock_guarded"]:
+        raise NotFound(rid)
+    return run
+
+def dispatch(cfg,method,parts,qs,body):
+    repo=Repository(storage(cfg),exchange_enabled=exchange_enabled(cfg))
+    if method=="GET":
+        if parts==[]:
+            return {"blocks":catalogue(),"exchange_enabled":exchange_enabled(cfg),
+                    "mode":"simulation","workflows":list_workflows(repo,page_number(qs,"offset",0))}
+        if len(parts)>=2 and parts[0]=="workflows" and identifier(parts[1]):
+            wid=parts[1]
+            if len(parts)==2:
+                return repo.get(wid)
+            if parts[2:]==["history"]:
+                return history(repo,wid,page_number(qs,"offset",0))
+            if parts[2:]==["runs"]:
+                return runs(repo,wid,page_number(qs,"offset",0))
+            if len(parts)==4 and parts[2]=="versions":
+                version=page_number({"version":[parts[3]]},"version",0,2**63-1)
+                return repo.get(wid,version)
+        if len(parts)==2 and parts[0]=="runs" and identifier(parts[1]):
+            return pure_run(Engine(storage(cfg)),parts[1])
+    if method=="POST":
+        if parts==["validate"]:
+            fields(body,"document")
+            order,permissions=validate(body["document"])
+            return {"valid":True,"order":list(order),"required_permissions":list(permissions)}
+        if parts==["workflows"]:
+            fields(body,"document")
+            return repo.get(repo.create(body["document"],author=OWNER))
+        if parts==["import"]:
+            return repo.get(repo.import_json(canonical(body,max_bytes=MAX_EXCHANGE_BYTES),author=OWNER))
+        if len(parts)==3 and parts[0]=="workflows" and identifier(parts[1]):
+            wid,action=parts[1:]
+            if action=="save":
+                fields(body,"document expected_version")
+                version=repo.save(wid,body["document"],expected_version=body["expected_version"],author=OWNER)
+                return repo.get(wid,version)
+            if action=="duplicate":
+                fields(body,"name expected_version")
+                return repo.get(repo.duplicate(wid,name=body["name"],expected_version=body["expected_version"],author=OWNER))
+            if action=="export":
+                fields(body,"version")
+                require(integer(body["version"],1,2**63-1),"explicit version required")
+                return parse(repo.export_json(wid,body["version"]),max_bytes=MAX_EXCHANGE_BYTES)
+            if action=="simulate":
+                fields(body,"version request_key mode")
+                if type(body["mode"]) is not str or body["mode"]!="simulation":
+                    raise PermissionError("simulation uniquement")
+                engine=Engine(storage(cfg))
+                rid=engine.start(wid,version=body["version"],request_key=body["request_key"],mode="simulation")
+                return pure_run(engine,rid)
+        if len(parts)==3 and parts[0]=="runs" and identifier(parts[1]) and parts[2] in ("advance","pause","resume","cancel"):
+            fields(body,"")
+            engine=Engine(storage(cfg))
+            pure_run(engine,parts[1])
+            action={"advance":engine.advance,"pause":engine.pause,"resume":engine.resume,"cancel":engine.cancel}[parts[2]]
+            action(parts[1])
+            return pure_run(engine,parts[1])
+    fail(404,"Route Automation inconnue")
+
+def handle(cfg,handler,method,path,qs):
+    # Defense in depth: server already verifies Host and owner session.
+    from .. import auth
+    try:
+        if not handler._host_ok() or not auth.valid(cfg,auth.cookie_value(handler.headers)):
+            fail(403,"Accès refusé")
+        site=handler.headers.get("Sec-Fetch-Site")
+        if site is not None and site not in ("same-origin","none"):
+            fail(403,"Requête intersite refusée")
+        origin=handler.headers.get_all("Origin") or []
+        expected="http://"+str(handler.headers.get("Host"))
+        if origin and origin!=[expected]:
+            fail(403,"Origine refusée")
+        body=None
+        if method=="POST":
+            if origin!=[expected] or handler.headers.get_all("X-AI-Studio")!=["1"]:
+                fail(403,"Origine et protection CSRF requises")
+            body=read_body(handler)
+        elif method!="GET":
+            fail(405,"Méthode refusée")
+        parts=path.split("/")[3:]
+        return 200,dispatch(cfg,method,parts,qs,body)
+    except HttpError as exc:
+        return exc.status,{"error":exc.message}
+    except InvalidWorkflow as exc:
+        return 400,{"error":str(exc)}
+    except NotFound:
+        return 404,{"error":"Ressource Automation introuvable"}
+    except Conflict:
+        return 409,{"error":"Conflit de révision ou d'exécution : rechargez les données"}
+    except (ExchangeDisabled,PermissionError):
+        return 403,{"error":"Opération désactivée ou interdite"}
+    except sqlite3.OperationalError:
+        return 503,{"error":"Stockage Automation indisponible"}
+    except Exception:
+        return 500,{"error":"Erreur interne Automation"}

@@ -762,6 +762,10 @@ def make_handler(cfg):
                     return self._send(403, {"error": "Origine refusée"})
                 if (self.headers.get("Sec-Fetch-Site") or "same-origin") not in ("same-origin", "none"):
                     return self._send(403, {"error": "Requête d'un autre site refusée"})
+            if path == "/api/automation" or path.startswith("/api/automation/"):
+                from .automation.http_api import handle
+                code, payload = handle(cfg, self, method, path, qs)
+                return self._send(code, payload)
             db = self._db()
             try:
                 parts = path.split("/")[2:]          # /api/<a>/<b>
