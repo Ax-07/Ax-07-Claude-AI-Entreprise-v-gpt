@@ -334,7 +334,9 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 page.set_viewport_size({"width": 1280, "height": 720})
                 print("COMMANDHQ PACKAGED FIRST RUN SETUP OK")
                 stage = "support-local"
-                support_before = {f: f.read_bytes() for f in (*db_files, data / "setup-state.json", licence_file)}
+                support_files = (data / "data/studio.db", data / "data/studio.db.development.sha256",
+                                 data / "setup-state.json", licence_file)
+                support_before = {f: f.read_bytes() for f in support_files}
                 page.locator("#support-link").click()
                 page.wait_for_url(origin + "/support", wait_until="domcontentloaded", timeout=15000)
                 page.set_viewport_size({"width": 375, "height": 900})
