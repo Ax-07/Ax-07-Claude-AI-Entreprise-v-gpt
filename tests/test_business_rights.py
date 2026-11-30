@@ -53,3 +53,22 @@ class RightsTest(unittest.TestCase):
         self.assertTrue(r["effective_email_stop"])
         self.assertEqual(len(retention.listing(self.crm,a)),3)
         self.assertEqual(len(self.crm.search()),1)
+
+    def test_reference_scan_continues_after_empty_batch_and_sales_scope(self):
+        a=self.crm.contact("a@example.invalid")
+        stamp=iso()
+        foreign=json.dumps({"to":"foreign@example.invalid","attachment":"fixture","attachment_sha256":"a"*64})
+        own=json.dumps({"to":"a@example.invalid","attachment":"fixture","attachment_sha256":"b"*64})
+        with self.crm.transaction():
+            self.db.conn.executemany("INSERT INTO approvals(agent,action,payload,status,created_at) VALUES ('support','send_email',?,'executed',?)",[(foreign,stamp)]*1000+[(own,stamp)])
+            self.db.conn.executemany("INSERT INTO sales(id,created_at,amount,currency,customer_email,livemode,recorded_at,payment_link) VALUES (?,?,1,'EUR',?,0,?,?)",
+                [("sale-a",stamp,"a@example.invalid",stamp,"secret-link"),("sale-b",stamp,"foreign@example.invalid",stamp,"secret-link")])
+        p=rights.page(self.crm,a,"documents")
+        self.assertEqual(p["rows"],[])
+        self.assertIsNotNone(p["next_after"])
+        p=rights.page(self.crm,a,"documents",after=p["next_after"])
+        self.assertEqual([r["sha256"] for r in p["rows"]],["b"*64])
+        self.assertIsNone(p["next_after"])
+        sales=rights.page(self.crm,a,"sales")["rows"]
+        self.assertEqual([r["id"] for r in sales],["sale-a"])
+        self.assertNotIn("secret-link",str(sales))

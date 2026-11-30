@@ -85,3 +85,4 @@ class DemoApiTest(ServerBase):
         self.assertFalse(json.loads(base64.b64decode(r[1]["data"]))["authorization"])
         self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_contacts'"))
         self.assertEqual(self.req("POST",path,{"action":"rights_export","id":1},session=False)[0],401)
+        self.assertEqual(self.req("POST",path,{"action":"rights_export","id":1})[0],403)

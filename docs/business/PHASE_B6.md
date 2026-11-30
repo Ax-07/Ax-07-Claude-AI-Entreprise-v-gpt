@@ -16,3 +16,5 @@ Socle consulté en lecture seule au SHA a8151a09d65e75699863cf8e48b4ec08544b8f5f
 Blocages logiciels : CI B6 complète, recette de l'édition paginée et V3, exhaustivité des références CRM dans le périmètre disponible et dossier de droits avec pagination, validation des règles de revue et des transitions de conservation. Une nouvelle CI verte ne suffit pas à certifier toutes les exigences.
 Prérequis de mise en production distincts : véritable intégration R07/R09 et tests communs, configuration de rôles/accès réels, validation juridique des finalités et durées applicables, droits RGPD, licences et procédures de sauvegarde/restauration hors ligne (permutation multi-dossiers non atomique), revue des données réelles et autorisation propriétaire séparée. Les phases ultérieures fourniront les contrats commandes/factures/support ; ne pas créer de moteurs parallèles.
 Phase B reste ouverte ; C non engagée. 
+
+Recette 46445521761 / 7c81598 : 6 matrices Python 414/414 chacune, Chromium échec ligne 195 (Nom correspond également à Prénom). Deuxième page et ligne attendue atteintes ; édition non validée. Sélecteur exact corrigé, assertions conservées. Voir PHASE_B7.md.
