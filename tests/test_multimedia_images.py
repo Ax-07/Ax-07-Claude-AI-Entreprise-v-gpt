@@ -83,10 +83,24 @@ class ImageFixtures(unittest.TestCase):
         row=self.ready("image")
         video=self.ready("video",Request("demo","demo-video","text_to_video","Fixture",2,"16:9"))
         def submit(_):
-            result=Service(Repository(self.repo.path)).submit_next(row["id"])
-            return result is not None
+            try:
+                result=Service(Repository(self.repo.path)).submit_next(row["id"])
+            except Conflict as exc:
+                # The nonblocking process mutex refuses concurrent callers by contract.
+                # Any other conflict must still fail the test.
+                self.assertEqual(str(exc),"operation_busy")
+                return "busy"
+            if result is None:
+                return "already_active"
+            self.assertEqual((result["id"],result["state"]),(row["id"],"accepted"))
+            return "accepted"
         with ThreadPoolExecutor(max_workers=4) as pool:
-            self.assertEqual(sum(pool.map(submit,range(8))),1)
+            outcomes=list(pool.map(submit,range(8)))
+        self.assertEqual(outcomes.count("accepted"),1)
+        self.assertEqual(outcomes.count("busy")+outcomes.count("already_active"),7)
+        self.assertEqual([e["state"] for e in self.repo.history(row["id"])].count("submitting"),1)
+        self.assertEqual(self.repo.get(row["id"])["state"],"accepted")
+        self.assertEqual(self.repo.get(video["id"])["state"],"ready")
         self.assertIsNone(self.service.submit_next(video["id"]))
         self.repo.cancel_active_demo(row["id"])
         self.assertEqual(self.service.submit_next(video["id"])["state"],"accepted")

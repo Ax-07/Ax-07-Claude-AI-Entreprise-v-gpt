@@ -111,3 +111,8 @@ PNG, même file/consentement, zéro payable, format RGB vérifié, aperçu et ba
 tests API/queue/PNG/Chromium/R05. Contrôle récupération avant DB HTTP ajouté
 et refus CLI si historique sans marqueur. CI à vérifier sur socle actualisé.
 Aucun appel payant ni fusion.
+
+F / 46452164683 : 3/9 jobs, 32/32 contrats par OS et Chromium PNG/R05 verts ;
+6 suites 445/446, erreur de recette operation_busy attendue du verrou non
+bloquant. Test corrigé sans modification du code métier, assertions renforcées
+sur l'unique soumission et l'isolation vidéo. CI corrective requise avant G.

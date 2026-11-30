@@ -34,3 +34,14 @@ Test sauvegarde PNG octet pour octet sur vrai R05, corruption refusée.
 Recettes R05 repinnées au socle 500f2a4, dont tests HTTP contre perte registre.
 F n'est pas clôturée avant CI intégrale. Pas de nouveau fournisseur commercial,
 image réelle IA ou import d'image utilisateur dans cette première recette.
+
+## Recette corrective F
+46452164683 / ffe1f1c : neuf journaux consultés. Chromium vert (PNG réel
+512x512, persistance, responsive, R05 positif), contrats du socle 500f2a4
+32/32 sur chaque OS. Six suites Python : 446 tests exécutés, 445 réussis,
+une erreur identique test_shared_queue_and_concurrent_claim : operation_busy
+est le refus normal du verrou non bloquant. Correction exclusivement du test :
+seul ce code de conflit est accepté, huit résultats classés, exactement une
+soumission acceptée, sept refus, un seul événement submitting, vidéo toujours
+ready jusqu'à annulation de l'image. Aucun verrou ni code métier modifié.
+Clôture F conditionnée à la CI corrective ; G non engagée avant preuve.
