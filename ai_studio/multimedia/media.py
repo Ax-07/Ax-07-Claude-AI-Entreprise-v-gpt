@@ -7,7 +7,8 @@ import re
 import shutil
 import subprocess
 
-from .catalog import validate_local, is_image, IMAGE_SIZES, is_audio
+from .catalog import validate_local, is_image, IMAGE_SIZES, is_audio, is_transcript
+from .transcript_fixture import render_transcript, inspect_transcript
 from .wav_fixture import render_wav, inspect_wav
 from .png_fixture import render, inspect_png
 from .contracts import Conflict, Request
@@ -68,17 +69,17 @@ def _tool(name):
 
 
 def media_filename(request):
-    return "result.wav" if is_audio(request) else "result.png" if is_image(request) else "result.mp4"
+    return "result.json" if is_transcript(request) else "result.wav" if is_audio(request) else "result.png" if is_image(request) else "result.mp4"
 
 
 def media_content_type(request):
-    return "audio/wav" if is_audio(request) else "image/png" if is_image(request) else "video/mp4"
+    return "application/json" if is_transcript(request) else "audio/wav" if is_audio(request) else "image/png" if is_image(request) else "video/mp4"
 
 
 def _generate(path, request):
-    if is_image(request) or is_audio(request):
+    if is_image(request) or is_audio(request) or is_transcript(request):
         with path.open("xb") as stream:
-            stream.write(render_wav(request) if is_audio(request) else render(request))
+            stream.write(render_transcript(request) if is_transcript(request) else render_wav(request) if is_audio(request) else render(request))
             stream.flush()
             os.fsync(stream.fileno())
         return
@@ -94,6 +95,13 @@ def _generate(path, request):
 
 def _inspect(path, request):
     digest, size = _digest(path)
+    if is_transcript(request):
+        try:
+            with path.open("rb") as stream:
+                info=inspect_transcript(stream.read(4097),request)
+        except (ValueError,OSError):
+            raise MediaError("invalid_media") from None
+        return {"sha256":digest,"size_bytes":size,"width":0,"height":0,"duration_ms":info["source"]["duration_ms"]}
     if is_audio(request):
         try:
             with path.open("rb") as stream:
@@ -180,7 +188,7 @@ def download_demo(repository, job_id):
             folder = root / token
             final = folder / media_filename(request)
             folder.mkdir(mode=0o700)
-            source = folder / ("fixture.wav" if is_audio(request) else "fixture.png" if is_image(request) else "fixture.mp4")
+            source = folder / ("fixture.json" if is_transcript(request) else "fixture.wav" if is_audio(request) else "fixture.png" if is_image(request) else "fixture.mp4")
             part = folder / "transfer.part"
             _generate(source,request)
             _transfer(source,part,request.scenario=="download_failure" and attempt["attempt"]==1)

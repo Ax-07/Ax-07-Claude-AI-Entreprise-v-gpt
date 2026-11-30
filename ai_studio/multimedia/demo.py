@@ -1,6 +1,6 @@
 """Deterministic, offline provider. No HTTP, secrets, timers or charges."""
 from .contracts import DefinitiveRefusal, RemoteStatus, Request, State, UncertainSubmission
-from .catalog import IMAGE_MODEL, AUDIO_MODELS, validate_local
+from .catalog import IMAGE_MODEL, AUDIO_MODELS, TRANSCRIPT_MODEL, is_elevenlabs_fixture, validate_local
 
 
 class DemoProvider:
@@ -45,14 +45,13 @@ class ElevenLabsFixtureProvider(DemoProvider):
     prefix = "elevenlabs-fixture-"
 
     def list_models(self):
-        return tuple(AUDIO_MODELS)
+        return (*AUDIO_MODELS,TRANSCRIPT_MODEL)
 
 
 def local_provider(request):
     if request.provider == "demo":
         return DemoProvider()
     if request.provider == "elevenlabs":
-        from .catalog import is_audio
-        if is_audio(request):
+        if is_elevenlabs_fixture(request):
             return ElevenLabsFixtureProvider()
     raise DefinitiveRefusal("demo_only")

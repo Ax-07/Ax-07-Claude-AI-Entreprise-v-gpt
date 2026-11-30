@@ -16,7 +16,8 @@ from .contracts import Conflict, PaidDisabled
 from .finance import FinanceQuote
 from .contracts import Request
 from .media import media_filename
-from .catalog import is_image, IMAGE_SIZES, is_audio
+from .catalog import is_image, IMAGE_SIZES, is_audio, is_transcript
+from .transcript_fixture import inspect_transcript
 from .wav_fixture import inspect_wav
 from .png_fixture import inspect_png
 from .recovery_guard import KEY,check_binding
@@ -114,7 +115,7 @@ def _validate_cloud(root,common):
             continue
         parts=name.split("/")
         if (len(parts)!=3 or parts[0]!=DB+".media" or not TOKEN.fullmatch(parts[1])
-                or parts[2] not in ("result.mp4","transfer.part","fixture.mp4","result.png","fixture.png","result.wav","fixture.wav")
+                or parts[2] not in ("result.mp4","transfer.part","fixture.mp4","result.png","fixture.png","result.wav","fixture.wav","result.json","fixture.json")
                 or info["size"]>MAX_FILE):
             raise Conflict("invalid_cloud_backup_entry")
         media[name]=info
@@ -138,6 +139,11 @@ def _validate_cloud(root,common):
                 try:
                     inspect_png((root/relative).read_bytes(),IMAGE_SIZES[request.ratio])
                 except (ValueError,KeyError,OSError):
+                    raise Conflict("cloud_backup_media_integrity") from None
+            elif is_transcript(request):
+                try:
+                    inspect_transcript((root/relative).read_bytes(),request)
+                except (ValueError,OSError):
                     raise Conflict("cloud_backup_media_integrity") from None
             elif is_audio(request):
                 try:

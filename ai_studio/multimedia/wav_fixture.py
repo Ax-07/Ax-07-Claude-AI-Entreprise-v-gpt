@@ -25,8 +25,10 @@ def render_wav(request):
             period=20+seed[(i//400)%len(seed)]%100
         elif request.mode=="text_to_music":
             period=(61,49,41,33)[beat%4]
-        elif request.mode in ("dubbing","text_to_dialogue"):
+        elif request.mode=="dubbing":
             period=40+(beat%2)*30+seed[0]%10
+        elif request.mode=="text_to_dialogue":
+            period=110+(beat%2)*30+seed[0]%10
         triangle=4*abs((i%period)-period//2)-period
         fade=min(160,i,count-1-i)
         envelope=fade*(100 if request.mode=="text_to_music" else 60+40*(beat%2))

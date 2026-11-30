@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from uuid import UUID
 
-from .catalog import list_models, estimate_local, VERSION, IMAGE_VERSION, IMAGE_MODEL, IMAGE_SIZES, is_image, is_audio, is_local_fixture, AUDIO_VERSION, AUDIO_MODELS, AUDIO_REFERENCES, AUDIO_RATE
+from .catalog import list_models, estimate_local, VERSION, IMAGE_VERSION, IMAGE_MODEL, IMAGE_SIZES, is_image, is_audio, is_local_fixture, AUDIO_VERSION, AUDIO_MODELS, AUDIO_REFERENCES, AUDIO_RATE, TRANSCRIPT_VERSION, TRANSCRIPT_MODEL, is_transcript, is_elevenlabs_fixture
 from .contracts import Conflict, InvalidRequest, PaidDisabled, Request, State
 from .locking import operation_lock
 from .media import MAX_FILE, TOKEN, _root, _tool, media_filename, media_content_type
@@ -57,7 +57,7 @@ def _quote(request):
     quote=estimate_local(request)
     return {"estimated_microusd":0,"version":quote.catalog_version,"payable_microusd":0,"simulated":True,
             "unit":"image" if is_image(request) else "second","quantity":request.duration,
-            **({"commercial_price":None,"characters":len(request.prompt)} if is_audio(request) else {})}
+            **({"commercial_price":None,"characters":len(request.prompt)} if is_elevenlabs_fixture(request) else {})}
 
 
 def _catalog():
@@ -66,6 +66,7 @@ def _catalog():
         # Mode-specific restrictions follow the exact validators, not free-text metadata.
         for mode in m.modes:
             ratios=[r for r in m.ratios if not (m.provider=="runway" and mode=="text_to_video" and r=="1:1")]
+            transcript=m.id==TRANSCRIPT_MODEL
             audio=m.provider=="elevenlabs"
             result.append({"provider":m.provider,"model":m.id,"mode":mode,
                            "durations":list(m.durations),"ratios":ratios,
@@ -73,11 +74,11 @@ def _catalog():
                            "unit":"image" if m.id==IMAGE_MODEL else "second",
                            "microusd_per_image":0 if m.id==IMAGE_MODEL else None,
                            "dimensions":{r:list(IMAGE_SIZES[r]) for r in ratios} if m.id==IMAGE_MODEL else None,
-                           "media_kind":"audio" if audio else "image" if m.id==IMAGE_MODEL else "video",
+                           "media_kind":"text" if transcript else "audio" if audio else "image" if m.id==IMAGE_MODEL else "video",
                            "reference_ids":list(AUDIO_REFERENCES.get(mode,())) if audio else ["fixture-image"] if mode.startswith("image_to_") else [],
-                           "sample_rate":AUDIO_RATE if audio else None,
+                           "sample_rate":AUDIO_RATE if audio and not transcript else None,
                            "commercial_price":None if audio else m.microusd_per_second,
-                           "price_version":PRICE_VERSION if m.provider=="runway" else AUDIO_VERSION if audio else IMAGE_VERSION if m.id==IMAGE_MODEL else VERSION,
+                           "price_version":PRICE_VERSION if m.provider=="runway" else TRANSCRIPT_VERSION if transcript else AUDIO_VERSION if audio else IMAGE_VERSION if m.id==IMAGE_MODEL else VERSION,
                            "simulation_available":True,"live_enabled":False})
     return result
 
@@ -92,7 +93,7 @@ def _settings(db):
                          {"id":"elevenlabs","simulation_available":True,"live_enabled":False,"secret_required":False}],
             "price_checked":PRICE_CHECKED,"live_enabled":False,
             "existing_tts_model":EL_MODEL,"audio_capabilities":[{"mode":mode,"simulation_available":True,"output":"audio/wav"} for mode in AUDIO_MODELS.values()]+[
-                {"mode":"speech_to_text","simulation_available":False,"output":"text","reason":"text_result_contract_required"},
+                {"mode":"speech_to_text","simulation_available":True,"output":"application/json","schema":"creative.transcript.fixture.v1"},
                 {"mode":"voice_cloning","simulation_available":False,"reason":"authorized_voice_required"},
                 {"mode":"image_video","simulation_available":False,"reason":"optional_not_enabled"}]}
 
@@ -167,7 +168,7 @@ class Creative:
                 "updated_at":row["updated_at"],"progress":sim.get("progress"),
                 "error_code":_safe_code(row["error_code"]),
                 "estimated_microusd":sim.get("estimated_microusd",0),"payable_microusd":0,
-                "simulated":True,"media_kind":"audio" if is_audio(req) else "image" if is_image(req) else "video",
+                "simulated":True,"media_kind":"text" if is_transcript(req) else "audio" if is_audio(req) else "image" if is_image(req) else "video",
                 "audio_format":{"sample_rate":AUDIO_RATE,"channels":1,"bits_per_sample":16} if is_audio(req) else None,
                 "media_content_type":media_content_type(req),"media_state":last["state"] if last else None,
                 "media_error":_safe_code(last["error_code"]) if last else None,
@@ -275,6 +276,12 @@ class Creative:
                 data=stream.read(MAX_FILE+1)
             if not 0<len(data)<=MAX_FILE or len(data)!=result["size_bytes"] or hashlib.sha256(data).hexdigest()!=result["sha256"]:
                 raise Conflict("media_integrity")
+            if is_transcript(request):
+                from .transcript_fixture import inspect_transcript
+                try:
+                    inspect_transcript(data,request)
+                except ValueError:
+                    raise Conflict("media_integrity") from None
             return data,media_content_type(request)
 
     def history(self,job_id):

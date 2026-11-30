@@ -13,6 +13,10 @@ IMAGE_SIZES = MappingProxyType({"16:9": (640,360), "9:16": (360,640), "1:1": (51
 AUDIO_VERSION = "2026-11-30.phase-g.1"
 AUDIO_FORMAT = "pcm16_mono_16000"
 AUDIO_RATE = 16000
+TRANSCRIPT_VERSION = "2026-11-30.phase-g-transcript.1"
+TRANSCRIPT_MODEL = "fixture-stt"
+TRANSCRIPT_FORMAT = "json_transcript_v1"
+TRANSCRIPT_REFERENCES = ("fixture-audio", "fixture-audio-b")
 AUDIO_MODELS = MappingProxyType({
     "fixture-tts": "text_to_speech",
     "fixture-sfx": "sound_effects",
@@ -24,6 +28,7 @@ AUDIO_REFERENCES = MappingProxyType({
     "text_to_speech": ("fixture-voice-a", "fixture-voice-b"),
     "dubbing": ("fixture-audio",),
     "text_to_dialogue": ("fixture-dialogue-ab",),
+    "speech_to_text": TRANSCRIPT_REFERENCES,
 })
 SCENARIOS = frozenset(("success", "slow", "queued", "auth", "balance", "limit",
                        "rate_limit", "network", "lost_response", "failed", "unknown",
@@ -52,6 +57,8 @@ MODELS = MappingProxyType({
     **{("elevenlabs", model): Model("elevenlabs", model, (mode,), (2,5,10),
         (AUDIO_FORMAT,), False, 0, "offline WAV fixture; no commercial price", "simulation only")
         for model,mode in AUDIO_MODELS.items()},
+    ("elevenlabs", TRANSCRIPT_MODEL): Model("elevenlabs", TRANSCRIPT_MODEL, ("speech_to_text",), (2,),
+        (TRANSCRIPT_FORMAT,), False, 0, "offline transcript fixture; no commercial price", "simulation only"),
     ("runway", "gen4.5"): Model("runway", "gen4.5", ("text_to_video", "image_to_video"),
         tuple(range(2, 11)), ("16:9", "9:16", "1:1"), False, 120000,
         "https://docs.dev.runwayml.com/guides/pricing/", "verified pricing; simulation only"),
@@ -71,8 +78,17 @@ def is_audio(request):
             and AUDIO_MODELS.get(request.model) == request.mode)
 
 
+def is_transcript(request):
+    return (isinstance(request, Request) and request.provider == "elevenlabs"
+            and request.model == TRANSCRIPT_MODEL and request.mode == "speech_to_text")
+
+
+def is_elevenlabs_fixture(request):
+    return is_audio(request) or is_transcript(request)
+
+
 def is_local_fixture(request):
-    return isinstance(request, Request) and (request.provider == "demo" or is_audio(request))
+    return isinstance(request, Request) and (request.provider == "demo" or is_elevenlabs_fixture(request))
 
 
 def validate(request: Request) -> Model:
@@ -80,7 +96,7 @@ def validate(request: Request) -> Model:
 
 
 def validate_local(request: Request) -> Model:
-    return _validate(request, audio_simulation=is_audio(request))
+    return _validate(request, audio_simulation=is_elevenlabs_fixture(request))
 
 
 def _validate(request: Request, *, audio_simulation: bool) -> Model:
@@ -90,7 +106,7 @@ def _validate(request: Request, *, audio_simulation: bool) -> Model:
                                        request.prompt, request.ratio, request.scenario)):
         raise InvalidRequest("invalid_type")
     model = MODELS.get((request.provider, request.model))
-    if model is None or not (model.enabled or (audio_simulation and is_audio(request))):
+    if model is None or not (model.enabled or (audio_simulation and is_elevenlabs_fixture(request))):
         raise InvalidRequest("model_unavailable")
     if request.mode not in model.modes or request.ratio not in model.ratios:
         raise InvalidRequest("unsupported_parameters")
@@ -100,7 +116,7 @@ def _validate(request: Request, *, audio_simulation: bool) -> Model:
         raise InvalidRequest("invalid_prompt")
     if request.scenario not in SCENARIOS:
         raise InvalidRequest("invalid_scenario")
-    if is_audio(request):
+    if is_elevenlabs_fixture(request):
         refs=AUDIO_REFERENCES.get(request.mode,())
         if refs:
             if type(request.reference_id) is not str or request.reference_id not in refs:
@@ -135,6 +151,9 @@ def is_image(request):
 
 
 def estimate_local(request: Request) -> Quote:
+    if is_transcript(request):
+        validate_local(request)
+        return Quote(TRANSCRIPT_VERSION,0)
     if is_audio(request):
         validate_local(request)
         return Quote(AUDIO_VERSION,0)
