@@ -32,3 +32,6 @@ Nouvelle recette de qualification du menu : ouverture par callback tray synthét
 
 ## Qualification interactive — correction après 217df373
 Distribution 46474235657 : Linux vert, Windows 37/37, construction PE et FFmpeg réel OK, réouverture native directe OK ; échec `native-menu-open (Empty)` après tentative clavier, sans nouvelle session reçue. Cause exacte non démontrée : remplacement limité à la recette par identification du véritable popup Win32 #32768 du thread/PID cible, vérification des deux libellés et du rectangle de l'élément via GetMenuBarInfo/GetMenuItemRect, clic SendInput uniquement si le popup est sous le curseur et appartient au premier plan attendu. Marqueurs fixes sans jeton. Aucun contournement du menu, aucune modification du runtime ni des protections B/C. D ouverte jusqu'aux preuves suffisantes, E non engagée.
+
+## Clôture D
+D clôturée logiciellement sur 6af61d2a, workflows 46474975997 et 46474989080, 9/9 jobs et neuf journaux contrôlés, quatre ZIP vérifiés, deux actions réelles du menu Windows et douze ressources ICO conformes. Voir CLOTURE_D.md pour preuves, limites et empreintes. B/C non rouvertes. E autorisée uniquement en développement isolé.
