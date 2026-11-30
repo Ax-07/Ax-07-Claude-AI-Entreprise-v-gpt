@@ -792,7 +792,7 @@ async function openCommercial(){
         h("p",{},"HT "+money(d.net_cents)+" · Taxes "+money(d.tax_cents)+" · TTC "+money(d.total_cents)),lineTable,
         h("p",{class:"small"},v.digest),
         q.state==="draft"?h("details",{},h("summary",{},"Modifier devis"),quoteForm(q)):null,
-        h("div",{class:"topactions"},...actions.map(([label,choice])=>button(label+" "+q.id,()=>decision("commercial_quote_decide",q.id,q.revision,v.digest,choice))),
+        h("div",{class:"topactions"},...actions.map(([label,choice])=>button(label+" "+q.id,()=>decision("commercial_quote_decide",q.id,q.revision,v.digest,choice)))),
         q.state==="accepted"?button("Convertir en commande "+q.id,()=>{if(confirm("Créer une commande fictive non payée et une mission en pause ?"))run({action:"commercial_convert",id:q.id,revision:q.revision,digest:v.digest,confirm:true});}):null,
         button("Télécharger PDF "+q.id,()=>download(q)),button("Contrôle qualité "+q.id,()=>run({action:"commercial_quality",id:q.id,version_id:v.id},report)),
         button("Historique devis "+q.id,()=>run({action:"commercial_history",entity:"quote",id:q.id},report)),versionButton);

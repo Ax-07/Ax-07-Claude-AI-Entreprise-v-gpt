@@ -149,7 +149,7 @@ class CommercialTest(unittest.TestCase):
             with self.assertRaises(sqlite3.IntegrityError): self.db.run(sql,args)
             self.db.conn.rollback()
 
-    def test_pdf_html_escape_and_real_pdf(self):
+    def test_pdf_html_escape(self):
         c,cid=self.prepare()
         q=self.draft(c,cid,self.approved(c,name="<script>fictif</script>"))
         v=q["version"]
@@ -159,8 +159,11 @@ class CommercialTest(unittest.TestCase):
         self.assertIn("DEMONSTRATION FICTIVE",html)
         self.assertIn("3,58 EUR",html)
         self.assertEqual(quote_pdf.inspect(q["number"],v["seq"],v["data"])["errors"],[])
+    def test_real_pdf(self):
         if not pdf.find_browser():
             self.skipTest("Navigateur PDF local absent ; recette Chromium obligatoire")
+        c,cid=self.prepare()
+        q=self.draft(c,cid,self.approved(c));v=q["version"]
         raw=quote_pdf.render(q["number"],v["seq"],v["data"])
         self.assertTrue(raw.startswith(b"%PDF-"))
         path=self.path.with_suffix(".pdf");path.write_bytes(raw)
@@ -177,3 +180,18 @@ class CommercialTest(unittest.TestCase):
         self.crm.contact("real@example.com")
         with self.assertRaises(ValueError): Commercial(self.db,self.crm)
         self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_quotes'"))
+
+    def test_sql_pointer_and_terminal_state_guards(self):
+        c,cid=self.prepare();i=self.approved(c);q=self.draft(c,cid,i)
+        q2=self.draft(c,cid,i)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.run("UPDATE crm_quotes SET version_id=? WHERE id=?",(q2["version"]["id"],q["id"]))
+        self.db.conn.rollback()
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.run("UPDATE crm_quotes SET state='accepted' WHERE id=?",(q["id"],))
+        self.db.conn.rollback()
+        q=self.accept(c,q)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.run("UPDATE crm_quotes SET version_id=? WHERE id=?",(q2["version"]["id"],q["id"]))
+        self.db.conn.rollback()
+        self.assertEqual(c.quote(q["id"]),q)

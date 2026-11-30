@@ -5,3 +5,5 @@ Recette MVP : entreprise, prospect, qualification, opportunité, mouvement pipel
 État vérifié : B clôturée logiciel local au commit 9643a0a, CI 46447432495 verte 7/7. C engagé, voir PHASE_C.md ; recette C non encore certifiée. Prérequis production distincts dans PHASE_B7.md.
 
 C : premier lot validé 7/7 (46449968912, 426 tests par matrice). Complément statistiques cohorte/horizon livré, validation attendue avant clôture C et démarrage D. B non rouverte.
+
+C clôturée logiciel local : CI 46451794146 / 3ec9379, 7/7, 430 tests par matrice. D engagé : catalogue versionné, devis et PDF fictifs, conversion non payée et mission en pause ; recette D attendue, voir PHASE_D.md. E non engagée.
