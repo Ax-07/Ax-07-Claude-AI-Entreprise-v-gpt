@@ -1,0 +1,14 @@
+# Registre initial (revue statique ciblée, non exhaustif)
+| ID | Priorité | Constat au commit de référence | Validation attendue |
+|---|---|---|---|
+| R01 | P0 | backup.py:217-278 : arrêt estimé par heartbeat, restauration non atomique, WAL supprimé | Verrou réel, test interruption, état précédent récupérable |
+| R02 | P0 | runner.py:161, chat.py:120, db.py:363-365 : contenu brut dans événements | Métadonnées seules, filtrage secret, tests |
+| R06 | P0 | backup.py:53-85,150-171 : suppression avant remplacement, périmètre médias incomplet | Conservation d'une copie vérifiée après échec |
+| R03 | P1 | db.py:404-405, orchestrator.py:31-35,209-242 : sélection/prise distinctes | Acquisition atomique et reprise |
+| R04 | P1 | llm.py:302-343 : réserve non bornée au restant de la tâche | Refus/réduction avant appel |
+| R05 | P1 | llm.py:42-62, runner.py:139-145 : nouvelles tentatives et libération après échec incertain | Réconciliation sans double dépense |
+| R07 | P1 | tools/__init__.py:75-100 : sensibilité non imposée par le registre | Politique de refus par défaut |
+| R08 | P1 | docs/IA_LOCALES.md:12-18 : jobs bloqués après arrêt | Reprise contrôlée |
+| R09 | P1 | db.py:247-342 : migrations à chaque connexion | Versionnement et verrou |
+| R10-R14 | P2-P4 | Branches non protégées déclarées, dépendances non verrouillées, frontend concentré, matériel, multi-entreprises | Vérifications et contrats dédiés |
+Autres points : auth.py:55-60 session persistante ; server.py:934-935 erreurs internes exposées ; CSP inline. Aucun incident ni fuite réelle démontrés. Pas de test sur données réelles ni scan CVE exhaustif.

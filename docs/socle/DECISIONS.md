@@ -1,0 +1,5 @@
+# Registre des décisions
+- ADR-001 (approuvé, 30/11/2026) : base V2 fa5af3acaec2b3f052a983c94bb463eaa9db0a3b, branche consolidation-socle-v3 ; aucun merge ComfyUI automatique.
+- ADR-002 (direction approuvée) : Python/SQLite conservés, modularisation progressive, interface Command HQ préservée.
+- ADR-003 (direction approuvée) : OpenAI prioritaire pour nouvelles installations, ElevenLabs voix privilégiée ; préserver configurations existantes.
+- ADR-004 (direction approuvée) : IA locale optionnelle ; semi-autonomie cible avec validation humaine obligatoire. Implémentation détaillée à documenter et changements majeurs à autoriser.
