@@ -45,8 +45,7 @@ def _age_minutes(ts: str | None) -> float:
         return 0
 
 
-def _summary(db, where: str, arg) -> dict:
-    rows = db.q(f"SELECT id, status, updated_at, result FROM tasks WHERE {where}", (arg,))
+def _summarize_rows(rows) -> dict:
     counts = {s: 0 for s in ("pending", "running", "blocked", "done", "failed")}
     for r in rows:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
@@ -111,8 +110,24 @@ def _costs(db) -> dict:
 
 def missions(db, order_id: int | None = None) -> list[dict]:
     out, waiting, costs = [], _waiting(db), _costs(db)
-    for o in db.q("SELECT * FROM objectives ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 WHEN 'done' THEN 2 ELSE 3 END, id DESC"):
-        s = _summary(db, "objective_id=?", o["id"])
+    objectives = db.q("SELECT * FROM objectives ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 WHEN 'done' THEN 2 ELSE 3 END, id DESC")
+    order_sql = "SELECT rowid AS n, * FROM sales WHERE stage IS NOT NULL AND (stage!='historique' OR owner_check='archived')"
+    if order_id is not None:
+        order_sql += " AND rowid=?"
+    orders = db.q(order_sql + " ORDER BY created_at DESC LIMIT 60", (order_id,) if order_id is not None else ())
+    # One task scan, excluding result bodies. Separate buckets deliberately
+    # preserve the historical dual association if both foreign keys exist.
+    objective_rows = {o["id"]:[] for o in objectives}
+    order_rows = {r["n"]:[] for r in orders}
+    for task in db.q("SELECT id,objective_id,order_ref,status,updated_at FROM tasks "
+                     "WHERE objective_id IN (SELECT id FROM objectives) OR order_ref IN ("+
+                     (",".join("?" for _ in order_rows) or "NULL")+") ORDER BY id",tuple(order_rows)):
+        if task["objective_id"] in objective_rows:
+            objective_rows[task["objective_id"]].append(task)
+        if task["order_ref"] in order_rows:
+            order_rows[task["order_ref"]].append(task)
+    for o in objectives:
+        s = _summarize_rows(objective_rows[o["id"]])
         done, w = o["status"] == "done", waiting.get(("objectif", o["id"]), [])
         archived = o["status"] == "archived"
         out.append({"kind": "objectif", "id": o["id"], "title": _short(o["text"], 90), "text": o["text"], "activity": o["activity"],
@@ -121,11 +136,8 @@ def missions(db, order_id: int | None = None) -> list[dict]:
                     "issues": [] if archived else _issues(done, o["status"] == "active", s, o["status"] == "paused", w),
                     "owner_check": o["owner_check"], "owner_note": o["owner_note"], "checked_at": o["checked_at"], "created_at": o["created_at"],
                     "pm": bool(o["project_manager"]), "pm_summary": o["pm_summary"]})
-    order_sql = "SELECT rowid AS n, * FROM sales WHERE stage IS NOT NULL AND (stage!='historique' OR owner_check='archived')"
-    if order_id is not None:
-        order_sql += " AND rowid=?"
-    for r in db.q(order_sql + " ORDER BY created_at DESC LIMIT 60", (order_id,) if order_id is not None else ()):
-        s = _summary(db, "order_ref=?", r["n"])
+    for r in orders:
+        s = _summarize_rows(order_rows[r["n"]])
         done, w = r["stage"] == "livree", waiting.get(("commande", r["n"]), [])
         archived = r["owner_check"] == "archived"
         late = not done and not archived and r["due_at"] and r["due_at"] < iso()

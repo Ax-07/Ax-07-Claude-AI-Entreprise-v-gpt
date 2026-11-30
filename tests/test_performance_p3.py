@@ -80,3 +80,58 @@ class PerformanceReadTest(Base):
         second=server.objectives(self.cfg,self.db)
         self.assertEqual((first[0]["tasks_done"],second[0]["tasks_done"]),(0,1))
         self.assertEqual(self.db.conn.total_changes,after)
+
+    def test_agents_grouped_reads_keep_role_counters_and_ties(self):
+        fixed=datetime(2026,1,15,12,tzinfo=timezone.utc)
+        stamp=fixed.isoformat()
+        ids=[]
+        for status,outcome in (("running",None),("running",None),("pending",None),
+                               ("done","verified"),("done","partial"),("done","rejected"),
+                               ("failed",None),("blocked",None)):
+            ids.append(self.db.run("INSERT INTO tasks(title,agent,status,outcome,created_at,updated_at) VALUES (?,?,?,?,?,?)",
+                                  ("Fixture","data",status,outcome,stamp,stamp)))
+        self.db.add_approval("data",ids[0],"decision",{"question":"Fictif"},"Fixture")
+        self.db.run("INSERT INTO costs(ts,day,month,agent,model,usd) VALUES (?,?,?,?,?,?)",
+                    (stamp,stamp[:10],stamp[:7],"data","fixture",0.125))
+        with patch.object(server,"now",return_value=fixed):
+            rows,sql=self.trace(lambda:server.agents(self.cfg,self.db))
+        self.assertEqual(len(sql),5)
+        self.assertEqual([r["name"] for r in rows],[r.name for r in server.ROLES.values()])
+        data=next(r for r in rows if r["name"]=="data")
+        self.assertEqual((data["pending"],data["done"],data["failed"],data["blocked"],data["decisions"]),(1,3,1,1,1))
+        self.assertEqual((data["verified"],data["partial"],data["rejected"],data["cost_month"]),(1,1,1,0.125))
+        self.assertEqual(data["current"]["id"],ids[0])
+        self.assertEqual(data["last"]["id"],ids[0])
+        self.assertEqual((data["success_rate"],data["completion_rate"]),(33,75))
+        self.assertTrue(all(r["state"]=="idle" for r in rows if r["name"]!="data"))
+
+    def test_missions_one_scan_keeps_dual_association_and_freshness(self):
+        from ai_studio import missions
+        fixed=datetime(2026,1,15,12,tzinfo=timezone.utc)
+        stamp=fixed.isoformat()
+        oid=self.db.add_objective("Fictif")
+        empty=self.db.add_objective("Vide")
+        self.db.run("INSERT INTO sales(id,created_at,recorded_at,amount,currency,livemode,stage) VALUES (?,?,?,?,?,?,?)",
+                    ("fixture",stamp,stamp,1,"EUR",0,"a_livrer"))
+        order=self.db.one("SELECT rowid FROM sales WHERE id='fixture'")[0]
+        ids=[]
+        for status in ("failed","running","done","failed"):
+            tid=self.db.add_task("Fictif","data",objective_id=oid,order_ref=order)
+            self.db.set_task(tid,status=status)
+            self.db.run("UPDATE tasks SET updated_at=? WHERE id=?",((fixed-timedelta(hours=2)).isoformat(),tid))
+            ids.append(tid)
+        aid=self.db.add_approval("data",ids[0],"decision",{"question":"Fictif"},"Fixture")
+        before=self.db.conn.total_changes
+        with patch.object(missions,"now",return_value=fixed),patch.object(missions,"iso",return_value=stamp):
+            rows,sql=self.trace(lambda:missions.missions(self.db))
+            self.assertEqual(len(sql),5)
+            self.assertFalse(any("SELECT id, status, updated_at, result" in q for q in sql))
+            self.assertEqual(self.db.conn.total_changes,before)
+            for item in (next(x for x in rows if x["kind"]=="objectif" and x["id"]==oid),
+                         next(x for x in rows if x["kind"]=="commande")):
+                self.assertEqual((item["total"],item["progress"],item["failed_ids"],item["stuck"]),(4,25,[ids[0],ids[3]],[ids[1]]))
+            self.assertEqual(next(x for x in rows if x["kind"]=="commande")["waiting"],[aid])
+            self.assertEqual(next(x for x in rows if x["kind"]=="objectif" and x["id"]==empty)["total"],0)
+            self.assertEqual([x for x in missions.missions(self.db,999999) if x["kind"]=="commande"],[])
+            self.db.set_task(ids[0],status="done")
+            self.assertEqual(next(x for x in missions.missions(self.db) if x["kind"]=="objectif" and x["id"]==oid)["progress"],50)

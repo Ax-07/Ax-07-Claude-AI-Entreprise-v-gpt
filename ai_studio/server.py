@@ -299,18 +299,39 @@ def agents(cfg, db) -> list[dict]:
     from .llm import models_for
     m = models_for(cfg)
     month = now().strftime("%Y-%m")
+    # Five bounded reads, not nine per role. No cache across requests.
+    stats = {row["agent"]: row for row in db.q(
+        "SELECT agent, COUNT(CASE WHEN status='pending' THEN 1 END) pending, "
+        "COUNT(CASE WHEN status='done' THEN 1 END) done, "
+        "COUNT(CASE WHEN status='failed' THEN 1 END) failed, "
+        "COUNT(CASE WHEN status='blocked' THEN 1 END) blocked, "
+        "COUNT(CASE WHEN status='done' AND outcome='verified' THEN 1 END) verified, "
+        "COUNT(CASE WHEN status='done' AND outcome='rejected' THEN 1 END) rejected, "
+        "COUNT(CASE WHEN status='done' AND outcome='partial' THEN 1 END) partial "
+        "FROM tasks GROUP BY agent")}
+    running_by = {row["agent"]: {"id":row["id"],"title":row["title"]} for row in db.q(
+        "SELECT t.agent,t.id,t.title FROM tasks t JOIN "
+        "(SELECT agent,MIN(id) AS id FROM tasks WHERE status='running' GROUP BY agent) r ON r.id=t.id")}
+    last_by = {row["agent"]: {k:row[k] for k in ("id","title","status","updated_at")} for row in db.q(
+        "SELECT agent,id,title,status,updated_at FROM ("
+        "SELECT agent,id,title,status,updated_at,ROW_NUMBER() OVER "
+        "(PARTITION BY agent ORDER BY updated_at DESC,id ASC) AS pos FROM tasks) WHERE pos=1")}
+    # Retain exact SUM semantics and row order for each agent's displayed cost,
+    # even with floating-point legacy entries; no change to R05 accounting.
+    names = tuple(r.name for r in ROLES.values())
+    values = ",".join("(?)" for _ in names)
+    costs = dict(db.q("WITH roles(agent) AS (VALUES "+values+") "
+        "SELECT agent,(SELECT COALESCE(SUM(usd),0) FROM costs WHERE costs.agent=roles.agent AND month=?) FROM roles",
+        (*names,month))) if names else {}
+    decisions_by = dict(db.q("SELECT agent,COUNT(*) FROM approvals WHERE status IN ('pending','uncertain') GROUP BY agent"))
     out = []
     for r in ROLES.values():
-        running = db.one("SELECT id, title FROM tasks WHERE agent=? AND status='running' ORDER BY id LIMIT 1", (r.name,))
-        pending = db.one("SELECT COUNT(*) FROM tasks WHERE agent=? AND status='pending'", (r.name,))[0]
-        done = db.one("SELECT COUNT(*) FROM tasks WHERE agent=? AND status='done'", (r.name,))[0]
-        failed = db.one("SELECT COUNT(*) FROM tasks WHERE agent=? AND status='failed'", (r.name,))[0]
-        oc = dict(db.q("SELECT COALESCE(outcome,''), COUNT(*) FROM tasks WHERE agent=? AND status='done' GROUP BY 1", (r.name,)))
-        verified, rejected, partial = oc.get("verified", 0), oc.get("rejected", 0), oc.get("partial", 0)
-        last = db.one("SELECT id, title, status, updated_at FROM tasks WHERE agent=? ORDER BY updated_at DESC LIMIT 1", (r.name,))
-        cost = db.one("SELECT COALESCE(SUM(usd),0) FROM costs WHERE agent=? AND month=?", (r.name, month))[0]
-        blocked = db.one("SELECT COUNT(*) FROM tasks WHERE agent=? AND status=\x27blocked\x27", (r.name,))[0]
-        decisions = db.one("SELECT COUNT(*) FROM approvals WHERE agent=? AND status IN (\x27pending\x27,\x27uncertain\x27)", (r.name,))[0]
+        st = stats.get(r.name)
+        pending,done,failed,blocked,verified,rejected,partial = (
+            tuple(st[k] for k in ("pending","done","failed","blocked","verified","rejected","partial"))
+            if st is not None else (0,0,0,0,0,0,0))
+        running,last = running_by.get(r.name),last_by.get(r.name)
+        cost,decisions = costs.get(r.name,0),decisions_by.get(r.name,0)
         state = "running" if running else ("waiting" if pending else "idle")
         out.append({"name": r.name, "pole": r.pole, "title": r.title, "color": POLE_COLORS.get(r.name, "#94A3B8"),
                     "division": DIVISION_OF.get(r.name, ""),

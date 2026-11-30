@@ -85,7 +85,7 @@ tr.click{cursor:pointer}tr.click:hover td{background:rgba(255,255,255,.03)}
 .topactions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.btn{min-height:40px}.btn.pri{background:#4f46c7;border-color:#818cf8}.btn:disabled{cursor:not-allowed}
 #overview{display:flex;flex-direction:column;gap:16px}.urgent{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border-left:4px solid var(--warn)}.urgent h2{margin:0 0 4px;font-size:17px}.urgent p{margin:0}
 .systemalert{padding:10px 14px;border:1px solid #a67736;background:#332817;border-radius:10px;color:#fde68a;white-space:pre-line}
-.workspace{padding:22px;min-width:0;overflow-wrap:anywhere}.workhead{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px}.workhead h2{font-size:23px;margin:0}.workspace table{min-width:0}.workspace .pre{max-height:60vh}
+.workspace{padding:22px;min-width:0;overflow-wrap:anywhere}.workhead{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px}.workhead h2{font-size:23px;margin:0}.workspace table{min-width:0}.workspace .missiontable table{min-width:880px}.missiontable th{white-space:nowrap;overflow-wrap:normal}.missiontable{overflow-x:auto;max-width:100%;border-radius:8px}.missiontable:focus-visible{outline:2px solid #A5B4FC;outline-offset:2px}.mission-scroll-hint{display:none}@media(max-width:1020px){.mission-scroll-hint{display:block}}.workspace .pre{max-height:60vh}
 .kpi{flex:1 1 190px;min-width:0;box-shadow:none}.kpi .ic{box-shadow:none!important}.hd .t{font-size:15px;letter-spacing:0;text-transform:none;color:#e0e7ff;font-weight:600}.lab{letter-spacing:.06em}
 #mapwrap{min-width:0}#mapwrap.zoomed{overflow:auto;max-height:70vh}#mapwrap.zoomed #map,#mapwrap.zoomed #labels{min-width:1000px}#mapwrap.zoomed #labels{position:absolute;inset:0;pointer-events:none}#mapwrap.zoomed #labels button{pointer-events:auto}
 .maplegend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);padding:8px 4px 0}.maplegend b{color:var(--text)}.maptools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
@@ -713,7 +713,8 @@ async function openMissions(filter){
     h("span",{style:{flex:"1"}}), h("button",{class:"link",onclick:()=>openTasks()},"Toutes les tâches →"));
   modal("Missions — avancement et vérification", h("div",{}, tabs,
     h("div",{class:"small muted",style:{marginBottom:"10px"}},"« À vérifier » : missions déclarées terminées par les agents, ou dont toutes les tâches sont finies sans rien en attente. Ouvre-les pour confirmer, les renvoyer au PDG, ou les archiver (doublon, essai, abandon)."),
-    h("div",{style:{overflowX:"auto"}}, h("table",{}, h("thead",{}, h("tr",{}, ["Mission","État (agents)","Avancement","Anomalies","Ta vérification","Coût","Activité"].map(x=>h("th",{},x)))),
+    h("p",{class:"small muted mission-scroll-hint"},"Fais défiler le tableau horizontalement pour voir toutes les colonnes."),
+    h("div",{class:"missiontable",role:"region","aria-label":"Tableau des missions",tabindex:"0"}, h("table",{}, h("thead",{}, h("tr",{}, ["Mission","État (agents)","Avancement","Anomalies","Ta vérification","Coût","Activité"].map(x=>h("th",{scope:"col"},x)))),
       h("tbody",{}, shown.length ? shown.map(m => h("tr",{class:"click",onclick:()=>openMission(m.kind, m.id)},
         h("td",{style:{maxWidth:"340px"}}, h("b",{}, m.kind==="objectif" ? `#${m.id} ` : ""), m.title, m.test ? h("span",{class:"pill",style:{marginLeft:"6px"}},"essai") : null,
           m.pm ? h("span",{class:"pill",title:"Pilotée par un chef de projet",style:{marginLeft:"6px",color:"#A5B4FC"}},"chef de projet") : null),

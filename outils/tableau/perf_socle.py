@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from ai_studio import server
+from ai_studio import server, missions
 from ai_studio.config import load_config
 from ai_studio.db import DB
 
@@ -30,12 +30,12 @@ TASKS=20000
 REPEATS=5
 
 
-def baseline():
+def baseline(module="server"):
     checkout=ROOT/".p3-baseline"
     actual=subprocess.check_output(["git","-C",str(checkout),"rev-parse","HEAD"],text=True).strip()
     if actual!=BASELINE:
         raise RuntimeError("Référence P3 inattendue.")
-    spec=importlib.util.spec_from_file_location("ai_studio._p3_baseline_server",checkout/"ai_studio"/"server.py")
+    spec=importlib.util.spec_from_file_location("ai_studio._p3_baseline_"+module,checkout/"ai_studio"/(module+".py"))
     mod=importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
@@ -94,6 +94,7 @@ def compare(db,before,after):
 
 def main():
     old=baseline()
+    old_missions=baseline("missions")
     for key in ("ANTHROPIC_API_KEY","OPENAI_API_KEY","BRAVE_API_KEY","STRIPE_SECRET_KEY"):
         os.environ.pop(key,None)
     with tempfile.TemporaryDirectory() as tmp:
@@ -106,6 +107,24 @@ def main():
                 results={"objectives":compare(db,lambda:old.objectives(cfg,db),lambda:server.objectives(cfg,db)),
                          "insights_7":compare(db,lambda:old.insights(cfg,db,7),lambda:server.insights(cfg,db,7)),
                          "insights_30":compare(db,lambda:old.insights(cfg,db,30),lambda:server.insights(cfg,db,30))}
+            assert db.conn.total_changes==changes
+            # Same large fixture plus representative historical sales and dual
+            # links, several roles and costs, without altering first-lot measures.
+            stamp=FIXED.isoformat()
+            for i,name in enumerate(server.ROLES):
+                db.conn.execute("UPDATE tasks SET agent=? WHERE id % ? = ?",(name,len(server.ROLES),i))
+            db.conn.execute("INSERT INTO sales(id,created_at,recorded_at,amount,currency,livemode,stage) VALUES (?,?,?,?,?,?,?)",
+                            ("fixture-order",stamp,stamp,1,"EUR",0,"a_livrer"))
+            order=db.one("SELECT rowid FROM sales WHERE id='fixture-order'")[0]
+            db.conn.execute("UPDATE tasks SET order_ref=? WHERE id%11=0",(order,))
+            db.conn.commit()
+            changes=db.conn.total_changes
+            with patch.object(old,"now",return_value=FIXED),patch.object(server,"now",return_value=FIXED), \
+                 patch.object(old_missions,"now",return_value=FIXED),patch.object(missions,"now",return_value=FIXED), \
+                 patch.object(old_missions,"iso",return_value=stamp),patch.object(missions,"iso",return_value=stamp):
+                results["agents"]=compare(db,lambda:old.agents(cfg,db),lambda:server.agents(cfg,db))
+                results["missions"]=compare(db,lambda:old_missions.missions(db),lambda:missions.missions(db))
+                results["missions_order"]=compare(db,lambda:old_missions.missions(db,order),lambda:missions.missions(db,order))
             assert db.conn.total_changes==changes
         finally:
             db.conn.close()

@@ -58,6 +58,17 @@ def measure_responsive(page, base, out):
                 expect(page.locator("#navtoggle")).to_have_attribute("aria-expanded","false")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), f"{key} {width} px"
             expect(page.locator('#workbody [role="alert"]')).to_have_count(0)
+            if key=="missions":
+                region=page.get_by_role("region",name="Tableau des missions")
+                expect(region).to_be_visible()
+                assert region.locator("th").evaluate_all("(hs) => hs.every(h => getComputedStyle(h).whiteSpace==='nowrap' && h.clientHeight<45)")
+                if width<=768:
+                    assert region.evaluate("r=>r.scrollWidth>r.clientWidth")
+                    region.focus()
+                    expect(region).to_be_focused()
+                    region.evaluate("r=>r.scrollLeft=r.scrollWidth")
+                    assert region.evaluate("r=>r.scrollLeft>0 && r.scrollLeft+r.clientWidth>=r.scrollWidth-1")
+                    region.evaluate("r=>r.scrollLeft=0")
             page.screenshot(path=str(out/f"p3-{key}-{width}.png"),animations="disabled")
         report.append(row)
     (out/"p3-ux-performance.json").write_text(json.dumps({"viewports":report},indent=2),encoding="utf-8")
