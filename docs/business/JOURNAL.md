@@ -8,3 +8,5 @@ CI B1 46431201610 terminée success : 7/7 jobs, 360 tests sur chacune des six ma
 Revue finale B2 : refus des destinataires SMTP multiples/ambigus, garde des propositions de livraison, rattachement legacy tardif tracé ; nouveaux tests. La CI intermédiaire est supersédée par la tête finale.
 
 B3 : migration atomique, graphe d'identités, admission SMTP sérialisée, garde restauration conservateur, preuve append-only, tests interprocessus. Aucun service réel activé.
+
+B2 CI 46433569150 : 6 succès, Windows 3.11 annulé (12/12 tests CRM B2 déjà ok) par lancement B3. B3 XLSX sécurisé, UI Sales Center démo, tests API/Chromium, preuve opposition, restauration intégrale et corrections de revue. Pas de clôture B.

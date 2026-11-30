@@ -38,16 +38,23 @@ def inspect(data):
                 raise ValueError("Unsafe XLSX archive")
             for m in members:
                 root=xml.fromstring(archive.read(m),forbid_dtd=True,forbid_entities=True,forbid_external=True)
+                seen_rows, seen_cells = set(), set()
                 for node in root.iter():
                     tag=node.tag.rsplit("}",1)[-1]
                     if tag in {"f","definedName","externalReference","hyperlink","drawing","oleObject","mergeCell"}:
                         raise ValueError("Active or unsupported workbook content")
-                    if tag=="row" and (not node.attrib.get("r","").isdigit() or not 1<=int(node.attrib["r"])<=1001):
-                        raise ValueError("Invalid worksheet row")
+                    if tag=="row":
+                        r=node.attrib.get("r","")
+                        if not r.isdigit() or not 1<=int(r)<=1001 or r in seen_rows:
+                            raise ValueError("Invalid worksheet row")
+                        seen_rows.add(r)
                     if tag=="c" and not re.fullmatch(r"[A-D][1-9][0-9]{0,3}",node.attrib.get("r","")):
                         raise ValueError("Invalid worksheet cell")
-                    if tag=="c" and int(node.attrib["r"][1:])>1001:
-                        raise ValueError("Invalid worksheet cell")
+                    if tag=="c":
+                        addr=node.attrib["r"]
+                        if int(addr[1:])>1001 or addr in seen_cells:
+                            raise ValueError("Invalid worksheet cell")
+                        seen_cells.add(addr)
                     if tag=="Relationship":
                         target=node.attrib.get("Target","")
                         if node.attrib.get("TargetMode","Internal")!="Internal" or ":" in target or "\\" in target or ".." in target.split("/"):

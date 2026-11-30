@@ -66,6 +66,18 @@ class CRM:
                 for op in ("UPDATE","DELETE"):
                     self.conn.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_no_{op.lower()} BEFORE {op} ON {table} "
                                       "BEGIN SELECT RAISE(ABORT,'CRM evidence immutable'); END")
+            for table, key in (("crm_history","id"),("crm_history_details","id"),("crm_merges","source_id")):
+                self.conn.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_no_replace BEFORE INSERT ON {table} "
+                                  f"WHEN EXISTS(SELECT 1 FROM {table} WHERE {key}=NEW.{key}) "
+                                  "BEGIN SELECT RAISE(ABORT,'CRM evidence immutable'); END")
+            self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_contact_no_delete BEFORE DELETE ON crm_contacts "
+                              "BEGIN SELECT RAISE(ABORT,'CRM identity immutable'); END")
+            self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_contact_no_replace BEFORE INSERT ON crm_contacts "
+                              "WHEN EXISTS(SELECT 1 FROM crm_contacts WHERE id=NEW.id OR email=NEW.email) "
+                              "BEGIN SELECT RAISE(ABORT,'CRM identity immutable'); END")
+            self.conn.execute("CREATE TRIGGER IF NOT EXISTS crm_contact_identity BEFORE UPDATE OF email,legacy_prospect_id,archived ON crm_contacts "
+                              "WHEN NEW.email<>OLD.email OR (OLD.legacy_prospect_id IS NOT NULL AND NEW.legacy_prospect_id IS NOT OLD.legacy_prospect_id) "
+                              "OR (OLD.archived=1 AND NEW.archived<>1) BEGIN SELECT RAISE(ABORT,'CRM identity immutable'); END")
             self.conn.execute("INSERT OR IGNORE INTO crm_schema_features VALUES ('b3',3)")
 
     @contextmanager
@@ -144,7 +156,11 @@ class CRM:
             self._history("contact", cid, expected_revision+1, "archived", before, self._snapshot(cid))
 
     def _suppress(self, email):
-        self.conn.execute("INSERT OR IGNORE INTO crm_suppressions VALUES (?,?)", (email, iso()))
+        inserted = self.conn.execute("INSERT OR IGNORE INTO crm_suppressions VALUES (?,?)", (email, iso())).rowcount
+        if inserted:
+            row = self.conn.execute("SELECT id,revision FROM crm_contacts WHERE email=?", (email,)).fetchone()
+            if row:
+                self._history("contact",row["id"],row["revision"],"opposition",{"opposed":False},{"opposed":True})
 
     def suppress(self, email):
         email = email_key(email)

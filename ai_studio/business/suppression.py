@@ -50,6 +50,9 @@ B3 = (
     BEGIN INSERT OR IGNORE INTO crm_identity_edges VALUES (OLD.email,OLD.root_email);
           INSERT OR IGNORE INTO crm_identity_edges VALUES (NEW.email,NEW.root_email); END""",
     "CREATE TABLE IF NOT EXISTS crm_guard_version (version INTEGER PRIMARY KEY CHECK(version=3))",
+    """CREATE TRIGGER IF NOT EXISTS crm_edge_propagate AFTER INSERT ON crm_identity_edges
+    BEGIN UPDATE prospects SET status='stop',next_action_at=NULL WHERE status<>'stop'
+    AND lower(trim(email)) IN (SELECT email FROM crm_blocked_emails); END""",
 )
 
 def install(conn):

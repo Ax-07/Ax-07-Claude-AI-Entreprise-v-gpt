@@ -103,3 +103,30 @@ class FullBackupTest(Base):
         self.db = DB(self.cfg.db_path)
         backup.make_backup(self.cfg, self.db, "b")
         self.assertEqual([b["name"] for b in backup.list_backups(self.cfg)], ["b"])
+
+    def test_restore_refuses_rollback_of_crm_opposition(self):
+        from ai_studio.business.crm import CRM
+        crm=CRM(self.db)
+        crm.contact("fixture@example.invalid")
+        backup.make_backup(self.cfg,self.db,"old-crm")
+        crm.suppress("fixture@example.invalid")
+        self.db.conn.close()
+        with self.assertRaises(backup.BackupError):
+            backup.restore(self.cfg,"old-crm",force=True)
+        self.db=DB(self.cfg.db_path)
+        self.assertTrue(CRM(self.db).is_suppressed("fixture@example.invalid"))
+        self.assertEqual(self.report.read_text(encoding="utf-8"),"Rapport V1")
+
+    def test_restore_same_crm_evidence(self):
+        from ai_studio.business.crm import CRM
+        crm=CRM(self.db)
+        cid=crm.contact("fixture@example.invalid")
+        crm.suppress("fixture@example.invalid")
+        backup.make_backup(self.cfg,self.db,"crm")
+        self.db.add_objective("Fictif après sauvegarde")
+        self.db.conn.close()
+        backup.restore(self.cfg,"crm")
+        self.db=DB(self.cfg.db_path)
+        crm=CRM(self.db)
+        self.assertTrue(crm.is_suppressed("fixture@example.invalid"))
+        self.assertEqual(crm.history(cid)[-1]["action"],"opposition")

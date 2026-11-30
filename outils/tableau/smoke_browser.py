@@ -83,7 +83,7 @@ def main():
                     page.get_by_role("link", name="Télécharger", exact=True).first.click()
                 assert download.value.suggested_filename == "rapport-demo.txt"
                 page.locator('[data-page="crm"]').click()
-                expect(page.locator("#workbody")).to_contain_text("Contact fictif")
+                expect(page.locator("#workbody")).to_contain_text("demo@example.invalid")
                 page.get_by_label("Email fictif").fill("chromium@example.invalid")
                 page.get_by_label("Nom du contact", exact=True).fill("Parcours fictif")
                 page.get_by_role("button",name="Créer un contact").click()
@@ -97,6 +97,7 @@ def main():
                 expect(row).to_contain_text("Opposition enregistrée")
                 row.get_by_role("button",name="Historique").click()
                 expect(page.get_by_label("Historique CRM")).to_contain_text("tags")
+                expect(page.get_by_role("status").filter(has_text="Opération enregistrée")).to_be_visible()
                 with page.expect_download() as downloaded:
                     page.get_by_role("button",name="Exporter Excel").click()
                 assert downloaded.value.suggested_filename=="contacts-demo.xlsx"

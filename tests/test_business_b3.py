@@ -75,3 +75,15 @@ class B3Test(unittest.TestCase):
         self.crm.contact("a@example.invalid")
         with self.assertRaises(sqlite3.IntegrityError): self.db.run("DELETE FROM crm_history")
         self.db.conn.rollback()
+
+    def test_history_replace_refused(self):
+        cid=self.crm.contact("proof@example.invalid")
+        self.crm.suppress("proof@example.invalid")
+        self.assertEqual(self.crm.history(cid)[-1]["action"],"opposition")
+        row=self.db.one("SELECT * FROM crm_history ORDER BY id LIMIT 1")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.run("INSERT OR REPLACE INTO crm_history VALUES (?,?,?,?,?,?)",tuple(row))
+        self.db.conn.rollback()
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.run("UPDATE crm_contacts SET email='other@example.invalid' WHERE id=?",(cid,))
+        self.db.conn.rollback()

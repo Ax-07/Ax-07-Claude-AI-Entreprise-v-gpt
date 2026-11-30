@@ -19,10 +19,15 @@ class ExcelTest(unittest.TestCase):
         self.crm.contact("demo@example.invalid","Démo")
         self.crm.suppress("demo@example.invalid")
         data=export_xlsx(self.crm)
-        from ai_studio.business.demo import demo
-        with demo() as crm:
-            # use a new identity to avoid seeded demo duplicate
+        from ai_studio.db import DB
+        from ai_studio.business.crm import CRM
+        db=DB(self.path.with_name("roundtrip.sqlite"))
+        try:
+            crm=CRM(db)
+            self.assertEqual(import_xlsx(crm,data),1)
+            self.assertTrue(crm.is_suppressed("demo@example.invalid"))
             with self.assertRaises(ValueError): import_xlsx(crm,data)
+        finally: db.conn.close()
         self.crm.contact("next@example.invalid","=1+1")
         book=openpyxl.load_workbook(io.BytesIO(export_xlsx(self.crm)))
         try:

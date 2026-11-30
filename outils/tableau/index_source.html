@@ -717,7 +717,7 @@ async function openCRM(){
   async function reload(){const r=await api("GET","/api/business/demo");if(alive()){contacts=r.contacts;draw();}}
   async function action(payload,after){
     if(busy||!alive())return;busy=true;status.textContent="Opération en cours…";
-    try{const r=await api("POST","/api/business/demo",payload);if(!alive())return;if(after)after(r);else await reload();status.textContent="Opération enregistrée (démo).";}
+    try{const r=await api("POST","/api/business/demo",payload);if(!alive())return;if(after)await after(r);else await reload();status.textContent="Opération enregistrée (démo).";}
     catch(e){if(alive())status.textContent=e.message;}finally{busy=false;}
   }
   function draw(){
@@ -731,7 +731,7 @@ async function openCRM(){
     }):h("tr",{},h("td",{colspan:5,class:"empty"},"Aucun contact pour ces critères.")));
   }
   query.oninput=draw;draw();
-  const form=h("form",{class:"topactions",onsubmit:e=>{e.preventDefault();action({action:"create",email:email.value,name:name.value},()=>{email.value="";name.value="";reload();});}},email,name,h("button",{class:"btn pri",type:"submit"},"Créer un contact"));
+  const form=h("form",{class:"topactions",onsubmit:e=>{e.preventDefault();action({action:"create",email:email.value,name:name.value},async()=>{email.value="";name.value="";await reload();});}},email,name,h("button",{class:"btn pri",type:"submit"},"Créer un contact"));
   async function upload(){const f=file.files[0];if(!f||f.size>60000){status.textContent="Choisir un fichier de 60 ko maximum.";return;}const bytes=new Uint8Array(await f.arrayBuffer());if(!alive())return;const data=btoa(Array.from(bytes,x=>String.fromCharCode(x)).join(""));action({action:f.name.toLowerCase().endsWith(".xlsx")?"import_xlsx":"import_csv",data});}
   function download(ext){action({action:"export_"+ext},r=>{const bytes=Uint8Array.from(atob(r.data),c=>c.charCodeAt(0)),url=URL.createObjectURL(new Blob([bytes]));const a=h("a",{href:url,download:"contacts-demo."+ext});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});}
   put(root,h("p",{class:"box"},"Sales Center — démonstration isolée. Contacts fictifs uniquement. Aucune connexion commerciale réelle."),form,query,h("div",{class:"tablewrap"},h("table",{},h("thead",{},h("tr",{},["Email","Nom","Tags","Opposition","Actions"].map(x=>h("th",{scope:"col"},x)))),table)),h("div",{class:"topactions"},file,h("button",{class:"btn",onclick:upload},"Importer"),h("button",{class:"btn",onclick:()=>download("csv")},"Exporter CSV"),h("button",{class:"btn",onclick:()=>download("xlsx")},"Exporter Excel")),status,h("h3",{},"Historique détaillé"),history);
