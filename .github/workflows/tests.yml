@@ -103,6 +103,32 @@ jobs:
           persist-credentials: false
       - name: Vrais stores fictifs coordonnés par P2 (7 + 3 recettes)
         run: python outils/tableau/ci_automation_integrated.py --socle _socle_integrated --studio _studio_integrated --cloud _cloud_integrated --crm _crm_integrated --automation-sha "${{ github.sha }}"
+      - name: Socle contrat R05 P2 actualisé (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 7e714b45ac0c1a68dae3f1456f0faa60b060e40e
+          path: _socle_composed
+          persist-credentials: false
+      - name: Studio compatible (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 812958fb44689ad86e571c6076d87bfe0cc25128
+          path: _studio_composed
+          persist-credentials: false
+      - name: Cloud compatible (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 05ecf7c28542e627fd7b277e1daaacb265526d1a
+          path: _cloud_composed
+          persist-credentials: false
+      - name: CRM compatible (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 74ab7b468187671fae3a0ef519bedcd58be59634
+          path: _crm_composed
+          persist-credentials: false
+      - name: Contrat actualisé et composition HTTP CLI (9 + 4)
+        run: python outils/tableau/ci_automation_integrated.py --socle _socle_composed --studio _studio_composed --cloud _cloud_composed --crm _crm_composed --automation-sha "${{ github.sha }}" --new-contract
 
   browser:
     name: UX · Chromium (données fictives)

@@ -22,17 +22,25 @@ ORIGINAL={
     "business":("crm","eac4156d1f485660400e1830b2c7d3762cabaa26"),
 }
 
+NEXT_CORE="7e714b45ac0c1a68dae3f1456f0faa60b060e40e"
+NEXT_ORIGINAL={
+    "studio":("studio","812958fb44689ad86e571c6076d87bfe0cc25128"),
+    "automation":("automation","f51433c99926d530b975ccfdb6efc04546571dfc"),
+    "multimedia":("cloud","05ecf7c28542e627fd7b277e1daaacb265526d1a"),
+    "business":("crm","74ab7b468187671fae3a0ef519bedcd58be59634"),
+}
+
 def check_checkout(path,expected):
     head=subprocess.check_output(["git","-C",str(path),"rev-parse","HEAD"],text=True).strip()
     if head!=expected:
         raise SystemExit("Unexpected checkout: "+str(path)+" "+head)
     subprocess.run(["git","-C",str(path),"diff","--quiet","HEAD","--"],check=True)
 
-def rebind_recipe(source,refs):
+def rebind_recipe(source,refs,original=ORIGINAL):
     tree=ast.parse(source)
     matches=[n for n in tree.body if isinstance(n,ast.Assign) and len(n.targets)==1
              and isinstance(n.targets[0],ast.Name) and n.targets[0].id=="REFS"]
-    if len(matches)!=1 or ast.literal_eval(matches[0].value)!=ORIGINAL:
+    if len(matches)!=1 or ast.literal_eval(matches[0].value)!=original:
         raise SystemExit("Native recipe pin contract changed: re-audit")
     node=matches[0]
     lines=source.splitlines(keepends=True)
@@ -49,17 +57,20 @@ def main():
     for name in ("socle","studio","cloud","crm"):
         parser.add_argument("--"+name,required=True,type=Path)
     parser.add_argument("--automation-sha",required=True)
+    parser.add_argument("--new-contract",action="store_true")
     args=parser.parse_args()
     core=args.socle.resolve()
+    pin=NEXT_CORE if args.new_contract else CORE
+    original=NEXT_ORIGINAL if args.new_contract else ORIGINAL
     checkouts={"studio":args.studio.resolve(),"automation":ROOT,
                "multimedia":args.cloud.resolve(),"business":args.crm.resolve()}
-    refs={pkg:(str(path),args.automation_sha if pkg=="automation" else ORIGINAL[pkg][1])
+    refs={pkg:(str(path),args.automation_sha if pkg=="automation" else original[pkg][1])
           for pkg,path in checkouts.items()}
-    checks=[(core,CORE),*((checkouts[pkg],ref[1]) for pkg,ref in refs.items())]
+    checks=[(core,pin),*((checkouts[pkg],ref[1]) for pkg,ref in refs.items())]
     for path,sha in checks:
         check_checkout(path,sha)
     source=(core/"outils"/"recette_native_p2.py").read_text(encoding="utf-8")
-    print("P2 coordinator "+CORE,flush=True)
+    print("P2 coordinator "+pin,flush=True)
     print("Pinned recipe SHA256 "+hashlib.sha256(source.encode()).hexdigest(),flush=True)
     for pkg,ref in refs.items():
         print(pkg+" "+ref[1],flush=True)
@@ -69,8 +80,9 @@ def main():
         shutil.copytree(core/"ai_studio",root/"ai_studio",ignore=ignore)
         shutil.copytree(core/"tests",root/"tests",ignore=ignore)
         (root/"outils").mkdir()
-        (root/"outils"/"recette_native_p2.py").write_text(rebind_recipe(source,refs),encoding="utf-8")
-        shutil.copy2(ROOT/"outils"/"tableau"/"recette_automation_integrated.py",root/"outils"/"recette_automation_integrated.py")
+        (root/"outils"/"recette_native_p2.py").write_text(rebind_recipe(source,refs,original),encoding="utf-8")
+        recipe="recette_automation_composed" if args.new_contract else "recette_automation_integrated"
+        shutil.copy2(ROOT/"outils"/"tableau"/(recipe+".py"),root/"outils"/(recipe+".py"))
         allowed={"PATH","SYSTEMROOT","WINDIR","COMSPEC","PATHEXT","TEMP","TMP","TMPDIR",
                  "USERPROFILE","HOME","PROGRAMDATA","PROGRAMFILES","PROGRAMFILES(X86)","LOCALAPPDATA",
                  "CHOCOLATEYINSTALL","LANG","LC_ALL"}
@@ -80,7 +92,37 @@ def main():
             # The original recipe itself enforces seven tests and zero skips.
             subprocess.run([sys.executable,"-B","-m","outils.recette_native_p2"],
                            cwd=root,env=env,timeout=420,check=True)
-            subprocess.run([sys.executable,"-B","-m","outils.recette_automation_integrated"],
+            if args.new_contract:
+                # The nine original native tests above ran without any server
+                # changes. Compose only the following disposable HTTP fixture.
+                server=root/"ai_studio"/"server.py"
+                text=server.read_text(encoding="utf-8")
+                anchor="            from .module_witness import WitnessError\n"
+                send='            body = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode("utf-8")\n'
+                if text.count(anchor)!=1 or text.count(send)!=1:
+                    raise SystemExit("Host HTTP contract changed: re-audit")
+                hook="""            from .automation.native_entry import http_hook
+            automation_result = http_hook(cfg, self, method, path, qs)
+            if automation_result is not None:
+                code, payload = automation_result
+                return self._send(code, payload)
+"""
+                drain="""            if (status in (401,403) and self.command=="POST"
+                    and (urlparse(self.path).path.rstrip("/") == "/api/automation"
+                         or urlparse(self.path).path.startswith("/api/automation/"))):
+                from .automation.http_api import discard_rejected_body
+                discard_rejected_body(self)
+                self.close_connection=True
+"""
+                composed=text.replace(anchor,hook+anchor).replace(send,drain+send)
+                if composed.replace(hook,"",1).replace(drain,"",1)!=text:
+                    raise SystemExit("Unexpected host HTTP modification")
+                server.write_text(composed,encoding="utf-8")
+                target=root/"ai_studio"/"automation"
+                if target.exists():
+                    raise SystemExit("Automation namespace collision")
+                shutil.copytree(ROOT/"ai_studio"/"automation",target,ignore=ignore)
+            subprocess.run([sys.executable,"-B","-m","outils."+recipe],
                            cwd=root,env=env,timeout=420,check=True)
         finally:
             for path,sha in checks:
