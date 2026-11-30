@@ -2,6 +2,8 @@
 import http.client
 import json
 import subprocess
+import sqlite3
+from contextlib import closing
 import sys
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -37,6 +39,10 @@ class ComposedTest(AuthMixin,Base):
         self.url="/api/automation/runs/"+self.rid
         self.srv=None
         self.addCleanup(self.stop_server)
+
+    def tearDown(self):
+        self.stop_server()
+        super().tearDown()
 
     def start_server(self):
         self.srv=server.serve_in_thread(self.cfg,0)
@@ -127,6 +133,23 @@ class ComposedTest(AuthMixin,Base):
                 status(self.cfg,self.rid,mode="simulation")
         self.assertEqual(Engine(self.path).get(self.rid),run)
 
+    def test_incompatible_versions_refused_without_migration(self):
+        self.db.conn.close()
+        for path,wrong in ((self.cfg.db_path,99),(self.path,9)):
+            with closing(sqlite3.connect(path)) as db:
+                original=db.execute("PRAGMA user_version").fetchone()[0]
+                db.execute("PRAGMA user_version="+str(wrong))
+            try:
+                self.assertEqual(self.cli("status").returncode,2)
+                with self.assertRaises(HostMaintenance):
+                    status(self.cfg,self.rid,mode="simulation")
+                with closing(sqlite3.connect(path)) as db:
+                    self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],wrong)
+            finally:
+                with closing(sqlite3.connect(path)) as db:
+                    db.execute("PRAGMA user_version="+str(original))
+        self.assertEqual(self.cli("status").returncode,0)
+
     def test_isolation_and_synthetic_reference_not_real_authority(self):
         engine=Engine(self.path)
         self.assertEqual(engine.run_until_blocked(self.rid),"succeeded")
@@ -153,5 +176,5 @@ class ComposedTest(AuthMixin,Base):
 if __name__=="__main__":
     suite=unittest.defaultTestLoader.loadTestsFromTestCase(ComposedTest)
     result=unittest.TextTestRunner(verbosity=2).run(suite)
-    if result.testsRun!=4 or result.skipped or not result.wasSuccessful():
+    if result.testsRun!=5 or result.skipped or not result.wasSuccessful():
         raise SystemExit(1)
