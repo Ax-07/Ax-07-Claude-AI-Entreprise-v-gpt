@@ -107,7 +107,7 @@ def generate_json(intent,before):
     return canonical(_new(intent) if creating else _edit(intent,before))
 
 def candidate(intent,before):
-    raw=generate_json(intent,before)
+    raw=generate_json(intent,copy.deepcopy(before))
     doc=parse(raw)
     validate(doc)
     require(canonical(doc)==raw,"provider output is not canonical")
@@ -184,7 +184,7 @@ class Design:
         request,payload=parse(row["request"]),parse(row["proposal"],max_bytes=LIMIT)
         fields(request,"schema_version mode series_id expected_revision workflow_id expected_version intent instruction_digest")
         if (request["series_id"]!=row["series_id"] or request["expected_revision"]!=row["revision"]-1 or
-                request["schema_version"]!=1 or request["mode"]!="simulation" or
+                not integer(request["schema_version"],1,1) or request["mode"]!="simulation" or
                 not is_digest(request["instruction_digest"]) or canonical(request)!=row["request"] or
                 canonical(payload,max_bytes=LIMIT)!=row["proposal"] or
                 sha(canonical([request,payload],max_bytes=LIMIT))!=row["digest"] or payload!=self._payload(db,request)):

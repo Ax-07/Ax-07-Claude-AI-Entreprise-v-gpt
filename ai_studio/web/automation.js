@@ -77,7 +77,7 @@ async function openAutomation(){
     for(const el of content.querySelectorAll("[data-auto-edit]"))el.disabled=!canEdit();
   }
   choice.onchange=updateButtons;runSelect.onchange=updateButtons;
-  bar.append(newBtn,choice,loadBtn,prev,next,validateBtn,saveBtn,duplicateBtn,latestBtn,btn("Centre de supervision",()=>{if(!busy&&discard())openAutomationSupervision();},"auto-supervision"),btn("Planificateur fictif",()=>{if(!busy&&discard())openAutomationScheduler(current?.workflow_id,current?.version);},"auto-scheduler"),btn("Agents et équipes fictifs",()=>{if(!busy&&discard())openAutomationDirectory(current?.workflow_id,current?.version);},"auto-directory"),btn("Échanges métier fictifs",()=>{if(!busy&&discard())openAutomationExchanges();},"auto-exchanges"));
+  bar.append(newBtn,choice,loadBtn,prev,next,validateBtn,saveBtn,duplicateBtn,latestBtn,btn("Centre de supervision",()=>{if(!busy&&discard())openAutomationSupervision();},"auto-supervision"),btn("Planificateur fictif",()=>{if(!busy&&discard())openAutomationScheduler(current?.workflow_id,current?.version);},"auto-scheduler"),btn("Agents et équipes fictifs",()=>{if(!busy&&discard())openAutomationDirectory(current?.workflow_id,current?.version);},"auto-directory"),btn("Échanges métier fictifs",()=>{if(!busy&&discard())openAutomationExchanges();},"auto-exchanges"),btn("Assistant GPT fictif",()=>{if(!busy&&discard())openAutomationDesign(current?.workflow_id,current?.version);},"auto-design"));
   const exchange=h("div",{class:"auto-bar"},file,importBtn,exportBtn,h("span",{class:"muted"},initial.exchange_enabled?"Échange JSON activé localement":"Import/export désactivé par configuration locale"));
   bar.after(exchange);
   function accept(saved){armedPort=null;current=saved;doc=copy(saved.document);dirty=false;selected=doc.nodes[0].id;run=null;requestKey=null;}
@@ -615,4 +615,99 @@ async function openAutomationExchanges(){
     records,h("div",{class:"auto-bar"},prev,next),detail);
   modal("Échanges métier fictifs",root);
   await act(async()=>{actions=(await api("GET",path+"/catalogue")).actions;await loadRuns();});
+}
+
+/* Local deterministic design proposals; no GPT transport, auto-save or run. */
+async function openAutomationDesign(workflowId=null,version=null){
+  const base="/api/automation/design",root=h("div",{class:"automation-editor",id:"auto-design-view"});
+  const errors=h("p",{class:"auto-error",role:"alert",id:"auto-design-error"});
+  const status=h("p",{role:"status",id:"auto-design-status"});
+  const target=h("select",{"aria-label":"Cible de conception",id:"auto-design-target"},
+    h("option",{value:"new"},"Nouveau workflow"),workflowId?h("option",{value:"existing"},"Workflow sélectionné · v"+version):null);
+  const instruction=h("textarea",{"aria-label":"Instruction de conception",maxlength:500,id:"auto-design-instruction"});
+  instruction.value="Crée un workflow de recherche avec livrable";
+  const examples=h("div",{class:"auto-panel"}),preview=h("div",{class:"auto-panel",id:"auto-design-preview"});
+  const history=h("div",{class:"auto-panel",id:"auto-design-history"});
+  const confirmation=h("input",{type:"checkbox",id:"auto-design-confirm","aria-label":"Je confirme cette proposition exacte"});
+  let proposal=null,meta=null,busy=false,offset=0,nextOffset=null,pendingRequest=null;
+  const btn=(name,fn,id)=>h("button",{class:"btn",type:"button",id,onclick:()=>act(fn)},name);
+  function uuid(){const b=new Uint8Array(16);crypto.getRandomValues(b);return Array.from(b,x=>x.toString(16).padStart(2,"0")).join("");}
+  function selectedTarget(){return target.value==="existing"?[workflowId,version]:[null,null];}
+  function matches(){const [wid,ver]=selectedTarget();return proposal&&proposal.workflow_id===wid&&proposal.expected_version===ver;}
+  function pending(){return proposal?.state==="pending"&&proposal.revision===proposal.head;}
+  function controls(){
+    for(const e of root.querySelectorAll("button,input,textarea,select"))e.disabled=busy;
+    generate.disabled=busy||!instruction.value.trim();
+    revise.disabled=busy||!pending()||!matches()||!instruction.value.trim();
+    confirmation.disabled=busy||!pending();
+    accept.disabled=reject.disabled=busy||!pending()||!confirmation.checked;
+    prev.disabled=busy||offset===0;next.disabled=busy||nextOffset===null;
+  }
+  async function act(fn){
+    if(busy)return;busy=true;errors.textContent="";controls();
+    try{await fn();}catch(e){if(root.isConnected)errors.textContent=e.message||String(e);}
+    finally{busy=false;if(root.isConnected)controls();}
+  }
+  async function generateProposal(revision){
+    const [wid,ver]=selectedTarget();
+    const signature=JSON.stringify([wid,ver,instruction.value,revision?proposal?.series_id:null,revision?proposal?.revision:0]);
+    if(!pendingRequest||pendingRequest.signature!==signature){
+      pendingRequest={signature,body:{schema_version:1,mode:"simulation",series_id:revision?proposal.series_id:uuid(),
+        expected_revision:revision?proposal.revision:0,workflow_id:wid,expected_version:ver,instruction:instruction.value}};
+    }
+    proposal=await api("POST",base+"/proposals",pendingRequest.body);
+    pendingRequest=null;confirmation.checked=false;
+    renderPreview();offset=0;await refreshHistory();
+    status.textContent="Proposition fictive · v"+proposal.revision+" · aucune sauvegarde";
+  }
+  function showDocument(name,doc,id){
+    return h("div",{class:"auto-panel"},h("h3",{},name),
+      doc?h("div",{},h("p",{},doc.name+" · "+doc.nodes.length+" blocs · désactivé"),
+        ...doc.nodes.map(n=>h("div",{},n.id+" — "+n.type)),
+        h("details",{},h("summary",{},"JSON intégral"),h("pre",{class:"auto-log",id},JSON.stringify(doc,null,2)))):
+        h("p",{},"Aucun workflow avant la proposition."));
+  }
+  function renderPreview(){
+    if(!proposal){put(preview,h("p",{},"Aucune proposition sélectionnée."));controls();return;}
+    put(preview,h("h3",{},"Proposition v"+proposal.revision+" · "+proposal.state),
+      h("p",{},"Fournisseur : "+proposal.provider+" · empreinte exacte : "+proposal.digest),
+      h("p",{},proposal.explanation),
+      h("div",{class:"auto-columns"},showDocument("Avant",proposal.before,"auto-design-before"),showDocument("Après",proposal.after,"auto-design-after")),
+      h("h3",{},"Comparaison et permissions déclarées (aucun droit accordé)"),
+      h("pre",{class:"auto-log",id:"auto-design-diff"},JSON.stringify(proposal.comparison,null,2)),
+      h("p",{},"Coût fournisseur réel : 0 $. Aucune activation."),
+      ...proposal.recommendations.map(t=>h("p",{class:"muted"},t)));controls();
+  }
+  async function decide(decision){
+    if(!confirmation.checked||!pending())return;
+    const result=await api("POST",base+"/proposals/"+proposal.series_id+"/"+proposal.revision+"/decision",
+      {mode:"simulation",digest:proposal.digest,decision,confirmed:true});
+    proposal=await api("GET",base+"/proposals/"+proposal.series_id+"/"+proposal.revision);
+    confirmation.checked=false;renderPreview();await refreshHistory();
+    status.textContent=decision==="accept"?"Brouillon enregistré · v"+result.workflow_version+" · "+result.workflow_id+" · désactivé":"Proposition refusée · aucune sauvegarde";
+  }
+  async function refreshHistory(){
+    const data=await api("GET",base+"/proposals?offset="+offset);nextOffset=data.next_offset;
+    put(history,h("h3",{},"Historique immuable des propositions"),...data.items.map(x=>h("div",{class:"auto-panel","data-design-revision":x.series_id+":"+x.revision},
+      h("span",{},x.intent+" · v"+x.revision+" · "+x.state),
+      btn("Examiner",async()=>{proposal=await api("GET",base+"/proposals/"+x.series_id+"/"+x.revision);confirmation.checked=false;renderPreview();}))),
+      !data.items.length?h("p",{},"Aucune proposition."):null);
+    controls();
+  }
+  const generate=btn("Générer une proposition",()=>generateProposal(false),"auto-design-generate");
+  const revise=btn("Nouvelle révision",()=>generateProposal(true),"auto-design-revise");
+  const accept=btn("Confirmer et enregistrer le brouillon",()=>decide("accept"),"auto-design-accept");
+  const reject=btn("Refuser la proposition",()=>decide("reject"),"auto-design-reject");
+  const prev=btn("Précédentes",async()=>{offset=Math.max(0,offset-50);await refreshHistory();});
+  const next=btn("Suivantes",async()=>{if(nextOffset!==null){offset=nextOffset;await refreshHistory();}});
+  instruction.oninput=controls;target.onchange=controls;confirmation.onchange=controls;
+  root.append(h("p",{class:"muted"},"Assistant GPT fictif : phrases reconnues par un fournisseur déterministe local. Aucun appel GPT, aucun outil ni permission inventée. Les propositions ne sont jamais exécutées."),
+    h("label",{},"Cible",target),h("label",{},"Instruction en langage naturel",instruction),examples,
+    h("div",{class:"auto-bar"},generate,revise),errors,status,preview,
+    h("label",{class:"auto-dir-check"},confirmation,"Je confirme la proposition affichée et son empreinte exacte."),
+    h("div",{class:"auto-bar"},accept,reject),history,h("div",{class:"auto-bar"},prev,next));
+  modal("Assistant GPT fictif",root);renderPreview();
+  await act(async()=>{meta=await api("GET",base+"/catalogue");
+    put(examples,h("h3",{},"Instructions reconnues"),...meta.instructions.map(t=>btn(t,async()=>{instruction.value=t;controls();})));
+    await refreshHistory();});
 }

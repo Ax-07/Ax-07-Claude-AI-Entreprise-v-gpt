@@ -10,6 +10,7 @@ from .supervision import overview, timeline, compare
 from .scheduler import Scheduler
 from .directory import Directory, catalogue as agent_catalogue
 from .business_exchange import BusinessExchange, contract_catalogue
+from .design import Design, catalogue as design_catalogue
 from .governance_rules import CAPABILITIES
 
 MAX_REQUEST = 100512
@@ -140,6 +141,17 @@ def one_filter(qs,key):
 def dispatch(cfg,method,parts,qs,body):
     repo=Repository(storage(cfg),exchange_enabled=exchange_enabled(cfg))
     if method=="GET":
+        if parts==["design","catalogue"]:
+            require(not qs,"unknown design parameter")
+            return design_catalogue()
+        if parts==["design","proposals"]:
+            require(set(qs)<= {"offset"},"unknown design filter")
+            return Design(storage(cfg)).list(page_number(qs,"offset",0))
+        if len(parts)==4 and parts[:2]==["design","proposals"]:
+            require(not qs,"unknown design parameter")
+            revision=page_number({"revision":[parts[3]]},"revision",0,2**53-1)
+            require(revision>0,"invalid proposal revision")
+            return Design(storage(cfg)).get(parts[2],revision)
         if parts==["business-exchanges","catalogue"]:
             require(not qs,"unknown exchange parameter")
             return {"actions":contract_catalogue(),"mode":"simulation","authorization":False}
@@ -204,6 +216,14 @@ def dispatch(cfg,method,parts,qs,body):
         if len(parts)==2 and parts[0]=="runs" and identifier(parts[1]):
             return pure_run(Engine(storage(cfg)),parts[1])
     if method=="POST":
+        if parts==["design","proposals"]:
+            require(not qs,"unknown design parameter")
+            return Design(storage(cfg)).propose(body)
+        if len(parts)==5 and parts[:2]==["design","proposals"] and parts[4]=="decision":
+            require(not qs,"unknown design parameter")
+            revision=page_number({"revision":[parts[3]]},"revision",0,2**53-1)
+            require(revision>0,"invalid proposal revision")
+            return Design(storage(cfg)).decide(parts[2],revision,body)
         if parts==["business-exchanges"]:
             require(not qs,"unknown exchange parameter")
             return BusinessExchange(storage(cfg)).submit(body)
