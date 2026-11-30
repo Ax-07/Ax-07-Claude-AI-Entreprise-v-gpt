@@ -319,7 +319,7 @@ document.addEventListener("keydown", e => { if(e.key==="Escape") $("#chat").clas
 // ------------------------------------------------ navigation (même menu que la maquette)
 const NAV=[["PILOTAGE",[
 ["home","Vue d’ensemble","HOME",()=>{}],["decisions","Centre de décisions","SHIELD",()=>openDecisions()],["missions","Missions","FLAG",()=>openMissions("open")],["objectives","Objectifs","TARGET",()=>openObjectives()],["agents","Équipe IA","USERS",()=>openTeam()],["city","Ville de l’entreprise","GRID",()=>{}]]],
-["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["crm","Sales Center · CRM démo","USERS",()=>openCRM()],["pipeline","Pipeline commercial démo","TARGET",()=>openPipeline()],["commercial","Catalogue et devis démo","COIN",()=>openCommercial()],["billing","Facturation démo","COIN",()=>openBilling()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["analyses","Finances","CHART",()=>openCosts()]]],
+["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["crm","Sales Center · CRM démo","USERS",()=>openCRM()],["pipeline","Pipeline commercial démo","TARGET",()=>openPipeline()],["commercial","Catalogue et devis démo","COIN",()=>openCommercial()],["billing","Facturation démo","COIN",()=>openBilling()],["support","Support client démo","USERS",()=>openSupport()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["analyses","Finances","CHART",()=>openCosts()]]],
 ["RESSOURCES",[["files","Documents","BOOK",()=>openFiles()],["events","Journal d’activité","BELL",()=>openEvents()],["integrations","Intégrations","PLUG",()=>openIntegrations()],["local-ai","IA locales","CHIP",()=>openLocalAI()],["maintenance","Maintenance","SHIELD",()=>openMaintenance()],["settings","Paramètres","GEAR",()=>openSettings()]]]];
 let studioStart="videos";
 const ROUTES=Object.fromEntries(NAV.flatMap(([,rows])=>rows.map(r=>[r[0],r])));
@@ -722,6 +722,44 @@ function openProspect(p){const source=/^https?:\/\//i.test(p.source||"")?h("a",{
 
 
 // ------------------------------------------------ Sales Center : démonstration isolée
+async function openSupport(){
+  const epoch=navEpoch,alive=()=>PAGE==="support"&&epoch===navEpoch;
+  const root=h("div",{class:"v2stack"}),status=h("p",{role:"status","aria-label":"État support"},"Chargement…"),content=h("div",{class:"v2stack"});
+  const call=p=>api("POST","/api/business/demo",p);
+  const btn=(label,fn)=>h("button",{class:"btn",type:"button",onclick:fn},label);
+  const input=(label)=>h("input",{"aria-label":label,maxlength:500});
+  let busy=false,board=null;
+  async function load(after=0){const r=await call({action:"support_board",after});if(alive()){board=r;draw();}}
+  async function run(payload){
+    if(busy||!alive()||!confirm("Confirmer cette opération fictive exacte ? Aucun envoi réel."))return;
+    busy=true;status.textContent="Opération en cours…";
+    try{await call({...payload,confirm:true});if(alive()){await load(board.after);status.textContent="Preuve fictive enregistrée."}}
+    catch(e){if(alive())status.textContent=e.message;}finally{busy=false;}
+  }
+  const transitions={open:["in_progress"],in_progress:["resolved"],resolved:["closed","open"],closed:["open"]};
+  const labels={open:"Ouvert",in_progress:"En cours",resolved:"Résolu",closed:"Clôturé"};
+  function ticket(t){
+    const reason=input("Motif ticket "+t.id);
+    return h("div",{class:"box","data-support-ticket":t.id,"data-ticket-state":t.state},h("strong",{},"Ticket "+t.id+" · "+t.title),
+      h("p",{},labels[t.state]+" · révision "+t.revision),h("div",{class:"topactions"},reason,...transitions[t.state].map(s=>btn(labels[s]+" ticket "+t.id,()=>run({action:"support_transition",id:t.id,revision:t.revision,digest:t.current_digest,state:s,reason:reason.value}))),
+      h("details",{},h("summary",{},"Historique ticket "+t.id),...t.history.map(e=>h("p",{class:"small"},labels[e.state]+" · "+e.reason+" · "+e.created_at))));
+  }
+  function draw(){
+    const rows=board.orders.map(o=>{
+      const note=input("Retour client fictif "+o.id),title=input("Titre ticket "+o.id);
+      const manualKey="manual-"+crypto.randomUUID();
+      return h("div",{class:"box","data-support-order":o.id},h("h3",{},o.number),
+        o.delivery?h("p",{"data-support-delivered":"true"},"Livraison fictive enregistrée · livrable "+o.delivery.deliverable_id):o.candidate?btn("Simuler livraison "+o.id,()=>run({action:"support_deliver",order_id:o.id,order_digest:o.digest,deliverable_id:o.candidate.id,deliverable_digest:o.candidate.digest})):h("p",{},"Dernier livrable approuvé requis."),
+        o.delivery?(o.feedback?h("p",{"data-support-feedback":String(o.feedback.satisfied)},"Retour fictif : "+(o.feedback.satisfied?"Satisfait":"Insatisfait")+" · "+o.feedback.note):h("div",{class:"topactions"},note,btn("Satisfait "+o.id,()=>run({action:"support_feedback",delivery_id:o.delivery.id,digest:o.delivery.digest,satisfied:true,note:note.value})),btn("Insatisfait "+o.id,()=>run({action:"support_feedback",delivery_id:o.delivery.id,digest:o.delivery.digest,satisfied:false,note:note.value})))):null,
+        h("div",{class:"topactions"},title,btn("Créer ticket "+o.id,()=>run({action:"support_ticket",order_id:o.id,order_digest:o.digest,request_key:manualKey,title:title.value}))),
+        ...o.tickets.map(ticket));
+    });
+    put(content,rows.length?rows:h("p",{},"Aucune commande fictive sur cette page."),h("div",{class:"topactions"},btn("Première page support",()=>load()),board.next_after==null?null:btn("Page support suivante",()=>load(board.next_after))));
+  }
+  put(root,h("p",{class:"box"},"Customer Support — démonstration isolée. Aucun envoi, notification, remboursement ni lancement d’agent. Les retours sont des saisies fictives explicites."),status,content);
+  modal("Customer Support · Démo",root);await load();if(alive())status.textContent="Données fictives uniquement.";
+}
+
 async function openBilling(){
   const epoch=navEpoch,alive=()=>PAGE==="billing"&&epoch===navEpoch;
   const root=h("div",{class:"v2stack"}),status=h("p",{role:"status","aria-label":"État facturation"},"Chargement…"),content=h("div",{class:"v2stack"}),detail=h("pre",{class:"pre","aria-label":"Détails facturation"}),versions=h("div",{class:"topactions"});

@@ -557,6 +557,29 @@ def main():
                     assert live.one("SELECT count(*) FROM sales")[0]==0
                     assert live.one("SELECT count(*) FROM objectives")[0]==1
                 finally: live.conn.close()
+                page.locator('[data-page="support"]').click()
+                support=page.locator('[data-support-order="1"]')
+                expect(support).to_be_visible()
+                page.once("dialog",lambda d:d.accept())
+                support.get_by_role("button",name="Simuler livraison 1",exact=True).click()
+                expect(support.locator("[data-support-delivered]")).to_be_visible()
+                support.get_by_label("Retour client fictif 1",exact=True).fill("Correction fictive demandée")
+                page.once("dialog",lambda d:d.accept())
+                support.get_by_role("button",name="Insatisfait 1",exact=True).click()
+                expect(support.locator('[data-support-feedback="0"]')).to_be_visible()
+                ticket=support.locator('[data-support-ticket="1"]')
+                expect(ticket).to_have_attribute("data-ticket-state","open")
+                for label,state in (("En cours","in_progress"),("Résolu","resolved"),("Clôturé","closed")):
+                    ticket.get_by_label("Motif ticket 1",exact=True).fill("Décision fictive "+label)
+                    page.once("dialog",lambda d:d.accept())
+                    ticket.get_by_role("button",name=label+" ticket 1",exact=True).click()
+                    expect(ticket).to_have_attribute("data-ticket-state",state)
+                page.screenshot(path=str(out / "support-demo-1440.png"),animations="disabled")
+                live=DB(cfg.db_path)
+                try:
+                    assert live.one("SELECT 1 FROM sqlite_master WHERE name='crm_support_deliveries'") is None
+                    assert live.one("SELECT count(*) FROM sales")[0]==0
+                finally: live.conn.close()
                 for key, title in (("sales", "Clients et commandes"), ("studio", "Studio vidéo"),
                                    ("maintenance", "Maintenance"), ("local-ai", "IA locales"), ("settings", "Paramètres"),
                                    ("objectives", "Objectifs")):
