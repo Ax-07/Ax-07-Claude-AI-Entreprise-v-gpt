@@ -46,7 +46,17 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - name: ffmpeg pour le Studio vidéo (Windows, comme sur le PC du propriétaire)
         if: runner.os == 'Windows'
-        run: choco install ffmpeg -y --no-progress > $null
+        run: |
+          choco install ffmpeg -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg installation failed" }
+          $root = Join-Path $env:ChocolateyInstall 'lib\ffmpeg\tools'
+          $candidate = Get-ChildItem -LiteralPath $root -Recurse -File -Filter ffmpeg.exe |
+            Where-Object { Test-Path -LiteralPath (Join-Path $_.DirectoryName 'ffprobe.exe') } |
+            Select-Object -First 1
+          if (-not $candidate) { throw "Installed FFmpeg/FFprobe pair missing" }
+          $candidate.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & $candidate.FullName -version
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg executable failed" }
       - name: Outils du Studio vidéo
         run: python -c "from ai_studio import video; print(video.tools_status(None))"
       - name: Navigateur utilisé pour les PDF

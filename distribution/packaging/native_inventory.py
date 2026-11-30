@@ -1,5 +1,6 @@
 """Static PE/ELF inventory; never load or execute files being inspected."""
 import json
+import base64
 import os
 import re
 import subprocess
@@ -45,9 +46,23 @@ def windows_signatures(root, names):
         inp.write_text(json.dumps({n: str(root / n) for n in names}), encoding="utf-8")
         script = Path(__file__).with_name("audit_signatures.ps1").resolve()
         system = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-        subprocess.run([str(system), "-NoProfile", "-NonInteractive", "-File", str(script),
-                        str(inp), str(out)], check=True, timeout=120, capture_output=True)
-        return json.loads(out.read_text(encoding="utf-8-sig"))
+        # Run the audited, checked-in command body in a new PowerShell process.
+        # Avoid changing execution policy or trusting executable files in PATH.
+        command = ("& {\n" + script.read_text(encoding="utf-8") +
+                   "\n} $env:COMMANDHQ_AUDIT_INPUT $env:COMMANDHQ_AUDIT_OUTPUT")
+        encoded = base64.b64encode(command.encode("utf-16-le")).decode("ascii")
+        env = dict(os.environ, COMMANDHQ_AUDIT_INPUT=str(inp), COMMANDHQ_AUDIT_OUTPUT=str(out))
+        result = subprocess.run([str(system), "-NoProfile", "-NonInteractive",
+                                 "-EncodedCommand", encoded], timeout=120,
+                                capture_output=True, env=env)
+        if result.returncode:
+            # No credentials are passed as arguments; report a bounded diagnostic.
+            detail = result.stderr.decode("utf-8", "replace")[-2000:]
+            raise RuntimeError("Authenticode audit failed: " + detail)
+        records = json.loads(out.read_text(encoding="utf-8-sig"))
+        if set(records) != set(names):
+            raise ValueError("Missing Microsoft signature observations")
+        return records
 
 
 def enrich_native(root, sbom):
