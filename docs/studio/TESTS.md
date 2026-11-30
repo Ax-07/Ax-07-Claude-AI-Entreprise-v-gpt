@@ -73,3 +73,6 @@ c985093 : 14/14 jobs verts, 425 tests push/430 PR, neuf tests H1 12/12, Chromium
 
 ## Consolidation I2
 11dd532 : 14 journaux lus, 12/14 verts, dix suites Studio+18 croisés intégraux sans skip média, deux Windows 3.10 annulés après nouveau push (branche 433 OK + 7 recettes propres, PR interrompue en vidéo), Chromium 2/2. Aucune assertion échouée démontrée ; I2 non clôturée. CI groupée par SHA sans annulation de SHA précédent. Candidat 6e50a0a : CI 46460715905 4/7, quatre recettes natives 3/6, douze erreurs Windows PermissionError inventaire Cloud. Pin 57b09b0 conservé. Nouvelle CI : 22 tests croisés référence + 1 refus candidat par suite, Chromium autonome et composé, CLI, mission, révocation source et E1, vrai rendu et résidus. Voir PHASE_I.md.
+
+### Recette candidate native additionnelle
+Deux tests NativeCandidateRoundtrip sur 33071c8, exécutés dans chacune des six matrices Python (push et PR) en plus des 22 tests de référence et du refus historique. Rendu réel, empreinte du manifeste, droits versionnés, historique E1, refus d'écrasement et récupération P0 v2 après arrêt de processus. 25 tests croisés par suite attendus, sans skip média ; résultats à constater. Les 14 jobs précédents restent obligatoires et ne sont pas annulés par changement de SHA.

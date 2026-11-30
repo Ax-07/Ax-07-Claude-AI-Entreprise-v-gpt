@@ -57,3 +57,6 @@ cooperation.access : barrière P0 existante en composition consolidée, verrous 
 
 ## Intégration — restrictions mission, droits et coordination native
 Liaison mission dans KV commun, aucune ACL parallèle ; réconciliation explicite source et historique restrictif v4 ; versions de droits E1 au snapshot et à la publication. native_policy inspecte les résultats terminaux sous P0 exclusif. Candidat 6e50a0a non adopté : collision P0 exclusif/partagé et erreurs Cloud Windows. Contrat de capture/restauration reste au coordinateur socle. Composition HTTP/CLI testée dans copie éphémère avec ancres contrôlées, aucun patch production. Voir PHASE_I.md.
+
+### Composition native candidate
+33071c8 ne réouvre plus le Store vivant sous P0 exclusif. Le coordinateur fige les bases et valide E1, puis construit l'archive Studio sur une copie à barrière indépendante. Le journal global et la restauration sans écrasement restent exclusivement sous contrôle du socle. Le nouveau parcours de qualification est isolé et ne modifie aucun fichier du checkout du socle.

@@ -88,6 +88,14 @@ jobs:
           persist-credentials: false
       - name: Recette du refus natif P0 (candidat non adopté)
         run: python -m outils.tableau.ci_studio_socle --socle _socle_native_candidate --native-probe
+      - name: Nouveau candidat natif P2 (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 33071c88723bbf74e497294cd0e415df823ea5ba
+          path: _socle_native_roundtrip
+          persist-credentials: false
+      - name: Capture et restauration natives Studio E1 (fixtures)
+        run: python -m outils.tableau.ci_studio_socle --socle _socle_native_roundtrip --native-roundtrip
 
   browser:
     name: UX · Chromium (données fictives)

@@ -51,3 +51,6 @@ transfer_media(cfg,store,db,ref) : socle_image v2 (version,kind,id,sha256,update
 
 ## Missions et droits source (hôte, non HTTP)
 mission.bind_owner(cfg,store,db,pid,objective_id,confirmed=True) : liaison unique à objectif actif, KV commun. request_review : restriction à la mission de la tâche acquise et allowed_tools existant. reconcile_source(cfg,store,db,aid,expected_version=n,confirmed=True) : vérification source, restriction persistante uniquement, aucun droit positif. Plans E1 : license_versions pour sources transférées ; recontrôle avant publication. native-inspect-exports : précontrôle hors ligne, jamais sauvegarde globale. Voir PHASE_I.md.
+
+### Qualification du coordinateur P2 natif
+Le candidat 33071c8 appelle le validateur E1 interne sous sa propre barrière exclusive et crée le ZIP Studio depuis une copie isolée. Aucun nouveau point d'entrée de production, aucun droit de sauvegarde ou restauration ajouté par Studio. Les recettes invoquent capture, verify, restore_missing et recover_restore du socle uniquement sur profils fictifs ; le pin de référence reste inchangé jusqu'aux preuves CI.

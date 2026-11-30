@@ -523,3 +523,136 @@ class NativeCandidateProbe(Base):
             self.assertEqual(store.get(p["id"]),p)
         finally:
             self.db=DB(self.cfg.db_path)
+
+class NativeCandidateRoundtrip(Base):
+    """Qualification du nouveau coordinateur réel, sans adoption du pin."""
+    def test_native_studio_e1_v4_mission_and_restricted_history(self):
+        from ai_studio import module_native_backup as native
+        from ai_studio.studio.mission import bind_owner, PREFIX
+        ref,_=image_fixture(self.cfg,self.db)
+        store=Store(self.cfg)
+        asset=integration.transfer_media(self.cfg,store,self.db,ref)["asset"]
+        owned={**EMPTY_LICENSE,"status":"owned"}
+        store.set_license(asset["id"],owned,EMPTY_LICENSE,expected_version=1)
+        p=store.create("Montage natif fictif")
+        objective=self.db.add_objective("Mission Studio fictive")
+        binding=bind_owner(self.cfg,store,self.db,p["id"],objective,confirmed=True)
+        service=Arrangement(store,FakeProvider(),cfg=self.cfg)
+        q=service.propose(p["id"],1,"Image",TICKS,[asset["id"]])
+        service.approve(*decision(p,q))
+        current=service.apply(*decision(p,q))["project"]
+        queue=Queue(store)
+        job=queue.enqueue(p["id"],current["revision"],"draft")
+        result=run_one(self.cfg,queue)
+        self.assertEqual(result["status"],"succeeded")
+        output=queue.root/result["result"]["filename"]
+        original_hash=hashlib.sha256(output.read_bytes()).hexdigest()
+        self.assertEqual(original_hash,result["result"]["sha256"])
+        with self.assertRaises(MaintenanceBusy):
+            native.capture(self.cfg,"live-refused")
+        medias.decide(self.db,{"media_id":ref["id"]},False)
+        self.db.conn.close()
+        try:
+            with self.assertRaisesRegex(mm.CoordinationError,"Provenance Studio"):
+                native.capture(self.cfg,"unreconciled")
+            self.assertFalse((self.cfg.data_dir/native.ROOT/"unreconciled").exists())
+            self.db=DB(self.cfg.db_path)
+            self.assertEqual(integration.reconcile_source(self.cfg,store,self.db,asset["id"],
+                             expected_version=2,confirmed=True),{"status":"restricted","version":3})
+            with store.transaction() as conn:
+                history=provenance.history(conn,asset["id"])
+            self.db.conn.close()
+            common_hash=hashlib.sha256(Path(self.cfg.db_path).read_bytes()).hexdigest()
+            bundle,digest=native.capture(self.cfg,"studio-native")
+            self.assertEqual(hashlib.sha256((bundle/"manifest.json").read_bytes()).hexdigest(),digest)
+            self.assertEqual(native.verify(self.cfg,"studio-native",digest)["stores"],["studio-arrangement"])
+            with archive.read_archive(bundle/"studio-native.zip","backup") as (_,manifest,_):
+                self.assertEqual(manifest["version"],4)
+                self.assertEqual(manifest["media_provenance"],[history])
+            with self.assertRaisesRegex(mm.CoordinationError,"existant"):
+                native.restore_missing(self.cfg,"studio-native",digest,confirmed=True)
+            self.assertEqual(hashlib.sha256(output.read_bytes()).hexdigest(),original_hash)
+            preserved=self.dir/"preserved-studio"
+            store.root.rename(preserved)
+            with self.assertRaisesRegex(mm.CoordinationError,"Empreinte"):
+                native.restore_missing(self.cfg,"studio-native","0"*64,confirmed=True)
+            self.assertFalse(store.root.exists())
+            self.assertEqual(native.restore_missing(self.cfg,"studio-native",digest,confirmed=True),
+                             ["studio-arrangement"])
+            self.assertEqual(hashlib.sha256(Path(self.cfg.db_path).read_bytes()).hexdigest(),common_hash)
+            restored=Store(self.cfg)
+            self.assertEqual(restored.get(p["id"]),current)
+            with restored.transaction() as conn:
+                self.assertEqual(provenance.history(conn,asset["id"]),history)
+            restored_queue=Queue(restored)
+            self.assertEqual(restored_queue.get(job["id"]),result)
+            self.assertEqual(hashlib.sha256((restored_queue.root/result["result"]["filename"]).read_bytes()).hexdigest(),original_hash)
+            self.assertIsNone(run_one(self.cfg,restored_queue))
+            self.assertEqual(hashlib.sha256((preserved/"exports"/result["result"]["filename"]).read_bytes()).hexdigest(),original_hash)
+            with self.assertRaises(StudioError):
+                restored.set_license(asset["id"],owned,history["versions"][-1]["license"],expected_version=3)
+            with self.assertRaises(StudioError):
+                restored_queue.enqueue(p["id"],current["revision"],"draft")
+            self.db=DB(self.cfg.db_path)
+            self.assertEqual(json.loads(self.db.kv_get(PREFIX+p["id"])),binding)
+        finally:
+            self.db.conn.close()
+            self.db=DB(self.cfg.db_path)
+
+    def test_native_studio_real_crash_journal_recovery_and_common_divergence(self):
+        from ai_studio import module_native_backup as native
+        from ai_studio.process_lock import journal_path
+        store,service,p,q=project(self.cfg)
+        service.reject(*decision(p,q))
+        self.db.conn.close()
+        try:
+            bundle,digest=native.capture(self.cfg,"studio-crash")
+            common_hash=hashlib.sha256(Path(self.cfg.db_path).read_bytes()).hexdigest()
+            store.root.rename(self.dir/"preserved-crash")
+            # Injection uniquement dans le processus enfant de recette, après
+            # le véritable rename. Le coordinateur, son journal et ses verrous
+            # restent natifs : aucun remplacement de backup ni de garde.
+            child="""
+import os,sys
+from pathlib import Path
+from ai_studio.config import load_config
+from ai_studio import module_native_backup as native
+cfg=load_config(Path(sys.argv[1]))
+rename=os.rename
+def crash(source,destination):
+    rename(source,destination)
+    if Path(source).name=="studio-arrangement.restauration":
+        os._exit(83)
+native.os.rename=crash
+native.restore_missing(cfg,"studio-crash",sys.argv[2],confirmed=True)
+raise SystemExit(84)
+"""
+            process=subprocess.run([sys.executable,"-B","-c",child,str(self.dir),digest],
+                                   capture_output=True,text=True,timeout=90)
+            self.assertEqual(process.returncode,83,process.stderr)
+            marker=journal_path(self.cfg.db_path)
+            self.assertEqual(json.loads(marker.read_text(encoding="utf-8"))["version"],2)
+            with self.assertRaises(MaintenanceBusy):
+                DB(self.cfg.db_path)
+            with self.assertRaises(Conflict):
+                Store(self.cfg)
+            keep=backup.recover_restore(self.cfg)
+            self.assertFalse(marker.exists())
+            self.assertFalse(store.root.exists())
+            self.assertTrue((keep/"studio-arrangement.restauration-interrompue").is_dir())
+            self.assertEqual(native.restore_missing(self.cfg,"studio-crash",digest,confirmed=True),
+                             ["studio-arrangement"])
+            self.assertEqual(hashlib.sha256(Path(self.cfg.db_path).read_bytes()).hexdigest(),common_hash)
+            self.assertEqual(Store(self.cfg).get(p["id"]),p)
+            store.root.rename(self.dir/"restored-crash")
+            self.db=DB(self.cfg.db_path)
+            self.db.add_objective("Historique commun divergent fictif")
+            self.db.conn.close()
+            with self.assertRaisesRegex(mm.CoordinationError,"Historique commun"):
+                native.restore_missing(self.cfg,"studio-crash",digest,confirmed=True)
+            self.assertFalse(store.root.exists())
+        finally:
+            # La récupération normale ci-dessus doit avoir effacé le journal.
+            # En cas d'échec, ne pas masquer l'assertion par une réouverture.
+            self.db.conn.close()
+

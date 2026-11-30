@@ -9,6 +9,7 @@ import tempfile
 
 PIN="57b09b00c257293f26c44e359bd4cc2a1a7d521a"
 CANDIDATE="6e50a0a145834aee84781c5a8c26cd14ec05f6c5"
+NATIVE_CANDIDATE="33071c88723bbf74e497294cd0e415df823ea5ba"
 ROOT=Path(__file__).resolve().parents[2]
 
 
@@ -17,11 +18,12 @@ def main():
     parser.add_argument("--socle",required=True,type=Path)
     modes=parser.add_mutually_exclusive_group()
     modes.add_argument("--native-probe",action="store_true")
+    modes.add_argument("--native-roundtrip",action="store_true")
     modes.add_argument("--browser",type=Path)
     args=parser.parse_args()
     core=args.socle.resolve()
     sha=subprocess.check_output(["git","-C",str(core),"rev-parse","HEAD"],text=True).strip()
-    pin=CANDIDATE if args.native_probe else PIN
+    pin=NATIVE_CANDIDATE if args.native_roundtrip else CANDIDATE if args.native_probe else PIN
     if sha!=pin:
         raise SystemExit("SHA du socle différent : réauditer les contrats avant de changer le pin")
     subprocess.run(["git","-C",str(core),"diff","--quiet","HEAD","--"],check=True)
@@ -58,6 +60,8 @@ def main():
             for name in ("smoke_studio_socle.py","smoke_studio_arrangement.py"):
                 shutil.copy2(ROOT/"outils"/"tableau"/name,root/name)
             command=[sys.executable,"-B","smoke_studio_socle.py",str(args.browser.resolve())]
+        elif args.native_roundtrip:
+            command=[sys.executable,"-B","-m","unittest","-v","recette_studio_socle.NativeCandidateRoundtrip"]
         elif args.native_probe:
             command=[sys.executable,"-B","-m","unittest","-v","recette_studio_socle.NativeCandidateProbe"]
         else:
