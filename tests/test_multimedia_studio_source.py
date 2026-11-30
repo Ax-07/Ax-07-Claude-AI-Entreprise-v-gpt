@@ -147,3 +147,55 @@ with repo.operation_lock():
         self.assertEqual(result.returncode, 79, result.stderr)
         self.assertEqual(revalidate_reference(self.repo, ref), ref)
         self.assertEqual(len(self.repo.media_history(jid)), 1)
+
+
+    def test_missing_database_preserves_all_orphan_sidecars(self):
+        for suffix in ("-journal", "-wal", "-shm"):
+            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as temp:
+                path = Path(temp) / "jobs.sqlite3"
+                evidence = path.with_name(path.name + suffix)
+                evidence.write_bytes(b"fixture orphan sidecar")
+                with self.assertRaisesRegex(Conflict, "cloud_storage_recovery_required"):
+                    Repository(path)
+                self.assertFalse(path.exists())
+                self.assertEqual(evidence.read_bytes(), b"fixture orphan sidecar")
+
+    def test_existing_repository_never_recreates_missing_database(self):
+        jid = self.done("lost-db")
+        ref = verified_media_reference(self.repo, jid)
+        saved = self.repo.path.with_suffix(".preserved")
+        self.repo.path.rename(saved)
+        before = saved.read_bytes()
+        for operation in (lambda: self.repo.get(jid), lambda: self.repo.list_jobs(),
+                          lambda: self.service.download(jid), lambda: Repository(self.repo.path)):
+            with self.assertRaisesRegex(Conflict, "cloud_storage_recovery_required"):
+                operation()
+        self.assertFalse(self.repo.path.exists())
+        self.assertEqual(saved.read_bytes(), before)
+        self.assertEqual(hashlib.sha256(self.file(ref, "png").read_bytes()).hexdigest(), ref["sha256"])
+
+    def test_canonical_missing_store_with_historical_evidence(self):
+        for evidence in ("creative-finance.bound", "creative-snapshots",
+                         "coordination-snapshots/bundle/multimedia"):
+            with self.subTest(evidence=evidence), tempfile.TemporaryDirectory() as temp:
+                profile = Path(temp)
+                path = profile / "multimedia" / "jobs.sqlite3"
+                old = profile / evidence
+                old.parent.mkdir(parents=True, exist_ok=True)
+                if old.name == "creative-finance.bound":
+                    old.write_bytes(b"fixture historical binding")
+                else:
+                    old.mkdir()
+                with self.assertRaisesRegex(Conflict, "cloud_storage_recovery_required"):
+                    Repository(path)
+                self.assertFalse(path.parent.exists())
+                self.assertTrue(old.exists())
+
+    def test_first_cloud_use_with_studio_only_bundle(self):
+        with tempfile.TemporaryDirectory() as temp:
+            profile = Path(temp)
+            (profile / "coordination-snapshots" / "studio-only" / "studio-arrangement").mkdir(parents=True)
+            path = profile / "multimedia" / "jobs.sqlite3"
+            repo = Repository(path)
+            row = Service(repo).create("first-cloud", PNG)
+            self.assertEqual(Repository(path).get(row["id"]), row)

@@ -144,3 +144,42 @@ Recette crash étendue au refus du nouveau port sous journal P0 actif.
 464 tests principaux, 35 R05 et cinq recettes natives H par OS attendus.
 CI requise. H reste ouverte ; transfert réel et Chromium intégré
 bloqués par la provenance native et les permissions source manquantes.
+
+## Qualification H et protection des preuves de stockage manquant
+CI 46471162638 / 36d85b3 : 9/9 jobs, neuf journaux, six suites 464/464
+(2784), 35 R05 par OS (70), cinq recettes natives H par OS (10), aucun
+skip média. FFmpeg/FFprobe réels, Chromium HTTP 200 image/png et décodage
+512x512, H.264/WAV/JSON/R05 positifs, artefact 15402128438. L'ancien
+timeout PNG n'est pas reproduit ; cause exacte historique inconnue.
+Relance ciblée 46469600897 tentative 2 : huit jobs success reportés par
+GitHub et nouveau Chromium 142039172558 en cours au relevé.
+Aucune modification moteur PNG ni affaiblissement des assertions.
+
+Audit 06dc764 (Studio), eb0ed97 (socle P3), 95a61cb (Automation) en lecture
+seule : les droits d'usage et scope Studio progressent mais provenance
+reste socle_image v2 et le coordinateur _studio_sources reste lié à medias.
+Automation a qualifié ses recettes natives V10 (CI 46468916739), sa
+composition suivante reste distincte. Pins P2 qualifiés inchangés.
+
+Défaut démontré par lecture du constructeur Cloud et reproduction isolée
+SQLite 3.46.1 : une base absente avec faux -journal orphelin, ouverture
+sqlite3.connect puis BEGIN IMMEDIATE/CREATE TABLE/commit crée la base et
+supprime le journal. Ce n'est pas une reproduction sur profil réel ni
+une exécution locale de l'intégralité du Repository. Le constructeur
+ouvrait toujours en mode création, y compris si un bundle P2 ou un témoin
+financier prouvait un stockage antérieur. Correction : garde P0 conservée
+pendant toute initialisation ; refus avant mkdir/connect si sidecars,
+médias, mutex, témoin Cloud, archive Creative ou bundle natif contenant
+multimedia sont présents. Un bundle Studio seul ne bloque pas une vraie
+première initialisation. Les transactions ordinaires ouvrent mode=rw et
+refusent une base absente, pas de création implicite ; mutex d'opération
+refusé si la base manque. Aucun effacement de preuve, aucun changement de
+schéma, aucun nouveau mécanisme de restauration. Le coordinateur P2 reste
+seul responsable de la restauration de stores manquants.
+Quatre nouveaux tests Python et sixième recette native H : refus des trois
+sidecars orphelins, perte après ouverture, preuves historiques, première
+utilisation légitime, nouvelle tentative de construction sur store déplacé
+avant restauration native, conservation du bundle/commun et reçu R05.
+468 tests principaux, 35 R05 et six natives H par OS attendus. CI obligatoire,
+pas de test complet local revendiqué. H ouverte : port de transfert Studio
+et permissions/licences Creative toujours incompatibles.

@@ -185,3 +185,15 @@ ses pins métier ; R05 historique intact. Inspection groupée exacte
 archive immutable ; cinquième recette et refus P0 pendant journal actif.
 464 principaux, 35 R05, 5 natives H par OS attendus. H ouverte : Studio
 source_scope/mission améliorés mais provenance Creative non adoptée.
+
+H : 36d85b3 / 46471162638 9/9, neuf journaux, 464 par suite, 35 R05/OS,
+5 natives H/OS, zéro skip, Chromium 15402128438 HTTP 200 image/png,
+décodage 512x512 et H.264/WAV/JSON/R05 positifs. Ancien timeout non reproduit,
+cause historique inconnue ; relance 46469600897 tentative 2 Chromium en
+cours. Studio 06dc764, socle eb0ed97 et Automation 95a61cb relus uniquement.
+Défaut de perte de store : reproduction SQLite locale isolée, journal
+orphelin supprimé après ouverture en création. Garde Cloud sous P0 avant
+initialisation avec preuves existantes, transactions mode=rw, refus du
+mutex si base absente. Aucun changement de schéma ni moteur. Quatre
+tests principaux et une native H ajoutés, 468 + 35 R05 + 6 natives/OS
+attendus. H ouverte, provenance Studio Creative non adoptée.

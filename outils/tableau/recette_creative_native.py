@@ -240,6 +240,25 @@ class NativeCreativeH(Base):
         self.assertFalse(any((self.cfg.data_dir / k).exists() for k in native.TARGETS))
         self.assertEqual(native._inventory(dest), before)
 
+    def test_missing_live_store_cannot_be_reinitialized_before_native_restore(self):
+        dest, digest = self.snapshot()
+        before = native._inventory(dest)
+        common_hash = backup._sha256(self.cfg.db_path)
+        self.move_stores()
+        # A new owner-session facade also constructs Repository; it must
+        # fail before creating a directory or a new jobs database.
+        for operation in (lambda: Repository(self.cloud.path),
+                          lambda: self.cloud.get(self.refs[0]["id"]),
+                          lambda: self.cloud.list_jobs()):
+            with self.assertRaisesRegex(Conflict, "cloud_storage_recovery_required"):
+                operation()
+        self.assertFalse(self.cloud.path.parent.exists())
+        self.assertEqual(native._inventory(dest), before)
+        self.assertEqual(verify_native_bundle_references(self.cfg, "bundle", digest, self.refs), self.refs)
+        self.assertEqual(native.restore_missing(self.cfg, "bundle", digest, confirmed=True), list(native.TARGETS))
+        self.assertEqual(backup._sha256(self.cfg.db_path), common_hash)
+        self.verify_restored()
+
     def test_tampered_bundle_refused_without_restoration(self):
         dest, digest = self.snapshot()
         ref = self.refs[1]
@@ -266,6 +285,6 @@ if __name__ == "__main__":
         raise SystemExit(84)
     program = unittest.main(argv=[sys.argv[0]], verbosity=2, exit=False)
     result = program.result
-    if result.testsRun != 5 or result.skipped:
-        raise SystemExit("Native Creative H: five tests required without skips")
+    if result.testsRun != 6 or result.skipped:
+        raise SystemExit("Native Creative H: six tests required without skips")
     raise SystemExit(0 if result.wasSuccessful() else 1)

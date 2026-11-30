@@ -63,9 +63,9 @@ class Repository:
     def __init__(self, path: Path):
         self.path = Path(path).resolve()
         # Caller selects a private data directory; never accept paths over HTTP.
-        with self._maintenance():
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._transaction() as db:
+        # Keep the maintenance gate across initialization, including the
+        # absence check. Only this constructor may initialize an empty store.
+        with self._maintenance(), self._transaction_locked(initialize=True) as db:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0:
                 for sql in _SCHEMA:
@@ -81,11 +81,50 @@ class Repository:
             elif version != 3:
                 raise Conflict("unsupported_schema")
 
+    @staticmethod
+    def _exists(path):
+        return path.exists() or path.is_symlink()
+
+    def _canonical(self):
+        return self.path.name == "jobs.sqlite3" and self.path.parent.name == "multimedia"
+
+    def _require_existing(self):
+        if not self.path.is_file():
+            raise Conflict("cloud_storage_recovery_required")
+
+    def _allow_initialization(self):
+        """Refuse to replace a lost store or consume its remaining evidence."""
+        path = self.path
+        evidence = ("-journal", "-wal", "-shm", ".media", ".operation.lock",
+                    ".creative-render.lock", ".media.runway.lock")
+        if any(self._exists(path.with_name(path.name + suffix)) for suffix in evidence):
+            raise Conflict("cloud_storage_recovery_required")
+        if not self._canonical():
+            return
+        profile = path.parent.parent
+        # A previous binding or a Cloud-only archive cannot authorize a fresh
+        # jobs database. Neither receipts nor archive files are opened here.
+        if any(self._exists(profile / name) for name in
+               ("creative-finance.bound", "creative-snapshots")):
+            raise Conflict("cloud_storage_recovery_required")
+        # A native P2 bundle may contain only Studio or Automation. Do not
+        # block genuine first use of Cloud in such a profile.
+        bundles = profile / "coordination-snapshots"
+        if self._exists(bundles):
+            try:
+                if bundles.is_symlink() or not bundles.is_dir():
+                    raise Conflict("cloud_storage_recovery_required")
+                for bundle in bundles.iterdir():
+                    if bundle.is_symlink() or self._exists(bundle / "multimedia"):
+                        raise Conflict("cloud_storage_recovery_required")
+            except OSError:
+                raise Conflict("cloud_storage_recovery_required") from None
+
     @contextmanager
     def _maintenance(self):
         # The canonical production directory participates in common R05 maintenance.
         # The pre-socle branch still supports the existing simulation without that module.
-        if self.path.name!="jobs.sqlite3" or self.path.parent.name!="multimedia":
+        if not self._canonical():
             yield
             return
         try:
@@ -103,8 +142,10 @@ class Repository:
 
     @contextmanager
     def operation_lock(self):
-        with self._maintenance(), operation_lock(self.path.with_name(self.path.name + ".operation.lock")):
-            yield
+        with self._maintenance():
+            self._require_existing()
+            with operation_lock(self.path.with_name(self.path.name + ".operation.lock")):
+                yield
 
     @contextmanager
     def _transaction(self):
@@ -113,8 +154,17 @@ class Repository:
                 yield db
 
     @contextmanager
-    def _transaction_locked(self):
-        db = sqlite3.connect(str(self.path), timeout=5, isolation_level=None)
+    def _transaction_locked(self, *, initialize=False):
+        if initialize and not self._exists(self.path):
+            self._allow_initialization()
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            mode = "rwc"
+        else:
+            self._require_existing()
+            mode = "rw"
+        # Ordinary operations must never recreate a database after loss.
+        db = sqlite3.connect(self.path.as_uri() + "?mode=" + mode, uri=True,
+                             timeout=5, isolation_level=None)
         db.row_factory = sqlite3.Row
         try:
             db.execute("PRAGMA foreign_keys=ON")
