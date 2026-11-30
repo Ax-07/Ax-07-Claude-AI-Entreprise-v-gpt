@@ -2,7 +2,7 @@
 import sqlite3
 
 TABLES = ("crm_suppressions","crm_aliases","crm_identity_edges","crm_contacts","crm_organizations",
-          "crm_history","crm_history_details","crm_merges","crm_tags","crm_legal_evidence","crm_retention_reviews")
+          "crm_history","crm_history_details","crm_merges","crm_tags","crm_legal_evidence","crm_retention_reviews","crm_pipeline_config","crm_pipeline_stages","crm_opportunities","crm_pipeline_history","crm_pipeline_reminders")
 
 def connect_ro(path, immutable=False):
     return sqlite3.connect(path.resolve().as_uri()+"?mode=ro"+("&immutable=1" if immutable else ""), uri=True, timeout=30)

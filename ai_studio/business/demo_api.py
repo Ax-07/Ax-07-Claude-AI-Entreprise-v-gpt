@@ -43,6 +43,21 @@ def dispatch(path, method, query, body):
             return {"mode":"demo","contacts":entries(False),"archived_contacts":entries(True),
                     "organizations":crm.organizations(),"limit":200}
         action=body.get("action")
+        if isinstance(action,str) and action.startswith("pipeline_"):
+            from .pipeline import Pipeline
+            operations={"pipeline_board","pipeline_configure","pipeline_create","pipeline_update","pipeline_move","pipeline_reminder","pipeline_resolve","pipeline_history"}
+            if action not in operations: raise ValueError("Unknown pipeline action")
+            p=Pipeline(crm)
+            if action=="pipeline_board": return p.board()
+            if action=="pipeline_configure":
+                return {"revision":p.configure(body.get("revision"),body.get("operation"),sid=body.get("stage_id"),name=body.get("name"),probability=body.get("probability"),order=body.get("order"))}
+            if action=="pipeline_create":
+                return {"id":p.create(body.get("contact_id"),body.get("stage_id"),body.get("board_revision"),body.get("fields"))}
+            if action=="pipeline_update": return {"revision":p.update(body.get("id"),body.get("revision"),body.get("fields"))}
+            if action=="pipeline_move": return {"revision":p.move(body.get("id"),body.get("revision"),body.get("stage_id"),body.get("board_revision"),body.get("loss_reason",""))}
+            if action=="pipeline_reminder": return {"id":p.reminder(body.get("id"),body.get("revision"),body.get("label"),body.get("due_on"))}
+            if action=="pipeline_resolve": return {"revision":p.resolve(body.get("id"),body.get("revision"),body.get("reminder_id"),body.get("state"))}
+            if action=="pipeline_history": return p.history(body.get("entity"),body.get("id"),body.get("after",0))
         if action=="retention_decide":
             return retention.decide(crm,body.get("id"),body.get("revision"),body.get("category"),body.get("decision"),body.get("reason"))
         if action=="retention_due":
