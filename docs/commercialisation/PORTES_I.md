@@ -1,0 +1,17 @@
+# Portes I — registre de décision (non approuvé)
+
+Toutes les décisions ci-dessous restent ouvertes. Les rôles indiquent les compétences requises, pas des personnes mandatées. Aucun contact ni dépense.
+
+| Porte | Évidence existante | Évidence manquante | Responsable à désigner | État |
+|---|---|---|---|---|
+| I-01 RGPD | H rapport local, isolation B | registre, rôles, contrats, durées, droits, transferts, AIPD si nécessaire | juridique/DPO | ouvert |
+| I-02 IA | F/G fictifs, gardes techniques | usages réels, classification, fournisseurs, transparence, supervision, formation | juridique/produit | ouvert |
+| I-03 CRA | SBOM, simulation G | classification, dossier technique, incidents, durée support, mises à jour réelles | sécurité/juridique | ouvert |
+| I-04 Consommation | E/F/H locaux | CGV, compatibilité, rétractation, garantie, médiation, remboursement | juridique | ouvert |
+| I-05 TVA | contrats CRM non composés | régime/statut, pays, validation TVA/OSS, factures conformes | comptable | ouvert |
+| I-06 Accessibilité | mobile et focus en CI | champ, audit clavier/lecteur d'écran et critères complets | accessibilité/juridique | ouvert |
+| I-07 Droits | 24 notices, SBOM 833 composants | chaîne de droits code/médias/polices/modèles/SDK/transitifs | juridique | bloquant |
+| I-08 Fabrication | Inno 6.7.1, vrais EXE | licence commerciale/alternative, signature, qualification K | propriétaire/sécurité | bloquant |
+| I-09 Économie | modèle arithmétique fictif | hypothèses sourcées, coûts réels, prix, choix offre, budget approuvé | propriétaire/comptable | ouvert |
+
+I peut produire un dossier de préparation sans déclarer ces portes validées. Toute décision d'applicabilité ou de non-applicabilité doit être motivée et revue. J reste verrouillée tant qu'une autorisation explicite n'est pas donnée ; aucun changement de pin ou raccordement composé réalisé. K et L non engagées.
