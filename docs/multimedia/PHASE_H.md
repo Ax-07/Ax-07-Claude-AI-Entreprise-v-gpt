@@ -370,3 +370,59 @@ Ne pas appeler import_locked seul, copier un moteur ou attribuer
 une licence locale pour contourner ce refus. Le coordinateur doit
 résoudre la provenance dans le vrai store Cloud du même bundle et
 la preuve commune versionnée. Pas de modification externe. H ouverte.
+
+## Relevé de qualification et passage de relais natif — 30/11/2026
+CI 46481695283 / 1c6ea63, huit jobs sur neuf réussis et huit journaux
+accessibles au relevé 18:18 UTC : Linux 3.10/3.11/3.13 et Windows
+3.10/3.13, 472/472 chacun (2360 tests attestés), 35 R05 et onze natives H
+par OS (70 R05, 22 H), zéro skip dans les suites lues. Windows 3.11
+142070448173 encore en cours, journal BlobNotFound ; ne pas anticiper
+le résultat. Les nouvelles recettes de corruption et de consentement
+concurrent passent sur les deux OS : erreurs contractuelles, CAS unique,
+réservation commune pendant le flux, révocation terminale, historiques
+et reçu R05 préservés. Chromium réel réussi, PNG HTTP 200, WAV HTTP 206,
+H.264, transcription et R05 ; FFmpeg/FFprobe réels sur les huit jobs lus.
+Artefact 15407248615 téléchargé indépendamment : 4090251 octets,
+SHA-256 616f6086c58a62b1b0f2c59b72a3ea665530c92cb3f21e1628b07b4b97fb74b0
+identique au digest GitHub, CRC ZIP intègres et 14 PNG décodés.
+Les captures documentent le parcours Cloud, pas un transfert Studio.
+Aucun défaut Cloud bloquant démontré par ces preuves.
+
+### Contrat de passage de relais aux responsables 01 et 02
+Têtes relues : Studio 1ea79384df4c3581407ce39901c950066e959e9d,
+socle 25fe9f223c578e9210f1780dbb2ee553ed29eca2,
+Automation 44eea134dda1fe49f1dbdb6c78b53437830ca0eb.
+Pins qualifiés historiques conservés. Le port d'inspection Studio
+renvoie toujours transfer_allowed=false ; validate_source impose
+socle_image v2 et _studio_sources ne reçoit que common et media_zip,
+pas le store Creative du bundle. Le transfert natif n'existe pas.
+Cloud propose le contrat source v1 déjà qualifié sur 8abd1e5 :
+authorize_source (consentement exact), authorized_source (contexte
+hôte, réservation commune et mutex Cloud déjà détenus, record et
+octets bornés vérifiés), revoke_source (CAS terminal), validation
+offline via backup_bridge. Ce n'est pas une API HTTP, un reçu
+d'import, une licence ou une autorité de publication.
+Le responsable Studio doit adopter la provenance Creative dans son
+registre existant, composer import_gate et import_locked avec sa
+transaction native, contrôler le projet non archivé et son scope
+dans cette transaction, préserver l'idempotence et le refus des
+collisions (y compris média déjà importé par hash), réconcilier la
+révocation à l'usage sans droit implicite. Ne pas imbriquer les
+BEGIN IMMEDIATE de transfer_media ou bind_media_owner dans
+authorized_source ; traiter explicitement l'atomicité et la reprise
+des écritures entre les deux bases. Le responsable socle doit
+valider cette provenance contre le vrai store Creative du même
+bundle et l'autorisation commune, refuser absence/divergence,
+préserver les versions restrictives, le journal P0 et le témoin
+P2 sans remplacer la base commune ni ouvrir un store vivant
+sous verrou exclusif. Ce sont des critères de destination, pas des
+ports déjà disponibles ou des modifications réalisées.
+Après publication et qualification de ces deux contrats : recettes
+croisées sur MP4/PNG/WAV, rejeu, collision, mission, révocation,
+arrêt brutal, restauration P2 et Chromium de transfert réel.
+Aucun contournement par import brut, fausse provenance ou licence.
+Cette intervention est documentaire uniquement : aucun nouveau
+runtime, aucun test périphérique, aucun changement de pin ou de
+workflow, aucune réouverture G. H reste ouverte ; les travaux
+Cloud supplémentaires sont conditionnés à un défaut bloquant
+démontré ou à la disponibilité des contrats natifs.

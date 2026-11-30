@@ -264,3 +264,15 @@ natives/OS attendus. Studio 1ea7938, socle 25fe9f2, Automation 2b0b285
 relus : provenance toujours incompatible, transaction de destination
 à composer explicitement, pas d'import ou de licence artificiels.
 H ouverte, CI requise, aucun appel payant.
+
+H — 46481695283 / 1c6ea63 : huit jobs et huit journaux positifs au
+relevé 18:18 UTC, cinq suites 472/472, 70 R05, 22 natives H, zéro skip,
+Chromium réel et FFmpeg/FFprobe. Les deux nouvelles recettes H
+corruption/CAS réussissent sur les deux OS. Windows 3.11 encore en
+cours (BlobNotFound). Artefact 15407248615 téléchargé, 4090251 octets,
+SHA-256 616f6086c58a62b1b0f2c59b72a3ea665530c92cb3f21e1628b07b4b97fb74b0
+conforme à GitHub, CRC et 14 PNG contrôlés. Studio 1ea7938, socle
+25fe9f2 et Automation 44eea13 relus uniquement : provenance Creative
+non adoptée. Passage de relais natif détaillé dans PHASE_H.md,
+aucun défaut Cloud bloquant démontré, pas de nouveau code ni recette
+périphérique. H ouverte, aucun transfert artificiel, aucun appel payant.
