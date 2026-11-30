@@ -69,6 +69,14 @@ jobs:
           persist-credentials: false
       - name: Recette croisée Automation et socle
         run: python outils/tableau/ci_automation_socle.py --socle _socle_fixture
+      - name: Nouveau contrat natif P2 (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 6e50a0a145834aee84781c5a8c26cd14ec05f6c5
+          path: _socle_native_fixture
+          persist-credentials: false
+      - name: Recettes natives V10 et veto P2
+        run: python outils/tableau/ci_automation_socle.py --socle _socle_native_fixture --native
 
   browser:
     name: UX · Chromium (données fictives)

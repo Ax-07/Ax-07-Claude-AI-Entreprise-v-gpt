@@ -217,6 +217,29 @@ os._exit(17)
             self.assertEqual(inspect_offline(other.path)["connector_receipts"],0)
         self.assertEqual(inspect_offline(self.path)["workflows"],1)
 
+    def test_native_validator_requires_disabled_schedules(self):
+        from ai_studio.automation.native_contract import validate_store
+        wid=self.repo.create(fixture(),author="owner")
+        scheduler=Scheduler(self.path)
+        schedule=scheduler.create(wid,version=1,request_key="native",definition={"kind":"event","topic":"demo"},mode="simulation")
+        self.assertEqual(inspect_offline(self.path)["non_disabled_schedules"],1)
+        with self.assertRaises(OfflineRefusal):
+            validate_store(self.path)
+        scheduler.control(schedule["id"],action="disable",expected_revision=schedule["revision"])
+        self.assertEqual(validate_store(self.path)["non_disabled_schedules"],0)
+
+    def test_native_validator_refuses_wal_header_without_sidecars(self):
+        from ai_studio.automation.native_contract import validate_store
+        with closing(sqlite3.connect(self.path)) as conn:
+            self.assertEqual(conn.execute("PRAGMA journal_mode=WAL").fetchone()[0],"wal")
+        before=self.path.read_bytes()
+        with self.assertRaises(OfflineRefusal):
+            validate_store(self.path)
+        self.assertEqual(self.path.read_bytes(),before)
+        with closing(sqlite3.connect(self.path)) as conn:
+            self.assertEqual(conn.execute("PRAGMA journal_mode=DELETE").fetchone()[0],"delete")
+        self.assertFalse(validate_store(self.path)["global_restore_allowed"])
+
     def test_active_writer_blocks_capture(self):
         with closing(sqlite3.connect(self.path,isolation_level=None)) as gate:
             gate.execute("BEGIN IMMEDIATE")
