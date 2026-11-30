@@ -130,12 +130,15 @@ class AutomationHttpTest(ServerBase):
         self.assertEqual(self.mutation(path, body)[1]["id"], rid)
         self.assertEqual(self.mutation(path, dict(body, request_key="another"))[0], 409)
         rp = "/runs/" + rid
-        self.assertEqual(self.mutation(rp + "/advance", {})[1]["state"], "running")
-        self.assertEqual(self.mutation(rp + "/pause", {})[1]["state"], "paused")
-        self.assertEqual(self.mutation(rp + "/advance", {})[1]["state"], "paused")
-        self.assertEqual(self.mutation(rp + "/resume", {})[1]["state"], "queued")
-        self.assertEqual(self.mutation(rp + "/advance", {})[1]["state"], "running")
-        self.assertEqual(self.mutation(rp + "/advance", {})[1]["state"], "succeeded")
+        def control(action):
+            snapshot=self.req("GET",ROOT+rp)[1]
+            return self.mutation(rp+"/"+action,{"expected_event":snapshot["event_revision"]})[1]["state"]
+        self.assertEqual(control("advance"),"running")
+        self.assertEqual(control("pause"),"paused")
+        self.assertEqual(control("advance"),"paused")
+        self.assertEqual(control("resume"),"queued")
+        self.assertEqual(control("advance"),"running")
+        self.assertEqual(control("advance"),"succeeded")
         result = self.req("GET", ROOT + rp)[1]
         self.assertEqual(result["simulated_cost_microusd"], 0)
         self.assertFalse(result["mock_guarded"])

@@ -5,6 +5,7 @@ from .validation import (parse, canonical, validate, fields, identifier, integer
                          require, InvalidWorkflow, MAX_EXCHANGE_BYTES)
 from .workflows import Repository, Conflict, NotFound, ExchangeDisabled
 from .engine import Engine
+from .supervision import overview, timeline, compare
 
 MAX_REQUEST = 100512
 OWNER = "owner"
@@ -80,20 +81,38 @@ def runs(repo,wid,offset):
     with repo._transaction() as db:
         repo._head(db,wid)
         rows=db.execute("""SELECT r.id,r.version,r.state,r.created_at FROM automation_runs r
-            WHERE r.workflow_id=? AND r.mode='simulation' AND NOT EXISTS
+            WHERE r.workflow_id=? AND r.mode='simulation' AND r.fixture_approval=0 AND NOT EXISTS
             (SELECT 1 FROM automation_mock_contexts c WHERE c.run_id=r.id)
             ORDER BY r.created_at DESC,r.id LIMIT 51 OFFSET ?""",(wid,offset)).fetchall()
         return {"items":[dict(r) for r in rows[:50]],"next_offset":offset+50 if len(rows)>50 else None}
 
 def pure_run(engine,rid):
     run=engine.get(rid)
-    if run["mock_guarded"]:
+    if run["mock_guarded"] or run["fixture_approval"]:
         raise NotFound(rid)
     return run
+
+def one_filter(qs,key):
+    values=qs.get(key)
+    if values is None:
+        return None
+    require(len(values)==1 and identifier(values[0]), "invalid filter")
+    return values[0]
 
 def dispatch(cfg,method,parts,qs,body):
     repo=Repository(storage(cfg),exchange_enabled=exchange_enabled(cfg))
     if method=="GET":
+        if parts==["supervision"]:
+            require(set(qs)<= {"offset","state","workflow"}, "unknown supervision filter")
+            state=one_filter(qs,"state")
+            workflow=one_filter(qs,"workflow")
+            return overview(repo,state,workflow,page_number(qs,"offset",0))
+        if parts==["compare"]:
+            require(set(qs)=={"left","right"}, "two simulations required")
+            return compare(repo,one_filter(qs,"left"),one_filter(qs,"right"))
+        if len(parts)==3 and parts[0]=="runs" and parts[2]=="events":
+            require(set(qs)<= {"after"}, "unknown timeline parameter")
+            return timeline(repo,parts[1],page_number(qs,"after",0,2**63-1))
         if parts==[]:
             return {"blocks":catalogue(),"exchange_enabled":exchange_enabled(cfg),
                     "mode":"simulation","workflows":list_workflows(repo,page_number(qs,"offset",0))}
@@ -141,11 +160,12 @@ def dispatch(cfg,method,parts,qs,body):
                 rid=engine.start(wid,version=body["version"],request_key=body["request_key"],mode="simulation")
                 return pure_run(engine,rid)
         if len(parts)==3 and parts[0]=="runs" and identifier(parts[1]) and parts[2] in ("advance","pause","resume","cancel"):
-            fields(body,"")
             engine=Engine(storage(cfg))
             pure_run(engine,parts[1])
+            fields(body,"expected_event")
+            require(type(body["expected_event"]) is str, "expected event revision required")
             action={"advance":engine.advance,"pause":engine.pause,"resume":engine.resume,"cancel":engine.cancel}[parts[2]]
-            action(parts[1])
+            action(parts[1],expected_event=body["expected_event"])
             return pure_run(engine,parts[1])
     fail(404,"Route Automation inconnue")
 
