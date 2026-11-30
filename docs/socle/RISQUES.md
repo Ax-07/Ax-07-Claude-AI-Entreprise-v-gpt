@@ -72,3 +72,7 @@ R07 — c1b09e1 : régression du test moteur juridique (IndexError, scénario in
 
 ### R07 / R08
 R07 clôture logicielle sur 1f25126 : CI 7/7, 462 tests par suite ; limites d'analyse juridique et de contrôle humain documentées. R08 engagé : acquisition conditionnelle, jeton, démarrage unique, déduplication active et clé optionnelle, enfant propriétaire de la fin ; récupération sous deux verrous et état interrupted sans replay ; reprise et sauvegarde bloquées jusqu'à vérification humaine. Risques résiduels : ancien binaire/accès SQL direct, descendants non coopératifs, vérification matérielle et compatibilité GPU, fichier non vide ne garantit pas décodage intégral, répétition volontaire sans même clé après achèvement. Pas de preuve GPU, CI nouvelle tête nécessaire. P0 inchangé.
+
+### R08 / R09
+R08 clôturé logiciel sur a8151a0 / CI 46440716029 : 7/7 jobs, 472 tests dans chacune des six suites Python, les dix tests R08 dans chaque suite, Chromium vert ; sept journaux récupérés et contrôlés. Limites GPU, descendants non coopératifs et vérification humaine maintenues. P0/R03/R04/R05/R07 restent clos sur leur périmètre.
+R09 ouvert : registre et version concordants, migrations additives atomiques et uniques ; archive ancienne acceptée sans écriture. Risques résiduels : ancien exécutable ignorant le registre, schéma historique atypique ou corruption hors registre, migrations futures à ajouter sans modifier la version 1, contention SQLite, recette de restauration réelle distincte. CI de la nouvelle tête et audit de compatibilité requis.

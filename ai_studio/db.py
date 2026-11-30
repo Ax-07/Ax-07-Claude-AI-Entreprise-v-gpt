@@ -6,6 +6,8 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from . import schema_migrations as schema
+
 # Activités de l'entreprise (modèle divisionnel avec services partagés). Les tâches sans activité sont « transverses ».
 DEFAULT_ACTIVITIES = [
     ("services", "Services numériques", "Diagnostic SEO local et services sur mesure aux entreprises.", "active"),
@@ -289,12 +291,13 @@ class DB:
         self.conn._maintenance_handle = handle
         try:
             self.conn.row_factory = sqlite3.Row
+            # Refuser une version future avant toute transformation ou conversion WAL.
+            schema.check_version(self.conn, schema.STUDIO_MIGRATIONS)
             if self.path != ":memory:":
-                self.conn.execute("PRAGMA journal_mode=WAL")
-            self.conn.executescript(SCHEMA)
-            self._migrate()
-            self.adopt_budget_reservations()
-            self.conn.commit()
+                schema.enable_wal(self.conn)
+            schema.migrate(self.conn, schema.STUDIO_MIGRATIONS, (self._baseline_r09,))
+            # R05 : adoption métier permanente, distincte du versionnement.
+            self._adopt_missing_budget_reservations()
         except BaseException:
             self.conn.close()
             raise
@@ -356,7 +359,13 @@ class DB:
         ("offers", "activity", "TEXT"),                  # consignes du propriétaire sur la commande (font foi)
     )
 
+    def _baseline_r09(self, conn):
+        schema.execute_script(conn, SCHEMA)
+        self._migrate()
+        self.adopt_budget_reservations()
+
     def _migrate(self):
+        # Historique figé de la version 1 : ne pas ajouter de nouvelles étapes ici.
         for table, col, ddl in self.MIGRATIONS:
             cols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
             if col not in cols:
@@ -369,6 +378,11 @@ class DB:
         last = self.conn.execute("SELECT v FROM kv WHERE k='notified_approval_id'").fetchone()
         if last and str(last[0] or "").isdigit():
             self.conn.execute("UPDATE approvals SET notified=1 WHERE notified IS NULL AND id<=?", (int(last[0]),))
+        # Rétablir les références historiques avant les activités et chefs de projet :
+        # auparavant plusieurs ouvertures étaient nécessaires pour converger.
+        self.conn.execute("UPDATE sales SET stage = CASE WHEN task_id IS NULL THEN 'historique' ELSE 'a_livrer' END WHERE stage IS NULL")
+        self.conn.execute("UPDATE tasks SET order_ref = (SELECT s.rowid FROM sales s WHERE s.task_id = tasks.id) "
+                          "WHERE order_ref IS NULL AND id IN (SELECT task_id FROM sales WHERE task_id IS NOT NULL)")
         # tout ce qui touche aux commandes et aux offres existantes relève des services numériques (seule activité jusqu'ici)
         self.conn.execute("UPDATE offers SET activity='services' WHERE activity IS NULL")
         self.conn.execute("UPDATE tasks SET activity='services' WHERE activity IS NULL AND order_ref IS NOT NULL")
@@ -385,9 +399,19 @@ class DB:
         # le rapport du diagnostic est désormais livré en PDF (converti au moment de la livraison)
         self.conn.execute("UPDATE offers SET deliverable=replace(deliverable, 'Rapport HTML (s''ouvre dans le navigateur, imprimable en PDF)', "
                           "'Rapport PDF (format A4, paginé)') WHERE deliverable LIKE 'Rapport HTML (s''ouvre dans le navigateur%'")
-        self.conn.execute("UPDATE sales SET stage = CASE WHEN task_id IS NULL THEN 'historique' ELSE 'a_livrer' END WHERE stage IS NULL")
-        self.conn.execute("UPDATE tasks SET order_ref = (SELECT s.rowid FROM sales s WHERE s.task_id = tasks.id) "
-                          "WHERE order_ref IS NULL AND id IN (SELECT task_id FROM sales WHERE task_id IS NOT NULL)")
+
+    def _adopt_missing_budget_reservations(self):
+        if not self.conn.execute(
+                "SELECT 1 FROM budget_reservations r WHERE NOT EXISTS "
+                "(SELECT 1 FROM budget_operations o WHERE o.reservation_id=r.id) LIMIT 1").fetchone():
+            return
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            self.adopt_budget_reservations()
+            self.conn.commit()
+        except BaseException:
+            self.conn.rollback()
+            raise
 
     def adopt_budget_reservations(self):
         """Conserver les anciennes réservations sans reçu, sans leur inventer un coût."""

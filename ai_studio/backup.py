@@ -22,6 +22,8 @@ import json
 import os
 import shutil
 import sqlite3
+
+from . import schema_migrations as schema
 import stat
 import zipfile
 from contextlib import contextmanager
@@ -43,6 +45,7 @@ def _queue_integrity(db_path, outputs):
     """Vérifie la base et la présence des vidéos terminées dans l'inventaire ZIP."""
     con = sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
     try:
+        schema.check_version(con, schema.ENGINE_MIGRATIONS)
         if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise BackupError("File IA locale corrompue.")
         if con.execute("SELECT 1 FROM jobs WHERE state='running'").fetchone():
@@ -328,6 +331,7 @@ def verify_dir(d: Path) -> list[str]:
     con = None
     try:
         con = sqlite3.connect((d / "studio.db").resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+        schema.check_version(con, schema.STUDIO_MIGRATIONS)
         if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             problems.append("base SQLite corrompue")
     except (sqlite3.Error, OSError):

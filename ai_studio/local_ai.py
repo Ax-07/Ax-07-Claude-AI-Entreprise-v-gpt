@@ -18,6 +18,8 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import schema_migrations as schema
+
 MODELS = {
     "wan22-5b": {"name": "Wan 2.2 TI2V 5B", "repo": "Wan-AI/Wan2.2-TI2V-5B-Diffusers",
                  "revision": "bfbd0086538bbf9b0f7c1f1939879d65e1f872ce", "fps": 24, "min_free_mib": 9000},
@@ -77,24 +79,26 @@ def _store(cfg):
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA busy_timeout=15000")
-        conn.execute("BEGIN IMMEDIATE")
-        conn.execute("CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)")
-        conn.execute("""CREATE TABLE IF NOT EXISTS jobs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, state TEXT NOT NULL,
-            payload TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,
-            progress INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '',
-            gpu TEXT, worker_pid INTEGER)""")
-        columns = {row[1] for row in conn.execute("PRAGMA table_info(jobs)")}
-        for name, spec in (("claim_token", "TEXT"), ("child_started", "INTEGER NOT NULL DEFAULT 0"),
-                           ("acknowledged_at", "REAL"), ("request_key", "TEXT")):
-            if name not in columns:
-                conn.execute(f"ALTER TABLE jobs ADD COLUMN {name} {spec}")
-        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_request_key ON jobs(request_key)")
-        conn.commit()
+        schema.migrate(conn, schema.ENGINE_MIGRATIONS, (_baseline_r09,))
         yield conn
         conn.commit()
     finally:
         conn.close()
+
+
+def _baseline_r09(conn):
+    conn.execute("CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)")
+    conn.execute("""CREATE TABLE IF NOT EXISTS jobs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, state TEXT NOT NULL,
+        payload TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,
+        progress INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '',
+        gpu TEXT, worker_pid INTEGER)""")
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(jobs)")}
+    for name, spec in (("claim_token", "TEXT"), ("child_started", "INTEGER NOT NULL DEFAULT 0"),
+                       ("acknowledged_at", "REAL"), ("request_key", "TEXT")):
+        if name not in columns:
+            conn.execute(f"ALTER TABLE jobs ADD COLUMN {name} {spec}")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_request_key ON jobs(request_key)")
 
 
 def number(raw):

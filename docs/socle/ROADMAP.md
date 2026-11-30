@@ -28,3 +28,6 @@ R07 : CI 1d17b03 rouge sur deux fixtures historiques ; corrections et trois cont
 R07 : correction ciblée du test moteur sur c1b09e1, sans modification de code de production. Clôture R07 et engagement R08 conditionnés à CI verte de la tête suivante. P0/R05 restent clos logiciellement.
 
 R07 clôturé logiciel sur 1f25126 (CI 7/7, 462 tests/suite). R08 engagé : acquisition, déduplication, récupération sans replay, contrôles et dix tests fictifs ; attendre CI de la nouvelle tête avant clôture R08. P0/R05 restent clos ; R09 non engagé.
+
+R08 clôturé logiciel sur a8151a0 / CI 46440716029 : 7/7 jobs, 472 tests dans chacune des six suites Python, les dix tests R08 dans chaque suite, Chromium vert ; sept journaux récupérés et contrôlés. Limites GPU, descendants non coopératifs et vérification humaine maintenues. P0/R03/R04/R05/R07 restent clos sur leur périmètre.
+R09 engagé : registre distinct par base, migration historique atomique et unique, refus versions inconnues, compatibilité sauvegardes et tests de concurrence/arrêt brutal fictifs. Clôture R09 conditionnée à la CI complète et à la revue des régressions.
