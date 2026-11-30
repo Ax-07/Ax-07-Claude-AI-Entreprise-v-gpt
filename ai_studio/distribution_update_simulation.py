@@ -154,7 +154,7 @@ def report(record, pending=False):
 
 def run_simulation(root, action, target, expected=None, raw=None, payload=None):
     from .distribution_runtime import (_check_path, _regular, _scan, instance_lock,
-                                       resource_root, default_home)
+                                       resource_root, default_home, MARKER)
     root = Path(root)
     if (not root.is_absolute() or ".." in root.parts
             or not re.fullmatch(r"commandhq-update-simulation-[a-zA-Z0-9-]{1,64}", root.name)):
@@ -166,6 +166,19 @@ def run_simulation(root, action, target, expected=None, raw=None, payload=None):
     for protected in (program, exe, default_home().resolve()):
         if root == protected or root in protected.parents or protected in root.parents:
             raise ValueError("Simulation cannot overlap program or profile")
+    def refuse_profile_ancestors():
+        # A custom development data path can be anywhere, not only default_home.
+        # Also refuse a legacy profile identifiable by its main database. No
+        # reading/adoption of those files and no creation before this check.
+        for parent in (root, *root.parents):
+            for name in (MARKER, "data/studio.db"):
+                try:
+                    (parent / name).lstat()
+                except FileNotFoundError:
+                    continue
+                raise ValueError("Simulation inside a data profile refused")
+
+    refuse_profile_ancestors()
     if action not in ("stage", "inspect", "resume", "rollback", "recover"):
         raise ValueError("Unknown simulation action")
     if action == "inspect":
@@ -191,6 +204,7 @@ def run_simulation(root, action, target, expected=None, raw=None, payload=None):
         raise ValueError("Private simulation sandbox required")
     # Never adopt any other profile or directory contents.
     def scan():
+        refuse_profile_ancestors()
         if {p.name for p in root.iterdir()} - {JOURNAL, NEXT, "instance.lock"}:
             raise ValueError("Unknown sandbox contents retained")
         _scan(root)

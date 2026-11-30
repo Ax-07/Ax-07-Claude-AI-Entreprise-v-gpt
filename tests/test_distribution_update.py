@@ -167,3 +167,25 @@ class UpdateTests(unittest.TestCase):
         expected = local_target()
         with patch.dict(os.environ, isolated_environment(os.environ), clear=True):
             self.assertEqual(local_target(), expected)
+
+    def test_simulation_refuses_custom_profile_ancestors_before_creation(self):
+        from ai_studio.distribution_runtime import MARKER, MARKER_DATA
+        from ai_studio.distribution_update_simulation import run_simulation
+        target = local_target()
+        raw = WINDOWS if target.startswith("windows") else LINUX
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            for name, file, content in (("marked", MARKER, MARKER_DATA),
+                                        ("legacy", "data/studio.db", b"inert legacy witness")):
+                profile = base / name
+                witness = profile / file
+                witness.parent.mkdir(parents=True)
+                witness.write_bytes(content)
+                parent = profile / "subdirectory"
+                parent.mkdir()
+                sandbox = parent / "commandhq-update-simulation-nested"
+                with self.assertRaises(ValueError):
+                    run_simulation(sandbox, "stage", target, "absent", raw, PAYLOAD)
+                self.assertFalse(sandbox.exists())
+                self.assertEqual(list(parent.iterdir()), [])
+                self.assertEqual(witness.read_bytes(), content)

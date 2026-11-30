@@ -676,3 +676,38 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
     assert before == [hashlib.sha256(f.read_bytes()).hexdigest() for f in db_files]
     assert setup_digest == hashlib.sha256((data / "setup-state.json").read_bytes()).hexdigest()
     print("COMMANDHQ PACKAGED UPDATE SIMULATION RESTART ROLLBACK OK")
+
+    # Reproduce the exact complete journal left before an atomic replacement;
+    # neither the executable nor a real updater is interrupted or replaced.
+    sandbox = Path(tmp) / "commandhq-update-simulation-recovery"
+    sim = [str(exe), "--update-sandbox", str(sandbox)]
+    staged = simulation("stage", "absent", pair)
+    journal = sandbox / "simulation.json"
+    pending = sandbox / "simulation.next"
+    previous = journal.read_bytes()
+    record = json.loads(previous)
+    record["state"] = "simulated_committed"
+    record["current"] = record["candidate"]
+    pending.write_bytes(json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii"))
+    assert simulation("inspect")["pending_recovery"] is True
+    simulation("resume", staged["record_sha256"], ok=False)
+    assert journal.read_bytes() == previous
+    recovered = simulation("recover", staged["record_sha256"])
+    assert recovered["state"] == "simulated_committed" and not pending.exists()
+    assert recovered["current_sha256"] == hashlib.sha256(PAYLOAD).hexdigest()
+    rolled = simulation("rollback", recovered["record_sha256"])
+    assert rolled["current_sha256"] == staged["preimage_sha256"] and rolled["high_water"] == 2
+    previous = journal.read_bytes()
+    pending.write_bytes(b"partial")
+    simulation("recover", rolled["record_sha256"], ok=False)
+    assert journal.read_bytes() == previous and pending.read_bytes() == b"partial"
+    print("COMMANDHQ PACKAGED UPDATE PENDING RECOVERY AND PARTIAL REFUSAL OK")
+
+    # data is the already marked, isolated desktop fixture used above.
+    nested = data / "commandhq-update-simulation-nested"
+    sim = [str(exe), "--update-sandbox", str(nested)]
+    simulation("stage", "absent", pair, ok=False)
+    assert not nested.exists()
+    assert before == [hashlib.sha256(f.read_bytes()).hexdigest() for f in db_files]
+    assert setup_digest == hashlib.sha256((data / "setup-state.json").read_bytes()).hexdigest()
+    print("COMMANDHQ PACKAGED UPDATE PROFILE ANCESTOR REFUSAL OK")
