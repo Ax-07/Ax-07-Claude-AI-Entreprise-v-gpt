@@ -1,0 +1,31 @@
+"""Conservative offline restore guard: refuse loss of any current CRM evidence."""
+import sqlite3
+
+TABLES = ("crm_suppressions","crm_aliases","crm_identity_edges","crm_contacts","crm_organizations",
+          "crm_history","crm_history_details","crm_merges","crm_tags")
+
+def connect_ro(path):
+    return sqlite3.connect(path.resolve().as_uri()+"?mode=ro", uri=True, timeout=30)
+
+def rows(conn,table):
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+        return set()
+    return set(conn.execute("SELECT * FROM "+table))
+
+def check(current, saved):
+    if not current.exists():
+        return
+    live, old = connect_ro(current), connect_ro(saved)
+    try:
+        for table in TABLES:
+            if not rows(live,table).issubset(rows(old,table)):
+                raise ValueError("Restauration refusée : preuves CRM plus récentes ou divergentes ("+table+")")
+        stop=lambda c: set(c.execute("SELECT lower(trim(email)) FROM prospects WHERE status='stop'"))
+        # Legacy STOP may also be represented by the durable register.
+        known=stop(old)
+        known.update((r[0],) for r in rows(old,"crm_suppressions"))
+        if not stop(live).issubset(known):
+            raise ValueError("Restauration refusée : opposition historique absente")
+    finally:
+        old.close()
+        live.close()

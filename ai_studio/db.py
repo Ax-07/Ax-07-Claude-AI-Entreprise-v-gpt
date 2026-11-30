@@ -249,13 +249,18 @@ class DB:
         self.path = str(path)
         self.conn = sqlite3.connect(self.path, timeout=30)
         self.conn.row_factory = sqlite3.Row
-        if self.path != ":memory:":
-            self.conn.execute("PRAGMA journal_mode=WAL")
-        self.conn.executescript(SCHEMA)
-        self._migrate()
-        from .business.suppression import install
-        install(self.conn)
-        self.conn.commit()
+        try:
+            if self.path != ":memory:":
+                self.conn.execute("PRAGMA journal_mode=WAL")
+            self.conn.executescript("BEGIN IMMEDIATE;\n" + SCHEMA)
+            self._migrate()
+            from .business.suppression import install
+            install(self.conn)
+            self.conn.commit()
+        except BaseException:
+            self.conn.rollback()
+            self.conn.close()
+            raise
 
     # Colonnes ajoutées après coup : ajoutées aux bases existantes sans perte de données.
     MIGRATIONS = (

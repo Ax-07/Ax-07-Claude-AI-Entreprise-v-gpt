@@ -32,6 +32,8 @@ def fresh_start(cfg, db, agent_memory: bool = False, all_prospects: bool = False
         where_p = f"status!='stop' AND email IN ({','.join(repr(e) for e in test_addrs)})"
     else:
         where_p = "0"
+    if db.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='crm_contacts'"):
+        where_p = f"({where_p}) AND id NOT IN (SELECT legacy_prospect_id FROM crm_contacts WHERE legacy_prospect_id IS NOT NULL)"
     out["prospects"] = counts("prospects", where_p)
     with db.conn:
         for t in ("tasks", "objectives", "approvals", "events", "chat", "chat_threads"):

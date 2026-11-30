@@ -62,6 +62,11 @@ class CRM:
                 self.conn.execute(sql)
             self.conn.execute("INSERT OR IGNORE INTO crm_schema VALUES (1)")
             self.conn.execute("INSERT OR IGNORE INTO crm_schema_features VALUES ('b2',2)")
+            for table in ("crm_history","crm_history_details","crm_merges"):
+                for op in ("UPDATE","DELETE"):
+                    self.conn.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_no_{op.lower()} BEFORE {op} ON {table} "
+                                      "BEGIN SELECT RAISE(ABORT,'CRM evidence immutable'); END")
+            self.conn.execute("INSERT OR IGNORE INTO crm_schema_features VALUES ('b3',3)")
 
     @contextmanager
     def transaction(self):
@@ -222,6 +227,8 @@ class CRM:
             raise ValueError("Same contact")
         with self.transaction():
             dst, src = self._active(target,target_revision), self._active(source,source_revision)
+            if len(set(dst["tags"]) | set(src["tags"])) > 30:
+                raise Conflict("Merged tag limit exceeded")
             if dst["organization_id"] and src["organization_id"] and dst["organization_id"] != src["organization_id"]:
                 raise Conflict("Organization conflict; resolve explicitly")
             # No deletion/reassignment of legacy sales, prospects, or inbox. Archive source with all identifiers.

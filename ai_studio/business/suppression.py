@@ -1,6 +1,7 @@
 """Shared conservative email opposition gate. No transport."""
 import sqlite3
 import re
+from contextlib import contextmanager
 from pathlib import Path
 
 DDL = (
@@ -38,9 +39,34 @@ DDL = (
 )
 
 
+B3 = (
+    "CREATE TABLE IF NOT EXISTS crm_identity_edges (email TEXT NOT NULL, peer TEXT NOT NULL, PRIMARY KEY(email,peer), CHECK(email<>peer))",
+    "CREATE TRIGGER IF NOT EXISTS crm_edges_no_delete BEFORE DELETE ON crm_identity_edges BEGIN SELECT RAISE(ABORT,'Identity edge immutable'); END",
+    "CREATE TRIGGER IF NOT EXISTS crm_edges_no_update BEFORE UPDATE ON crm_identity_edges BEGIN SELECT RAISE(ABORT,'Identity edge immutable'); END",
+    "CREATE TRIGGER IF NOT EXISTS crm_alias_no_delete BEFORE DELETE ON crm_aliases BEGIN SELECT RAISE(ABORT,'Alias immutable'); END",
+    """CREATE TRIGGER IF NOT EXISTS crm_alias_edge_insert AFTER INSERT ON crm_aliases
+    BEGIN INSERT OR IGNORE INTO crm_identity_edges VALUES (NEW.email,NEW.root_email); END""",
+    """CREATE TRIGGER IF NOT EXISTS crm_alias_edge_update AFTER UPDATE ON crm_aliases
+    BEGIN INSERT OR IGNORE INTO crm_identity_edges VALUES (OLD.email,OLD.root_email);
+          INSERT OR IGNORE INTO crm_identity_edges VALUES (NEW.email,NEW.root_email); END""",
+    "CREATE TABLE IF NOT EXISTS crm_guard_version (version INTEGER PRIMARY KEY CHECK(version=3))",
+)
+
 def install(conn):
-    for sql in DDL:
+    if not conn.in_transaction:
+        raise RuntimeError("Guard migration requires a transaction")
+    for sql in DDL+B3:
         conn.execute(sql)
+    conn.execute("INSERT OR IGNORE INTO crm_identity_edges SELECT email,root_email FROM crm_aliases")
+    if not conn.execute("SELECT 1 FROM crm_guard_version WHERE version=3").fetchone():
+        conn.execute("DROP VIEW crm_blocked_emails")
+        conn.execute("""CREATE VIEW crm_blocked_emails AS
+            WITH RECURSIVE blocked(email) AS (
+                SELECT email FROM crm_suppressions
+                UNION SELECT e.peer FROM crm_identity_edges e JOIN blocked b ON e.email=b.email
+                UNION SELECT e.email FROM crm_identity_edges e JOIN blocked b ON e.peer=b.email
+            ) SELECT email FROM blocked""")
+        conn.execute("INSERT INTO crm_guard_version VALUES (3)")
     conn.execute("INSERT OR IGNORE INTO crm_suppressions SELECT lower(trim(email)),updated_at FROM prospects WHERE status='stop'")
     enforce(conn)
 
@@ -77,3 +103,20 @@ def check_path(path, email):
             raise ValueError("Opposition commerciale : envoi bloqué")
     finally:
         with_connection.close()
+
+
+@contextmanager
+def send_gate(path, email):
+    """Serialize final DATA admission with committed STOP and merge writes.
+    No retry of an uncertain transport; the caller owns existing reconciliation.
+    """
+    email = recipient_key(email)
+    conn = sqlite3.connect(Path(path).resolve().as_uri()+"?mode=rw", uri=True, timeout=30)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        if blocked(conn,email):
+            raise ValueError("Opposition commerciale : envoi bloqué")
+        yield
+    finally:
+        conn.rollback()
+        conn.close()

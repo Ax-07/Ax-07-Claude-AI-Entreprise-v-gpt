@@ -1,0 +1,77 @@
+import subprocess
+import sys
+import sqlite3
+import unittest
+from unittest.mock import patch
+from pathlib import Path
+from ai_studio.db import DB
+from ai_studio.business.crm import CRM
+from ai_studio.business.suppression import send_gate
+from ai_studio.business.restore_guard import check
+import test_business_crm
+
+class B3Test(unittest.TestCase):
+    setUp = test_business_crm.CRMTest.setUp
+
+    def test_interprocess_merge(self):
+        a,b,c=[self.crm.contact(x+"@example.invalid") for x in "abc"]
+        code="from ai_studio.db import DB; from ai_studio.business.crm import CRM,Conflict; import sys\nd=DB(sys.argv[1])\ntry: CRM(d).merge(int(sys.argv[2]),1,int(sys.argv[3]),1)\nexcept Conflict: sys.exit(7)"
+        procs=[subprocess.Popen([sys.executable,"-c",code,str(self.path),str(t),str(b)]) for t in (a,c)]
+        try:
+            self.assertEqual(sorted(p.wait(timeout=45) for p in procs),[0,7])
+        finally:
+            for p in procs:
+                if p.poll() is None: p.kill(); p.wait()
+        self.assertEqual(self.db.one("SELECT count(*) FROM crm_merges")[0],1)
+
+    def test_interprocess_crash_rolls_back(self):
+        code="from ai_studio.db import DB; import sys,os\nd=DB(sys.argv[1]); d.conn.execute('BEGIN IMMEDIATE'); d.conn.execute('INSERT INTO crm_suppressions VALUES (?,?)',('crash@example.invalid','fixture')); os._exit(9)"
+        r=subprocess.run([sys.executable,"-c",code,str(self.path)],timeout=45)
+        self.assertEqual(r.returncode,9)
+        self.assertFalse(self.crm.is_suppressed("crash@example.invalid"))
+        self.crm.suppress("crash@example.invalid")
+        self.assertTrue(self.crm.is_suppressed("crash@example.invalid"))
+
+    def test_send_gate_excludes_writer(self):
+        code="import sqlite3,sys; c=sqlite3.connect(sys.argv[1],timeout=.1)\ntry: c.execute('BEGIN IMMEDIATE')\nexcept sqlite3.OperationalError: sys.exit(8)"
+        with send_gate(self.path,"demo@example.invalid"):
+            self.assertEqual(subprocess.run([sys.executable,"-c",code,str(self.path)],timeout=20).returncode,8)
+        self.crm.suppress("demo@example.invalid")
+        with self.assertRaises(ValueError):
+            with send_gate(self.path,"demo@example.invalid"): self.fail("admitted")
+
+    def test_alias_graph_cannot_forget_old_edge(self):
+        a=self.crm.contact("a@example.invalid")
+        b=self.crm.contact("b@example.invalid")
+        self.crm.merge(a,1,b,1)
+        self.db.run("UPDATE crm_aliases SET root_email='c@example.invalid' WHERE email='b@example.invalid'")
+        self.crm.suppress("a@example.invalid")
+        self.assertTrue(self.crm.is_suppressed("b@example.invalid"))
+        self.assertTrue(self.crm.is_suppressed("c@example.invalid"))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.run("DELETE FROM crm_identity_edges")
+        self.db.conn.rollback()
+
+    def test_restore_guard_refuses_new_evidence(self):
+        saved=self.path.with_name("saved.sqlite")
+        with sqlite3.connect(saved) as dest: self.db.conn.backup(dest)
+        dest.close()
+        check(self.path,saved)
+        self.crm.suppress("new@example.invalid")
+        with self.assertRaises(ValueError): check(self.path,saved)
+
+    def test_migration_atomic(self):
+        path=self.path.with_name("broken.sqlite")
+        with patch("ai_studio.business.suppression.install",side_effect=RuntimeError("fixture")):
+            with self.assertRaises(RuntimeError): DB(path)
+        with sqlite3.connect(path) as con:
+            self.assertEqual(con.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0],0)
+        con.close()
+        d=DB(path)
+        try: self.assertEqual(d.one("SELECT version FROM crm_guard_version")[0],3)
+        finally: d.conn.close()
+
+    def test_history_append_only(self):
+        self.crm.contact("a@example.invalid")
+        with self.assertRaises(sqlite3.IntegrityError): self.db.run("DELETE FROM crm_history")
+        self.db.conn.rollback()

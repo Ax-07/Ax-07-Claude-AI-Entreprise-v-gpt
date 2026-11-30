@@ -91,7 +91,13 @@ def verify_dir(d: Path) -> list[str]:
         manifest = json.loads((d / "manifeste.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return ["manifeste absent ou illisible (sauvegarde ancienne ou abîmée)"]
-    for name, info in manifest.get("files", {}).items():
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("files"), dict):
+        return ["manifeste invalide"]
+    for name, info in manifest["files"].items():
+        if name not in FILES or not isinstance(info, dict) or not {"size","sha256"} <= info.keys():
+            return ["entrée de manifeste refusée"]
+        if (d / name).is_symlink():
+            return ["lien symbolique refusé"]
         p = d / name
         if not p.is_file():
             problems.append(f"{name} manquant")
@@ -235,16 +241,23 @@ def restore(cfg, name: str, force: bool = False) -> dict:
 
     Vérifie la sauvegarde d'abord (rien n'est touché si elle est abîmée), prépare les dossiers à côté, puis échange.
     L'état actuel est conservé dans data/archives/avant-restauration-<date>/."""
+    if not isinstance(name,str) or not name or Path(name).name != name or name in (".","..") or "/" in name or "\\" in name:
+        raise BackupError("Nom de sauvegarde invalide")
     src = backup_dir(cfg) / name
-    if not src.is_dir():
+    if src.is_symlink() or not src.is_dir():
         raise FileNotFoundError(f"Sauvegarde introuvable : {name}")
     problems = verify_dir(src)
     if problems:
         raise BackupError(f"Sauvegarde {name} non restaurable : " + " ; ".join(problems))
     if not force and engine_running(cfg):
         raise BackupError("le moteur semble tourner (cycle il y a moins de 3 min) : arrête-le avant de restaurer.")
+    from .business.restore_guard import check, connect_ro
+    try:
+        check(Path(cfg.db_path), src / "studio.db")
+    except (ValueError, sqlite3.Error) as e:
+        raise BackupError(str(e)) from e
     data = Path(cfg.data_dir)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     keep = data / "archives" / f"avant-restauration-{stamp}"
     keep.mkdir(parents=True, exist_ok=True)
     # 1) préparation à côté (aucun changement visible tant que tout n'est pas prêt)
@@ -265,7 +278,13 @@ def restore(cfg, name: str, force: bool = False) -> dict:
     # 2) base
     db_path = Path(cfg.db_path)
     if db_path.exists():
-        shutil.copy2(db_path, keep / "studio.db")
+        live = connect_ro(db_path)
+        archive = sqlite3.connect(keep / "studio.db")
+        try:
+            live.backup(archive)
+        finally:
+            archive.close()
+            live.close()
     for ext in ("-wal", "-shm"):
         Path(str(db_path) + ext).unlink(missing_ok=True)
     shutil.copy2(src / "studio.db", db_path)

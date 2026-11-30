@@ -6,3 +6,5 @@
 CI B1 46431201610 terminée success : 7/7 jobs, 360 tests sur chacune des six matrices Python/OS, Chromium réussi. Revue B2 : correction du garde alias côté CRM, adaptation explicite du test STOP inconnu (nouveau comportement plus protecteur), tests complémentaires.
 
 Revue finale B2 : refus des destinataires SMTP multiples/ambigus, garde des propositions de livraison, rattachement legacy tardif tracé ; nouveaux tests. La CI intermédiaire est supersédée par la tête finale.
+
+B3 : migration atomique, graphe d'identités, admission SMTP sérialisée, garde restauration conservateur, preuve append-only, tests interprocessus. Aucun service réel activé.

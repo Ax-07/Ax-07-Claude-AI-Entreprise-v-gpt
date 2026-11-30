@@ -26,7 +26,7 @@ MAX_RECONCILE = 5
 
 def send_email(cfg, payload: dict) -> str:
     from .outgoing import check_recipient, frozen_path
-    from .business.suppression import check_path
+    from .business.suppression import check_path, send_gate
     check_path(cfg.db_path, payload.get("to"))
     check_recipient(cfg, payload.get("to"))              # mode test : contrôle final, quel que soit le chemin suivi
     attached = frozen_path(cfg, payload) if payload.get("attachment") else None   # empreinte vérifiée AVANT toute connexion
@@ -59,9 +59,9 @@ def send_email(cfg, payload: dict) -> str:
         if port != 465:
             s.starttls()
         s.login(user, pwd)
-        check_path(cfg.db_path, payload.get("to"))  # recheck immediately before DATA
         try:
-            s.send_message(msg)
+            with send_gate(cfg.db_path, payload.get("to")):
+                s.send_message(msg)
         except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused, smtplib.SMTPDataError,
                 smtplib.SMTPNotSupportedError, smtplib.SMTPHeloError):
             raise                                        # refus explicite du serveur : pas envoyé
