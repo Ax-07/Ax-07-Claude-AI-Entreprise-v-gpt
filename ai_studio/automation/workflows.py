@@ -10,6 +10,7 @@ from .governance_schema import migrate_mock_governance
 from .supervision_schema import migrate_supervision
 from .scheduler_schema import migrate_scheduler
 from .directory_schema import migrate_directory
+from .exchange_schema import migrate_exchange
 from .validation import (canonical, parse, validate, require, identifier, integer, fields,
                          MAX_EXCHANGE_BYTES)
 
@@ -72,7 +73,11 @@ class Repository:
             if version == 6:
                 migrate_directory(db)
                 db.execute("PRAGMA user_version=7")
-            elif version != 7:
+                version = 7
+            if version == 7:
+                migrate_exchange(db)
+                db.execute("PRAGMA user_version=8")
+            elif version != 8:
                 raise RuntimeError("unsupported automation database schema")
 
     @contextmanager
