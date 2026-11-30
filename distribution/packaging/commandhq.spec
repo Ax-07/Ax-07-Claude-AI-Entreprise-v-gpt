@@ -19,7 +19,9 @@ def source_record(dest, src, kind):
         digest = hashlib.file_digest(f, "sha256").hexdigest()
     origin = "unresolved"
     version = None
-    if p.is_relative_to(root):
+    if p.name == "base_library.zip":
+        origin = "PyInstaller-generated-stdlib"
+    elif p.is_relative_to(root):
         origin = "CommandHQ-source"
     elif p.is_relative_to(Path(sys.base_prefix).resolve()):
         origin = "CPython-distribution"
@@ -58,8 +60,27 @@ def source_record(dest, src, kind):
             pass
         if origin == "unresolved" and p.name.lower().startswith(("api-ms-win-", "ucrtbase", "vcruntime")):
             origin = "Microsoft-runtime-candidate"
-    return {"destination": dest, "type": kind, "source_name": p.name,
-            "source_sha256": digest, "origin": origin, "version": version}
+    record = {"destination": dest, "type": kind, "source_name": p.name,
+              "source_sha256": digest, "origin": origin, "version": version}
+    if os.name == "nt" and p.suffix.lower() in {".dll", ".pyd", ".exe"}:
+        # Keep the precise path local to the build. Only an origin category leaves CI.
+        lower = str(p).lower().replace("\\", "/")
+        if "/windows kits/" in lower and "/redist/" in lower:
+            record["source_location_class"] = "Windows-SDK-Redist"
+        elif "/system32/" in lower or "/syswow64/" in lower or "/winsxs/" in lower:
+            record["source_location_class"] = "Windows-system"
+        elif "/site-packages/" in lower:
+            record["source_location_class"] = "Python-site-packages"
+        elif p.is_relative_to(Path(sys.base_prefix).resolve()):
+            record["source_location_class"] = "Python-runtime-installation"
+        else:
+            record["source_location_class"] = "other-unresolved"
+    if sys.platform.startswith("linux") and origin not in {
+            "unresolved", "CommandHQ-source", "CPython-distribution", "PyInstaller-generated-stdlib"}:
+        copyright_file = Path("/usr/share/doc") / origin.split(":")[0] / "copyright"
+        if copyright_file.is_file():
+            record["copyright_sha256"] = hashlib.sha256(copyright_file.read_bytes()).hexdigest()
+    return record
 
 records = [source_record(dest, src, kind)
            for toc in (a.binaries, a.datas, a.pure, a.scripts)

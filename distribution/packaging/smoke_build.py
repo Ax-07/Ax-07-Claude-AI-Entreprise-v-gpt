@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from native_inventory import enrich_native
 from pathlib import Path
 
 root = Path(sys.argv[1]).resolve()
@@ -61,7 +62,7 @@ for p in sorted(root.rglob("*")):
         source = by_dest.get(rel.removeprefix("_internal/"), {})
         origin = source.get("origin", "generated-or-unresolved")
         properties = [{"name": "commandhq:source-origin", "value": origin}]
-        for key in ("source_name", "source_sha256", "version"):
+        for key in ("source_name", "source_sha256", "version", "source_location_class", "copyright_sha256"):
             if source.get(key):
                 properties.append({"name": "commandhq:source-" + key, "value": source[key]})
         components.append({"type": "file", "bom-ref": "file:" + rel, "name": rel,
@@ -102,5 +103,7 @@ sbom = {"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
                      "properties": [{"name": "commandhq:scope", "value": "development inventory: packaged files, PyInstaller analysis inputs and runtime versions; unresolved native origin/licences remain"}]},
         "components": components,
         "dependencies": [{"ref": "application", "dependsOn": [x["bom-ref"] for x in components if x["bom-ref"].startswith(("file:", "runtime-"))]}]}
+native_count, external_count, microsoft_count = enrich_native(root, sbom)
+print("COMMANDHQ NATIVE INVENTORY", native_count, external_count, microsoft_count)
 (root.parent / "build-sbom.cdx.json").write_text(json.dumps(sbom, indent=2), encoding="utf-8")
 print("COMMANDHQ MANIFEST AND EXPANDED SBOM OK")

@@ -1,4 +1,5 @@
 import json
+import shutil
 import os
 import tempfile
 import subprocess
@@ -191,6 +192,43 @@ class DistributionTests(unittest.TestCase):
             self.assertEqual(call.call_args.args[0], [str(binary), "-hide_banner", "-encoders"])
         with self.assertRaises(ValueError):
             dist.probe_encoders(Path("ffmpeg"))
+
+    def test_windows_lexical_device_aliases(self):
+        from pathlib import PureWindowsPath
+        for name in ("CON .txt", "NUL .txt", "CONIN$", "CONOUT$", "COM1 .txt",
+                     "LPT¹.txt", "a:stream", "a*file", "trailing.", "trailing "):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                dist.validate_windows_path(PureWindowsPath("C:/données") / name)
+        for name in ("C:relative", "//server/share/data", "//?/C:/data"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                dist.validate_windows_path(name)
+        dist.validate_windows_path("C:/Données entreprise/fichier.txt")
+
+    @unittest.skipUnless(os.name == "nt", "Windows native ACL")
+    def test_acl_root_unprotected_refused_without_repair(self):
+        root = dist.prepare_home(self.home, self.program)
+        marker = root / dist.MARKER
+        saved = marker.read_bytes()
+        tool = Path(os.environ["SystemRoot"]) / "System32" / "icacls.exe"
+        result = subprocess.run([str(tool), str(root), "/inheritance:e"],
+                                capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0)
+        with self.assertRaises(ValueError):
+            dist.prepare_home(root, self.program)
+        self.assertEqual(marker.read_bytes(), saved)
+
+    def test_encoder_diagnostic_real_when_available(self):
+        path = shutil.which("ffmpeg")
+        if not path:
+            if os.environ.get("COMMANDHQ_REQUIRE_FFMPEG") == "1":
+                self.fail("FFmpeg missing on prepared CI runner")
+            self.skipTest("No existing FFmpeg; no automatic download")
+        binary = Path(path).resolve()
+        result = dist.probe_encoders(binary)
+        self.assertEqual(result["status"], "reported-by-explicit-binary")
+        self.assertIn("aac", result["encoders"])
+        self.assertFalse(result["hardware_execution_verified"])
+        print("COMMANDHQ REAL FFMPEG ENCODERS OK", ",".join(result["encoders"]))
 
 
 if __name__ == "__main__":

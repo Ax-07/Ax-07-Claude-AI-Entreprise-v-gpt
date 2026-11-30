@@ -19,7 +19,7 @@ import urllib.request
 import webbrowser
 from contextlib import contextmanager
 from http.server import ThreadingHTTPServer
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from urllib.parse import urlsplit, parse_qs
 from http.cookies import SimpleCookie, CookieError
 
@@ -49,15 +49,22 @@ def _linked(p):
     return stat.S_ISLNK(s.st_mode) or bool(getattr(s, "st_file_attributes", 0) & 0x400)
 
 
+def validate_windows_path(p):
+    """Validate lexical Windows names before touching the filesystem."""
+    p = PureWindowsPath(p)
+    if not p.is_absolute() or not re.fullmatch(r"[A-Za-z]:", p.drive):
+        raise ValueError("Local drive required")
+    for part in p.parts[1:]:
+        # Win32 also ignores spaces before a device's extension.
+        stem = part.split(".", 1)[0].rstrip(" ").upper()
+        if (part.endswith((" ", ".")) or any(ord(ch) < 32 or ch in '<>:"|?*' for ch in part)
+                or re.fullmatch(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³]", stem)):
+            raise ValueError("Unsafe Windows path component")
+
+
 def _check_path(p):
     if os.name == "nt":
-        # Local drive only: no UNC, device namespace, ADS, reserved aliases.
-        if not p.is_absolute() or not re.fullmatch(r"[A-Za-z]:", p.drive):
-            raise ValueError("Local drive required")
-        for part in p.parts[1:]:
-            if (":" in part or part.endswith((" ", ".")) or
-                    re.fullmatch(r"(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\..*)?", part, re.I)):
-                raise ValueError("Unsafe Windows path component")
+        validate_windows_path(p)
     for part in (p, *p.parents):
         if _linked(part):
             raise ValueError("Linked data path refused")

@@ -28,6 +28,7 @@ jobs:
     env:
       PYTHONIOENCODING: utf-8
       PYTHONUTF8: "1"
+      COMMANDHQ_REQUIRE_FFMPEG: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

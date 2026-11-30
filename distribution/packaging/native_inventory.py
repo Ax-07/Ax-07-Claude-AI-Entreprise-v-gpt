@@ -1,0 +1,98 @@
+"""Static PE/ELF inventory; never load or execute files being inspected."""
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+
+MS_LICENSE = "https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution"
+UCRT_LICENSE = "https://learn.microsoft.com/en-us/cpp/windows/universal-crt-deployment"
+
+
+def native_imports(path):
+    with path.open("rb") as f:
+        magic = f.read(4)
+    if magic.startswith(b"MZ"):
+        import pefile
+        pe = pefile.PE(str(path), fast_load=True)
+        try:
+            pe.parse_data_directories(directories=[
+                pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"],
+                pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT"]])
+            names = set()
+            for attribute in ("DIRECTORY_ENTRY_IMPORT", "DIRECTORY_ENTRY_DELAY_IMPORT"):
+                for entry in getattr(pe, attribute, []):
+                    names.add(entry.dll.decode("ascii").lower())
+            return "PE", sorted(names)
+        finally:
+            pe.close()
+    if magic == b"\x7fELF":
+        result = subprocess.run(["/usr/bin/readelf", "-d", str(path)], check=True,
+                                capture_output=True, text=True, timeout=10,
+                                env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
+        return "ELF", sorted(set(re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", result.stdout)))
+    return None, []
+
+
+def windows_signatures(root, names):
+    # Batch verification with Windows trust APIs (not a licence grant).
+    if not names:
+        return {}
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        inp = Path(tmp) / "paths.json"
+        out = Path(tmp) / "result.json"
+        inp.write_text(json.dumps({n: str(root / n) for n in names}), encoding="utf-8")
+        script = Path(__file__).with_name("audit_signatures.ps1").resolve()
+        system = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+        subprocess.run([str(system), "-NoProfile", "-NonInteractive", "-File", str(script),
+                        str(inp), str(out)], check=True, timeout=120, capture_output=True)
+        return json.loads(out.read_text(encoding="utf-8-sig"))
+
+
+def enrich_native(root, sbom):
+    files = [x for x in sbom["components"] if x["bom-ref"].startswith("file:")]
+    native = {}
+    lookup = {}
+    for entry in files:
+        kind, imports = native_imports(root / entry["name"])
+        if not kind:
+            continue
+        key = Path(entry["name"]).name
+        if kind == "PE":
+            key = key.lower()
+        lookup.setdefault((kind, key), []).append(entry["bom-ref"])
+        native[entry["bom-ref"]] = (entry, kind, imports)
+    ms = [e["name"] for e, kind, _ in native.values() if kind == "PE" and
+          Path(e["name"]).name.lower().startswith(("api-ms-win-", "ucrtbase", "vcruntime"))]
+    sigs = windows_signatures(root, ms) if os.name == "nt" else {}
+    external = {}
+    for ref, (entry, kind, imports) in sorted(native.items()):
+        props = entry.setdefault("properties", [])
+        props.append({"name": "commandhq:native-format", "value": kind})
+        if entry["name"] in ms:
+            name = Path(entry["name"]).name.lower()
+            signature = sigs.get(entry["name"], {})
+            for key, value in signature.items():
+                props.append({"name": "commandhq:authenticode-" + key, "value": str(value)})
+            props.append({"name": "commandhq:license-evidence-url",
+                          "value": UCRT_LICENSE if name.startswith(("api-ms-win-", "ucrtbase")) else MS_LICENSE})
+            props.append({"name": "commandhq:redistribution-status", "value": "not-approved"})
+        targets = set()
+        for name in imports:
+            matches = lookup.get((kind, name), [])
+            if len(matches) == 1:
+                targets.add(matches[0])
+            else:
+                key = "external:" + kind + ":" + name
+                external[key] = {"type": "library", "bom-ref": key, "name": name,
+                                 "properties": [{"name": "commandhq:resolution",
+                                                 "value": "ambiguous" if matches else "not-packaged; OS/runtime dependency"}]}
+                targets.add(key)
+        sbom["dependencies"].append({"ref": ref, "dependsOn": sorted(targets)})
+    sbom["components"].extend(external[k] for k in sorted(external))
+    for k in sorted(external):
+        sbom["dependencies"].append({"ref": k, "dependsOn": []})
+    sbom["metadata"]["properties"].append({"name": "commandhq:native-coverage",
+        "value": "PE import+delay import and ELF DT_NEEDED; no claim about dynamic loads, resolution on customer OS, or licence approval"})
+    return len(native), len(external), len(ms)
