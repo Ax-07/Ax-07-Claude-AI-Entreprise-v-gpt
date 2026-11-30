@@ -1,5 +1,6 @@
 """H1 : routes authentifiées et approbation séparée, sans fournisseur réseau."""
 import io
+import http.client
 from unittest.mock import patch
 from ai_studio.studio import media
 from ai_studio.studio.models import TICKS
@@ -34,3 +35,15 @@ class ArrangementApiTest(ServerBase):
         self.assertEqual(self.post(path+"/apply",decision)[1]["project"]["revision"],2)
         self.assertEqual(self.post(path+"/apply",decision)[0],409)
         self.assertEqual(self.req("GET",path)[1]["status"],"applied")
+        from ai_studio.auth import COOKIE, get_key
+        connection=http.client.HTTPConnection("127.0.0.1",self.port,timeout=10)
+        try:
+            connection.request("POST",path+"/approve",
+                               body='{"expected_revision":1,"expected_revision":2,"digest":"'+proposal["digest"]+'"}',
+                               headers={"Cookie":f"{COOKIE}={get_key(self.cfg)}","X-AI-Studio":"1","Content-Type":"application/json"})
+            response=connection.getresponse()
+            self.assertEqual(response.status,400)
+            response.read()
+        finally:
+            connection.close()
+        self.assertEqual(store.get(p["id"])["revision"],2)

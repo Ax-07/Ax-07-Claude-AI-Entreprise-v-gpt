@@ -6,7 +6,7 @@ import threading
 
 from ..models import Conflict, Missing, ident, integer, label, require, validate
 from ..repository import asset_license, stamp, uid
-from ..templates.models import ALLOWED_LICENSES, fingerprint
+from ..templates.models import ALLOWED_LICENSES, fingerprint as template_fingerprint
 from ..stream import verified_blob
 from ..file_identity import descriptor_identity, verify_path
 from .models import (MAX_BYTES, MAX_DURATION, MAX_PROPOSALS, build, canonical, digest,
@@ -14,6 +14,10 @@ from .models import (MAX_BYTES, MAX_DURATION, MAX_PROPOSALS, build, canonical, d
 from .providers import LocalSimulation
 
 SLOTS=threading.BoundedSemaphore(2)
+
+
+def fingerprint(asset):
+    return {**template_fingerprint(asset), **{k:asset[k] for k in ('width','height','codec')}}
 
 
 class Arrangement:

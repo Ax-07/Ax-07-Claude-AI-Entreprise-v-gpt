@@ -140,6 +140,8 @@ def main():
                 check_preview(page, cfg, out, base)
                 from outils.tableau.smoke_studio_templates import check_templates
                 check_templates(page, cfg, out, base)
+                from outils.tableau.smoke_studio_arrangement import check_arrangement
+                check_arrangement(page, cfg, out, base)
                 page.goto(base + "/#home", wait_until="domcontentloaded")
                 expect(page.locator("#urgenttext")).to_contain_text("à décider", timeout=20000)
                 page.locator('[data-page="objectives"]').click()

@@ -177,6 +177,46 @@ class ArrangementTest(unittest.TestCase):
         self.assertEqual(self.service.get(self.pid,p["id"])["status"],"approved")
         self.assertEqual(self.service.apply(*self.decision(p))["project"]["revision"],2)
 
+    def test_competing_approved_proposals_and_provider_failure(self):
+        p,q=self.propose(),self.propose()
+        self.assertNotEqual(p["digest"],q["digest"])
+        self.service.approve(*self.decision(p))
+        self.service.approve(*self.decision(q))
+        self.service.apply(*self.decision(p))
+        with self.assertRaises(Conflict):
+            self.service.apply(*self.decision(q))
+        self.assertEqual(self.store.get(self.pid)["revision"],2)
+        with patch.object(self.provider,"propose",side_effect=RuntimeError("secret interne")):
+            with self.assertRaisesRegex(Conflict,"Fournisseur d’arrangement indisponible"):
+                self.service.propose(self.pid,2,"Fictif",TICKS,[self.a["id"]])
+        self.assertEqual(len(self.service.list(self.pid)),2)
+        doc=self.store.get(self.pid)["document"];doc["archived"]=True
+        self.store.change(self.pid,2,"save",doc)
+        with self.assertRaises(StudioError):
+            self.service.propose(self.pid,3,"Fictif",TICKS,[self.a["id"]])
+
+    def test_backup_keeps_applied_edit_but_never_restores_authorization(self):
+        from ai_studio.studio import archive
+        p=self.propose();self.service.approve(*self.decision(p))
+        applied=self.service.apply(*self.decision(p))["project"]
+        pending=self.service.propose(self.pid,2,"Suite",TICKS,[self.a["id"]])
+        self.service.approve(*self.decision(pending))
+        with tempfile.TemporaryDirectory() as root:
+            root=Path(root)
+            path=root/"studio.zip"
+            archive.export(self.store,path)
+            dest=root/"restored"
+            with patch.object(media,"probe",return_value=("audio",3*TICKS,None,None,"pcm_s16le")):
+                archive.restore_backup(self.cfg,path,dest)
+            restored=Store(SimpleNamespace(data_dir=dest,get=self.cfg.get))
+            service=Arrangement(restored)
+            self.assertEqual(restored.get(self.pid),applied)
+            self.assertEqual(service.list(self.pid),[])
+            for old in (p,pending):
+                with self.assertRaises(Missing):
+                    service.apply(*self.decision(old))
+            self.assertEqual(restored.change(self.pid,2,"undo")["document"],self.p["document"])
+
     def test_interprocess_atomic_apply(self):
         p=self.propose();self.service.approve(*self.decision(p))
         ctx=multiprocessing.get_context("spawn")

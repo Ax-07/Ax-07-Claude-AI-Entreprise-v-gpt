@@ -29,3 +29,5 @@
 2026-11-30 — G1 validée : 73e8736, 14/14 jobs. G2 : archives du catalogue et portabilité complète d'un template, droits locaux non élevés, validation reconstruite et publication ZIP exclusive. Recettes ajoutées ; H conditionnée à la CI G2 verte.
 
 2026-11-30 — G2 f427769 : 2/14 jobs verts ; deux erreurs de fixtures identiques dans les douze jobs Python, protections de destination et métadonnées correctement déclenchées. Correction des répertoires isolés et de la sonde vidéo fictive, tests négatifs conservés/renforcés. G2 et H conditionnées à la CI verte.
+
+2026-11-30 — G complète validée : 6fcb583, 14/14 jobs, Unicode et rendus post-restauration/import confirmés. H1 engagé : analyse technique locale, interface fournisseur sans adaptateur réel, propositions figées, comparaison, approbation séparée, CAS et anti-rejeu transactionnel, tests de sécurité et Chromium. CI H1 à vérifier. Pas de fusion ni appel payant.

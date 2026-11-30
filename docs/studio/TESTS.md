@@ -55,3 +55,6 @@ G2 : ajout de cas de clés JSON dupliquées (manifeste et payload) et de portabi
 
 ## Diagnostic G2 f427769
 46442373495 et 46442383807 : Chromium 2/2 ; Python 0/12 avec deux erreurs de fixtures identiques (416 tests push, 421 PR par environnement). Restauration réelle G2 refusée avant encodage car destination imbriquée dans data_dir ; import Unicode refusé car simulacre de sonde incohérent vidéo/audio. Cinq autres tests G2 et sept tests G1 réussis 12/12, anciennes restaurations réelles réussies. Correctif limité aux fixtures et assertions négatives/positives ; protections inchangées. Voir PHASE_G.md.
+
+## Validation G et recettes H1
+6fcb583 : 14/14 jobs verts ; 416 tests push/421 PR, sept recettes G2 12/12, Chromium 2/2, dernier job Windows 141937113671 OK. H1 : test_studio_arrangement.py, test_studio_arrangement_api.py, smoke_studio_arrangement.py (concurrence spawn, rollback, anti-rejeu, droits, backup des révisions, vrai navigateur et export synthétique). CI H1 à contrôler ; clonage local indisponible (DNS). Voir PHASE_H.md.

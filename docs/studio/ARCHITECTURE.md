@@ -39,3 +39,6 @@ Sous-package templates et catalogue dans l'écran projets. Deux tables additives
 
 ## G2 — sauvegardes et portabilité
 Le ZIP de sauvegarde inclut désormais le catalogue lorsqu'il existe (manifeste v2), avec capture transactionnelle des projets et versions. Import portable de toutes les versions d'un template via CLI, remappage et droits locaux préservés. Les anciennes archives v1 restent lisibles ; file/résultats E1 non inclus. Voir PHASE_G.md (G2 remplace la limitation G1).
+
+## H1
+Sous-package arrangement, fournisseur simulé local, plan fermé, snapshots et états persistants, digest, application CAS et consommation atomiques avec les révisions existantes. Interface dans montage.html. Aucun fournisseur réseau, aucune modification du socle ; audit H hors ZIP B/G2 (autorisations non restaurées). Voir PHASE_H.md.
