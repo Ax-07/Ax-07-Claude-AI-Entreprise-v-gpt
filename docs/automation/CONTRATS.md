@@ -29,3 +29,6 @@ L'annuaire utilise ai_studio.agents.ROLES, DIVISION_OF et Role.granted_tools en 
 
 ## Phase I
 BusinessExchange est une répétition de contrats, exclusivement locale et postérieure à une simulation pure terminée. Aucun appel à TaskPort/RenderPort/GenerationPort réel, ni à ModuleRegistry, BudgetGuard, R07, bases métier, fichiers ou réseau. Enveloppe stricte v1, contexte dérivé de la version et de l'étape persistées, références fictives et reçus non exécutables. Une référence cloud ne peut être relayée au Studio que depuis le même run/étape. Pas de nouvelle comptabilité. Voir PHASE_I.md pour les SHA et écarts de compatibilité.
+
+## Phase J
+Design est un assistant de conception hors ligne distinct de l'exécution : aucun port LLM ni transport réel. Fournisseur fixe fixture-design-v1, instructions reconnues strictement, aucune permission accordée. Validation via Repository._prepare et registre fermé ; une décision propriétaire explicite, liée à la révision et au digest exacts, peut enregistrer uniquement un brouillon désactivé. Repository._save_tx réutilise le CAS existant dans la même transaction que le reçu de décision. Aucun appel Engine/Scheduler/Governance, aucune réservation ou action métier. Voir PHASE_J.md.

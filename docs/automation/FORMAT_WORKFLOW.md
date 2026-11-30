@@ -24,3 +24,5 @@ Depuis G, user_version=6 ajoute planifications et occurrences hors définition. 
 Depuis H, user_version=7 ajoute annuaire et évaluations de délégations fictifs hors définition du workflow. Le JSON v1 ne change pas ; aucun profil/équipe/affectation/évaluation n'est importé ou exporté avec une définition. Voir PHASE_H.md.
 
 Depuis I, SQLite user_version=8 ajoute les reçus métier hors définition ; aucun changement du JSON workflow v1. Aucun reçu ou référence fictive importable comme permission, ni exporté avec une définition. Les modèles et projets de démonstration sont des valeurs explicites fixture_video et fixture_project dans les blocs existants. Voir PHASE_I.md.
+
+Depuis J, SQLite user_version=9 ajoute les propositions de conception et décisions hors définition du workflow. Le JSON v1 du workflow reste inchangé. Les révisions de proposition ne sont pas des versions de workflow ; seule une décision acceptée et un CAS valide créent une version. Les propositions et décisions ne sont pas exportées ni importées avec un workflow. Voir PHASE_J.md.
