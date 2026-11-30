@@ -19,6 +19,15 @@ try {
  # when the target account's registry hive is loaded. Rebuild only the
  # fixture's profile-related environment before shell-folder resolution.
  $prefix = [IO.Path]::GetFullPath($registered).TrimEnd('\') + '\'
+ # The parent now requests a native environment from this exact profile.
+ # Fail before any registry or filesystem work if that environment is foreign.
+ foreach ($variable in @('USERPROFILE','LOCALAPPDATA','APPDATA')) {
+  $value = [Environment]::GetEnvironmentVariable($variable)
+  if (-not $value) { throw "Native profile environment missing: $variable" }
+  $full = [IO.Path]::GetFullPath($value).TrimEnd('\')
+  if ($full -ne $prefix.TrimEnd('\') -and -not $full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) { throw "Native profile environment outside fixture: $variable" }
+ }
+ Progress-Step 'native fixture environment verified'
  $env:USERPROFILE = $registered
  $env:HOME = $registered
  $env:HOMEDRIVE = [IO.Path]::GetPathRoot($registered).TrimEnd('\')

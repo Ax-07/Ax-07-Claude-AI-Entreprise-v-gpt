@@ -4,8 +4,6 @@ $out = Join-Path $repo 'dist-installer'
 $name = 'chqci' + ([Guid]::NewGuid().ToString('N').Substring(0,10))
 $stage = Join-Path $env:PUBLIC ('CommandHQ-Installer-CI-' + [Guid]::NewGuid().ToString('N'))
 $created = $false
-$task = 'CommandHQ-CI-' + [Guid]::NewGuid().ToString('N')
-$taskCreated = $false
 try {
  New-Item -ItemType Directory -Path $stage | Out-Null
  Copy-Item -Path (Join-Path $out '*') -Destination $stage
@@ -26,52 +24,71 @@ try {
  Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'test-standard-user.ps1') -Destination $script
  $arguments = '-NoLogo -NoProfile -NonInteractive -File "' + $script + '" -Stage "' + $stage + '" -ExpectedSid "' + $sid + '"'
  if (($pwsh.Length + $arguments.Length + 4) -ge 1024) { throw 'Credential launch command too long' }
- $credential = [Management.Automation.PSCredential]::new("$env:COMPUTERNAME\$name",$password)
- $process = $null
- try {
-  $process = Start-Process -FilePath $pwsh -Credential $credential -LoadUserProfile -WorkingDirectory $stage -ArgumentList $arguments -PassThru
- } catch {
-  Write-Output ("Short credential launch unavailable: " + $_.Exception.Message)
+ # Request Windows to create the account's own environment, rather than
+ # passing the parent process environment through ProcessStartInfo.
+ Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+public static class CommandHQFixtureLogon {
+ [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+ public struct STARTUPINFO {
+  public uint cb;
+  public string lpReserved, lpDesktop, lpTitle;
+  public uint dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+  public ushort wShowWindow, cbReserved2;
+  public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
  }
- $reportPath = Join-Path $stage 'installer-test-report.json'
- $errorPath = Join-Path $stage 'installer-error.txt'
- $startedPath = Join-Path $stage 'installer-started.json'
- if ($null -ne $process) {
-  $launchMethod = 'credential-short-file'
-  if (-not $process.WaitForExit(360000)) {
-   $process.Kill()
-   throw 'Standard user process timeout'
-  }
-  if ($process.ExitCode -ne 0) { throw "Standard user process exit $($process.ExitCode)" }
- } else {
-  # Fallback only when direct creation failed, never after a test failure.
-  $launchMethod = 'limited-task-short-file'
-  $action = New-ScheduledTaskAction -Execute $pwsh -Argument $arguments -WorkingDirectory $stage
-  $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 6) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-  $plain = $credential.GetNetworkCredential().Password
+ [StructLayout(LayoutKind.Sequential)]
+ public struct PROCESS_INFORMATION {
+  public IntPtr hProcess, hThread;
+  public uint dwProcessId, dwThreadId;
+ }
+ [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+ static extern bool CreateProcessWithLogonW(string user, string domain, string password, uint logonFlags,
+  string application, StringBuilder command, uint creationFlags, IntPtr environment, string directory,
+  ref STARTUPINFO startup, out PROCESS_INFORMATION process);
+ [DllImport("kernel32.dll", SetLastError=true)]
+ static extern uint WaitForSingleObject(IntPtr handle, uint timeout);
+ [DllImport("kernel32.dll", SetLastError=true)]
+ static extern bool GetExitCodeProcess(IntPtr process, out uint exitCode);
+ [DllImport("kernel32.dll", SetLastError=true)]
+ static extern bool TerminateProcess(IntPtr process, uint exitCode);
+ [DllImport("kernel32.dll")]
+ static extern bool CloseHandle(IntPtr handle);
+ public static uint Run(string user, string domain, string password, string exe, string arguments, string directory) {
+  var command = new StringBuilder("\"" + exe + "\" " + arguments, 1024);
+  if (command.Length >= 1024) throw new ArgumentException("Fixture command too long");
+  var startup = new STARTUPINFO();
+  startup.cb = (uint)Marshal.SizeOf<STARTUPINFO>();
+  PROCESS_INFORMATION process;
+  // LOGON_WITH_PROFILE, CREATE_UNICODE_ENVIRONMENT, lpEnvironment=NULL.
+  if (!CreateProcessWithLogonW(user,domain,password,1,exe,command,0x400,IntPtr.Zero,directory,ref startup,out process))
+   throw new Win32Exception(Marshal.GetLastWin32Error(),"Fixture logon creation failed");
   try {
-   Register-ScheduledTask -TaskName $task -Action $action -Settings $settings -User $credential.UserName -Password $plain -RunLevel Limited | Out-Null
-   $taskCreated = $true
-  } finally { Remove-Variable plain -ErrorAction SilentlyContinue }
-  Start-ScheduledTask -TaskName $task
-  $startDeadline = [DateTime]::UtcNow.AddSeconds(60)
-  $deadline = [DateTime]::UtcNow.AddMinutes(6)
-  do {
-   Start-Sleep -Seconds 2
-   $state = (Get-ScheduledTask -TaskName $task).State
-   $info = Get-ScheduledTaskInfo -TaskName $task
-   if (Test-Path -LiteralPath $errorPath) { throw 'Standard user recipe failed' }
-   if ($state -ne 'Running' -and (Test-Path -LiteralPath $reportPath)) { break }
-   if (-not (Test-Path -LiteralPath $startedPath) -and [DateTime]::UtcNow -gt $startDeadline) {
-    throw "Standard user task did not start: state=$state result=$($info.LastTaskResult)"
+   uint wait = WaitForSingleObject(process.hProcess,360000);
+   if (wait == 258) {
+    TerminateProcess(process.hProcess,1);
+    WaitForSingleObject(process.hProcess,15000);
+    throw new TimeoutException("Fixture process timed out");
    }
-   if ($state -ne 'Running' -and (Test-Path -LiteralPath $startedPath)) {
-    throw "Standard user task ended without report: $($info.LastTaskResult)"
-   }
-  } while ([DateTime]::UtcNow -lt $deadline)
-  $info = Get-ScheduledTaskInfo -TaskName $task
-  if (-not (Test-Path -LiteralPath $reportPath) -or $state -eq 'Running' -or $info.LastTaskResult -ne 0) { throw "Standard user task failed or timed out: $($info.LastTaskResult)" }
+   if (wait != 0) throw new Win32Exception(Marshal.GetLastWin32Error(),"Fixture wait failed");
+   uint code;
+   if (!GetExitCodeProcess(process.hProcess,out code)) throw new Win32Exception(Marshal.GetLastWin32Error(),"Fixture exit status unavailable");
+   return code;
+  } finally { CloseHandle(process.hThread); CloseHandle(process.hProcess); }
  }
+}
+'@
+ $credential = [Management.Automation.PSCredential]::new("$env:COMPUTERNAME\$name",$password)
+ $plain = $credential.GetNetworkCredential().Password
+ $launchMethod = 'native-logon-profile-environment'
+ try {
+  $code = [CommandHQFixtureLogon]::Run($name,$env:COMPUTERNAME,$plain,$pwsh,$arguments,$stage)
+ } finally { Remove-Variable plain -ErrorAction SilentlyContinue }
+ $startedPath = Join-Path $stage 'installer-started.json'
+ if ($code -ne 0) { throw "Standard user process exit $code" }
  if (-not (Test-Path -LiteralPath $startedPath)) { throw 'Missing standard user identity observation' }
  Write-Output "COMMANDHQ RECIPE LAUNCH $launchMethod"
  $report = Join-Path $stage 'installer-test-report.json'
@@ -109,9 +126,5 @@ try {
  }
  throw
 } finally {
- if ($taskCreated) {
-  Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
-  Unregister-ScheduledTask -TaskName $task -Confirm:$false
- }
  if ($created) { Remove-LocalUser -Name $name }
 }
