@@ -90,3 +90,17 @@ jobs:
             dist/build-sbom.cdx.json
           retention-days: 3
           if-no-files-found: error
+
+      - name: Build development installer with runner Inno Setup
+        if: runner.os == 'Windows'
+        run: ./distribution/installer/build_installer.ps1 -Commit ${{ github.sha }}
+      - name: Real installation under standard Windows user
+        if: runner.os == 'Windows'
+        run: ./distribution/installer/test_installer.ps1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: runner.os == 'Windows'
+        with:
+          name: CommandHQ-INSTALLER-DEVELOPMENT-NOT-FOR-PRODUCTION-${{ github.sha }}
+          path: dist-installer/
+          retention-days: 3
+          if-no-files-found: error

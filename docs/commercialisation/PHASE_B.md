@@ -21,3 +21,6 @@ Voir AUDIT_RUNTIME.md : neuf jobs d206536 verts, diagnostic FFmpeg réel six mat
 
 ## Exposition native et recette FFmpeg empaquetée
 Voir AUDIT_RUNTIME.md : réception SHA-256 des bases de développement, lectures SQL sans migrations ni WAL, garde sockets loopback, refus des entrées compressées/XML, observation zlib-ng et recette réelle Windows FFmpeg dans la CI. Anciens profils non scellés préservés mais refusés : utiliser un nouveau dossier de développement, aucune migration automatique. Les mesures ne corrigent pas les bibliothèques elles-mêmes. C non engagée avant validation logicielle.
+
+## Clôture logicielle
+Voir [CLOTURE_B.md](CLOTURE_B.md) : périmètre développement validé à e621860, neuf jobs verts ; risques de production distincts. Phase C engagée uniquement sur ce périmètre.
