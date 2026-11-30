@@ -1,4 +1,4 @@
-"""Contrat JSON v1 : temps entier (240 000 ticks/s), pas de chemins ni de commandes."""
+"""Contrats JSON v1/v2 : temps entier, pas de chemins ni de commandes."""
 import json
 import re
 
@@ -68,7 +68,7 @@ def new_document(name, preset="16:9"):
 
 def validate(doc, assets):
     fields(doc, ("schema_version", "name", "archived", "settings", "asset_ids", "tracks"))
-    require(type(doc["schema_version"]) is int and doc["schema_version"] == 1, "Version non prise en charge")
+    require(type(doc["schema_version"]) is int and doc["schema_version"] in (1, 2), "Version non prise en charge")
     label(doc["name"])
     require(type(doc["archived"]) is bool, "Archivage invalide")
     s = doc["settings"]
@@ -96,15 +96,30 @@ def validate(doc, assets):
         clips = t["clips"]
         require(isinstance(clips, list) and len(clips) <= 500, "Clips invalides")
         for c in clips:
-            fields(c, ("id", "asset_id", "start", "source_in", "duration"))
-            cid, aid = ident(c["id"]), ident(c["asset_id"])
-            require(cid not in seen and aid in ids, "Clip ou référence invalide")
+            from .effects import validate_effects, validate_caption
+            base = {"id", "asset_id", "start", "source_in", "duration"}
+            textual = t["type"] in ("text", "subtitle")
+            if doc["schema_version"] == 2:
+                require(isinstance(c, dict) and base <= set(c) <= base | ({"text"} if textual else {"effects"}), "Champs du clip invalides")
+            else:
+                fields(c, base)
+            cid = ident(c["id"])
+            aid = c["asset_id"]
+            require(cid not in seen, "Clip ou référence invalide")
             seen.add(cid)
             start = integer(c["start"], 0, MAX_TIME)
             source = integer(c["source_in"], 0, MAX_TIME)
             duration = integer(c["duration"], 1, MAX_TIME)
             require(start + duration <= MAX_TIME, "Montage trop long")
+            if textual:
+                require(doc["schema_version"] == 2 and aid is None and source == 0, "Clip texte invalide")
+                validate_caption(c.get("text"))
+                continue
+            ident(aid)
+            require(aid in ids, "Clip ou référence invalide")
             a = assets[aid]
+            if "effects" in c:
+                validate_effects(c["effects"], duration, a["kind"])
             types = {"video": {"video", "image"}, "image": {"image"}, "overlay": {"video", "image"},
                      "narration": {"audio"}, "music": {"audio"}, "audio": {"audio"}}
             require(a["kind"] in types.get(t["type"], set()), "Média incompatible avec la piste")

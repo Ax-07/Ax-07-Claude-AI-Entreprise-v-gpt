@@ -206,7 +206,8 @@ def import_project(cfg, store, path):
         doc["asset_ids"] = [mapping[aid] for aid in doc["asset_ids"]]
         for track in doc["tracks"]:
             for clip in track["clips"]:
-                clip["asset_id"] = mapping[clip["asset_id"]]
+                if clip["asset_id"] is not None:
+                    clip["asset_id"] = mapping[clip["asset_id"]]
         project = store._create(conn, doc)
         return {"project": project, "license_conflicts": conflicts}
 

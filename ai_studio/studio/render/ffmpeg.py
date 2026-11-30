@@ -68,14 +68,16 @@ def command(cfg, plan, paths, has_audio, output):
           f'color=c=black:s={s["width"]}x{s["height"]}:r={fps}:d={duration}']
     indexes={}
     for n,c in enumerate(plan["clips"]):
-        indexes[n]=n+1
-        args+=input_options(c,paths[c["asset_id"]],fps)
+        if c["kind"] in ("text","subtitle"):
+            continue
+        indexes[n]=len(indexes)+1
+        args+=input_options(c,paths[c["asset_id"]].resolve(),fps)
     graph=";".join(video_filters(plan,indexes)+audio_filters(plan,indexes,has_audio))
     return args+["-filter_complex",graph,"-map","[vout]","-map","[aout]",
                  "-t",duration,"-r",fps,"-c:v","libx264","-preset",s["preset"],"-crf",str(s["crf"]),
                  "-threads","2","-pix_fmt","yuv420p","-c:a","aac","-b:a",s["audio_bitrate"],
                  "-ar","48000","-ac","2","-movflags","+faststart","-fs",str(MAX_OUTPUT),
-                 "-progress","pipe:1","-nostats","-f","mp4",str(output)]
+                 "-progress","pipe:1","-nostats","-f","mp4",str(output.resolve())]
 
 
 def validate_output(cfg, plan, output):

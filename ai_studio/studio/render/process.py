@@ -114,9 +114,9 @@ def _stop_direct(proc):
 
 
 @contextmanager
-def managed_process(args, stdout, stderr):
+def managed_process(args, stdout, stderr, cwd=None):
     if os.name!="nt":
-        proc=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=stdout,stderr=stderr)
+        proc=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=stdout,stderr=stderr,cwd=cwd)
         try:
             yield proc
         finally:
@@ -127,8 +127,8 @@ def managed_process(args, stdout, stderr):
     attached=False
     try:
         # Le module n'exécute rien avant la réception du signal de démarrage.
-        proc=subprocess.Popen([sys.executable,"-m","ai_studio.studio.render.process_child",*args],
-                              stdin=subprocess.PIPE,stdout=stdout,stderr=stderr)
+        proc=subprocess.Popen([sys.executable,os.path.join(os.path.dirname(os.path.abspath(__file__)),"process_child.py"),*args],
+                              stdin=subprocess.PIPE,stdout=stdout,stderr=stderr,cwd=cwd)
         job.attach(proc)
         attached=True
         proc.stdin.write(b"1")
