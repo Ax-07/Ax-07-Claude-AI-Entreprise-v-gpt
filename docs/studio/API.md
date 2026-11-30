@@ -24,3 +24,6 @@ GET assets/{id}/stream (session propriétaire, même origine). 200 complet, 206 
 
 ## File d'export E1
 GET exports (option project=ID) ; GET exports/{id} ; POST exports avec project_id, expected_revision, profile (draft/standard/high/uhd) ; POST exports/{id}/cancel avec objet vide. Authentification et protections POST communes. États queued, running, cancelling, cancelled, succeeded, failed, interrupted. Progression 0–100, horodatages, erreur générique et métadonnées/chemin relatif uniquement en cas de succès. Plan de rendu interne non exposé. Aucune route d'exécution ou de commande arbitraire, aucun téléchargement HTTP des exports à ce stade. Worker local explicite : voir PHASE_E.md.
+
+## Documents F1
+Le POST de sauvegarde accepte schema_version=1 (contrat initial) ou 2. v2 : clips média avec effects facultatif, clés volume (0–100), gain_db (-24..12), audio_in/audio_out et video_in/video_out (ticks, somme <= durée), scale (25–200), x/y (-100..100), rotation (0/90/180/270), opacity (0–100). Entiers seulement, effets compatibles avec le type. Clips des pistes text/subtitle : asset_id null, source_in 0, text imprimable 1–160 caractères, durée/position habituelles. Aucun chemin, commande, style arbitraire ou champ inconnu accepté. Les réponses et transactions CAS restent inchangées. Voir PHASE_F.md.

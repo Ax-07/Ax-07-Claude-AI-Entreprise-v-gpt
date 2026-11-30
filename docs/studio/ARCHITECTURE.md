@@ -30,3 +30,6 @@ Voir PHASE_D.md. stream.py est appelé depuis l'API studio après les contrôles
 
 ## Phase E1
 Voir PHASE_E.md. Nouveau sous-package render isolé, file SQLite dédiée et worker CLI explicite. Aucun changement de tables communes, agents, orchestration, autorisations ou sauvegardes globales. La sauvegarde B n'inclut pas les exports E1. Sources copiées/vérifiées, résultat publié sans écrasement seulement après validation FFprobe. Le socle P0 et le durcissement OS restent des conditions de production.
+
+## Phase F1
+Voir PHASE_F.md. Documents v1/v2, pas de réécriture de l'historique ni de migration SQLite. Effets audio/visuels et textes littéraux, inspecteur adapté au type, rendu FFmpeg avec fichiers internes et police locale. Preview simplifiée et rendu font l'objet de recettes distinctes. Pas de modification des protections E1 ni du socle.
