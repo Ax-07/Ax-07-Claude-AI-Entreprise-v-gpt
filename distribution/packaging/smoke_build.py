@@ -38,6 +38,9 @@ with tempfile.TemporaryDirectory(prefix="Command HQ é ") as tmp:
                 raise SystemExit("UCRT not loaded from system directory")
             if runtime_versions["python"] != platform.python_version():
                 raise SystemExit("Packaged runtime mismatch")
+            if (runtime_versions.get("license_crypto") != md.version("cryptography")
+                    or not runtime_versions.get("license_openssl")):
+                raise SystemExit("Packaged licence crypto backend unavailable or mismatched")
         print(result.stdout.strip())
     if not (data / "data/studio.db").is_file() or (Path(tmp) / "unexpected-legacy-home").exists():
         raise SystemExit("Database missing or legacy home touched")
@@ -61,7 +64,7 @@ for p in sorted(root.rglob("*")):
     if p.is_symlink():
         raise SystemExit("Unexpected linked build file")
     if p.is_file():
-        if p.is_symlink() or p.name.lower() in {".env", "config.json", "studio.db", "cle-tableau-de-bord.txt"}:
+        if p.is_symlink() or p.name.lower() in {".env", "config.json", "studio.db", "cle-tableau-de-bord.txt", "license-development.json", "license_fixture.py"}:
             raise SystemExit("Unexpected private or linked build file")
         with p.open("rb") as f:
             digest = hashlib.file_digest(f, "sha256").hexdigest()
@@ -78,6 +81,10 @@ for p in sorted(root.rglob("*")):
         components.append({"type": "file", "bom-ref": "file:" + rel, "name": rel,
                            "hashes": [{"alg": "SHA-256", "content": digest}],
                            "properties": properties})
+# No test fixture or issuer source may be present even inside the PYZ.
+if any("license_fixture" in str(record.get("destination", "")) or
+       "license_fixture" in str(record.get("source_name", "")) for record in source_records):
+    raise SystemExit("Unexpected test licence fixture in packaged analysis")
 # Inventory of analysis inputs, including Python modules compressed into PYZ.
 # Distinguish source fingerprints from installed binary fingerprints.
 for index, record in enumerate(source_records):
@@ -85,7 +92,7 @@ for index, record in enumerate(source_records):
                   for k, v in record.items() if v is not None]
     components.append({"type": "file", "bom-ref": "input:" + str(index),
                        "name": record["destination"], "properties": properties})
-for name in ("openssl", "zlib", "expat"):
+for name in ("openssl", "zlib", "expat", "license_crypto", "license_openssl"):
     components.append({"type": "library", "bom-ref": "runtime-" + name,
                        "name": name, "version": runtime_versions[name]})
 packages = []

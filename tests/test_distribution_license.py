@@ -1,0 +1,76 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from ai_studio.distribution_license import (
+    LICENSE_FILE, MAX_LICENSE_BYTES, canonical, evaluate, read_status, crypto_versions,
+)
+from ai_studio.distribution_runtime import prepare_home, _regular
+from distribution.packaging.license_fixture import ACTIVE, EXPIRED, FUTURE
+
+
+class LicenseTests(unittest.TestCase):
+    def assert_closed(self, result):
+        self.assertEqual(result["effective_modules"], [])
+        self.assertIs(result["commercial_activation"], False)
+        self.assertIs(result["authorizations_granted"], False)
+        self.assertIs(result["export_license_gate"], False)
+
+    def test_real_signatures_and_exact_time_boundaries(self):
+        self.assertTrue(crypto_versions()["license_crypto"])
+        for raw in (ACTIVE, EXPIRED, FUTURE):
+            p = json.loads(raw)["payload"]
+            for instant, state in ((p["not_before"] - 1, "not_yet_valid"),
+                                   (p["not_before"], "active_fixture"),
+                                   (p["expires_at"] - 1, "active_fixture"),
+                                   (p["expires_at"], "expired")):
+                with self.subTest(edition=p["edition"], instant=instant):
+                    result = evaluate(raw, instant)
+                    self.assertEqual(result["state"], state)
+                    self.assertEqual(result["edition"], p["edition"])
+                    self.assertEqual(result["declared_modules"], p["modules"] if state == "active_fixture" else [])
+                    self.assert_closed(result)
+
+    def test_signature_tampering_and_schema_refusals(self):
+        cases = []
+        for field, value in (("license_id", "fixture-other"), ("edition", "demo-essential"),
+                             ("modules", ["socle", "unreviewed"]), ("key_id", "other"),
+                             ("kind", "production-license"), ("expires_at", 4070908801),
+                             ("version", True), ("not_before", 1577836800.0),
+                             ("authorizations_granted", True)):
+            envelope = json.loads(ACTIVE)
+            envelope["payload"][field] = value
+            cases.append(canonical(envelope))
+        envelope = json.loads(ACTIVE)
+        envelope["signature"] = "0" + envelope["signature"][1:]
+        cases.append(canonical(envelope))
+        cases.extend([b"{}", b" ", ACTIVE + b" ", b"\xff", b"[" * 3000,
+                      ACTIVE.replace(b'"version":1', b'"version":1,"version":1'),
+                      b" " * (MAX_LICENSE_BYTES + 1)])
+        for raw in cases:
+            result = evaluate(raw, 1800000000)
+            self.assertEqual(result["state"], "invalid")
+            self.assert_closed(result)
+
+    def test_unavailable_verifier_fails_closed(self):
+        with patch.dict("sys.modules", {"cryptography.hazmat.primitives.asymmetric.ed25519": None}):
+            result = evaluate(ACTIVE, 1800000000)
+        self.assertEqual(result["state"], "unavailable")
+        self.assert_closed(result)
+
+    def test_file_missing_invalid_link_and_no_mutation(self):
+        with tempfile.TemporaryDirectory(prefix="Licence fictive é ") as tmp:
+            root = prepare_home(Path(tmp).resolve() / "data")
+            path = root / LICENSE_FILE
+            self.assertEqual(read_status(root, _regular)["state"], "missing")
+            self.assertFalse(path.exists())
+            path.write_bytes(b"invalid")
+            before = path.read_bytes()
+            self.assertEqual(read_status(root, _regular)["state"], "invalid")
+            self.assertEqual(path.read_bytes(), before)
+            other = root / "linked-fixture"
+            os.link(path, other)
+            self.assertEqual(read_status(root, _regular)["state"], "invalid")
+            self.assertEqual(other.read_bytes(), before)

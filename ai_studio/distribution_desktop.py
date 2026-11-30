@@ -123,8 +123,10 @@ a{background:#e2e8f0;color:#111827;text-decoration:none}button{background:#1f293
 <h1>Command HQ — Lanceur local</h1><p>Interface locale sécurisée, en lecture seule. Aucun moteur IA, fournisseur ou service payant actif.</p>
 <p id="desktop-notice" class="notice" role="status" aria-live="polite">Vérification de la session locale…</p>
 <p id="setup-notice" class="notice" role="status" aria-live="polite" data-state="checking">Vérification de la première configuration…</p>
+<p id="license-notice" class="notice" role="status" aria-live="polite" data-state="checking">Vérification de la licence fictive…</p>
 <div class="actions"><a href="/" id="open-dashboard" target="_blank" rel="noopener">Ouvrir le tableau de bord</a>
 <a href="/setup" id="setup-link">Assistant de configuration</a>
+<a href="/api/distribution/export" download="commandhq-export-developpement.json" id="export-link">Exporter le tableau de bord</a>
 <button id="fullscreen-desktop">Plein écran</button>
 <button id="stop-desktop" disabled>Arrêter Command HQ</button></div>
 <p class="muted">Fermer le navigateur ne termine pas le programme. Utilisez le bouton Arrêter ou Ctrl+C dans le lanceur. Vous pouvez rouvrir le lanceur depuis son raccourci ou, sous Windows lorsque disponible, l'icône de la zone de notification.</p>
@@ -132,7 +134,25 @@ a{background:#e2e8f0;color:#111827;text-decoration:none}button{background:#1f293
 <script>
 const notice=document.querySelector('#desktop-notice'), stop=document.querySelector('#stop-desktop'), dashboard=document.querySelector('#open-dashboard');
 const setupNotice=document.querySelector('#setup-notice'), setupLink=document.querySelector('#setup-link');
-let stopping=false, refreshingSetup=false;
+const licenseNotice=document.querySelector('#license-notice'), exportLink=document.querySelector('#export-link');
+let stopping=false, refreshingSetup=false, refreshingLicense=false;
+const licenceLabels={missing:'Aucune licence fictive',invalid:'Licence fictive invalide',unavailable:'Vérification de licence indisponible',not_yet_valid:'Licence fictive pas encore valable',expired:'Licence fictive expirée',active_fixture:'Licence fictive signée valide'};
+async function refreshLicense(){
+ if(stopping||refreshingLicense)return;
+ refreshingLicense=true;
+ try{
+  const r=await fetch('/api/distribution/license',{cache:'no-store'});
+  if(!r.ok)throw Error('refused');
+  const s=await r.json();
+  if(s.version!==1||!Object.hasOwn(licenceLabels,s.state)||s.mode!=='development-read-only'||s.commercial_activation!==false||s.authorizations_granted!==false||s.export_license_gate!==false||!Array.isArray(s.effective_modules)||s.effective_modules.length!==0)throw Error('policy');
+  if(stopping)return;
+  licenseNotice.dataset.state=s.state;
+  const edition=typeof s.edition==='string'&&['demo-essential','demo-studio','demo-complete'].includes(s.edition)?' · '+s.edition:'';
+  licenseNotice.textContent=licenceLabels[s.state]+edition+'. Aucun module activé. Export du tableau de bord indépendant de la licence.';
+ }catch(_){
+  if(!stopping){licenseNotice.dataset.state='unavailable';licenseNotice.textContent='État de licence indisponible. Aucun module activé.';}
+ }finally{refreshingLicense=false;}
+}
 async function refreshSetup(){
  if(stopping||refreshingSetup)return;
  refreshingSetup=true;
@@ -180,10 +200,14 @@ stop.addEventListener('click',async()=>{
   notice.textContent='Arrêt demandé. Le lanceur va fermer le serveur local.';notice.dataset.state='stopping';
   dashboard.removeAttribute('href');
   setupLink.removeAttribute('href');
+  exportLink.removeAttribute('href');
+  licenseNotice.dataset.state='stopping';
+  licenseNotice.textContent='Instance en cours d’arrêt.';
   setupNotice.dataset.state='stopping';
   setupNotice.textContent='Instance en cours d’arrêt.';
  }catch(_){stopping=false;notice.textContent='Arrêt non confirmé. Vérifiez le lanceur.';notice.dataset.state='unavailable';}
 });
 refresh();setInterval(refresh,2000);
 refreshSetup();setInterval(refreshSetup,2000);
+refreshLicense();setInterval(refreshLicense,2000);
 </script></body></html>""".encode("utf-8")

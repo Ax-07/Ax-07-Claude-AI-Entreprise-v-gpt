@@ -283,3 +283,55 @@ class DesktopLifecycleTests(unittest.TestCase):
         self.assertFalse((self.root / SETUP_FILE).exists())
         self.assertEqual((first / SETUP_FILE).read_bytes(), first_record)
         self.stop(p2, origin2, client2)
+
+    def test_licence_expiry_export_and_operations_remain_closed(self):
+        from ai_studio.distribution_license import LICENSE_FILE
+        from distribution.packaging.license_fixture import ACTIVE, EXPIRED, FUTURE
+        p, origin, client = self.launch()
+        files = [self.root / "data/studio.db", self.root / "data/studio.db.development.sha256"]
+        before = [hashlib.sha256(f.read_bytes()).hexdigest() for f in files]
+        def get(route):
+            with client.open(origin + route, timeout=10) as response:
+                return json.load(response)
+        baseline = get("/api/distribution/export")
+        self.assertEqual(baseline["kind"], "development-dashboard-export")
+        self.assertEqual(baseline["tasks"], get("/api/tasks?limit=200"))
+        self.assertEqual(baseline["objectives"], get("/api/objectives"))
+        self.assertEqual(get("/api/distribution/license")["state"], "missing")
+        path = self.root / LICENSE_FILE
+        self.assertFalse(path.exists())
+        for raw, state in ((ACTIVE, "active_fixture"), (EXPIRED, "expired"),
+                           (FUTURE, "not_yet_valid"), (b"tampered", "invalid")):
+            path.write_bytes(raw)  # Test fixture only; no import/activation API.
+            stamp = path.stat().st_mtime_ns
+            result = get("/api/distribution/license")
+            self.assertEqual(result["state"], state)
+            self.assertEqual(result["effective_modules"], [])
+            self.assertIs(result["commercial_activation"], False)
+            self.assertIs(result["authorizations_granted"], False)
+            self.assertEqual(get("/api/distribution/export"), baseline)
+            self.assertEqual(get("/api/status")["provider"], "disabled")
+            self.assertEqual(get("/api/status")["budget"]["day_limit"], 0)
+            for route in ("/api/chat", "/api/local-ai", "/api/distribution/license",
+                          "/api/distribution/export", "/api/license/activate"):
+                with self.assertRaises(HTTPError) as error:
+                    client.open(urllib.request.Request(origin + route, data=b"{}",
+                                headers={"Origin": origin, "Content-Type": "application/json"}), timeout=10)
+                self.assertEqual(error.exception.code, 403)
+                error.exception.close()
+            self.assertEqual(path.read_bytes(), raw)
+            self.assertEqual(path.stat().st_mtime_ns, stamp)
+        fresh = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        for route in ("/api/distribution/license", "/api/distribution/export"):
+            with self.assertRaises(HTTPError) as error:
+                fresh.open(origin + route, timeout=10)
+            self.assertEqual(error.exception.code, 401)
+            error.exception.close()
+            with self.assertRaises(HTTPError) as error:
+                client.open(origin + route + "?path=arbitrary", timeout=10)
+            self.assertEqual(error.exception.code, 403)
+            error.exception.close()
+        self.assertEqual(before, [hashlib.sha256(f.read_bytes()).hexdigest() for f in files])
+        self.assertFalse((self.root / "config.json").exists())
+        self.assertFalse((self.root / ".env").exists())
+        self.stop(p, origin, client)

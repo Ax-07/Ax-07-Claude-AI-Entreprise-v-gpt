@@ -53,11 +53,11 @@ jobs:
           "COMMANDHQ_REQUIRE_FFMPEG=1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           & $candidate.FullName -version
           if ($LASTEXITCODE -ne 0) { throw "FFmpeg executable failed" }
-      - name: Distribution tests
-        run: python -m unittest discover -s tests -p 'test_distribution_*.py' -v
       - name: Install hash-locked build wheels
         run: |
           python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r distribution/packaging/${{ matrix.build-lock }}
+      - name: Distribution tests
+        run: python -m unittest discover -s tests -p 'test_distribution_*.py' -v
       - name: Build one-folder
         run: python -m PyInstaller --noconfirm --clean distribution/packaging/commandhq.spec
       - name: Smoke executable and inventory

@@ -292,11 +292,12 @@ def windows_ucrt_from_system():
 def diagnostics(root):
     """No executable runs, network, GPU probes, paths or secret values."""
     import ssl, sqlite3, zlib, pyexpat
+    from .distribution_license import crypto_versions
     return {
         "runtime_versions": {"python": platform.python_version(), "openssl": ssl.OPENSSL_VERSION,
                              "sqlite": sqlite3.sqlite_version, "zlib": zlib.ZLIB_RUNTIME_VERSION,
                              "zlib_ng": getattr(zlib, "ZLIBNG_VERSION", None),
-                             "expat": pyexpat.EXPAT_VERSION},
+                             "expat": pyexpat.EXPAT_VERSION, **crypto_versions()},
         "os": platform.system(), "architecture": platform.machine(),
         "windows_ucrt_from_system": windows_ucrt_from_system(),
         "cpu_count": os.cpu_count(), "memory_bytes": memory_bytes(),
@@ -385,9 +386,11 @@ def create_server(root, port=0, lifecycle=None):
     base = legacy.make_handler(cfg)
     from .distribution_desktop import DESKTOP_PAGE
     from .distribution_setup import SetupState, SETUP_PAGE, SETUP_REQUEST
+    from .distribution_license import read_status as licence_status
     setup = SetupState(root, _regular) if lifecycle is not None else None
     setup_routes = frozenset({"/setup", "/api/distribution/setup"})
-    desktop_routes = (frozenset({"/desktop", "/api/distribution/lifecycle"}) | setup_routes
+    licence_routes = frozenset({"/api/distribution/license", "/api/distribution/export"})
+    desktop_routes = (frozenset({"/desktop", "/api/distribution/lifecycle"}) | setup_routes | licence_routes
                       if lifecycle is not None else frozenset())
 
     class Handler(base):
@@ -468,8 +471,8 @@ def create_server(root, port=0, lifecycle=None):
                 self._send(202, {"state": "stopping"})
                 lifecycle.stop_requested.set()
                 return
-            if setup is not None and path in setup_routes and url.query:
-                return self._send(403, {"error": "Setup target refused"})
+            if setup is not None and path in (setup_routes | licence_routes) and url.query:
+                return self._send(403, {"error": "Desktop target refused"})
             if setup is not None and method == "POST" and path == "/api/distribution/setup":
                 if (not self._session_valid()
                         or self.headers.get_all("Origin") != [self.server.origin]
@@ -492,7 +495,9 @@ def create_server(root, port=0, lifecycle=None):
                     page = BOOT_PAGE if lifecycle is None else BOOT_PAGE.replace(b'location.replace("/")', b'location.replace("/desktop")')
                     return self._send(200, page, "text/html; charset=utf-8")
                 return self._send(401, {"error": "Local session required"})
-            if path in desktop_routes:
+            if path in desktop_routes and path != "/api/distribution/export":
+                if path == "/api/distribution/license":
+                    return self._send(200, licence_status(root, _regular))
                 if path == "/desktop":
                     return self._send(200, DESKTOP_PAGE, "text/html; charset=utf-8")
                 if path == "/setup":
@@ -515,6 +520,17 @@ def create_server(root, port=0, lifecycle=None):
             except (OSError, ValueError, sqlite3.DatabaseError):
                 return self._send(503, {"error": "Development fixture unavailable; data retained"})
             try:
+                if path == "/api/distribution/export":
+                    # No licence predicate; audited read projections and sealed QueryDB only.
+                    tasks = legacy.tasks(cfg, db, "", "", 200)
+                    result = {"version": 1, "kind": "development-dashboard-export",
+                              "objectives": legacy.objectives(cfg, db), "tasks": tasks,
+                              "task_limit": 200,
+                              "tasks_truncated": db.one("SELECT COUNT(*) FROM tasks")[0] > len(tasks)}
+                    encoded = json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
+                    if len(encoded) > 2 * 1024 * 1024:
+                        return self._send(413, {"error": "Development export too large"})
+                    return self._send(200, encoded, "application/json; charset=utf-8")
                 if path == "/api/tasks":
                     q = parse_qs(url.query, max_num_fields=8)
                     if set(q) - {"status", "agent", "limit"} or any(len(v) != 1 or len(v[0]) > 128 for v in q.values()):
@@ -601,6 +617,9 @@ def smoke(root):
         refused("/setup", 403)
         refused("/api/distribution/setup", 403)
         refused("/api/distribution/setup", 403, b"{}")
+        refused("/api/distribution/license", 403)
+        refused("/api/distribution/export", 403)
+        refused("/api/distribution/license", 403, b"{}")
         refused("/api/local-ai", 403)
         refused("/api/integrations", 403)
         refused("/index.html", 403)

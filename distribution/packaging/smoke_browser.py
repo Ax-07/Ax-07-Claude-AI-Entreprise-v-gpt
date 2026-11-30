@@ -244,6 +244,28 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                     assert page.evaluate("async p => (await fetch(p)).status", path) == 403
                 stage = "closed-post-route"
                 assert page.evaluate("async () => (await fetch('/api/chat',{method:'POST',body:'{}'})).status") == 403
+                stage = "license-export"
+                from license_fixture import ACTIVE, EXPIRED
+                licence_file = data / "license-development.json"
+                assert not licence_file.exists()
+                page.locator("#license-notice[data-state='missing']").wait_for(timeout=15000)
+                export_before = page.evaluate("async () => { const r=await fetch('/api/distribution/export'); return [r.status,await r.json()]; }")
+                assert export_before[0] == 200 and export_before[1]["kind"] == "development-dashboard-export"
+                licence_file.write_bytes(ACTIVE)
+                page.locator("#license-notice[data-state='active_fixture']").wait_for(timeout=15000)
+                entitlement = page.evaluate("async () => (await (await fetch('/api/distribution/license')).json())")
+                assert entitlement["edition"] == "demo-complete" and len(entitlement["declared_modules"]) == 5
+                assert entitlement["effective_modules"] == [] and entitlement["commercial_activation"] is False and entitlement["authorizations_granted"] is False
+                assert page.evaluate("async () => (await fetch('/api/chat',{method:'POST',body:'{}'})).status") == 403
+                licence_file.write_bytes(EXPIRED)
+                page.locator("#license-notice[data-state='expired']").wait_for(timeout=15000)
+                with page.expect_download(timeout=15000) as downloaded:
+                    page.locator("#export-link").click()
+                download = downloaded.value
+                assert download.suggested_filename == "commandhq-export-developpement.json"
+                assert json.loads(download.path().read_bytes()) == export_before[1]
+                assert licence_file.read_bytes() == EXPIRED
+                print("COMMANDHQ PACKAGED ED25519 FIXTURE AND EXPIRED EXPORT OK")
                 stage = "first-run-setup"
                 page.locator("#setup-notice[data-state='pending']").wait_for(timeout=15000)
                 assert page.locator("#setup-link").inner_text() == "Commencer la configuration"
@@ -409,6 +431,9 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 assert page.locator("#setup-link").inner_text() == "Consulter la configuration"
                 print("COMMANDHQ PACKAGED SETUP PERSISTENCE OK")
                 print("COMMANDHQ PACKAGED SETUP HOME STATUS OK")
+                page.locator("#license-notice[data-state='expired']").wait_for(timeout=15000)
+                assert page.evaluate("async () => (await fetch('/api/distribution/export')).status") == 200
+                print("COMMANDHQ PACKAGED EXPIRED EXPORT AFTER RESTART OK")
                 stage = "dashboard-navigation"
                 with ctx.expect_page() as tab:
                     page.locator("#open-dashboard").click()

@@ -43,6 +43,15 @@ def collect_notices(root, records, exclusions):
     for i, f in enumerate(sorted(files, key=str)):
         add(Path(dist.locate_file(f)), "PyInstaller-%d-%s" % (i, f.name), "installed PyInstaller wheel")
 
+    for name in ("cryptography", "cffi", "pycparser"):
+        package = md.distribution(name)
+        license_files = [f for f in package.files or []
+                         if ".dist-info" in str(f) and f.name.upper().startswith(("LICENSE", "COPYING"))]
+        if not license_files:
+            raise ValueError("Missing cryptographic dependency notice: " + name)
+        for i, f in enumerate(sorted(license_files, key=str)):
+            add(Path(package.locate_file(f)), "%s-%d-%s" % (name, i, f.name),
+                "installed " + name + " wheel")
     for origin in sorted({r["origin"] for r in records if r.get("copyright_sha256")}):
         package = origin.split(":")[0]
         if not re.fullmatch(r"[a-z0-9][a-z0-9+.-]*", package):
@@ -55,7 +64,8 @@ def collect_notices(root, records, exclusions):
         add(src, "Ubuntu-" + package + "-copyright.txt", origin)
     (target / "REDISTRIBUTION-STATUS.txt").write_text(
         "DEVELOPMENT ONLY. NOT A COMMERCIAL RELEASE.\n"
-        "CPython and PyInstaller notices copied from installed distributions.\n"
+        "CPython, PyInstaller and cryptographic dependency notices copied from installed distributions.\n"
+        "The bundled cryptography OpenSSL backend requires separate redistribution review.\n"
         "SQLite: https://www.sqlite.org/copyright.html (public domain).\n"
         "Windows system UCRT/APISet exclusions: %d from analysis.\n"
         "https://learn.microsoft.com/en-us/cpp/windows/universal-crt-deployment\n"
