@@ -46,3 +46,32 @@ class CommercialPlanningTests(unittest.TestCase):
         self.assertIsNone(single_product_break_even(100, 100, 1, 0))
         self.assertIsNone(single_product_break_even(100, 101, 1, 0))
         self.assertEqual(single_product_break_even(100, 100, 0, 0), 0)
+
+    def test_documented_six_scenarios_exact_and_unapproved(self):
+        import json
+        from pathlib import Path
+        path = Path(__file__).resolve().parents[1] / "docs/commercialisation/SCENARIOS_I.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertIs(data["approved"], False)
+        expected = {"licence-prudent": -620000, "abonnement-prudent": -820000,
+                    "licence-central": 505000, "abonnement-central": 140000,
+                    "licence-haut": 2380000, "abonnement-haut": 1580000}
+        self.assertEqual(len(data["scenarios"]), 6)
+        self.assertEqual({row["id"] for row in data["scenarios"]}, set(expected))
+        for row in data["scenarios"]:
+            result = scenario(row["lines"], row["fixed_cents"], row["reserve_cents"])
+            for key, value in row["expected"].items():
+                self.assertEqual(result[key], value)
+            self.assertEqual(result["balance_before_tax_cents"], expected[row["id"]])
+            for key in ("vat_calculated", "commercial_approved", "spend_authorized"):
+                self.assertIs(result[key], False)
+
+    def test_documented_subscription_sensitivity(self):
+        def balance(units, variable):
+            return scenario([line("subscription_month", units, 2500, variable)],
+                            1200000, 100000)["balance_before_tax_cents"]
+        self.assertEqual(balance(720, 500), 140000)
+        self.assertEqual(balance(576, 500), -148000)
+        self.assertEqual(balance(720, 600), 68000)
+        self.assertEqual(balance(576, 600), -205600)
+        self.assertEqual(single_product_break_even(2500, 500, 1200000, 100000), 650)

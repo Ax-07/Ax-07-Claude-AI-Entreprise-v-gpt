@@ -15,3 +15,6 @@ Toutes les décisions ci-dessous restent ouvertes. Les rôles indiquent les comp
 | I-09 Économie | modèle arithmétique fictif | hypothèses sourcées, coûts réels, prix, choix offre, budget approuvé | propriétaire/comptable | ouvert |
 
 I peut produire un dossier de préparation sans déclarer ces portes validées. Toute décision d'applicabilité ou de non-applicabilité doit être motivée et revue. J reste verrouillée tant qu'une autorisation explicite n'est pas donnée ; aucun changement de pin ou raccordement composé réalisé. K et L non engagées.
+
+## Avancement de la préparation (sans validation de production)
+I-01/I-02/I-03/I-05/I-06 : fiches et procédures à blanc dans PROCEDURES_I.md, I-04/I-09 : brouillons non approuvés dans PROJETS_CONTRACTUELS_I.md, I-07/I-08 : inventaire exhaustif du snapshot Git et revue des dépendances, écarts legacy.so, notices et droits dans DEPENDANCES_I.md. I-09 : six scénarios et sensibilité fictifs. Ces livrables rendent la revue possible mais ne ferment aucune porte de droits, de conformité, de décision commerciale ou de composition. I reste ouverte jusqu'à preuve du complément ; J reste verrouillée.

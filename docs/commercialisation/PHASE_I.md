@@ -36,3 +36,6 @@ Toutes les références consultées le 30/11/2026 ; vérifier à nouveau avant t
 
 ## Portes et limites
 I reste ouverte : confirmer titularité du code et actifs, qualification juridique précise et fiscalité, décisions offre et coûts, preuves d'accessibilité et composition. Aucun document contractuel prêt à signer. Pas de dispense ou conformité revendiquée. J uniquement sur autorisation explicite, K après intégration autorisée, L interdite sans autorisation séparée. Socle P0/R05/R07/R09/P2 non modifié. Les coûts GitHub Actions et fournisseurs ne sont pas connus ni engagés par ce dossier.
+
+## Complément de préparation I
+Voir QUALIFICATION_I.md (9/9 jobs, 425/70, quatre archives), INVENTAIRE_DROITS_I.csv (185 blobs), DEPENDANCES_I.md (actifs et droits non approuvés), PROJETS_CONTRACTUELS_I.md (CGU/CGV B2B/B2C, DPA et notice brouillons), PROCEDURES_I.md (RGPD, IA, CRA, TVA, accessibilité), SCENARIOS_I.json et ECONOMIE_I.md (six scénarios fictifs, sensibilité). Deux nouveaux tests documentaires/arithmetic (427 généraux/72 spécifiques attendus). Aucune modification runtime, workflow, moteur ou pin. I ouverte : qualification de ce lot et limites du dossier ; validation professionnelle, chaîne des droits, fiscalité et coûts réels non établis. J interdite sans autorisation explicite.

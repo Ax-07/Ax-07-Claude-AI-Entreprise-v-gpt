@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "approved": false,
+  "period_months": 12,
+  "currency": "EUR",
+  "amount_unit": "cents_HT",
+  "scenarios": [
+    {
+      "id": "licence-prudent",
+      "lines": [
+        {
+          "kind": "initial_licence",
+          "units": 40,
+          "price_ht_cents": 20000,
+          "variable_cents": 3000
+        },
+        {
+          "kind": "annual_maintenance",
+          "units": 0,
+          "price_ht_cents": 5000,
+          "variable_cents": 1500
+        }
+      ],
+      "fixed_cents": 1200000,
+      "reserve_cents": 100000,
+      "expected": {
+        "revenue_ht_cents": 800000,
+        "variable_cents": 120000,
+        "balance_before_tax_cents": -620000
+      }
+    },
+    {
+      "id": "abonnement-prudent",
+      "lines": [
+        {
+          "kind": "subscription_month",
+          "units": 240,
+          "price_ht_cents": 2500,
+          "variable_cents": 500
+        }
+      ],
+      "fixed_cents": 1200000,
+      "reserve_cents": 100000,
+      "expected": {
+        "revenue_ht_cents": 600000,
+        "variable_cents": 120000,
+        "balance_before_tax_cents": -820000
+      }
+    },
+    {
+      "id": "licence-central",
+      "lines": [
+        {
+          "kind": "initial_licence",
+          "units": 100,
+          "price_ht_cents": 20000,
+          "variable_cents": 3000
+        },
+        {
+          "kind": "annual_maintenance",
+          "units": 30,
+          "price_ht_cents": 5000,
+          "variable_cents": 1500
+        }
+      ],
+      "fixed_cents": 1200000,
+      "reserve_cents": 100000,
+      "expected": {
+        "revenue_ht_cents": 2150000,
+        "variable_cents": 345000,
+        "balance_before_tax_cents": 505000
+      }
+    },
+    {
+      "id": "abonnement-central",
+      "lines": [
+        {
+          "kind": "subscription_month",
+          "units": 720,
+          "price_ht_cents": 2500,
+          "variable_cents": 500
+        }
+      ],
+      "fixed_cents": 1200000,
+      "reserve_cents": 100000,
+      "expected": {
+        "revenue_ht_cents": 1800000,
+        "variable_cents": 360000,
+        "balance_before_tax_cents": 140000
+      }
+    },
+    {
+      "id": "licence-haut",
+      "lines": [
+        {
+          "kind": "initial_licence",
+          "units": 200,
+          "price_ht_cents": 20000,
+          "variable_cents": 3000
+        },
+        {
+          "kind": "annual_maintenance",
+          "units": 80,
+          "price_ht_cents": 5000,
+          "variable_cents": 1500
+        }
+      ],
+      "fixed_cents": 1200000,
+      "reserve_cents": 100000,
+      "expected": {
+        "revenue_ht_cents": 4400000,
+        "variable_cents": 720000,
+        "balance_before_tax_cents": 2380000
+      }
+    },
+    {
+      "id": "abonnement-haut",
+      "lines": [
+        {
+          "kind": "subscription_month",
+          "units": 1440,
+          "price_ht_cents": 2500,
+          "variable_cents": 500
+        }
+      ],
+      "fixed_cents": 1200000,
+      "reserve_cents": 100000,
+      "expected": {
+        "revenue_ht_cents": 3600000,
+        "variable_cents": 720000,
+        "balance_before_tax_cents": 1580000
+      }
+    }
+  ]
+}

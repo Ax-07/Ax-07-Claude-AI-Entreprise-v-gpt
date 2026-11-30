@@ -14,3 +14,17 @@ Formules : recettes = somme unités × prix HT ; coûts variables = somme unité
 
 ## Préparation de la décision
 Renseigner au moins trois scénarios (prudent, central, haut) seulement après hypothèses approuvées ; mesurer temps de support, taux de renouvellement, churn, remboursements et coûts cloud ; tester la sensibilité à chaque variable. Aucune promesse de rentabilité. Décision offre, durée de maintenance, budget, conditions fiscales et juridiques à valider par propriétaire et professionnels compétents. La phase I reste ouverte.
+
+## Six scénarios documentés (lot I, valeurs purement fictives)
+Les fixtures SCENARIOS_I.json sont des exemples d'arithmétique, non des hypothèses propriétaires approuvées, pas des tarifs de fournisseurs ni une prévision. Prix unitaire fictif licence 200 EUR HT, coût 30 ; maintenance 50, coût 15 ; mois-client abonnement 25, coût 5. Charges fixes agrégées 12 000 EUR et réserve 1 000 EUR, non estimées à partir de dépenses réelles. Comparaison non équivalente en nombre de clients : mois-clients et licences/périodes de maintenance sont unités différentes, aucun choix de modèle déduit. Zéro maintenance dans scénario prudent et périodes payées agrégées dans les autres, sans prévision de renouvellement. Toute dépense et tout prix réel nécessitent décision séparée.
+
+| Scénario | Unités licence / maintenance ou mois-clients | Recettes HT EUR | Coûts variables EUR | Solde avant impôts EUR |
+|---|---:|---:|---:|---:|
+| licence-prudent | 40 / 0 | 8000 | 1200 | -6200 |
+| abonnement-prudent | 240 | 6000 | 1200 | -8200 |
+| licence-central | 100 / 30 | 21500 | 3450 | 5050 |
+| abonnement-central | 720 | 18000 | 3600 | 1400 |
+| licence-haut | 200 / 80 | 44000 | 7200 | 23800 |
+| abonnement-haut | 1440 | 36000 | 7200 | 15800 |
+
+Sensibilité central abonnement : 720 mois-clients, baisse de 20 % à 576 (reste des hypothèses constant) : solde -1480 EUR ; hausse du coût variable de 20 % à 6 EUR/mois-client : solde 680 EUR ; simultanément : -2056 EUR. Seuil mono-produit 650 mois-clients pour charges 13 000 EUR et marge 20 EUR. Aucun seuil équivalent licence + maintenance sans mix/cohorte. Les tests comparent les six sorties exactes et cette sensibilité ; aucune TVA, transaction ni recommandation.
