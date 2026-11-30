@@ -6,10 +6,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
-from ai_studio.automation.validation import InvalidWorkflow, validate, parse, canonical
+from ai_studio.automation.validation import InvalidWorkflow, validate, parse, canonical, MAX_BYTES
 from ai_studio.automation.workflows import Repository, Conflict, ExchangeDisabled, NotFound
 from ai_studio.automation.contracts import DenyAllAuthorization, Operation
 from ai_studio.automation.registry import BLOCKS, AGENTS
@@ -80,7 +81,7 @@ class ValidationTests(unittest.TestCase):
             validate(d)
 
     def test_json_boundary(self):
-        for raw in (b'{"x":1,"x":2}', b'{"x":NaN}', b'{"x":Infinity}', b'\xff', b'['*2000, b' '*100001):
+        for raw in (b'{"x":1,"x":2}', b'{"x":NaN}', b'{"x":Infinity}', b'{"x":1e999}', b'{"x":1.0}', b'\xff', b'['*2000, b' '*100001):
             with self.subTest(raw=raw[:20]), self.assertRaises(InvalidWorkflow):
                 parse(raw)
         self.assertEqual(parse(canonical(document())), document())
@@ -136,7 +137,7 @@ class RepositoryTests(unittest.TestCase):
             repo.import_json(canonical(payload), author="owner")
 
     def test_database_guards(self):
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             for sql in ("UPDATE automation_versions SET digest='changed'",
                         "DELETE FROM automation_versions"):
                 with self.assertRaises(sqlite3.IntegrityError):
@@ -145,13 +146,86 @@ class RepositoryTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             Repository(self.path)
 
+    def test_replace_cannot_mutate_version(self):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("PRAGMA recursive_triggers=OFF")
+            for verb in ("INSERT OR REPLACE", "REPLACE"):
+                with self.subTest(verb=verb), self.assertRaises(sqlite3.IntegrityError):
+                    db.execute(verb + " INTO automation_versions SELECT workflow_id,version,document,'changed',author,created_at FROM automation_versions")
+        self.assertEqual(self.repo.get(self.wid, 1)["document"], document())
+
+    def test_additive_migration_v1(self):
+        before = self.repo.get(self.wid)
+        # Reconstruct the old v1 schema in a disposable fixture, not a real database.
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("DROP TRIGGER automation_versions_no_replace")
+            db.execute("PRAGMA user_version=1")
+        repo = Repository(self.path)
+        self.assertEqual(repo.get(self.wid), before)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute("INSERT OR REPLACE INTO automation_versions SELECT * FROM automation_versions")
+
+    def test_corrupted_head_fails_closed(self):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("UPDATE automation_workflows SET head=9 WHERE id=?", (self.wid,))
+        with self.assertRaisesRegex(RuntimeError, "history integrity"):
+            self.repo.get(self.wid)
+        with self.assertRaisesRegex(RuntimeError, "history integrity"):
+            self.repo.save(self.wid, document(), expected_version=9, author="owner")
+
+    def test_corrupted_document_fails_closed(self):
+        # Corruption fixture only. Arbitrary SQL/schema admin is not a security boundary.
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("DROP TRIGGER automation_versions_no_update")
+            db.execute("UPDATE automation_versions SET document=? WHERE workflow_id=?", (b"{}", self.wid))
+        with self.assertRaisesRegex(RuntimeError, "version integrity"):
+            self.repo.get(self.wid)
+        with self.assertRaisesRegex(RuntimeError, "version integrity"):
+            self.repo.save(self.wid, document(), expected_version=1, author="owner")
+
+    def test_python_only_types_rejected(self):
+        d = document()
+        d["nodes"] = tuple(d["nodes"])
+        with self.assertRaises(InvalidWorkflow):
+            self.repo.create(d, author="owner")
+        with self.assertRaises(InvalidWorkflow):
+            self.repo.save(self.wid, d, expected_version=1, author="owner")
+
+    def test_exchange_at_document_size_limit(self):
+        d = document()
+        d["nodes"] = d["nodes"][:1]
+        d["edges"] = []
+        d["limits"]["max_steps"] = 50
+        for i in range(25):
+            nid = "agent" + str(i)
+            d["nodes"].append({"id":nid,"type":"agent.task","type_version":1,
+                "config":{"agent_id":"recherche","instruction":"x"},"position":{"x":0,"y":0}})
+            d["edges"].append({"from":"start","output":"event","to":nid,"input":"trigger"})
+        remaining = MAX_BYTES - len(canonical(d))
+        for node in d["nodes"][1:]:
+            extra = min(3999, remaining)
+            node["config"]["instruction"] += "x" * extra
+            remaining -= extra
+        self.assertEqual(remaining, 0)
+        self.assertEqual(len(canonical(d)), MAX_BYTES)
+        repo = Repository(self.path, exchange_enabled=True)
+        wid = repo.create(d, author="owner")
+        payload = repo.export_json(wid)
+        self.assertGreater(len(payload), MAX_BYTES)
+        imported = repo.import_json(payload, author="owner")
+        self.assertEqual(repo.get(imported)["document"], d)
+        with self.assertRaises(InvalidWorkflow):
+            repo.import_json(payload + b" "*100, author="owner")
+
     def test_foreign_db_not_migrated(self):
         path = self.path.with_name("foreign.db")
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.execute("CREATE TABLE business (id INTEGER)")
         with self.assertRaises(RuntimeError):
             Repository(path)
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 0)
 
     def test_invalid_save_atomic(self):

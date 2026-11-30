@@ -1,12 +1,12 @@
 """Versioned offline SQLite definitions; no execution or activation API."""
 import hashlib
-import json
 import sqlite3
 import uuid
 from contextlib import contextmanager, closing
 from datetime import datetime, timezone
 from pathlib import Path
-from .validation import canonical, parse, validate, require, identifier, integer, fields
+from .validation import (canonical, parse, validate, require, identifier, integer, fields,
+                         MAX_EXCHANGE_BYTES)
 
 class Conflict(RuntimeError):
     pass
@@ -38,7 +38,16 @@ class Repository:
                 db.execute("CREATE TRIGGER automation_versions_no_update BEFORE UPDATE ON automation_versions BEGIN SELECT RAISE(ABORT, 'immutable version'); END")
                 db.execute("CREATE TRIGGER automation_versions_no_delete BEFORE DELETE ON automation_versions BEGIN SELECT RAISE(ABORT, 'immutable version'); END")
                 db.execute("PRAGMA user_version=1")
-            elif version != 1:
+                version = 1
+            if version == 1:
+                # BEFORE INSERT catches REPLACE even when recursive_triggers is OFF.
+                db.execute("""CREATE TRIGGER automation_versions_no_replace
+                    BEFORE INSERT ON automation_versions
+                    WHEN EXISTS(SELECT 1 FROM automation_versions
+                                WHERE workflow_id=NEW.workflow_id AND version=NEW.version)
+                    BEGIN SELECT RAISE(ABORT, 'immutable version'); END""")
+                db.execute("PRAGMA user_version=2")
+            elif version != 2:
                 raise RuntimeError("unsupported automation database schema")
 
     @contextmanager
@@ -57,7 +66,9 @@ class Repository:
 
     @staticmethod
     def _prepare(doc):
-        # Snapshot once, then validate the exact serialized bytes that will be stored.
+        # Reject Python-only types before JSON can coerce tuples into lists.
+        # Validate the persisted snapshot too; callers must not mutate inputs concurrently.
+        validate(doc)
         raw = canonical(doc)
         clean = parse(raw)
         validate(clean)
@@ -90,6 +101,9 @@ class Repository:
         row = db.execute("SELECT * FROM automation_workflows WHERE id=?", (wid,)).fetchone()
         if row is None:
             raise NotFound(wid)
+        revisions = db.execute("SELECT COUNT(*), MIN(version), MAX(version) FROM automation_versions WHERE workflow_id=?", (wid,)).fetchone()
+        if (revisions[0], revisions[1], revisions[2]) != (row["head"], 1, row["head"]):
+            raise RuntimeError("workflow history integrity failure")
         return row
 
     @staticmethod
@@ -99,10 +113,12 @@ class Repository:
         if row is None:
             raise NotFound("revision")
         raw = row["document"]
-        if hashlib.sha256(raw).hexdigest() != row["digest"]:
+        if type(raw) is not bytes or hashlib.sha256(raw).hexdigest() != row["digest"]:
             raise RuntimeError("version integrity failure")
         doc = parse(raw)
         _, permissions = validate(doc)
+        if canonical(doc) != raw:
+            raise RuntimeError("noncanonical stored version")
         return {"workflow_id": wid, "version": version, "document": doc,
                 "digest": row["digest"], "author": row["author"], "created_at": row["created_at"],
                 "status": "draft", "required_permissions": list(permissions)}
@@ -130,6 +146,7 @@ class Repository:
             head = self._head(db, wid)
             if head["head"] != expected_version:
                 raise Conflict("stale revision")
+            self._revision(db, wid, expected_version)
             revision = expected_version + 1
             result = db.execute("UPDATE automation_workflows SET head=? WHERE id=? AND head=?", (revision, wid, expected_version))
             if result.rowcount != 1:
@@ -153,12 +170,13 @@ class Repository:
         if not self._exchange:
             raise ExchangeDisabled("exchange disabled")
         # No identity, approval, execution, paths or effective permissions exported.
-        return canonical({"exchange_version": 1, "document": self.get(wid, version)["document"]})
+        return canonical({"exchange_version": 1, "document": self.get(wid, version)["document"]},
+                         max_bytes=MAX_EXCHANGE_BYTES)
 
     def import_json(self, raw, *, author):
         if not self._exchange:
             raise ExchangeDisabled("exchange disabled")
-        payload = parse(raw)
+        payload = parse(raw, max_bytes=MAX_EXCHANGE_BYTES)
         fields(payload, "exchange_version document")
         require(integer(payload["exchange_version"], 1, 1), "unsupported exchange")
         doc = payload["document"]

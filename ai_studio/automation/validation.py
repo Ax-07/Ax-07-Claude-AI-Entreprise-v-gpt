@@ -5,6 +5,7 @@ from collections import deque
 from .registry import BLOCKS
 
 MAX_BYTES = 100000
+MAX_EXCHANGE_BYTES = MAX_BYTES + 64  # envelope only; document remains independently bounded
 MAX_NODES = 50
 MAX_EDGES = 100
 MAX_MONEY = 1000000000
@@ -38,19 +39,22 @@ def _pairs(pairs):
 def _constant(value):
     raise InvalidWorkflow("non-finite number")
 
-def parse(raw):
-    require(type(raw) is bytes and len(raw) <= MAX_BYTES, "invalid JSON size/type")
+def _float(value):
+    raise InvalidWorkflow("non-integer number")
+
+def parse(raw, *, max_bytes=MAX_BYTES):
+    require(type(raw) is bytes and len(raw) <= max_bytes, "invalid JSON size/type")
     try:
-        return json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs, parse_constant=_constant)
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=_pairs, parse_constant=_constant, parse_float=_float)
     except (ValueError, RecursionError, UnicodeError) as exc:
         raise InvalidWorkflow("invalid JSON") from exc
 
-def canonical(doc):
+def canonical(doc, *, max_bytes=MAX_BYTES):
     try:
         raw = json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
     except (TypeError, ValueError, UnicodeError, RecursionError) as exc:
         raise InvalidWorkflow("not canonical JSON") from exc
-    require(len(raw) <= MAX_BYTES, "document too large")
+    require(len(raw) <= max_bytes, "document too large")
     return raw
 
 def validate(doc):
