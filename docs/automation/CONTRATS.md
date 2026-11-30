@@ -26,3 +26,6 @@ Scheduler et Engine._start_tx partagent la transaction BEGIN IMMEDIATE ; une occ
 
 ## Phase H
 L'annuaire utilise ai_studio.agents.ROLES, DIVISION_OF et Role.granted_tools en lecture seule. Aucun enregistrement de nouveau rôle réel ni invocation d'outil. Les capacités sont les identifiants fermés du registre Automation, pas les outils réels. Directory.review produit un reçu historique non exécutable. Une fois un annuaire H configuré, la passerelle fictive D impose aussi les restrictions H et lie la révision à l'approbation exacte ; les fixtures D historiques sans annuaire restent compatibles. Les contrats TaskPort, SharedGovernancePort et le refus réel demeurent inchangés. Voir PHASE_H.md.
+
+## Phase I
+BusinessExchange est une répétition de contrats, exclusivement locale et postérieure à une simulation pure terminée. Aucun appel à TaskPort/RenderPort/GenerationPort réel, ni à ModuleRegistry, BudgetGuard, R07, bases métier, fichiers ou réseau. Enveloppe stricte v1, contexte dérivé de la version et de l'étape persistées, références fictives et reçus non exécutables. Une référence cloud ne peut être relayée au Studio que depuis le même run/étape. Pas de nouvelle comptabilité. Voir PHASE_I.md pour les SHA et écarts de compatibilité.

@@ -37,3 +37,8 @@ CI 46445261514 / 8729cbd : 7/7 jobs, six suites de 434 tests dont 79 automation 
 
 ## Correction H
 Deux nouveaux tests dans test_automation_http.py : répétition de refus exacts 401/403 avec corps JSON borné sans effet et contrôle de la consommation brute (longueur unique, transfert interdit, plafond, délai, corps déjà lu). 90 tests Automation et 445 tests par environnement Python attendus. La CI 46447871372 ne permet pas la clôture H ; nouvelle CI requise.
+
+## Validation corrective H
+CI 46449489386 / 4d91bac : sept jobs verts et sept journaux consultés ; 445 tests recensés par environnement, 90 Automation réussis chacun, 12 tests vidéo ignorés sur Windows 3.10 faute de FFmpeg. Les deux tests correctifs et le test planificateur précédemment défaillant passent sur chaque OS/Python ; Chromium artefact 15393561951. H clôturée dans son périmètre Automation.
+## Phase I
+8 tests supplémentaires dans test_automation_business_exchange.py, six adaptateurs, protection des références/versions, refus par défaut, exclusion des fixtures D, concurrence quatre processus et quatre requêtes HTTP, immuabilité SQL, rollback, migration V7 et redémarrage. Chromium étendu à la soumission et au rejeu du reçu mission, détail et capture automation-exchanges-1440.png. 98 tests Automation, 453 tests recensés par suite Python attendus. Les fixtures de migration historiques retirent V8 uniquement sur bases temporaires. Syntaxe JS contrôlée en V8 ; CI complète requise. L'absence de FFmpeg Windows 3.10 de la CI H doit être signalée et vérifiée au nouveau relevé ; aucune modification vidéo non démontrée.

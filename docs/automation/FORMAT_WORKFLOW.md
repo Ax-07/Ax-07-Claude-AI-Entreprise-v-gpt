@@ -22,3 +22,5 @@ Depuis F, migration additive SQLite user_version=5 pour le journal persistant de
 Depuis G, user_version=6 ajoute planifications et occurrences hors définition. Le JSON v1 et les empreintes des workflows restent inchangés. Aucune planification ni occurrence exportée/importée avec un workflow ; import toujours désactivé par défaut. Voir PHASE_G.md.
 
 Depuis H, user_version=7 ajoute annuaire et évaluations de délégations fictifs hors définition du workflow. Le JSON v1 ne change pas ; aucun profil/équipe/affectation/évaluation n'est importé ou exporté avec une définition. Voir PHASE_H.md.
+
+Depuis I, SQLite user_version=8 ajoute les reçus métier hors définition ; aucun changement du JSON workflow v1. Aucun reçu ou référence fictive importable comme permission, ni exporté avec une définition. Les modèles et projets de démonstration sont des valeurs explicites fixture_video et fixture_project dans les blocs existants. Voir PHASE_I.md.

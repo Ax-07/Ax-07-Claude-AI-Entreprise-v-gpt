@@ -47,3 +47,6 @@ CI 46447871372 / 9debb13 : Windows Python 3.11, job 141950041332, erreur WinErro
 
 ## Clôture H — 2026-11-30
 CI corrective 46449489386 / 4d91bac7fd6f58494d490f24814238baf77c0256 : sept jobs success et sept journaux consultés. Six suites de 445 tests recensés, 90 Automation réussis chacune (dont 9 H et les deux tests correctifs HTTP). Windows 3.11 : test planificateur précédemment en erreur désormais OK ; Chromium success artefact 15393561951. Windows 3.10 : 12 tests vidéo historiques ignorés faute de FFmpeg, aucun Automation ignoré. Clôture H limitée au périmètre Automation, pas validation vidéo globale. Phase I : échanges fictifs explicites sans transport ni écriture métier.
+
+## Phase I — échanges métier fictifs
+92870e5 : clôture H, migration additive V8 et journal de reçus immuables, six contrats fermés sur des étapes réussies de simulations pures terminées. 9ac9a6c : API propriétaire et écran de supervision des échanges. 9a254ad : huit tests supplémentaires, dont recette des six adaptateurs, concurrence, persistance, refus, migration et Chromium. Voir PHASE_I.md pour les contrats relus et limites. Aucune clôture I avant CI de tête.
