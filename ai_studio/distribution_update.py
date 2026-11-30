@@ -91,11 +91,104 @@ def verify_update(raw, payload, target, now=None):
             "authorizations_granted": False, "mode": "development-read-only"}
 
 
+def _read_windows(path, maximum, check_path, regular_file):
+    """Use actual NTFS file IDs, not mixed CRT/stat identities.
+
+    Deny write/delete sharing while the input is open, reject final reparse
+    points natively, and reopen the same path for a second identity check.
+    This is still a cooperative local check, not an OS sandbox.
+    """
+    import ctypes as c
+    from ctypes import wintypes as w
+    import msvcrt
+    from contextlib import contextmanager
+
+    class INFO(c.Structure):
+        _fields_ = [("attributes", w.DWORD), ("created", w.FILETIME),
+                    ("accessed", w.FILETIME), ("written", w.FILETIME),
+                    ("volume", w.DWORD), ("size_high", w.DWORD), ("size_low", w.DWORD),
+                    ("links", w.DWORD), ("index_high", w.DWORD), ("index_low", w.DWORD)]
+
+    k = c.WinDLL("kernel32", use_last_error=True)
+    create = k.CreateFileW
+    create.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, c.c_void_p, w.DWORD, w.DWORD, w.HANDLE]
+    create.restype = w.HANDLE
+    close = k.CloseHandle
+    close.argtypes = [w.HANDLE]
+    close.restype = w.BOOL
+    info = k.GetFileInformationByHandle
+    info.argtypes = [w.HANDLE, c.POINTER(INFO)]
+    info.restype = w.BOOL
+    kind = k.GetFileType
+    kind.argtypes = [w.HANDLE]
+    kind.restype = w.DWORD
+    invalid = c.c_void_p(-1).value
+
+    def snapshot(handle):
+        data = INFO()
+        if kind(handle) != 1 or not info(handle, c.byref(data)):
+            raise ValueError("Update input is not a local disk file")
+        if data.attributes & (0x10 | 0x400) or data.links != 1:
+            raise ValueError("Linked or nonregular update input refused")
+        size = (data.size_high << 32) | data.size_low
+        if not 1 <= size <= maximum or not (data.index_high or data.index_low):
+            raise ValueError("Update input size or identity refused")
+        identity = (data.volume, data.index_high, data.index_low, size,
+                    data.created.dwHighDateTime, data.created.dwLowDateTime,
+                    data.written.dwHighDateTime, data.written.dwLowDateTime,
+                    data.attributes, data.links)
+        return identity, size
+
+    @contextmanager
+    def open_input():
+        # GENERIC_READ, FILE_SHARE_READ only, OPEN_EXISTING,
+        # FILE_FLAG_OPEN_REPARSE_POINT. No creation or write access.
+        handle = create(str(path), 0x80000000, 1, None, 3, 0x00200000, None)
+        if handle in (None, invalid):
+            raise OSError("Update input open refused")
+        try:
+            yield handle
+        finally:
+            close(handle)
+
+    with open_input() as first:
+        initial, size = snapshot(first)
+        # Duplicate the handle for the CRT stream; the original stays open,
+        # holding its no-write/no-delete sharing restriction throughout.
+        duplicate = k.DuplicateHandle
+        duplicate.argtypes = [w.HANDLE, w.HANDLE, w.HANDLE, c.POINTER(w.HANDLE),
+                              w.DWORD, w.BOOL, w.DWORD]
+        duplicate.restype = w.BOOL
+        process = k.GetCurrentProcess
+        process.argtypes = []
+        process.restype = w.HANDLE
+        copy = w.HANDLE()
+        if not duplicate(process(), first, process(), c.byref(copy), 0, False, 2):
+            raise OSError("Update input handle duplication refused")
+        try:
+            fd = msvcrt.open_osfhandle(copy.value, os.O_RDONLY | os.O_BINARY)
+        except Exception:
+            close(copy)
+            raise
+        with os.fdopen(fd, "rb") as stream:
+            raw = stream.read(maximum + 1)
+        if len(raw) != size or snapshot(first)[0] != initial:
+            raise ValueError("Update input changed")
+        check_path(path)
+        regular_file(path)
+        with open_input() as second:
+            if snapshot(second)[0] != initial or snapshot(first)[0] != initial:
+                raise ValueError("Update input changed")
+    return raw
+
+
 def read_local(path, maximum, check_path, regular_file):
     if not path.is_absolute() or ".." in path.parts:
         raise ValueError("Explicit absolute local path required")
     check_path(path)
     regular_file(path)
+    if os.name == "nt":
+        return _read_windows(path, maximum, check_path, regular_file)
     before = path.lstat()
 
     def identity(s):
