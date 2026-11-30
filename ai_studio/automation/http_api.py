@@ -357,7 +357,7 @@ def dispatch(cfg,method,parts,qs,body):
             return pure_run(engine,parts[1])
     fail(404,"Route Automation inconnue")
 
-def handle(cfg,handler,method,path,qs):
+def handle(cfg,handler,method,path,qs,*,native=False):
     # Defense in depth: server already verifies Host and owner session.
     from .. import auth
     try:
@@ -378,7 +378,12 @@ def handle(cfg,handler,method,path,qs):
         elif method!="GET":
             fail(405,"Méthode refusée")
         parts=path.split("/")[3:]
-        with profile_access(cfg):
+        if native:
+            from .native_entry import native_profile
+            guard=native_profile(cfg)
+        else:
+            guard=profile_access(cfg)
+        with guard:
             return 200,dispatch(cfg,method,parts,qs,body)
     except HttpError as exc:
         return exc.status,{"error":exc.message}
