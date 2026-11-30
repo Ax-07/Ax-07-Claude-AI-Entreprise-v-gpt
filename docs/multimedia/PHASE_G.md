@@ -97,3 +97,14 @@ au transfert d'image socle approuvée ; aucune licence implicite. Socle
 les stores dédiés non couverts, require_safe_restore vérifie témoin P2.
 H devra respecter ces frontières ; pas de transfert ni capture globale
 engagés avant clôture G. Aucune écriture sur ces branches.
+
+## Clôture logicielle G — 30 novembre 2026
+46459057868 / 2943f47 (tentative finale) et 46461405333 / acd6310 :
+18/18 jobs réussis, 18 journaux récupérés, six suites de 458 tests chacune
+pour chaque workflow, 34 contrats R05 par OS et par workflow (17+3+10+4),
+zéro skip média dans les suites finales. Garde H.264 réel exécuté sur la CI
+corrective ; versions FFmpeg/FFprobe 8.0.1 Linux et 9.1 Windows.
+Chromium : PNG réel décodé, WAV réellement lu, transcription JSON fictive
+persistante, réconciliation R05 ; artefact correctif 15398822853.
+G clôturée sur le périmètre fictif. Aucun appel payant ni activation réelle.
+H engagée sur le contrat source, sans modification des branches voisines.

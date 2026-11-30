@@ -138,3 +138,19 @@ métier modifié ; relance de l'ancienne CI à préserver. G ouverte.
 Windows 3.10 : 458/458. Tentative 1 : 6/9, neuf journaux. Relance ciblée des
 trois échecs acceptée sur 2943f47 (tentative 2). Audit Studio 67d4234 et socle
 57b09b0 en lecture seule : provenance v2 image, garde P0/P2 maintenu.
+
+G clôturée logiciellement : 46459057868 / 2943f47 tentative finale et
+46461405333 / acd6310, 18/18 jobs, 18 journaux, 458 tests par environnement,
+34 contrats/OS pour chacun des deux workflows, zéro skip média dans les
+suites finales ; garde FFmpeg/FFprobe et smoke H.264 réel, Chromium PNG/WAV/
+transcription/R05 (artefact 15398822853). Aucun défaut G bloquant restant.
+
+H engagée : contrat source v1 Creative MP4/PNG/WAV vérifiés, lecture native
+sous verrou, hash requête et média, références exactes, aucun droit implicite,
+pas de transport ni nouvelle table. Six tests Python et une recette R05/P0
+de restauration ajoutés (464 et 35 attendus). Studio 655089a et socle 33071c8
+relu en lecture seule : provenance Studio socle_image seulement ; nouveau
+coordinateur natif P2 candidat, CI 46463695914 non acquise au relevé.
+Automation f51433c relue. Transfert natif, ACL/mission, licence et recette
+globale H restent ouverts ; aucun contournement, aucun code interbranche
+modifié, aucune activation réelle. Clonage local DNS indisponible, CI requise.

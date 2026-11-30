@@ -283,3 +283,52 @@ backup_bridge.capture(cfg,"interrupted")
         final.write_bytes(b"{}")
         with self.assertRaisesRegex(Conflict,"cloud_backup_media_integrity"):
             capture(self.cfg,"tampered-transcript")
+
+    def test_h_reference_survives_native_cloud_restore_and_p0_refusal(self):
+        from ai_studio.multimedia.service import Service
+        from ai_studio.multimedia.studio_source import verified_media_reference, revalidate_reference
+        from ai_studio.process_lock import acquire
+        self.settle()
+        service = Service(self.repo)
+        job = service.create("h-reference", Request("demo", "demo-image", "text_to_image", "Fixture", 1, "1:1"))
+        jid = job["id"]
+        self.repo.request_approval(jid)
+        self.repo.approve_demo(jid, job["request_hash"], "h-approval")
+        service.submit_next(jid)
+        service.poll(jid)
+        service.poll(jid)
+        self.assertEqual(service.download(jid)["state"], "verified")
+        ref = verified_media_reference(self.repo, jid)
+        self.db.conn.close()
+        script = """
+import sys
+from pathlib import Path
+from ai_studio.multimedia.repository import Repository
+from ai_studio.multimedia.studio_source import verified_media_reference
+from ai_studio.multimedia.contracts import Conflict
+try:
+    verified_media_reference(Repository(Path(sys.argv[1])), sys.argv[2])
+except Conflict as exc:
+    sys.exit(7 if str(exc) == "common_maintenance_busy" else 8)
+sys.exit(0)
+"""
+        with acquire(self.cfg.db_path, exclusive=True):
+            result = subprocess.run([sys.executable, "-c", script, str(self.repo.path), jid],
+                                    capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 7, result.stderr)
+        capture(self.cfg, "h-reference")
+        with self.assertRaisesRegex(Conflict, "cloud_restore_existing_storage"):
+            restore_missing_media(self.cfg, "h-reference")
+        self.repo.path.parent.rename(self.cfg.data_dir / "h-preserved")
+        restore_missing_media(self.cfg, "h-reference")
+        reopened = Repository(self.repo.path)
+        self.assertEqual(revalidate_reference(reopened, ref), ref)
+        db = DB(self.cfg.db_path)
+        try:
+            adapter = FinanceAdapter(self.cfg, db, reopened)
+            self.assertEqual(adapter.status(self.q.job_id, self.q.fingerprint)["financial_state"], "settled")
+            self.assertEqual(db.one("SELECT COUNT(*) FROM costs")[0], 1)
+            with self.assertRaises(Conflict):
+                adapter.reserve(self.q.job_id, self.q.fingerprint)
+        finally:
+            db.conn.close()
