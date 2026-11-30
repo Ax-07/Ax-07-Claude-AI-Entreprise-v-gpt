@@ -12,7 +12,7 @@ from unittest.mock import patch
 import wave
 
 from test_server import ServerBase
-from ai_studio.multimedia.catalog import AUDIO_FORMAT,AUDIO_MODELS,AUDIO_REFERENCES,AUDIO_VERSION,estimate,estimate_local
+from ai_studio.multimedia.catalog import AUDIO_FORMAT,AUDIO_MODELS,AUDIO_REFERENCES,AUDIO_VERSION,TRANSCRIPT_MODEL,estimate,estimate_local
 from ai_studio.multimedia.contracts import Conflict,InvalidRequest,PaidDisabled,Request
 from ai_studio.multimedia.demo import ElevenLabsFixtureProvider
 from ai_studio.multimedia.repository import Repository
@@ -46,7 +46,7 @@ class AudioFixtures(unittest.TestCase):
         return row
 
     def test_catalog_closed_live_models_and_strict_references(self):
-        self.assertEqual(set(ElevenLabsFixtureProvider().list_models()),set(AUDIO_MODELS))
+        self.assertEqual(set(ElevenLabsFixtureProvider().list_models()),set(AUDIO_MODELS)|{TRANSCRIPT_MODEL})
         for model in AUDIO_MODELS:
             r=request(model)
             self.assertEqual(estimate_local(r).catalog_version,AUDIO_VERSION)
@@ -160,9 +160,9 @@ class AudioHTTP(ServerBase):
         status,view,_=self.req("GET","/api/creative")
         self.assertEqual(status,200)
         models=[m for m in view["catalog"] if m["provider"]=="elevenlabs"]
-        self.assertEqual({m["model"] for m in models},set(AUDIO_MODELS))
+        self.assertEqual({m["model"] for m in models},set(AUDIO_MODELS)|{TRANSCRIPT_MODEL})
         self.assertTrue(all(not m["live_enabled"] and m["commercial_price"] is None for m in models))
-        self.assertFalse(next(x for x in view["settings"]["audio_capabilities"] if x["mode"]=="speech_to_text")["simulation_available"])
+        self.assertTrue(next(x for x in view["settings"]["audio_capabilities"] if x["mode"]=="speech_to_text")["simulation_available"])
         self.assertEqual(self.post("/api/creative/settings",{"preferred_provider":"elevenlabs"})[0],200)
         self.assertEqual(self.req("GET","/api/creative")[1]["settings"]["preferred_provider"],"elevenlabs")
         q=self.post("/api/creative/estimate",self.body)[1]

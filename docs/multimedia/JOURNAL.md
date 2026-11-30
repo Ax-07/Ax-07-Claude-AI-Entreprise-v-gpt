@@ -123,3 +123,8 @@ F clôturée : 635ecc8 / 46454426799, 9/9 jobs, 446 tests/configuration,
 recettes. Référence TTS existante relue, transport/budget réel non appelé.
 Transcription cataloguée indisponible, aucune clé, aucun appel payant.
 CI G attendue : 454 tests/configuration, 33 contrats/OS.
+
+G : correction collision WAV dialogue/doublage, assertion conservée ;
+transcription fictive JSON canonique et persistante, sources WAV fixes A/B,
+empreintes et segments, même file/consentement, aperçu et sauvegarde.
+458 tests Python et 34 contrats/OS attendus. H conditionnée à CI verte.

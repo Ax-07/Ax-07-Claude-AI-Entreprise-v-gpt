@@ -51,3 +51,23 @@ PNG/MP4/R05 maintenues. Attendus 454 tests par configuration, 33 contrats par OS
 G reste ouverte jusqu'à validation intégrale ; transcription et raccordement
 bibliothèque Studio restent à traiter selon périmètre, pas de qualification
 commerciale ni activation réelle.
+
+## Finalisation G — transcription et correction WAV
+CI 46456985398 / 09f697f : 33 contrats par OS et Chromium WAV/PNG/R05 réussis.
+Le test test_real_pcm_for_each_mode_and_duration révèle 4 empreintes pour 5
+modes. Doublage et dialogue partageaient une formule de période ; dialogue
+utilise maintenant une plage distincte. Assertion originale conservée,
+anciens médias vérifiés jamais réécrits.
+Transcription fixture-stt : format json_transcript_v1, durée source fixe 2 s,
+références audio A et B fermées, version tarifaire distincte, zéro payable.
+Contrat creative.transcript.fixture.v1 : simulated=true, recognized_speech=false,
+source id/sha256/taille/durée/MIME (WAV de référence effectivement rendu),
+langue fr/en, texte prédéfini et deux segments bornés en millisecondes.
+Ce texte ne résulte pas d'une reconnaissance vocale ; le prompt ne devient
+jamais le résultat. Aucun upload, URL, chemin, transport ni secret.
+JSON canonique borné à 4096 octets, vérification exacte du contrat, SHA-256,
+publication dans le même media_attempts et même stockage, aperçu authentifié,
+texte affiché via noeuds DOM, pas d'injection HTML. Sauvegarde/restauration
+avec contrôle du résultat et de sa référence. Tests de concurrence, retry,
+corruption, idempotence, API et Chromium. 458 tests Python et 34 contrats/OS
+attendus ; clôture G conditionnée à la CI corrective. H non engagée.
