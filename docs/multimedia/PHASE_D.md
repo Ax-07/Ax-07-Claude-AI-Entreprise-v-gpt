@@ -1,0 +1,32 @@
+# Phase D1 — Command HQ Creative (simulation locale)
+
+C validée sur 2dfd98a / 46431084353 (7/7, 419 tests). Creative est un écran du
+menu Command HQ, construit depuis index_source.html et index.html généré.
+Routes /api/creative derrière session propriétaire, Host, X-AI-Studio et Origin
+existants ; erreurs normalisées, aucune URL distante, clé, chemin ni token média
+retourné. Aucun nouveau serveur, aucun appel réseau fournisseur.
+
+GET /api/creative?offset=0 : catalogue par mode, état fournisseur, 50 tâches.
+POST /api/creative/settings : uniquement preferred_provider (préférence dans KV
+du socle, jamais une activation). Clé Runway : présence booléenne, aucune saisie,
+lecture de valeur retournée, test réseau ou stockage de secret.
+POST /api/creative/estimate : validation exacte des paramètres, prix indicatif,
+version et montant payable zéro. POST /api/creative/jobs : clé d'idempotence,
+création en attente de validation ; le hash lie la confirmation humaine au contenu.
+POST /api/creative/jobs/{id}/approve : confirmed=true + hash exact.
+Actions submit, poll, cancel, download, recover, resolve ; confirmation explicite
+pour annulation et récupération. Soumission ciblée, n'acquiert jamais une autre
+tâche ; une seule génération active/incertaine commune. Aucune soumission automatique.
+Runway : fixtures reconstruites depuis SQLite (UUID local, état précédent), GET
+simulé après 5 s minimum ; annulation reste incertaine jusqu'à résolution explicite.
+Demo : annulation locale avant ou pendant état actif, sans effet externe.
+Image vers vidéo : uniquement référence fictive intégrée, aucun upload réel.
+Les simulations ne représentent pas une vidéo générée par IA ; FFmpeg CPU produit
+une séquence bleue H.264. Runway utilise la politique de téléchargement C, sans DNS.
+GET /api/creative/jobs/{id}/history : événements et tentatives ; preview : MP4
+vérifié depuis les mêmes octets servis, SHA-256 et taille sous verrou. Auth obligatoire,
+identifiant strict, aucun chemin libre, pas de fichier non vérifié, pas d'écrasement.
+Aucun Range dans D1 (petits fichiers <=4 Mio), réponse complète ; codec navigateur
+peut varier. Pas de worker automatique, de fonds réels, de clés modifiables ou de
+référence privée, de médiathèque studio, ni de sauvegarde intégrée. Pas de phase E
+avant validation de D. Tests API, Chromium sur base fictive, FFmpeg CPU.

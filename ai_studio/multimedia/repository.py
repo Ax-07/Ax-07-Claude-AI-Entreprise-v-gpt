@@ -199,7 +199,9 @@ class Repository:
                 raise Conflict("approval_reused")
             return self._move(db,row,State.READY,approval_id=approval_id)
 
-    def claim(self, *, runway_only=False):
+    def claim(self, *, runway_only=False, job_id=None):
+        if job_id is not None:
+            _identifier(job_id)
         if type(runway_only) is not bool:
             raise InvalidRequest("invalid_worker_kind")
         with self._transaction() as db:
@@ -209,8 +211,9 @@ class Repository:
             if busy:
                 return None
             row = db.execute("""SELECT jobs.* FROM jobs LEFT JOIN runway_simulations s ON jobs.id=s.job_id
-                WHERE jobs.state=? AND (s.job_id IS NOT NULL)=? ORDER BY jobs.created_at,jobs.id LIMIT 1""",
-                (State.READY.value,int(runway_only))).fetchone()
+                WHERE jobs.state=? AND (s.job_id IS NOT NULL)=? AND (? IS NULL OR jobs.id=?)
+                ORDER BY jobs.created_at,jobs.id LIMIT 1""",
+                (State.READY.value,int(runway_only),job_id,job_id)).fetchone()
             if row is None:
                 return None
             return self._move(db,row,State.SUBMITTING,claim_token=uuid.uuid4().hex)
@@ -388,3 +391,18 @@ class Repository:
             db.execute("UPDATE runway_simulations SET cancel_acknowledged=? WHERE job_id=?",
                        (int(acknowledged is True),job_id))
             return self._move(db,row,State.UNCERTAIN,code="cancellation_unreconciled")
+
+    def list_recent(self, limit=50, offset=0):
+        if type(limit) is not int or not 1<=limit<=50 or type(offset) is not int or not 0<=offset<=100000:
+            raise InvalidRequest("invalid_pagination")
+        with self._transaction() as db:
+            return [dict(row) for row in db.execute(
+                "SELECT * FROM jobs ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",(limit,offset))]
+
+    def cancel_active_demo(self, job_id):
+        """Only local deterministic demo: no outstanding external work exists."""
+        with self.operation_lock(), self._transaction() as db:
+            row=self._get(db,job_id)
+            if row["state"] not in ("accepted","running") or Request(**json.loads(row["request_json"])).provider!="demo":
+                raise Conflict("invalid_transition")
+            return self._move(db,row,State.CANCELLED,code="demo_cancelled")

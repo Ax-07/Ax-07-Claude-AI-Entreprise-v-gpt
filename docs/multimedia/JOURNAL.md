@@ -36,3 +36,9 @@ par fixture, test MP4 persistant et récupération sans nouveau transfert.
 configuration Python et 46 cloud. C3 : transport HTTPS dormant, DNS borné
 et pinning numérique, TLS/SNI/peer, délais et taille, secret API séparé du CDN,
 refus de redirection et retry, tests exclusivement mocks. CI C3 à vérifier.
+
+2026-11-30 — C3 validée : 46431084353, 7/7, 419 tests par environnement Python.
+Clôture logicielle C simulée. Audit : verrou wire privé renforcé et test étendu.
+D1 : Creative intégré au tableau de bord, catalogue/estimation, préférence locale,
+validation humaine, file commune ciblée, historique, annulation et MP4 fictifs.
+Tests API et Chromium ajoutés ; CI de ce lot à vérifier. Aucun appel payant.

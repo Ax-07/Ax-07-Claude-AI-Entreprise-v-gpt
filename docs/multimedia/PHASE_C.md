@@ -125,3 +125,13 @@ La phase E et l'autorisation humaine restent des prérequis absolus à toute
 activation ; raccordement réel uniquement après revue distincte de ce verrou.
 Tests : python -m unittest discover -s tests -p test_multimedia_https.py -v.
 Clôture C conditionnée à la CI C3, pas de phase D avant sa validation.
+
+## Clôture logicielle et audit — 2026-11-30
+CI 46431084353 / 2dfd98a : 7/7 réussis ; 419 tests sur chaque configuration Python,
+18 tests HTTPS mockés dans chacun des six journaux. Aucun échec. Phase C clôturée
+pour le périmètre simulé, pas pour l'activation réelle. Audit : appels directs aux
+fonctions privées pouvaient contourner le verrou public ; défense en profondeur
+ajoutée aux trois points wire (_api_request, _download, _exchange) et test étendu.
+Les mocks neutralisent explicitement le verrou seulement dans les tests internes.
+Aucun chemin réseau enregistré dans Creative. Revalidation CI de ce durcissement
+avec D1 ; aucun droit d'activation, même par configuration ou secret présent.

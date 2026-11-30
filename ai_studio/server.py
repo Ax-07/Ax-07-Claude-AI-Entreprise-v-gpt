@@ -765,6 +765,8 @@ def make_handler(cfg):
             db = self._db()
             try:
                 parts = path.split("/")[2:]          # /api/<a>/<b>
+                if parts[:1] == ["creative"]:
+                    return self._creative(method, parts, q, db)
                 if method == "GET":
                     routes = {
                         "status": lambda: status(cfg, db), "agents": lambda: agents(cfg, db),
@@ -935,6 +937,45 @@ def make_handler(cfg):
                 return self._send(500, {"error": f"{type(e).__name__} : {e}"})
             finally:
                 db.conn.close()
+
+        def _creative(self, method, parts, q, db):
+            # Existing owner cookie, Host and CSRF checks have already run.
+            from .multimedia.creative import Creative
+            from .multimedia.contracts import CloudError, Conflict, PaidDisabled
+            try:
+                creative = Creative(cfg, db)
+                if method == "GET":
+                    if parts == ["creative"]:
+                        raw = q("offset", "0")
+                        if not re.fullmatch(r"[0-9]{1,6}", raw):
+                            raise ApiError(400, "invalid_pagination")
+                        return self._send(200, creative.status(int(raw)))
+                    if len(parts)==4 and parts[1]=="jobs":
+                        if parts[3]=="preview":
+                            return self._preview(creative.preview(parts[2]), "video/mp4")
+                        if parts[3]=="history":
+                            return self._send(200,creative.history(parts[2]))
+                elif method == "POST":
+                    body = self._body()
+                    if parts == ["creative","settings"]:
+                        return self._send(200,creative.settings(body))
+                    if parts == ["creative","estimate"]:
+                        return self._send(200,creative.estimate(body))
+                    if parts == ["creative","jobs"]:
+                        return self._send(200,creative.create(body))
+                    if len(parts)==4 and parts[1]=="jobs":
+                        return self._send(200,creative.action(parts[2],parts[3],body))
+                return self._send(404,{"error":"unknown_route"})
+            except ApiError as e:
+                return self._send(e.status,{"error":str(e)})
+            except CloudError as e:
+                # Only internal stable codes; never propagate secrets, paths or prompts.
+                code = str(e)
+                if not re.fullmatch(r"[a-z0-9_]{1,64}",code):
+                    code = "creative_error"
+                return self._send(403 if isinstance(e,PaidDisabled) else 409 if isinstance(e,Conflict) else 400,{"error":code})
+            except Exception:
+                return self._send(500,{"error":"creative_internal_error"})
 
         def _static(self, path: str):
             name = "index.html" if path in ("/", "") else path.lstrip("/")

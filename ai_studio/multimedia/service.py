@@ -17,12 +17,12 @@ class Service:
             raise PaidDisabled("paid_generation_disabled")
         return self.repository.create(request_key, request)
 
-    def submit_next(self):
+    def submit_next(self, job_id=None):
         with self.repository.operation_lock():
-            return self._submit_locked()
+            return self._submit_locked(job_id)
 
-    def _submit_locked(self):
-        row = self.repository.claim()
+    def _submit_locked(self, job_id=None):
+        row = self.repository.claim(job_id=job_id)
         if row is None:
             return None
         try:

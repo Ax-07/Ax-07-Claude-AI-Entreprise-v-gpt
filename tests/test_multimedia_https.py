@@ -24,6 +24,7 @@ class HttpsTests(unittest.TestCase):
     def setUp(self):
         stack=ExitStack()
         self.addCleanup(stack.close)
+        self.gate=stack.enter_context(patch.object(h,"_live_gate",return_value=None))
         self.dns=stack.enter_context(patch.object(h.net,"resolve",return_value=[IP]))
         self.raw=MagicMock()
         self.tls=MagicMock()
@@ -51,8 +52,11 @@ class HttpsTests(unittest.TestCase):
 
     def test_public_gate_before_secret_dns_and_socket(self):
         t=h.DormantHttpsTransport()
+        self.gate.side_effect=PaidDisabled("runway_live_disabled")
         with patch.object(h,"_read_secret",side_effect=AssertionError("secret read")):
-            for fn in (lambda:t.request("POST","/v1/text_to_video",self.request),lambda:t.download(URL)):
+            for fn in (lambda:t.request("POST","/v1/text_to_video",self.request),lambda:t.download(URL),
+                       lambda:h._api_request("POST","/v1/text_to_video",self.request),lambda:h._download(URL),
+                       lambda:h._exchange(h.API_HOST,"GET","/v1/organization",{},None,timeout=1,max_bytes=1,mime="application/json")):
                 with self.assertRaises(PaidDisabled):
                     fn()
         with self.assertRaises(PaidDisabled):

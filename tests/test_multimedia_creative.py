@@ -1,0 +1,128 @@
+"""Local authenticated API, real fictitious media, no provider connection."""
+from contextlib import closing
+import http.client
+import json
+import os
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+from test_server import ServerBase
+from ai_studio.multimedia.repository import Repository
+
+
+class CreativeTests(ServerBase):
+    def setUp(self):
+        super().setUp()
+        self.body={"provider":"demo","model":"demo-video","mode":"text_to_video",
+                   "prompt":"Fixture API","duration":2,"ratio":"16:9","reference_id":None}
+        self.guard=patch("ai_studio.multimedia.runway_https._exchange",side_effect=AssertionError("live exchange"))
+        self.guard.start()
+        self.addCleanup(self.guard.stop)
+
+    def create(self,key="test",**changes):
+        status,job,_=self.post("/api/creative/jobs",{**self.body,**changes,"request_key":key})
+        self.assertEqual(status,200,job)
+        return job
+
+    def action(self,job,action,body=None):
+        return self.post("/api/creative/jobs/"+job["id"]+"/"+action,body or {})
+
+    def approve(self,job):
+        status,result,_=self.action(job,"approve",{"confirmed":True,"request_hash":job["request_hash"]})
+        self.assertEqual(status,200,result)
+        return result
+
+    def test_auth_csrf_and_live_refusal(self):
+        self.assertEqual(self.req("GET","/api/creative",session=False)[0],401)
+        self.assertEqual(self.req("POST","/api/creative/jobs",self.body)[0],403)
+        self.assertEqual(self.req("POST","/api/creative/settings",{"preferred_provider":"demo"},
+                                  {"X-AI-Studio":"1","Origin":"https://evil.invalid"})[0],403)
+        self.assertEqual(self.post("/api/creative/settings",{"preferred_provider":"runway","live_enabled":True})[0],400)
+        self.assertEqual(self.post("/api/creative/jobs",{**self.body,"request_key":"paid","live":True})[0],400)
+
+    def test_catalog_preferences_and_no_secret_leak(self):
+        with patch.dict(os.environ,{"RUNWAYML_API_SECRET":"fixture-secret-not-real"}):
+            code,data,_=self.req("GET","/api/creative")
+            self.assertEqual(code,200)
+            self.assertTrue(all(not m["live_enabled"] for m in data["catalog"]))
+            self.assertNotIn("fixture-secret-not-real",json.dumps(data))
+            self.assertEqual(self.post("/api/creative/settings",{"preferred_provider":"runway"})[0],200)
+            self.assertEqual(self.req("GET","/api/creative")[1]["settings"]["preferred_provider"],"runway")
+        self.assertEqual(self.post("/api/creative/settings",{"preferred_provider":"runway","api_key":"secret"})[0],400)
+
+    def test_estimate_and_reference_validation(self):
+        body={**self.body,"provider":"runway","model":"gen4_turbo","mode":"image_to_video","duration":5,"reference_id":"fixture-image"}
+        status,data,_=self.post("/api/creative/estimate",body)
+        self.assertEqual(status,200)
+        self.assertEqual((data["estimated_microusd"],data["payable_microusd"]),(250000,0))
+        for bad in ({"reference_id":"https://localhost/a.png"},{"duration":True},{"prompt":"\ud800"},{"model":"other"}):
+            self.assertEqual(self.post("/api/creative/estimate",{**body,**bad})[0],400)
+
+    def test_human_approval_and_targeted_submission(self):
+        a,b=self.create("a"),self.create("b")
+        self.assertEqual(self.action(a,"submit")[0],409)
+        self.assertEqual(self.action(a,"approve",{"confirmed":False,"request_hash":a["request_hash"]})[0],409)
+        self.assertEqual(self.action(a,"approve",{"confirmed":True,"request_hash":"stale"})[0],409)
+        self.approve(a);self.approve(b)
+        self.assertEqual(self.action(b,"submit")[1]["state"],"accepted")
+        history=self.req("GET","/api/creative/jobs/"+a["id"]+"/history")[1]
+        self.assertEqual(history["job"]["state"],"ready")
+        self.assertEqual(self.action(a,"submit")[0],409)
+        self.assertEqual(self.action(b,"cancel",{"confirmed":True})[1]["state"],"cancelled")
+        self.assertEqual(self.action(a,"submit")[1]["state"],"accepted")
+
+    def test_idempotent_creation_and_no_paths(self):
+        a=self.create()
+        self.assertEqual(self.create()["id"],a["id"])
+        self.assertEqual(self.post("/api/creative/jobs",{**self.body,"request_key":"test","prompt":"Changed"})[0],409)
+        self.assertNotIn("claim_token",json.dumps(a))
+        self.assertNotIn("request_json",json.dumps(a))
+        self.assertEqual(self.req("GET","/api/creative/jobs/..%2fconfig.json/history")[0],400)
+
+    def test_preview_bytes_integrity_and_auth(self):
+        a=self.create()
+        url="/api/creative/jobs/"+a["id"]+"/preview"
+        self.assertEqual(self.req("GET",url)[0],409)
+        self.approve(a)
+        self.action(a,"submit");self.action(a,"poll")
+        self.assertEqual(self.action(a,"poll")[1]["state"],"succeeded")
+        status,data,_=self.action(a,"download")
+        self.assertEqual(status,200,data)
+        self.assertEqual(data["preview_url"],url)
+        self.assertEqual(self.req("GET",url,session=False)[0],401)
+        from ai_studio.auth import COOKIE,get_key
+        conn=http.client.HTTPConnection("127.0.0.1",self.port,timeout=10)
+        try:
+            conn.request("GET",url,headers={"Cookie":f"{COOKIE}={get_key(self.cfg)}"})
+            r=conn.getresponse();raw=r.read()
+            self.assertEqual(r.status,200);self.assertEqual(r.getheader("Content-Type"),"video/mp4")
+            self.assertEqual(raw[4:8],b"ftyp")
+        finally:
+            conn.close()
+        repo=Repository(self.cfg.data_dir/"multimedia"/"jobs.sqlite3")
+        media=repo.media_history(a["id"])[-1]
+        final=repo.path.with_name(repo.path.name+".media")/media["token"]/"result.mp4"
+        final.write_bytes(b"corrupt")
+        self.assertEqual(self.req("GET",url)[0],409)
+
+    def test_runway_persistent_fixture_and_media(self):
+        a=self.create(provider="runway",model="gen4.5")
+        self.assertEqual(a["estimated_microusd"],240000)
+        self.approve(a)
+        self.assertEqual(self.action(a,"submit")[1]["state"],"accepted")
+        now=100000
+        with patch("ai_studio.multimedia.repository._now",side_effect=lambda:now):
+            self.assertEqual(self.action(a,"poll")[1]["state"],"running")
+            self.assertEqual(self.action(a,"poll")[0],409)
+            now+=5000
+            self.assertEqual(self.action(a,"poll")[1]["state"],"succeeded")
+            now+=5000
+            status,data,_=self.action(a,"download")
+            self.assertEqual(status,200,data)
+            self.assertEqual(data["media_state"],"verified")
+            self.assertEqual(self.action(a,"download")[1]["preview_url"],data["preview_url"])
+        history=self.req("GET","/api/creative/jobs/"+a["id"]+"/history")[1]
+        self.assertEqual(len(history["media"]),1)
+        self.assertNotIn("cloudfront",json.dumps(history))
+        self.assertEqual(history["job"]["payable_microusd"],0)

@@ -21,7 +21,7 @@ from ai_studio.server import make_server
 
 def main():
     # Le serveur ne lance pas le moteur et aucun secret externe n'est fourni.
-    for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "STRIPE_SECRET_KEY", "BRAVE_API_KEY", "ELEVENLABS_API_KEY", "YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN"):
+    for k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "STRIPE_SECRET_KEY", "BRAVE_API_KEY", "ELEVENLABS_API_KEY", "YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN", "RUNWAYML_API_SECRET"):
         os.environ.pop(k, None)
     with tempfile.TemporaryDirectory() as tmp:
         catalogue = Path(tmp) / "catalogue" / "chaines"
@@ -119,6 +119,37 @@ def main():
                 page.get_by_label("Critères de réussite", exact=True).fill("Un texte sans donnée réelle.")
                 page.get_by_role("button", name="Créer la mission").click()
                 expect(page.locator("#workbody")).to_contain_text("Créer un document de démonstration")
+                page.locator('[data-page="creative"]').click()
+                expect(page.locator("#worktitle")).to_have_text("Command HQ Creative")
+                expect(page.locator("#workbody")).to_contain_text("SIMULATION UNIQUEMENT")
+                page.get_by_label("Fournisseur Creative").select_option("runway")
+                page.get_by_label("Mode de génération").select_option("image_to_video")
+                page.get_by_label("Modèle Creative").select_option("gen4_turbo")
+                page.get_by_label("Prompt Creative").fill("Image fictive")
+                expect(page.locator("#creative-quote")).to_contain_text("0,25")
+                page.get_by_role("button",name="Préparer la demande").click()
+                expect(page.get_by_role("button",name="Valider la simulation")).to_be_disabled()
+                page.once("dialog",lambda d:d.accept())
+                page.get_by_role("button",name="Annuler",exact=True).click()
+                expect(page.locator("[data-creative-job]").first).to_contain_text("Annulé")
+                page.get_by_label("Fournisseur Creative").select_option("demo")
+                page.get_by_label("Prompt Creative").fill("Vidéo fictive navigateur")
+                page.get_by_role("button",name="Préparer la demande").click()
+                page.get_by_label("Confirmer cette simulation").check()
+                page.get_by_role("button",name="Valider la simulation").click()
+                page.get_by_role("button",name="Soumettre la simulation").click()
+                page.get_by_role("button",name="Suivre la génération").click()
+                expect(page.locator("[data-creative-job]").first).to_contain_text("En cours")
+                page.get_by_role("button",name="Suivre la génération").click()
+                page.get_by_role("button",name="Récupérer le média").click()
+                video=page.locator("#workbody video")
+                expect(video).to_be_visible(timeout=30000)
+                response=page.request.get(base+video.get_attribute("src"))
+                assert response.ok and response.headers["content-type"]=="video/mp4"
+                assert response.body()[4:8]==b"ftyp"
+                page.reload(wait_until="domcontentloaded")
+                expect(page.locator("#workbody video")).to_be_visible(timeout=20000)
+                page.screenshot(path=str(out/"creative-1440.png"),animations="disabled")
                 for width in (768, 375):
                     page.set_viewport_size({"width": width, "height": 900})
                     page.goto(base + "/#home", wait_until="domcontentloaded")

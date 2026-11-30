@@ -1,7 +1,7 @@
 """Dormant HTTPS implementation, deliberately NOT accepted by RunwayAdapter.
 
 Phase C3 tests mock DNS, socket, TLS and HTTP; no live activation switch.
-Private functions are implementation details, not an authorization boundary.
+Wire entry points also fail closed. Arbitrary Python code execution is not a security boundary.
 """
 import http.client
 import ipaddress
@@ -123,6 +123,7 @@ def _read_body(response,tls,deadline,max_bytes,mime):
 
 def _exchange(host,method,target,headers,body,*,timeout,max_bytes,mime):
     """One direct TCP/TLS exchange, no proxy, redirect, alternate IP or retry."""
+    _live_gate()
     deadline=time.monotonic()+timeout
     raw=tls=conn=response=timer=None
     current=[]
@@ -160,6 +161,7 @@ def _exchange(host,method,target,headers,body,*,timeout,max_bytes,mime):
         conn=http.client.HTTPConnection(host,443,timeout=_remaining(deadline))
         conn.auto_open=0
         conn.sock=tls
+        tls.settimeout(_remaining(deadline))
         conn.request(method,target,body=body,headers=headers)
         tls.settimeout(_remaining(deadline))
         response=conn.getresponse()
@@ -198,7 +200,8 @@ def _unique_pairs(pairs):
 
 
 def _api_request(method,path,request=None):
-    """Private wire implementation; public entry point checks the hard gate first."""
+    """Private wire implementation; same hard gate before any secret read."""
+    _live_gate()
     if method=="POST":
         expected,payload=build_request(request)
         if path!=expected:
@@ -234,6 +237,7 @@ def _api_request(method,path,request=None):
 
 
 def _download(url):
+    _live_gate()
     host=validate_url(url)
     p=urlsplit(url)
     target=p.path+("?" + p.query if p.query else "")

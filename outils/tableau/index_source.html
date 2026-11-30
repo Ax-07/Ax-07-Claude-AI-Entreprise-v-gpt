@@ -301,7 +301,7 @@ document.addEventListener("keydown", e => { if(e.key==="Escape") $("#chat").clas
 // ------------------------------------------------ navigation (même menu que la maquette)
 const NAV=[["PILOTAGE",[
 ["home","Vue d’ensemble","HOME",()=>{}],["decisions","Centre de décisions","SHIELD",()=>openDecisions()],["missions","Missions","FLAG",()=>openMissions("open")],["objectives","Objectifs","TARGET",()=>openObjectives()],["agents","Équipe IA","USERS",()=>openTeam()],["city","Ville de l’entreprise","GRID",()=>{}]]],
-["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["analyses","Finances","CHART",()=>openCosts()]]],
+["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["creative","Command HQ Creative","GRID",()=>openCreative()],["analyses","Finances","CHART",()=>openCosts()]]],
 ["RESSOURCES",[["files","Documents","BOOK",()=>openFiles()],["events","Journal d’activité","BELL",()=>openEvents()],["integrations","Intégrations","PLUG",()=>openIntegrations()],["local-ai","IA locales","CHIP",()=>openLocalAI()],["maintenance","Maintenance","SHIELD",()=>openMaintenance()],["settings","Paramètres","GEAR",()=>openSettings()]]]];
 let studioStart="videos";
 const ROUTES=Object.fromEntries(NAV.flatMap(([,rows])=>rows.map(r=>[r[0],r])));
@@ -989,6 +989,81 @@ function openEvents(details){
     h("label",{class:"small muted",style:{display:"flex",gap:"8px",alignItems:"center",marginBottom:"10px",cursor:"pointer"}},
       h("input",{type:"checkbox",checked:!!details,onchange:e=>openEvents(e.target.checked)}), "Afficher le détail des outils utilisés par les agents"),
     list.length ? list.map(evRow) : h("div",{class:"empty"},"Pas encore d’activité."))); }
+
+// ------------------------------------------------ Creative (simulation locale uniquement)
+async function openCreative(offset=0){
+  const d=await viewApi("/api/creative?offset="+offset), epoch=navEpoch;
+  const root=h("div",{class:"v2stack"}), result=h("p",{role:"status",id:"creative-result"},"");
+  const field=(label,control)=>h("label",{class:"box",style:{gap:"5px"}},h("span",{class:"small"},label),control);
+  const options=(values)=>values.map(v=>h("option",{value:String(v)},String(v)));
+  const provider=h("select",{id:"creative-provider","aria-label":"Fournisseur Creative"},options(["demo","runway"]));
+  provider.value=d.settings.preferred_provider;
+  const mode=h("select",{id:"creative-mode","aria-label":"Mode de génération"},options(["text_to_video","image_to_video"]));
+  const model=h("select",{id:"creative-model","aria-label":"Modèle Creative"});
+  const duration=h("select",{id:"creative-duration","aria-label":"Durée Creative"});
+  const ratio=h("select",{id:"creative-ratio","aria-label":"Format Creative"});
+  const prompt=h("textarea",{id:"creative-prompt","aria-label":"Prompt Creative",maxlength:"1000",rows:"4",placeholder:"Décris une scène fictive"});
+  const ref=h("select",{"aria-label":"Image de référence fictive"},h("option",{value:"fixture-image"},"Image de démonstration (aucun fichier envoyé)"));
+  const refField=field("Référence image",ref);
+  const quote=h("p",{id:"creative-quote",role:"status"},"Estimation indicative : —");
+  const live=h("p",{class:"box",role:"note"},"SIMULATION UNIQUEMENT — Génération réelle verrouillée. Aucun débit API.");
+  const fmt=n=>money(n/1000000);
+  const req=()=>({provider:provider.value,model:model.value,mode:mode.value,prompt:prompt.value,
+                  duration:Number(duration.value),ratio:ratio.value,reference_id:mode.value==="image_to_video"?ref.value:null});
+  const updateQuote=()=>{const m=d.catalog.find(x=>x.provider===provider.value&&x.mode===mode.value&&x.model===model.value);
+    quote.textContent=m?"Estimation indicative : "+fmt(m.microusd_per_second*Number(duration.value))+" · payable : 0,00 $":"Modèle indisponible";};
+  function updateParams(){
+    const m=d.catalog.find(x=>x.provider===provider.value&&x.mode===mode.value&&x.model===model.value);
+    put(duration,...options(m?m.durations:[]));put(ratio,...options(m?m.ratios:[]));
+    refField.hidden=mode.value!=="image_to_video";refField.style.display=refField.hidden?"none":"flex";updateQuote();
+  }
+  function updateModels(){const previous=model.value;put(model,...options(d.catalog.filter(x=>x.provider===provider.value&&x.mode===mode.value).map(x=>x.model)));
+    if([...model.options].some(o=>o.value===previous))model.value=previous;updateParams();}
+  provider.onchange=mode.onchange=updateModels;model.onchange=updateParams;duration.onchange=updateQuote;updateModels();
+  const preference=h("select",{"aria-label":"Fournisseur préféré"},options(["demo","runway"]));preference.value=d.settings.preferred_provider;
+  let busy=false, pendingKey=null, pendingPayload=null;
+  async function act(fn,refresh=true){if(busy)return;busy=true;const buttons=[...root.querySelectorAll("button")], prior=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);
+    try{const msg=await fn();if(epoch!==navEpoch)return;if(refresh)await openCreative(offset);else if(msg)result.textContent=msg;}
+    catch(e){if(epoch===navEpoch)result.textContent="Action refusée : "+e.message;}
+    finally{busy=false;buttons.forEach((b,i)=>b.disabled=prior[i]);}}
+  const settings=h("div",{class:"box"},h("h3",{},"Fournisseurs"),h("p",{class:"small muted"},"Démo locale · Runway simulé · clé serveur "+(d.settings.providers.find(p=>p.id==="runway").secret_configured?"présente":"absente")+". Les secrets ne sont ni affichés ni modifiables ici."),
+    field("Fournisseur préféré",preference),h("button",{class:"btn",onclick:()=>act(async()=>{await api("POST","/api/creative/settings",{preferred_provider:preference.value});return "Préférence enregistrée.";},false)},"Enregistrer la préférence"));
+  const create=h("button",{class:"btn pri",id:"creative-create",onclick:()=>act(async()=>{
+    const r=req(), serialized=JSON.stringify(r);if(serialized!==pendingPayload){pendingKey=crypto.randomUUID();pendingPayload=serialized;}
+    await api("POST","/api/creative/jobs",{...r,request_key:pendingKey});pendingKey=null;pendingPayload=null;
+  })},"Préparer la demande");
+  const form=h("div",{class:"box"},h("h3",{},"Nouvelle vidéo"),field("Fournisseur",provider),field("Mode",mode),field("Modèle",model),field("Prompt",prompt),
+    field("Durée (secondes)",duration),field("Ratio",ratio),refField,quote,
+    h("button",{class:"btn",onclick:()=>act(async()=>{const q=await api("POST","/api/creative/estimate",req());quote.textContent="Devis vérifié : "+fmt(q.estimated_microusd)+" · payable : 0,00 $";},false)},"Vérifier le devis"),create);
+  const stateNames={draft:"Brouillon",awaiting_approval:"À valider",ready:"Prêt",submitting:"Soumission interrompue ou active",accepted:"Accepté",running:"En cours",succeeded:"Terminé",failed:"Échec",cancelled:"Annulé",uncertain:"Incertain"};
+  const jobCard=j=>{
+    const route="/api/creative/jobs/"+j.id+"/";
+    const button=(label,action,body={})=>h("button",{class:"btn",onclick:()=>act(()=>api("POST",route+action,body))},label);
+    const card=h("div",{class:"box","data-creative-job":j.id},h("b",{},j.request.model+" · "+stateNames[j.state]),h("p",{class:"pre",style:{overflowWrap:"anywhere"}},j.request.prompt),
+      h("span",{class:"small muted"},j.request.mode+" · "+j.request.duration+" s · "+j.request.ratio+" · "+fmt(j.estimated_microusd)+" indicatifs · 0,00 $ débités"),
+      j.error_code?h("p",{class:"small"},j.error_code):null,j.media_state?h("p",{class:"small"},"Média : "+j.media_state+(j.media_error?" · "+j.media_error:"")):null);
+    const actions=h("div",{class:"topactions"});
+    if(j.state==="awaiting_approval"){
+      const check=h("input",{type:"checkbox","aria-label":"Confirmer cette simulation"});
+      // Confirmation evaluated at click, not inferred from navigation or creation.
+      const actual=h("button",{class:"btn pri",disabled:true,onclick:()=>{if(check.checked)act(()=>api("POST",route+"approve",{confirmed:true,request_hash:j.request_hash}));}},"Valider la simulation");
+      check.onchange=()=>actual.disabled=!check.checked;
+      card.append(h("label",{},check," Je confirme cette demande fictive et son estimation."),actual);
+    }
+    if(j.state==="ready")actions.append(button("Soumettre la simulation","submit"));
+    if(["accepted","running"].includes(j.state))actions.append(button("Suivre la génération","poll"));
+    if(["draft","awaiting_approval","ready","accepted","running"].includes(j.state))actions.append(h("button",{class:"btn",onclick:()=>{if(confirm("Confirmer l’annulation de cette simulation ?"))act(()=>api("POST",route+"cancel",{confirmed:true}));}},"Annuler"));
+    if(j.state==="uncertain"||j.state==="submitting")actions.append(h("button",{class:"btn",onclick:()=>{if(confirm("Confirmer la récupération fictive sans nouvelle soumission ?"))act(()=>api("POST",route+(j.state==="submitting"?"recover":"resolve"),{confirmed:true}));}},"Résoudre l’incertitude"));
+    if(j.state==="succeeded"&&!j.preview_url)actions.append(button("Récupérer le média","download"));
+    if(j.preview_url){card.append(h("video",{controls:true,preload:"metadata",src:j.preview_url,style:{width:"100%",maxWidth:"480px",maxHeight:"280px",background:"#000"}}, "Aperçu vidéo fictif"));}
+    const history=h("details",{},h("summary",{},"Historique de la tâche"));history.addEventListener("toggle",async()=>{if(!history.open||history.dataset.loaded)return;try{const x=await api("GET",route+"history");history.dataset.loaded="1";history.append(h("div",{class:"small"},x.events.map(e=>h("p",{},stateNames[e.state]||e.state," · ",new Date(e.at).toLocaleString("fr-FR")))));}catch(e){history.append(h("p",{},e.message));}});
+    card.append(actions,history);return card;};
+  root.append(live,settings,form,result,h("h3",{},"Historique persistant"),...d.jobs.map(jobCard),
+    h("div",{class:"topactions"},h("button",{class:"btn",onclick:()=>openCreative(offset).catch(e=>toast(e.message,false))},"Actualiser"),
+      offset>0?h("button",{class:"btn",onclick:()=>openCreative(Math.max(0,offset-50)).catch(e=>toast(e.message,false))},"Précédent"):null,
+      d.jobs.length===50?h("button",{class:"btn",onclick:()=>openCreative(offset+50).catch(e=>toast(e.message,false))},"Suivant"):null));
+  modal("Command HQ Creative",root);
+}
 
 // ------------------------------------------------ rafraîchissement
 async function refresh(){

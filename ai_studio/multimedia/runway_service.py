@@ -18,9 +18,9 @@ class RunwaySimulationService:
     def create(self, request_key, request):
         return self.repository.create_runway_simulation(request_key,request)
 
-    def submit_next(self):
+    def submit_next(self, job_id=None):
         with self.repository.operation_lock():
-            row = self.repository.claim(runway_only=True)
+            row = self.repository.claim(runway_only=True,job_id=job_id)
             if row is None:
                 return None
             try:
