@@ -16,3 +16,5 @@ Recette B3 : CI 46436398549 six matrices 388 tests réussis, Chromium échec str
 Recette B3 : collisions d'identifiants legacy et alias durcies, préparation de restauration préservant staging antérieur, refus des sidecars non manifestés et contrôle tardif de preuves. Tests associés. Audit hors ligne, pas de clôture B tant que CI et critères non validés.
 
 CI 46438242967 : Chromium progresse jusqu'au téléchargement ; lecture openpyxl du chemin sans extension corrigée par flux binaire. Journaux bruts isolés de la copie SQLite cohérente ; CSV malformé 400. Tests maintenus, phase B ouverte.
+
+CI 46438929053 / e02b5ed : succès intégral 7/7, 395 tests par matrice, Chromium et artefact 15387552456. B4 : entreprises, profils, affiliations, historique, filtres et tri dans Sales Center démo ; tests service/API/Chromium et recette responsive ; matrice des critères restants dans PHASE_B4.md. Pas de clôture B ni lancement C.
