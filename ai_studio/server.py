@@ -932,7 +932,7 @@ def make_handler(cfg):
             except ApiError as e:
                 return self._send(e.status, {"error": str(e)})
             except Exception as e:  # ne jamais faire tomber le serveur
-                return self._send(500, {"error": f"{type(e).__name__} : {e}"})
+                return self._send(500, {"error": "Erreur interne du serveur."})
             finally:
                 db.conn.close()
 

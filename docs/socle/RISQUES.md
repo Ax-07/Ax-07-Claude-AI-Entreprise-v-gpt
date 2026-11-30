@@ -12,3 +12,6 @@
 | R09 | P1 | db.py:247-342 : migrations à chaque connexion | Versionnement et verrou |
 | R10-R14 | P2-P4 | Branches non protégées déclarées, dépendances non verrouillées, frontend concentré, matériel, multi-entreprises | Vérifications et contrats dédiés |
 Autres points : auth.py:55-60 session persistante ; server.py:934-935 erreurs internes exposées ; CSP inline. Aucun incident ni fuite réelle démontrés. Pas de test sur données réelles ni scan CVE exhaustif.
+
+### Suivi R02
+Première correction : événements d'outils sans arguments/résultats, filtrage de secrets configurés, formats connus et emails avant troncature. Risque résiduel : autres données personnelles dans messages libres, historiques antérieurs, sorties CLI, contenus métier et journaux workers à auditer. Ne pas déclarer R02 clos avant tests et revue complémentaire.

@@ -6,7 +6,7 @@ Il ne fait pas le travail lui-même dans la discussion : les agents s'en chargen
 """
 from __future__ import annotations
 
-import json
+from .log_privacy import tool_event
 
 from .agents import ROLES, system_prompt
 from .db import iso
@@ -86,7 +86,7 @@ def send(cfg, db, text: str, thread: int | None = None) -> dict:
         title = text.split("\n")[0]
         db.run("UPDATE chat_threads SET title=? WHERE id=?", (title[:60] + ("…" if len(title) > 60 else ""), thread))
     db.run("INSERT INTO chat(role, text, thread_id, created_at) VALUES ('owner', ?, ?, ?)", (text, thread, iso()))
-    db.log("proprietaire", "chat", f"Message au PDG : {text[:150]}")
+    db.log("proprietaire", "chat", "Message au PDG reçu")
     role = ROLES["pdg"]
     guard = BudgetGuard(cfg, db)
     model = models_for(cfg)["strong"]
@@ -117,7 +117,7 @@ def send(cfg, db, text: str, thread: int | None = None) -> dict:
             results = []
             for c in calls:
                 out = run_tool(c["name"], ctx, c.get("input") or {})
-                db.log("pdg", "tool", f"[discussion] {c['name']}({json.dumps(c.get('input') or {}, ensure_ascii=False)[:200]}) → {out[:200]}")
+                db.log("pdg", "tool", tool_event(c["name"], out, known_names=REGISTRY, discussion=True))
                 if c["name"] in ("launch_mission", "assign_project_manager"):
                     actions.append(out)
                 results.append({"type": "tool_result", "tool_use_id": c["id"], "content": out})

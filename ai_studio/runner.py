@@ -1,7 +1,7 @@
 """Exécution d'une tâche par un agent : boucle « réflexion → outils → résultat »."""
 from __future__ import annotations
 
-import json
+from .log_privacy import tool_event
 import os
 
 from .agents import ROLES, system_prompt
@@ -158,7 +158,7 @@ def run_task(cfg, db, llm, guard, task) -> str:
             results = []
             for c in calls:
                 out = run_tool(c["name"], ctx, c.get("input") or {})
-                db.log(role.name, "tool", f"{c['name']}({json.dumps(c.get('input') or {}, ensure_ascii=False)[:200]}) → {out[:200]}", task["id"])
+                db.log(role.name, "tool", tool_event(c["name"], out, known_names=REGISTRY), task["id"])
                 results.append({"type": "tool_result", "tool_use_id": c["id"], "content": out})
             if any(getattr(REGISTRY.get(c["name"]), "sensitive", False) for c in calls):
                 from .legal import queue_reviews          # relecture juridique AVANT que la demande n'arrive au propriétaire

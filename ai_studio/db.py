@@ -361,8 +361,9 @@ class DB:
 
     # ---------- journal ----------
     def log(self, agent: str, kind: str, message: str, task_id: int | None = None) -> None:
+        from .log_privacy import redact
         self.run("INSERT INTO events(ts, agent, kind, message, task_id) VALUES (?,?,?,?,?)",
-                 (iso(), agent, kind, message[:2000], task_id))
+                 (iso(), agent, kind, redact(message)[:2000], task_id))
 
     # ---------- objectifs ----------
     def add_objective(self, text: str, activity: str | None = None) -> int:

@@ -104,7 +104,7 @@ def _log_refusal(ctx: ToolContext, name: str, why: str) -> None:
     """Trace le refus dans le journal : un appel hors périmètre est un signal pour la Cybersécurité et l'audit RH."""
     try:
         tid = ctx.task["id"] if ctx.task is not None else None
-        ctx.db.log(ctx.agent, "refus", f"Appel refusé à {name} ({why})", tid)
+        ctx.db.log(ctx.agent, "refus", f"Appel refusé à {name if name in REGISTRY else 'outil_inconnu'} ({why})", tid)
     except Exception:
         pass
 
