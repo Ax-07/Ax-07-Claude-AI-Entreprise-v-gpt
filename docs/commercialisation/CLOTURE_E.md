@@ -1,0 +1,18 @@
+# Clôture logicielle E — 30 novembre 2026
+
+**E clôturée dans le périmètre d'onboarding de développement officiellement disponible (AUDIT.md), sur 6ca81e9280868a58c729adb0b964d795cdd48b7a.** Le cahier détaillé original n'a pas été retrouvé : aucune conformité à des exigences indisponibles n'est affirmée. B/C/D préservées. Aucune approbation de production.
+
+## Preuves CI
+- Distribution 46484155279, jobs 142079087848 et 142079088520, 2/2. Windows 42/42, Linux 37/42 (4 Windows-only et FFmpeg absent du runner build). Chromium empaqueté réel des deux côtés : SETUP ABANDON WITHOUT WRITE OK, FIRST RUN SETUP OK, SETUP PERSISTENCE OK, SETUP HOME STATUS OK ; réouverture sécurisée, récupération et cycle de vie réussis. Menu natif Windows OPEN et STOP, FFmpeg réel Windows, deux PE ICO, Setup 10/10.
+- Tests 46484169706, jobs 142079140227, 142079140849, 142079140951, 142079140975, 142079140984, 142079141128, 142079141160 : 7/7. 397 tests par matrice, Windows 397/397, Linux 393/397 (quatre Windows-only), FFmpeg réel six matrices et UX Chromium vert. Neuf journaux effectivement récupérés. Isolation de deux profils, visites GET sans effet, refus de payload/origine/session, concurrence et persistance.
+- Abandon après case cochée sans confirmation : aucun état écrit, reprise case décochée, affichage accueil à confirmer puis confirmé après retour/restart. Aucun fournisseur, budget, migration, moteur ou écriture métier autorisé.
+
+## Contrôle indépendant (ZIP téléchargés)
+- Windows 15408373943 : 4854d9c223a71fc58c07fe7428759e2f1daa0ea798240f9e0abe30682631f07c ; 34 fichiers, 326 composants, 2 notices et un statut redistribution.
+- Linux 15407394596 : 346cfc54abf16609f40d075a86fccaf5c71ee60f63d14cf4ae0684891ae23aad ; 75 fichiers, 353 composants, 9 notices et un statut redistribution.
+- Setup 15408709640 : 6cc16bd3c019f2c335d7edc4e72ea505196d06b304c3262cc243e7de59b4739b.
+- UX 15408213852 : 3fe0be383e4f498592634078fc4a614c724fd3dccf7250aecd8c864767e16f5b ; 7 PNG décodés, largeurs 375/768/1440.
+SHA-256/CRC, chemins distincts, tailles, 109/109 fichiers et hashes SBOM, 679 composants et références de dépendance contrôlés indépendamment. Manifestes/SBOM identiques entre Setup et Windows. Setup 11098719 octets SHA-256 926228216a29b6e9da6946c25f56ceb842f3c484199b095d328ec6000a71a1e0 ; rapport SHA-256 851bfcf16261b49b1aa42229b77ee81f914ea17ce367db2ee9bbe7a7fd092524 ; manifestes SHA-256 e26dc71182bf3ebf10678ed35b5d07b5129fc0a925fc368633f085d37f77ae71 et ca83df8b93656332ce445d46d78b849255a453d7c0def9f8494b935ca73febc4. Double provenance 6ca81e9, production_approved=false, dix contrôles vrais, 34 fichiers installés, quatre empreintes avant/après identiques : DB bc9ae26b38e43ce136bf895c244fc9a06969462fe373edeb51c4a49f846a2cbf ; reçu 69ccfa2c81a1d300a545873b9e8adf78192559d064c2627965e556643f9153fb ; témoin 08febc9461f848f345b91b1549bce0aa37626912fc39f95959d84e269f423a27 ; setup-state.json 131a8eb9f1ec2bad53ae051b15ef6aae7a24de7e62b68ecdc59e3c083e873c85 (également recalculé sur le record canonique). ICO contrôlé par CI ; les octets PE de ce lot sont authentifiés par leurs hashes de manifeste, pas de réextraction indépendante des ressources de ce lot revendiquée.
+
+## Portée
+Profil scellé fictif, assistant de lecture seule, dossier via --data-dir, confirmation versionnée locale sans secret. Pas de configuration réelle de fournisseurs, de transfert, de modèle, d'activation, de signature de release, de Windows client vierge, de fusion ou d'autorisation de redistribution. F peut être engagée selon AUDIT.md : Ed25519, clé privée hors client, licence distincte des autorisations, éditions et export accessible après expiration. Aucun prix ni modèle économique décidé.
