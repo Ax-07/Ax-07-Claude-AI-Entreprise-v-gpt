@@ -384,7 +384,11 @@ def create_server(root, port=0, lifecycle=None):
     session = Session()
     base = legacy.make_handler(cfg)
     from .distribution_desktop import DESKTOP_PAGE
-    desktop_routes = frozenset({"/desktop", "/api/distribution/lifecycle"}) if lifecycle is not None else frozenset()
+    from .distribution_setup import SetupState, SETUP_PAGE, SETUP_REQUEST
+    setup = SetupState(root, _regular) if lifecycle is not None else None
+    setup_routes = frozenset({"/setup", "/api/distribution/setup"})
+    desktop_routes = (frozenset({"/desktop", "/api/distribution/lifecycle"}) | setup_routes
+                      if lifecycle is not None else frozenset())
 
     class Handler(base):
         def setup(self):
@@ -464,6 +468,23 @@ def create_server(root, port=0, lifecycle=None):
                 self._send(202, {"state": "stopping"})
                 lifecycle.stop_requested.set()
                 return
+            if setup is not None and path in setup_routes and url.query:
+                return self._send(403, {"error": "Setup target refused"})
+            if setup is not None and method == "POST" and path == "/api/distribution/setup":
+                if (not self._session_valid()
+                        or self.headers.get_all("Origin") != [self.server.origin]
+                        or self.headers.get_all("X-CommandHQ-Control") != ["setup-confirm"]):
+                    return self._send(403, {"error": "Setup confirmation refused"})
+                if lifecycle.stop_requested.is_set():
+                    return self._send(409, {"error": "Instance stopping"})
+                if (self.headers.get_all("Content-Type") != ["application/json"]
+                        or self.headers.get_all("Content-Length") != [str(len(SETUP_REQUEST))]
+                        or self.rfile.read(len(SETUP_REQUEST)) != SETUP_REQUEST):
+                    return self._send(400, {"error": "Unknown setup confirmation"})
+                try:
+                    return self._send(200, setup.confirm())
+                except (OSError, ValueError):
+                    return self._send(409, {"error": "Setup record unavailable; retained"})
             if method != "GET" or path not in READ_ROUTES | STATIC_ROUTES | desktop_routes:
                 return self._send(403, {"error": "Development build: operation disabled"})
             if not self._session_valid():
@@ -474,6 +495,13 @@ def create_server(root, port=0, lifecycle=None):
             if path in desktop_routes:
                 if path == "/desktop":
                     return self._send(200, DESKTOP_PAGE, "text/html; charset=utf-8")
+                if path == "/setup":
+                    return self._send(200, SETUP_PAGE, "text/html; charset=utf-8")
+                if path == "/api/distribution/setup":
+                    try:
+                        return self._send(200, setup.status())
+                    except (OSError, ValueError):
+                        return self._send(409, {"error": "Setup record unavailable; retained"})
                 return self._send(200, lifecycle.status())
             if path in STATIC_ROUTES:
                 return self._static(path)
@@ -570,6 +598,9 @@ def smoke(root):
         refused("/session", 400, b"fixture", {"Content-Encoding": "gzip"})
         refused("/api/upload", 403, b"<fixture/>", {"Content-Type": "application/xml"})
         refused("/api/chat", 403, b"{}")
+        refused("/setup", 403)
+        refused("/api/distribution/setup", 403)
+        refused("/api/distribution/setup", 403, b"{}")
         refused("/api/local-ai", 403)
         refused("/api/integrations", 403)
         refused("/index.html", 403)

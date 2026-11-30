@@ -244,6 +244,34 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                     assert page.evaluate("async p => (await fetch(p)).status", path) == 403
                 stage = "closed-post-route"
                 assert page.evaluate("async () => (await fetch('/api/chat',{method:'POST',body:'{}'})).status") == 403
+                stage = "first-run-setup"
+                page.locator("#setup-link").click()
+                page.wait_for_url(origin + "/setup", wait_until="domcontentloaded", timeout=15000)
+                page.locator("#setup-status[data-state='ready']").wait_for(timeout=15000)
+                assert page.locator("#setup-step-0").is_visible()
+                page.set_viewport_size({"width": 375, "height": 900})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                page.locator("#setup-next").click()
+                assert page.locator("#setup-step-1").is_visible()
+                assert page.locator("#setup-media").inner_text()
+                page.locator("#setup-next").click()
+                assert page.locator("#setup-confirm").is_disabled()
+                page.locator("#setup-back").click()
+                assert page.locator("#setup-step-1").is_visible()
+                page.locator("#setup-next").click()
+                page.locator("#setup-ack").check()
+                with page.expect_response(lambda response: response.url == origin + "/api/distribution/setup"
+                                          and response.request.method == "POST", timeout=15000) as confirmed:
+                    page.locator("#setup-confirm").click()
+                assert confirmed.value.status == 200
+                page.locator("#setup-status[data-state='completed']").wait_for(timeout=15000)
+                page.reload(wait_until="domcontentloaded")
+                page.locator("#setup-status[data-state='completed']").wait_for(timeout=15000)
+                page.locator("#setup-return").click()
+                page.wait_for_url(origin + "/desktop", wait_until="domcontentloaded", timeout=15000)
+                page.locator("#desktop-notice[data-state='running']").wait_for(timeout=15000)
+                page.set_viewport_size({"width": 1280, "height": 720})
+                print("COMMANDHQ PACKAGED FIRST RUN SETUP OK")
                 stage = "bootstrap-replay"
                 assert page.evaluate("async key => (await fetch('/session',{method:'POST',headers:{'Content-Type':'application/json','X-CommandHQ-Bootstrap':'1'},body:JSON.stringify({token:key})})).status", parsed.fragment) == 403
                 stage = "fresh-context"
@@ -353,6 +381,10 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 page.wait_for_url(origin2 + "/desktop", wait_until="domcontentloaded", timeout=15000)
                 assert page.url == origin2 + "/desktop"
                 page.locator("#desktop-notice[data-state='recovered']").wait_for(timeout=15000)
+                stage = "setup-persistence-after-restart"
+                setup_status = page.evaluate("async () => { const r = await fetch('/api/distribution/setup'); return [r.status, await r.json()]; }")
+                assert setup_status[0] == 200 and setup_status[1] == {"version": 1, "profile": "development-read-only", "completed": True}
+                print("COMMANDHQ PACKAGED SETUP PERSISTENCE OK")
                 stage = "dashboard-navigation"
                 with ctx.expect_page() as tab:
                     page.locator("#open-dashboard").click()

@@ -123,6 +123,7 @@ a{background:#e2e8f0;color:#111827;text-decoration:none}button{background:#1f293
 <h1>Command HQ — Lanceur local</h1><p>Interface locale sécurisée, en lecture seule. Aucun moteur IA, fournisseur ou service payant actif.</p>
 <p id="desktop-notice" class="notice" role="status" aria-live="polite">Vérification de la session locale…</p>
 <div class="actions"><a href="/" id="open-dashboard" target="_blank" rel="noopener">Ouvrir le tableau de bord</a>
+<a href="/setup" id="setup-link">Assistant de configuration</a>
 <button id="fullscreen-desktop">Plein écran</button>
 <button id="stop-desktop" disabled>Arrêter Command HQ</button></div>
 <p class="muted">Fermer le navigateur ne termine pas le programme. Utilisez le bouton Arrêter ou Ctrl+C dans le lanceur. Vous pouvez rouvrir le lanceur depuis son raccourci ou, sous Windows lorsque disponible, l'icône de la zone de notification.</p>

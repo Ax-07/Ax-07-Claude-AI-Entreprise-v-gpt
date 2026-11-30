@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 from ai_studio.distribution_runtime import prepare_home, _regular, instance_lock, InstanceBusy
 from ai_studio.distribution_desktop import DesktopLifecycle, STATE_FILE, ReopenChannel, REOPEN_FILE
+from ai_studio.distribution_setup import SetupState, SETUP_FILE, SETUP_REQUEST
 
 
 class DesktopLifecycleTests(unittest.TestCase):
@@ -162,3 +163,93 @@ class DesktopLifecycleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             DesktopLifecycle(root, _regular)
         self.assertEqual(path.read_bytes(), before)
+
+    def setup_headers(self, origin):
+        return {"Origin": origin, "Content-Type": "application/json",
+                "X-CommandHQ-Control": "setup-confirm"}
+
+    def setup_status(self, client, origin):
+        with client.open(origin + "/api/distribution/setup", timeout=10) as response:
+            return json.load(response)
+
+    def test_setup_first_run_persistence_and_idempotence(self):
+        p, origin, client = self.launch()
+        with client.open(origin + "/setup", timeout=10) as response:
+            self.assertIn("Assistant de première configuration", response.read().decode("utf-8"))
+        self.assertFalse(self.setup_status(client, origin)["completed"])
+        files = [self.root / "data/studio.db", self.root / "data/studio.db.development.sha256"]
+        before = [hashlib.sha256(f.read_bytes()).hexdigest() for f in files]
+        request = urllib.request.Request(origin + "/api/distribution/setup", data=SETUP_REQUEST,
+                                         headers=self.setup_headers(origin))
+        with client.open(request, timeout=10) as response:
+            self.assertTrue(json.load(response)["completed"])
+        marker = self.root / SETUP_FILE
+        content, stamp = marker.read_bytes(), marker.stat().st_mtime_ns
+        self.assertEqual(json.loads(content), {"version": 1, "profile": "development-read-only", "completed": True})
+        with client.open(request, timeout=10) as response:
+            self.assertTrue(json.load(response)["completed"])
+        self.assertEqual(marker.read_bytes(), content)
+        self.assertEqual(marker.stat().st_mtime_ns, stamp)
+        self.stop(p, origin, client)
+        p2, origin2, client2 = self.launch()
+        self.assertTrue(self.setup_status(client2, origin2)["completed"])
+        with client2.open(origin2 + "/api/status", timeout=10) as response:
+            status = json.load(response)
+        self.assertEqual(status["provider"], "disabled")
+        self.assertEqual(status["budget"]["day_limit"], 0)
+        self.assertEqual(before, [hashlib.sha256(f.read_bytes()).hexdigest() for f in files])
+        self.stop(p2, origin2, client2)
+
+    def test_setup_refuses_unauthorized_and_unrecognized_requests(self):
+        p, origin, client = self.launch()
+        fresh = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        headers = self.setup_headers(origin)
+        for opener, route, payload, hdr, code in (
+                (fresh, "/setup", None, {}, 401),
+                (fresh, "/api/distribution/setup", None, {}, 401),
+                (fresh, "/api/distribution/setup", SETUP_REQUEST, headers, 403),
+                (client, "/api/distribution/setup", SETUP_REQUEST, {**headers, "Origin": "http://example.invalid"}, 403),
+                (client, "/api/distribution/setup", SETUP_REQUEST, {**headers, "X-CommandHQ-Control": "stop"}, 403),
+                (client, "/api/distribution/setup", SETUP_REQUEST, {**headers, "Content-Type": "text/plain"}, 400),
+                (client, "/api/distribution/setup", SETUP_REQUEST.replace(b"true", b"null"), headers, 400),
+                (client, "/api/distribution/setup", b"{}", headers, 400),
+                (client, "/api/distribution/setup?extra=1", SETUP_REQUEST, headers, 403),
+                (client, "/api/config", b"{}", headers, 403)):
+            with self.subTest(route=route, code=code), self.assertRaises(HTTPError) as error:
+                opener.open(urllib.request.Request(origin + route, data=payload, headers=hdr), timeout=10)
+            self.assertEqual(error.exception.code, code)
+            error.exception.close()
+        self.assertFalse((self.root / SETUP_FILE).exists())
+        self.assertFalse(self.setup_status(client, origin)["completed"])
+        self.stop(p, origin, client)
+
+    def test_setup_unknown_record_preserved(self):
+        root = prepare_home(self.root)
+        marker = root / SETUP_FILE
+        marker.write_bytes(b'{"version":99}')
+        p, origin, client = self.launch()
+        for request in (urllib.request.Request(origin + "/api/distribution/setup"),
+                        urllib.request.Request(origin + "/api/distribution/setup", data=SETUP_REQUEST,
+                                               headers=self.setup_headers(origin))):
+            with self.assertRaises(HTTPError) as error:
+                client.open(request, timeout=10)
+            self.assertEqual(error.exception.code, 409)
+            error.exception.close()
+        self.assertEqual(marker.read_bytes(), b'{"version":99}')
+        self.stop(p, origin, client)
+
+    def test_setup_concurrent_confirmation_and_link_refusal(self):
+        from concurrent.futures import ThreadPoolExecutor
+        root = prepare_home(self.root)
+        setup = SetupState(root, _regular)
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            self.assertTrue(all(result["completed"] for result in pool.map(lambda _: setup.confirm(), range(16))))
+        marker = root / SETUP_FILE
+        self.assertEqual(len(list(root.glob(".setup-state-*.tmp"))), 0)
+        self.assertTrue(SetupState(root, _regular).status()["completed"])
+        other = root / "setup-hardlink-fixture"
+        os.link(marker, other)
+        before = other.read_bytes()
+        with self.assertRaises(ValueError):
+            setup.confirm()
+        self.assertEqual(other.read_bytes(), before)
