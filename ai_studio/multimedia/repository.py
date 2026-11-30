@@ -8,7 +8,7 @@ import sqlite3
 import time
 import uuid
 
-from .catalog import SAFE_ID, VERSION, IMAGE_VERSION, is_image, estimate
+from .catalog import SAFE_ID, VERSION, IMAGE_VERSION, AUDIO_VERSION, is_image, is_audio, is_local_fixture, estimate_local
 from .contracts import Conflict, InvalidRequest, Request, State
 from .locking import operation_lock
 
@@ -156,8 +156,8 @@ class Repository:
 
     def create(self, request_key, request: Request):
         _identifier(request_key)
-        quote = estimate(request)
-        if request.provider != "demo" or quote.upper_microusd != 0:
+        quote = estimate_local(request)
+        if not is_local_fixture(request) or quote.upper_microusd != 0:
             raise InvalidRequest("demo_only")
         return self._create(request_key, request, quote.catalog_version)
 
@@ -213,7 +213,7 @@ class Repository:
             row = self._get(db,job_id)
             sim = db.execute("SELECT price_version FROM runway_simulations WHERE job_id=?", (job_id,)).fetchone()
             request = Request(**json.loads(row["request_json"]))
-            version = IMAGE_VERSION if is_image(request) else VERSION
+            version = AUDIO_VERSION if is_audio(request) else IMAGE_VERSION if is_image(request) else VERSION
             if sim:
                 from .runway import PRICE_VERSION
                 version = PRICE_VERSION
@@ -302,7 +302,7 @@ class Repository:
                 raise Conflict("invalid_transition")
             request = Request(**json.loads(row["request_json"]))
             sim = db.execute("SELECT 1 FROM runway_simulations WHERE job_id=?", (job_id,)).fetchone()
-            if request.provider != "demo" and not (request.provider == "runway" and sim):
+            if not is_local_fixture(request) and not (request.provider == "runway" and sim):
                 raise Conflict("demo_only")
             return self._move(db,row,State.FAILED,code="runway_sim_reconciled" if sim else "demo_reconciled")
 
@@ -318,7 +318,7 @@ class Repository:
             row = self._get(db, job_id)
             request = Request(**json.loads(row["request_json"]))
             sim = db.execute("SELECT 1 FROM runway_simulations WHERE job_id=?", (job_id,)).fetchone()
-            permitted = (request.provider == "demo" and not sim and not runway_simulated
+            permitted = (is_local_fixture(request) and not sim and not runway_simulated
                          or request.provider == "runway" and sim and runway_simulated is True)
             if row["state"] != "succeeded" or not permitted:
                 raise Conflict("media_not_available")
@@ -433,6 +433,6 @@ class Repository:
         """Only local deterministic demo: no outstanding external work exists."""
         with self.operation_lock(), self._transaction() as db:
             row=self._get(db,job_id)
-            if row["state"] not in ("accepted","running") or Request(**json.loads(row["request_json"])).provider!="demo":
+            if row["state"] not in ("accepted","running") or not is_local_fixture(Request(**json.loads(row["request_json"]))) :
                 raise Conflict("invalid_transition")
             return self._move(db,row,State.CANCELLED,code="demo_cancelled")
