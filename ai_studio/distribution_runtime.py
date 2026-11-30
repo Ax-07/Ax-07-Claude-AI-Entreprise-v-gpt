@@ -387,10 +387,12 @@ def create_server(root, port=0, lifecycle=None, licence_clock=None):
     from .distribution_desktop import DESKTOP_PAGE
     from .distribution_setup import SetupState, SETUP_PAGE, SETUP_REQUEST
     from .distribution_license import read_status as licence_status
+    from .distribution_support import SUPPORT_PAGE, support_report
     setup = SetupState(root, _regular) if lifecycle is not None else None
     setup_routes = frozenset({"/setup", "/api/distribution/setup"})
     licence_routes = frozenset({"/api/distribution/license", "/api/distribution/export"})
-    desktop_routes = (frozenset({"/desktop", "/api/distribution/lifecycle"}) | setup_routes | licence_routes
+    support_routes = frozenset({"/support", "/api/distribution/support"})
+    desktop_routes = (frozenset({"/desktop", "/api/distribution/lifecycle"}) | setup_routes | licence_routes | support_routes
                       if lifecycle is not None else frozenset())
 
     class Handler(base):
@@ -471,7 +473,7 @@ def create_server(root, port=0, lifecycle=None, licence_clock=None):
                 self._send(202, {"state": "stopping"})
                 lifecycle.stop_requested.set()
                 return
-            if setup is not None and path in (setup_routes | licence_routes) and url.query:
+            if setup is not None and path in (setup_routes | licence_routes | support_routes) and url.query:
                 return self._send(403, {"error": "Desktop target refused"})
             if setup is not None and method == "POST" and path == "/api/distribution/setup":
                 if (not self._session_valid()
@@ -496,6 +498,15 @@ def create_server(root, port=0, lifecycle=None, licence_clock=None):
                     return self._send(200, page, "text/html; charset=utf-8")
                 return self._send(401, {"error": "Local session required"})
             if path in desktop_routes and path != "/api/distribution/export":
+                if path == "/support":
+                    return self._send(200, SUPPORT_PAGE, "text/html; charset=utf-8")
+                if path == "/api/distribution/support":
+                    try:
+                        setup_status = setup.status()
+                    except (OSError, ValueError):
+                        setup_status = None
+                    return self._send(200, support_report(lifecycle.status(), setup_status,
+                                                         licence_status(root, _regular, licence_clock)))
                 if path == "/api/distribution/license":
                     return self._send(200, licence_status(root, _regular, licence_clock))
                 if path == "/desktop":

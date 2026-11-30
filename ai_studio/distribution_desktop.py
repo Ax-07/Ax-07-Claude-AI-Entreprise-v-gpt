@@ -128,6 +128,7 @@ a{background:#e2e8f0;color:#111827;text-decoration:none}button{background:#1f293
 <div class="actions"><a href="/" id="open-dashboard" target="_blank" rel="noopener">Ouvrir le tableau de bord</a>
 <details><summary>Vérifier une mise à jour de démonstration</summary><p>Le lanceur propose <code>--update-check</code> (manifeste signé local) et <code>--update-payload</code> (fichier local). Vérification seulement : aucun téléchargement, installation, extraction ni changement des données. Une preuve valide ne donne aucun droit d’installation.</p></details>
 <a href="/setup" id="setup-link">Assistant de configuration</a>
+<a href="/support" id="support-link">Démonstration et assistance</a>
 <a href="/api/distribution/export" download="commandhq-export-developpement.json" id="export-link">Exporter le tableau de bord</a>
 <button id="fullscreen-desktop">Plein écran</button>
 <button id="stop-desktop" disabled>Arrêter Command HQ</button></div>
@@ -202,6 +203,7 @@ stop.addEventListener('click',async()=>{
   notice.textContent='Arrêt demandé. Le lanceur va fermer le serveur local.';notice.dataset.state='stopping';
   dashboard.removeAttribute('href');
   setupLink.removeAttribute('href');
+  document.querySelector('#support-link').removeAttribute('href');
   exportLink.removeAttribute('href');
   licenseNotice.dataset.state='stopping';
   licenseNotice.textContent='Instance en cours d’arrêt.';

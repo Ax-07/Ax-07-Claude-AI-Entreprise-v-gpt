@@ -384,3 +384,62 @@ class DesktopLifecycleTests(unittest.TestCase):
             self.assertEqual(json.load(response), exported)
         self.stop(p3, origin3, client3)
         self.assertEqual(before, [hashlib.sha256(f.read_bytes()).hexdigest() for f in data])
+
+    def test_support_projection_strict_allowlist(self):
+        from ai_studio.distribution_support import support_report
+        sentinel = "secret-not-for-report"
+        result = support_report({"state": sentinel, "recovered": sentinel, "path": sentinel},
+                                {"completed": sentinel, "token": sentinel},
+                                {"state": sentinel, "license_id": sentinel})
+        self.assertEqual(result["lifecycle"], "unavailable")
+        self.assertEqual(result["setup"], "unavailable")
+        self.assertEqual(result["licence"], "unavailable")
+        self.assertFalse(result["recovered"])
+        self.assertNotIn(sentinel, json.dumps(result))
+        self.assertEqual(set(result), {"version", "kind", "mode", "lifecycle", "recovered",
+                                      "setup", "licence", "external_operations_enabled",
+                                      "authorizations_granted", "commercial_activation",
+                                      "transmission_enabled", "contains_business_data"})
+        for key in ("external_operations_enabled", "authorizations_granted",
+                    "commercial_activation", "transmission_enabled", "contains_business_data"):
+            self.assertIs(result[key], False)
+
+    def test_support_local_authenticated_read_only_and_unknown_records(self):
+        p, origin, client = self.launch()
+        fresh = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        for path in ("/support", "/api/distribution/support"):
+            with self.assertRaises(HTTPError) as err:
+                fresh.open(origin + path, timeout=10)
+            self.assertEqual(err.exception.code, 401)
+            err.exception.close()
+            with self.assertRaises(HTTPError) as err:
+                client.open(origin + path + "?unknown=secret-not-for-report", timeout=10)
+            self.assertEqual(err.exception.code, 403)
+            err.exception.close()
+            with self.assertRaises(HTTPError) as err:
+                client.open(urllib.request.Request(origin + path, data=b"{}"), timeout=10)
+            self.assertEqual(err.exception.code, 403)
+            err.exception.close()
+        db = [self.root / "data/studio.db", self.root / "data/studio.db.development.sha256"]
+        before = [hashlib.sha256(f.read_bytes()).hexdigest() for f in db]
+        with client.open(origin + "/support", timeout=10) as response:
+            self.assertIn(b'id="support-preview"', response.read())
+        def report():
+            with client.open(origin + "/api/distribution/support", timeout=10) as response:
+                return json.load(response)
+        value = report()
+        self.assertEqual((value["setup"], value["licence"]), ("pending", "missing"))
+        self.assertFalse((self.root / SETUP_FILE).exists())
+        sentinel = b"secret-not-for-report"
+        unknown = self.root / SETUP_FILE
+        unknown.write_bytes(sentinel)
+        try:
+            value = report()
+            self.assertEqual(value["setup"], "unavailable")
+            self.assertNotIn(sentinel.decode(), json.dumps(value))
+            self.assertEqual(unknown.read_bytes(), sentinel)
+            self.assertEqual(before, [hashlib.sha256(f.read_bytes()).hexdigest() for f in db])
+        finally:
+            # Only the test's own deliberately injected fixture is removed.
+            unknown.unlink()
+        self.stop(p, origin, client)

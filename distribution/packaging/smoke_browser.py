@@ -333,6 +333,38 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 assert page.locator("#setup-link").inner_text() == "Consulter la configuration"
                 page.set_viewport_size({"width": 1280, "height": 720})
                 print("COMMANDHQ PACKAGED FIRST RUN SETUP OK")
+                stage = "support-local"
+                support_before = {f: f.read_bytes() for f in (*db_files, data / "setup-state.json", licence_file)}
+                page.locator("#support-link").click()
+                page.wait_for_url(origin + "/support", wait_until="domcontentloaded", timeout=15000)
+                page.set_viewport_size({"width": 375, "height": 900})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                assert not page.locator("#support-download").is_visible()
+                page.locator("#support-preview").click()
+                page.locator("#support-status[data-state='ready']").wait_for(timeout=15000)
+                preview = json.loads(page.locator("#support-report").inner_text())
+                assert preview["kind"] == "development-local-support"
+                assert preview["setup"] == "confirmed" and preview["licence"] == "expired"
+                assert all(preview[key] is False for key in ("external_operations_enabled", "authorizations_granted", "commercial_activation", "transmission_enabled", "contains_business_data"))
+                assert set(preview) == {"version", "kind", "mode", "lifecycle", "recovered", "setup", "licence", "external_operations_enabled", "authorizations_granted", "commercial_activation", "transmission_enabled", "contains_business_data"}
+                with page.expect_download(timeout=15000) as downloaded:
+                    page.locator("#support-download").click()
+                download = downloaded.value
+                assert download.suggested_filename == "commandhq-assistance-developpement.json"
+                assert json.loads(download.path().read_bytes()) == preview
+                assert all(f.read_bytes() == value for f, value in support_before.items())
+                assert page.evaluate("async () => (await fetch('/api/distribution/support',{method:'POST',body:'{}'})).status") == 403
+                fresh_support = browser.new_context()
+                try:
+                    assert fresh_support.request.get(origin + "/api/distribution/support").status == 401
+                    assert fresh_support.request.get(origin + "/support").status == 401
+                finally:
+                    fresh_support.close()
+                page.locator("#support-return").click()
+                page.wait_for_url(origin + "/desktop", wait_until="domcontentloaded", timeout=15000)
+                page.locator("#desktop-notice[data-state='running']").wait_for(timeout=15000)
+                page.set_viewport_size({"width": 1280, "height": 720})
+                print("COMMANDHQ PACKAGED LOCAL DEMO SUPPORT PREVIEW DOWNLOAD OK")
                 stage = "bootstrap-replay"
                 assert page.evaluate("async key => (await fetch('/session',{method:'POST',headers:{'Content-Type':'application/json','X-CommandHQ-Bootstrap':'1'},body:JSON.stringify({token:key})})).status", parsed.fragment) == 403
                 stage = "fresh-context"
