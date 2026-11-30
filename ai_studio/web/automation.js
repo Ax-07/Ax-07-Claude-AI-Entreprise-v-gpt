@@ -77,7 +77,7 @@ async function openAutomation(){
     for(const el of content.querySelectorAll("[data-auto-edit]"))el.disabled=!canEdit();
   }
   choice.onchange=updateButtons;runSelect.onchange=updateButtons;
-  bar.append(newBtn,choice,loadBtn,prev,next,validateBtn,saveBtn,duplicateBtn,latestBtn,btn("Centre de supervision",()=>{if(!busy&&discard())openAutomationSupervision();},"auto-supervision"),btn("Planificateur fictif",()=>{if(!busy&&discard())openAutomationScheduler(current?.workflow_id,current?.version);},"auto-scheduler"),btn("Agents et équipes fictifs",()=>{if(!busy&&discard())openAutomationDirectory(current?.workflow_id,current?.version);},"auto-directory"),btn("Échanges métier fictifs",()=>{if(!busy&&discard())openAutomationExchanges();},"auto-exchanges"),btn("Assistant GPT fictif",()=>{if(!busy&&discard())openAutomationDesign(current?.workflow_id,current?.version);},"auto-design"),btn("Bibliothèque de templates",()=>{if(!busy&&discard())openAutomationLibrary();},"auto-library"),btn("Connecteurs fictifs",()=>{if(!busy&&discard())openAutomationConnectors();},"auto-connectors"));
+  bar.append(newBtn,choice,loadBtn,prev,next,validateBtn,saveBtn,duplicateBtn,latestBtn,btn("Centre de supervision",()=>{if(!busy&&discard())openAutomationSupervision();},"auto-supervision"),btn("Planificateur fictif",()=>{if(!busy&&discard())openAutomationScheduler(current?.workflow_id,current?.version);},"auto-scheduler"),btn("Agents et équipes fictifs",()=>{if(!busy&&discard())openAutomationDirectory(current?.workflow_id,current?.version);},"auto-directory"),btn("Échanges métier fictifs",()=>{if(!busy&&discard())openAutomationExchanges();},"auto-exchanges"),btn("Assistant GPT fictif",()=>{if(!busy&&discard())openAutomationDesign(current?.workflow_id,current?.version);},"auto-design"),btn("Bibliothèque de templates",()=>{if(!busy&&discard())openAutomationLibrary();},"auto-library"),btn("Connecteurs fictifs",()=>{if(!busy&&discard())openAutomationConnectors();},"auto-connectors"),btn("Précontrôle d’intégration",()=>{if(!busy&&discard())openAutomationReadiness();},"auto-readiness"));
   const exchange=h("div",{class:"auto-bar"},file,importBtn,exportBtn,h("span",{class:"muted"},initial.exchange_enabled?"Échange JSON activé localement":"Import/export désactivé par configuration locale"));
   bar.after(exchange);
   function accept(saved){armedPort=null;current=saved;doc=copy(saved.document);dirty=false;selected=doc.nodes[0].id;run=null;requestKey=null;}
@@ -835,4 +835,27 @@ async function openAutomationConnectors(){
     label("Connecteur fictif",choice),contract,label("Reçu métier source",source),h("div",{class:"auto-bar"},prevSource,nextSource),
     label("Confirmer le connecteur fictif",confirm),submit,records,h("div",{class:"auto-bar"},prev,next),detail);
   modal("Connecteurs fictifs",root);await act(async()=>{await loadSources();await loadRecords();});
+}
+
+/* Diagnostics only: no backup, restore, activation or repair from the browser. */
+async function openAutomationReadiness(){
+  const root=h("div",{class:"automation-editor",id:"auto-readiness-view"});
+  const status=h("p",{role:"status",id:"auto-readiness-status"});
+  const details=h("pre",{class:"auto-log",id:"auto-readiness-detail"});
+  const errors=h("p",{role:"alert",id:"auto-readiness-error"});
+  async function refresh(){
+    reload.disabled=true;errors.textContent="";
+    try{
+      const data=await api("GET","/api/automation/integration-readiness");
+      details.textContent=JSON.stringify(data,null,2);
+      status.textContent=(data.active_runs||data.ready_schedules||data.unresolved_mock_operations||data.pending_designs)?
+        "État non terminal : recette hors ligne refusée":"Aucun état non terminal recensé · intégration non autorisée";
+    }catch(e){errors.textContent=e.message||String(e);}
+    finally{reload.disabled=false;}
+  }
+  const reload=h("button",{type:"button",class:"btn",id:"auto-readiness-reload",onclick:refresh},"Actualiser le diagnostic");
+  root.append(h("p",{class:"muted"},"Diagnostic local uniquement. Aucun accès aux bases métier, aucune sauvegarde ou restauration déclenchée."),
+    h("p",{},"La restauration globale reste interdite tant que le socle P0/P2 et le store V10 ne sont pas coordonnés par un adaptateur validé."),
+    reload,status,errors,details);
+  modal("Précontrôle d’intégration",root);await refresh();
 }

@@ -5,6 +5,7 @@ The trusted host must hold P0 exclusive access AND stop all native writers
 before calling inspect_offline. The fixture harness owns its temporary root.
 """
 import io
+import hashlib
 import os
 import sqlite3
 import stat
@@ -165,8 +166,17 @@ def inspect_offline(path):
                 return _audit(db,reference)
     except OfflineRefusal:
         raise
-    except (OSError,sqlite3.Error,ValueError,RuntimeError,LookupError,PermissionError,TypeError) as exc:
+    except (OSError,sqlite3.Error,ValueError,RuntimeError,LookupError,PermissionError,TypeError,KeyError,AttributeError) as exc:
         raise OfflineRefusal("offline integrity preflight refused") from exc
+
+def _logical_digest(path):
+    # Compare complete logical SQLite content, not mutable page header counters.
+    digest=hashlib.sha256()
+    with _readonly(path) as db:
+        for line in db.iterdump():
+            digest.update(line.encode("utf-8"))
+            digest.update(b"\n")
+    return digest.hexdigest()
 
 def _manifest(raw):
     return {"format":"automation-fixture-v1","schema_version":SCHEMA,"mode":"simulation",
@@ -248,6 +258,19 @@ class FixtureArchive:
             out.flush()
             os.fsync(out.fileno())
         inspect_offline(staging)
+        if self.path.exists() or self.path.is_symlink():
+            # A different surviving fixture history is never rolled back, even
+            # into an isolated demonstration. Capture rechecks terminal state.
+            latest,_=self.capture()
+            with tempfile.TemporaryDirectory(dir=self.root) as tmp:
+                current=Path(tmp)/"automation.db"
+                current.write_bytes(_unpack(latest,sha(latest)))
+                check(_logical_digest(current)==_logical_digest(staging),
+                      "divergent surviving fixture history")
+        else:
+            for suffix in ("-wal","-shm","-journal"):
+                aux=Path(str(self.path)+suffix)
+                check(not aux.exists() and not aux.is_symlink(),"missing store with SQLite sidecar")
         final=dest/"automation.db"
         check(not final.exists(),"destination already exists")
         os.replace(staging,final)

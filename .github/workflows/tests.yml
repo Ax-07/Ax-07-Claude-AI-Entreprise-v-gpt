@@ -19,7 +19,7 @@ jobs:
   tests:
     name: ${{ matrix.os }} · Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -45,9 +45,13 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - name: ffmpeg pour le Studio vidéo (Windows, comme sur le PC du propriétaire)
         if: runner.os == 'Windows'
-        run: choco install ffmpeg -y --no-progress > $null
+        run: |
+          choco install ffmpeg -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $bin = Join-Path $env:ChocolateyInstall 'bin'
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Outils du Studio vidéo
-        run: python -c "from ai_studio import video; print(video.tools_status(None))"
+        run: python -c "from ai_studio import video; import subprocess; s=video.tools_status(None); print(s); assert s['ffmpeg'] and s['ffprobe'], 'FFmpeg et FFprobe obligatoires'; [subprocess.run([s[k], '-version'],check=True) for k in ('ffmpeg','ffprobe')]"
       - name: Navigateur utilisé pour les PDF
         run: python -c "from ai_studio import pdf; print(pdf.find_browser() or 'aucun (test de conversion réelle ignoré)')"
       - name: Données IANA pour le calendrier (Windows)
@@ -57,6 +61,14 @@ jobs:
         run: python -m compileall -q ai_studio tests
       - name: Tests
         run: python -m unittest discover -s tests -v
+      - name: Socle épinglé (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 57b09b00c257293f26c44e359bd4cc2a1a7d521a
+          path: _socle_fixture
+          persist-credentials: false
+      - name: Recette croisée Automation et socle
+        run: python outils/tableau/ci_automation_socle.py --socle _socle_fixture
 
   browser:
     name: UX · Chromium (données fictives)

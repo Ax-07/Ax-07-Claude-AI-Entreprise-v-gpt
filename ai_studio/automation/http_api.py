@@ -13,6 +13,7 @@ from .business_exchange import BusinessExchange, contract_catalogue
 from .design import Design, catalogue as design_catalogue
 from .library import Library, catalogue as template_catalogue
 from .connectors import Connectors, catalogue as connector_catalogue
+from .offline_recovery import readiness
 from .governance_rules import CAPABILITIES
 
 MAX_REQUEST = 100512
@@ -143,6 +144,10 @@ def one_filter(qs,key):
 def dispatch(cfg,method,parts,qs,body):
     repo=Repository(storage(cfg),exchange_enabled=exchange_enabled(cfg))
     if method=="GET":
+        if parts==["integration-readiness"]:
+            require(not qs,"unknown readiness parameter")
+            with repo._transaction() as db:
+                return readiness(db)
         if parts==["templates","catalogue"]:
             require(not qs,"unknown template parameter")
             return dict(template_catalogue(),exchange_enabled=exchange_enabled(cfg))

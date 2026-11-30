@@ -62,3 +62,6 @@ CI 46454881461 / 7b7f1610ea11224db573b5fb518a660bd17e3625 : 7/7 jobs success, se
 
 ## Phase K — bibliothèque et connecteurs fictifs
 23b5bf3 : clôture J, migration V10, catalogue de quatre recettes J, templates désactivés à révisions immuables, paramètres typés, duplication CAS, échange JSON désactivé par défaut, aperçu et création atomique/idempotente du brouillon. 569edf5 : quatre contrats fermés de connecteurs fictifs, validation des reçus métier I et API propriétaire. de6ddc2 : deux écrans de gestion et supervision, import JSON brut sans écrasement des doublons de clés ; syntaxe JS vérifiée. 6cdff60 : douze tests supplémentaires, dont processus concurrents, sécurité, migration et Chromium. Voir PHASE_K.md. K non clôturée avant CI complète ; aucun transport ni activation.
+
+## Clôture K — 2026-11-30
+CI 46458615286 / db0e179669ce3224a9eaa47cd9957d377e7646f9 : 7/7 success, sept journaux récupérés ; 475 tests recensés, 120 Automation et 12 K réussis chacun. Les trois Linux ont exécuté FFmpeg/FFprobe ; les trois Windows ont ignoré 12 tests vidéo historiques faute d'outils détectés. Chromium success artefact 15395214472. Clôture K limitée à son périmètre fictif, audit V10/versions/CAS/paramètres/import/export/reçus sans défaut bloquant démontré. L engagée ; la nouvelle CI exige l'exécution effective de FFmpeg/FFprobe et ne masque plus Chocolatey.
