@@ -157,7 +157,16 @@ public static class CommandHQKnownFolder {
   $u = @(Get-ChildItem -LiteralPath $app -Filter 'unins*.exe' -File)
   if ($u.Count -ne 1) { throw 'Uninstaller missing or ambiguous' }
   Invoke-Setup $u[0].FullName @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="' + (Join-Path $Stage "$Name.log") + '"'))
-  if ((Test-Path -LiteralPath (Join-Path $app 'CommandHQ-Development.exe')) -or (Test-Path -LiteralPath $lnk1) -or (Test-Path -LiteralPath $lnk2) -or (Test-Path -LiteralPath ("HKCU:\"+$reg))) { throw 'Uninstall incomplete' }
+  # Inno's detached cleanup process can outlive the original uninstaller.
+  # Wait for the real removal, never delete residual program files ourselves.
+  $deadline = [Diagnostics.Stopwatch]::StartNew()
+  while ((Test-Path -LiteralPath $app) -or (Test-Path -LiteralPath $lnk1) -or (Test-Path -LiteralPath $lnk2) -or (Test-Path -LiteralPath ("HKCU:\"+$reg))) {
+   if ($deadline.Elapsed.TotalSeconds -ge 30) { throw 'Uninstall incomplete after bounded cleanup wait' }
+   Start-Sleep -Milliseconds 100
+  }
+  $logPath = Join-Path $Stage "$Name.log"
+  if (-not (Select-String -LiteralPath $logPath -SimpleMatch 'Uninstallation process succeeded.' -Quiet)) { throw 'Uninstaller completion log missing' }
+  Progress-Step 'uninstall cleanup verified'
  }
  function Assert-Data([hashtable]$Hashes) {
   foreach ($rel in $Hashes.Keys) {
