@@ -158,6 +158,9 @@ class RepositoryTests(unittest.TestCase):
         before = self.repo.get(self.wid)
         # Reconstruct the old v1 schema in a disposable fixture, not a real database.
         with closing(sqlite3.connect(self.path)) as db, db:
+            for trigger in ("automation_log_run_insert","automation_log_run_update","automation_log_step_update"):
+                db.execute("DROP TRIGGER " + trigger)
+            db.execute("DROP TABLE automation_run_events")
             for table in ("automation_mock_events","automation_mock_operations","automation_mock_contexts","automation_mock_policy"):
                 db.execute("DROP TABLE " + table)
             db.execute("DROP TABLE automation_steps")
@@ -167,7 +170,7 @@ class RepositoryTests(unittest.TestCase):
         repo = Repository(self.path)
         self.assertEqual(repo.get(self.wid), before)
         with closing(sqlite3.connect(self.path)) as db, db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 5)
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute("INSERT OR REPLACE INTO automation_versions SELECT * FROM automation_versions")
 

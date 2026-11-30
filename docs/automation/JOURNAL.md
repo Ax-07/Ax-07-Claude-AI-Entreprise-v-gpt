@@ -23,3 +23,6 @@ CI 46436461598 sur b56e1ddbdaf1f546927766d021e5b488fe5e168f : 7/7 jobs success, 
 
 ## Phase E — constructeur visuel propriétaire
 5e67823 : API HTTP locale, session existante, origine explicite et protection CSRF, JSON strict, CAS, échange désactivé par défaut, historique et simulations pures uniquement. df619bf : Automation Center intégré au menu, graphe SVG, blocs déplaçables clavier/pointeur, inspecteur, connexions typées et validation serveur, sauvegarde/duplication/historique, supervision pas à pas. d909af7 : huit tests HTTP et parcours Chromium réel de l'éditeur. Aucun moteur de gouvernance fictif ou effet réel exposé. PHASE_E.md détaille la frontière de sécurité. Clôture E conditionnée à la CI de tête.
+
+## Clôture E — 2026-11-30
+CI 46440046724 / 5ff0a92ea47b91e518b9124c56ae0fdab1f2ed16 : 7/7 jobs success, six suites de 414 tests chacune dont 59 automation et 8 HTTP, Chromium éditeur success (artefact 15388039139). Sept journaux récupérés et examinés. Audit ciblé de l'API/éditeur : session, origine, JSON strict, ports, sauvegarde CAS, versions et simulation sans effet. Pas de régression CI. Clôture logicielle E sur ce périmètre ; F renforce la concurrence des commandes distinctes de simulation (deux clics concurrents pouvaient avancer deux étapes différentes), journal et supervision, sans activation réelle.

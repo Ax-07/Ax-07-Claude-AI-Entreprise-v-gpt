@@ -5,6 +5,7 @@ import uuid
 from .workflows import Repository, Conflict, NotFound, now
 from .validation import canonical, parse, validate, require, identifier, integer
 from .simulation import simulate, validate_output
+from .supervision_schema import event_revision
 from .governance_rules import (context_bytes, mock_context, gate_state, cancel_mock_operations)
 
 ACTIVE = ("queued", "running")
@@ -89,29 +90,41 @@ class Engine:
                 step["output"] = parse(step["output"]) if step["output"] is not None else None
                 steps.append(step)
             run["steps"] = steps
+            run["event_revision"] = event_revision(db,rid)
             run["mock_guarded"] = mock_context(db,rid) is not None
             run["simulated_cost_microusd"] = 0
             return run
 
-    def pause(self, rid):
+    @staticmethod
+    def _check_revision(db, rid, expected_event):
+        if expected_event is not None:
+            require(type(expected_event) is str and expected_event.isascii() and
+                    expected_event.isdigit() and 0<len(expected_event)<=19, "invalid event revision")
+            if expected_event != event_revision(db,rid):
+                raise Conflict("stale simulation command")
+
+    def pause(self, rid, *, expected_event=None):
         with self._repo._transaction() as db:
             run = self._run(db, rid)
+            self._check_revision(db,rid,expected_event)
             if run["state"] in ACTIVE:
                 self._state(db, rid, "paused", run["elapsed_ms"])
                 return "paused"
             return run["state"]
 
-    def resume(self, rid):
+    def resume(self, rid, *, expected_event=None):
         with self._repo._transaction() as db:
             run = self._run(db, rid)
+            self._check_revision(db,rid,expected_event)
             if run["state"] == "paused":
                 self._state(db, rid, "queued", run["elapsed_ms"])
                 return "queued"
             return run["state"]
 
-    def cancel(self, rid):
+    def cancel(self, rid, *, expected_event=None):
         with self._repo._transaction() as db:
             run = self._run(db, rid)
+            self._check_revision(db,rid,expected_event)
             if run["state"] in TERMINAL:
                 return run["state"]
             cancel_mock_operations(db, rid)
@@ -158,12 +171,13 @@ class Engine:
                 inputs[edge["input"]] = output[edge["output"]]
         return doc, node, inputs, blocked, pending
 
-    def advance(self, rid):
+    def advance(self, rid, *, expected_event=None):
         # BEGIN IMMEDIATE is the acquisition. Keep it until pure computation AND
         # result commit; no durable lease to expire, no outside effect to duplicate.
         with self._repo._transaction() as db:
             started = time.monotonic()
             run = self._run(db, rid)
+            self._check_revision(db,rid,expected_event)
             if run["state"] not in ACTIVE:
                 return run["state"]
             doc, node, inputs, blocked, pending = self._next(db, run)
