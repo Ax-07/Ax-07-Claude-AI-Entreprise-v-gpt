@@ -5,3 +5,5 @@ Tags et segmentation bornée ; fusion explicite de deux révisions actives : sou
 Démo temporaire créée sans config, chemin fourni ni connecteur ; uniquement service local CRM, pas serveur/agents/moteur. Aucun endpoint ni outil agent ajouté. Pas d'Excel, UI, tests de crash interprocessus ou intégration R07/R09 finale. B2 à valider en CI, phase B ouverte.
 
 CI B1 validée (46431201610, 7/7). B2 : marqueur de fonctionnalité v2 en plus du schéma v1 conservé. Tests additionnels de chaîne de fusions, CSV opposition monotone et refus avant SMTP. CI B2 à constater ; ne pas activer les connecteurs.
+
+Durcissement : destination SMTP unique sans liste ni nom d'affichage, contrôle des propositions de livraison ; une identité CRM créée avant le prospect historique peut être reliée explicitement par projection sans écraser ses données. Tests de non-régression associés. Le registre d'opposition reste indépendant des droits de prospection ; aucune autorisation de transport ajoutée.

@@ -163,7 +163,11 @@ class CRM:
                     self._suppress(email)
                 existing = self.conn.execute("SELECT id,legacy_prospect_id FROM crm_contacts WHERE email=?", (email,)).fetchone()
                 if existing:
-                    if existing["legacy_prospect_id"] != row["id"]:
+                    if existing["legacy_prospect_id"] is None:
+                        before = self._snapshot(existing["id"])
+                        self.conn.execute("UPDATE crm_contacts SET legacy_prospect_id=?,revision=revision+1 WHERE id=?", (row["id"],existing["id"]))
+                        self._history("contact",existing["id"],before["revision"]+1,"legacy_link",before,self._snapshot(existing["id"]))
+                    elif existing["legacy_prospect_id"] != row["id"]:
                         raise Conflict("Legacy identity collision")
                     continue
                 cid = self.conn.execute(

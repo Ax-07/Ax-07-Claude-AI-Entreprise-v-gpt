@@ -220,8 +220,8 @@ def execute(cfg, db, approval_id: int, action: str, payload: dict) -> tuple[str,
     run = dict(payload, _exec_key=key)
     try:
         if action == "send_email":
-            from .business.suppression import blocked
-            if blocked(db.conn, run.get("to")) or (run.get("prospect") and blocked(db.conn, run["prospect"])):
+            from .business.suppression import blocked, recipient_key
+            if blocked(db.conn, recipient_key(run.get("to"))) or (run.get("prospect") and blocked(db.conn, run["prospect"])):
                 raise ValueError("Opposition commerciale : envoi bloqué")
         res = EXECUTORS[action](cfg, run)
     except Uncertain as e:

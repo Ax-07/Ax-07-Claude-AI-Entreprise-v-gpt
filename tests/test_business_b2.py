@@ -115,3 +115,23 @@ class B2Test(unittest.TestCase):
                 approvals.send_email(cfg,{"to":"blocked@example.invalid"})
             smtp.assert_not_called()
             ssl.assert_not_called()
+
+    def test_smtp_multiple_recipient_refused_before_connection(self):
+        from types import SimpleNamespace
+        cfg=SimpleNamespace(db_path=self.path)
+        self.crm.suppress("blocked@example.invalid")
+        for value in ("other@example.invalid, blocked@example.invalid", "Demo <blocked@example.invalid>", "other@example.invalid\n"):
+            with patch.object(approvals.smtplib,"SMTP") as smtp, patch.object(approvals.smtplib,"SMTP_SSL") as ssl:
+                with self.assertRaises(ValueError):
+                    approvals.send_email(cfg,{"to":value})
+                smtp.assert_not_called()
+                ssl.assert_not_called()
+
+    def test_link_later_legacy_preserves_crm(self):
+        cid=self.crm.contact("same@example.invalid","CRM name")
+        pid,_=prospects.save(self.db,"same@example.invalid","fixture",name="Legacy name")
+        self.assertEqual(self.crm.project_legacy(),0)
+        row=self.crm.search()[0]
+        self.assertEqual((row["id"],row["legacy_prospect_id"],row["name"],row["revision"]),(cid,pid,"CRM name",2))
+        self.assertEqual(self.crm.project_legacy(),0)
+        self.assertEqual(len(self.crm.history(cid)),2)

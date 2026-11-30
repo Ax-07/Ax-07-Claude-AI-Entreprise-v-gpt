@@ -361,6 +361,9 @@ def deliver_order(ctx: ToolContext, order: int, attachment: str, subject: str, b
     if not s["customer_email"]:
         return "Email du client inconnu : impossible de livrer par email. Signale-le dans le résultat de ta tâche."
     from ..outgoing import OutgoingError, check_recipient, freeze, sha256_file
+    from ..business.suppression import blocked
+    if blocked(ctx.db.conn, s["customer_email"]):
+        return "Livraison refusée : opposition commerciale ; intervention humaine requise."
     try:
         check_recipient(ctx.cfg, s["customer_email"])
     except OutgoingError as e:

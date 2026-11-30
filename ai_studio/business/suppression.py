@@ -1,5 +1,6 @@
 """Shared conservative email opposition gate. No transport."""
 import sqlite3
+import re
 from pathlib import Path
 
 DDL = (
@@ -57,7 +58,18 @@ def blocked(conn, email):
                              (email.strip().lower(), email.strip().lower())).fetchone())
 
 
+def recipient_key(email):
+    # A single bare mailbox only; do not let the header parser expand a list or display name.
+    if not isinstance(email, str) or len(email)>254 or not re.fullmatch(
+            r"[A-Za-z0-9.!#$%&'*/+=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", email.strip(), re.ASCII):
+        raise ValueError("Invalid single recipient")
+    if any(ord(c)<32 or ord(c)==127 for c in email):
+        raise ValueError("Invalid single recipient")
+    return email.strip().lower()
+
+
 def check_path(path, email):
+    email = recipient_key(email)
     # Read-only: never create an empty DB to bypass the gate.
     with_connection = sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro", uri=True, timeout=30)
     try:
