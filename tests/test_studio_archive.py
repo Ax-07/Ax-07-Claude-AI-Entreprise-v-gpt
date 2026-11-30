@@ -2,6 +2,7 @@ import hashlib
 import io
 import json
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 import zipfile
@@ -140,13 +141,13 @@ class ArchiveTest(unittest.TestCase):
 
     def test_migration_from_v1_is_additive(self):
         from ai_studio.studio.repository import SCHEMA
-        with sqlite3.connect(self.store.path) as conn:
+        with closing(sqlite3.connect(self.store.path)) as conn, conn:
             for ddl in SCHEMA:
                 conn.execute(ddl)
             conn.execute("PRAGMA user_version=1")
         p = self.store.create("Après migration")
         self.assertEqual(self.store.get(p["id"]),p)
-        with sqlite3.connect(self.store.path) as conn:
+        with closing(sqlite3.connect(self.store.path)) as conn, conn:
             self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0],2)
 
 
@@ -170,3 +171,49 @@ class ArchiveTest(unittest.TestCase):
             dest = self.root/"real-restored"
             self.assertEqual(archive.restore_backup(self.cfg,path,dest)["assets"],1)
             self.assertEqual(Store(self.config("real-restored")).media_list()[0]["sha256"],hashlib.sha256(data).hexdigest())
+
+
+    def test_real_complete_backup_restore_with_history_and_video(self):
+        import subprocess
+        import wave
+        from ai_studio.video import _which
+        ffmpeg = _which(self.cfg, "ffmpeg")
+        if not ffmpeg or not _which(self.cfg, "ffprobe"):
+            self.skipTest("FFmpeg/FFprobe absents")
+        video = self.root/"synthetic.mp4"
+        subprocess.run([ffmpeg,"-v","error","-f","lavfi","-i","color=c=blue:s=64x64:d=2",
+                        "-c:v","libx264","-pix_fmt","yuv420p",str(video)],check=True,timeout=30)
+        raw = io.BytesIO()
+        with wave.open(raw,"wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
+            w.writeframes(b"\x00\x00"*8000)
+        audio = raw.getvalue()
+        with patch.object(media,"probe",REAL_PROBE):
+            with video.open("rb") as stream:
+                v = media.import_stream(self.cfg,self.store,stream,video.name,video.stat().st_size)
+            a = media.import_stream(self.cfg,self.store,io.BytesIO(audio),"synthetic.wav",len(audio))
+            license = {**EMPTY_LICENSE,"status":"owned","holder":"Synthétique"}
+            self.store.set_license(v["id"],license,EMPTY_LICENSE)
+            p = self.store.create("Montage réel fictif")
+            p["document"]["asset_ids"] = [v["id"],a["id"]]
+            p["document"]["tracks"] = [
+                {"id":"1"*32,"type":"video","name":"Vidéo","locked":False,"muted":False,"hidden":False,
+                 "clips":[{"id":"2"*32,"asset_id":v["id"],"start":0,"source_in":0,"duration":240000}]},
+                {"id":"3"*32,"type":"audio","name":"Audio","locked":False,"muted":False,"hidden":False,
+                 "clips":[{"id":"4"*32,"asset_id":a["id"],"start":0,"source_in":0,"duration":240000}]}]
+            p = self.store.change(p["id"],1,"save",p["document"])
+            saved = p["document"]
+            p = self.store.change(p["id"],2,"undo")
+            path = self.root/"full-real.zip"
+            archive.export(self.store,path)
+            dest = self.root/"full-restored"
+            self.assertEqual(archive.restore_backup(self.cfg,path,dest),{"projects":1,"assets":2})
+            restored = Store(self.config("full-restored"))
+            self.assertEqual(restored.get(p["id"]),p)
+            self.assertEqual(restored.history(p["id"]),self.store.history(p["id"]))
+            self.assertEqual({a["id"]:a for a in restored.media_list()},
+                             {a["id"]:a for a in self.store.media_list()})
+            self.assertEqual(restored.change(p["id"],3,"redo")["document"],saved)
+            for file in restored.blobs.iterdir():
+                self.assertEqual(hashlib.sha256(file.read_bytes()).hexdigest(),file.stem)
+            self.assertEqual(self.store.get(p["id"]),p)

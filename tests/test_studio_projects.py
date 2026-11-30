@@ -1,5 +1,6 @@
 import io
 import sqlite3
+from contextlib import closing
 import subprocess
 import sys
 import tempfile
@@ -93,7 +94,7 @@ class ProjectsTest(unittest.TestCase):
 
     def test_unknown_schema_refused(self):
         self.store.create("A")
-        with sqlite3.connect(self.store.path) as conn:
+        with closing(sqlite3.connect(self.store.path)) as conn, conn:
             conn.execute("PRAGMA user_version=99")
         with self.assertRaises(StudioError):
             self.store.list()
