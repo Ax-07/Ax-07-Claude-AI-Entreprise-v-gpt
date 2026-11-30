@@ -192,3 +192,14 @@ réamorçage automatique. Tests des commandes réelles, registre manquant/recré
 marqueur manquant, préservation des reçus et refus force/rollback.
 Socle actuel 85b2bf5 relu : réserve R05 et verrou commun restent présents ;
 recette initiale conservée sur a8151a0 pour isoler les régressions.
+
+### Compatibilité des archives et import interdit
+Le format de capture passe en V2 : l'empreinte inclut l'identité de profil
+commune. Les manifestes V1 restent vérifiables avec leur ancien calcul exact,
+mais ne permettent plus de restauration automatique (inspection seule).
+Aucune ancienne archive n'est supprimée ni réécrite. La garde des restaurations
+historiques inspecte aussi le registre de l'archive entrante, même dans un
+profil neuf : un registre Creative n'est jamais importé via restore commun.
+Si des traces Creative subsistent et que studio.db manque, les commandes
+ordinaires n'ouvrent pas une nouvelle base. Tests additionnels V1 et import
+sur profil neuf, sans modification des preuves existantes.

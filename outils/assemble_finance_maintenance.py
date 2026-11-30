@@ -29,6 +29,8 @@ def assemble(root):
                    '    from .multimedia.recovery_guard import evidence\n    if evidence(cfg):\n        from .multimedia.backup_bridge import capture\n        return capture(cfg,label or datetime.now().strftime("%Y%m%d-%H%M%S-%f"))\n    label = _safe_name(label or datetime.now().strftime("%Y-%m-%d_%H%M%S"))')
     guard='            from .multimedia.recovery_guard import assert_legacy_restore_allowed\n            from .multimedia.contracts import Conflict\n            try:\n                assert_legacy_restore_allowed(cfg)\n            except Conflict as exc:\n                raise BackupError("Restauration Creative : procédure coordonnée requise.") from exc\n'
     b=replace_once(b,'            return _restore(cfg, name, force)',guard+'            return _restore(cfg, name, force)')
+    source_guard='    from .multimedia.recovery_guard import assert_legacy_restore_allowed\n    from .multimedia.contracts import Conflict\n    try:\n        assert_legacy_restore_allowed(cfg,src/"studio.db")\n    except Conflict as exc:\n        raise BackupError("Restauration Creative : archive financière interdite.") from exc\n'
+    b=replace_once(b,'    problems = verify_dir(src)\n    if problems:',source_guard+'    problems = verify_dir(src)\n    if problems:')
     # Public interrupted-restore recovery cannot roll back a Creative profile either.
     b=replace_once(b,'            return _rollback(cfg)',guard+'            return _rollback(cfg)')
     cli.write_text(c,encoding="utf-8")

@@ -243,6 +243,10 @@ def restore(cfg, name: str, force: bool = False) -> dict:
     except Conflict as exc:
         raise BackupError("Restauration historique refusée : procédure coordonnée requise.") from exc
     src = backup_dir(cfg) / name
+    try:
+        assert_legacy_restore_allowed(cfg,src/"studio.db")
+    except Conflict as exc:
+        raise BackupError("Restauration historique refusée : registre Creative dans l’archive.") from exc
     if not src.is_dir():
         raise FileNotFoundError(f"Sauvegarde introuvable : {name}")
     problems = verify_dir(src)

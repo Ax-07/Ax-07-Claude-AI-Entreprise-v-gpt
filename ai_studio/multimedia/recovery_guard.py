@@ -104,25 +104,41 @@ def bind_profile(cfg,conn):
         raise
 
 
-def assert_legacy_restore_allowed(cfg):
-    if evidence(cfg):
-        raise Conflict("creative_common_restore_forbidden")
-    path=Path(cfg.db_path)
-    if not path.exists():
-        return
+def _contains_creative(path):
+    if not exists(path):
+        return False
+    if path.is_symlink() or not path.is_file():
+        raise Conflict("creative_financial_recovery_required")
     try:
-        with sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True) as conn:
+        # Never inspect an SQLite snapshot with pending sidecars as immutable.
+        if any(exists(Path(str(path)+suffix)) for suffix in ("-wal","-shm","-journal")):
+            uri=path.resolve().as_uri()+"?mode=ro"
+        else:
+            uri=path.resolve().as_uri()+"?mode=ro&immutable=1"
+        conn=sqlite3.connect(uri,uri=True)
+        try:
             if conn.execute("SELECT 1 FROM kv WHERE k=? OR k GLOB 'creative:r05:*' LIMIT 1",(KEY,)).fetchone():
-                raise Conflict("creative_common_restore_forbidden")
-    except sqlite3.Error:
-        # Without readable history it is unsafe to claim the profile was unbound.
-        raise Conflict("creative_financial_recovery_required") from None
-    finally:
-        if "conn" in locals():
+                return True
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='budget_operations'").fetchone():
+                return bool(conn.execute("SELECT 1 FROM budget_operations WHERE operation_key GLOB 'creative:r05:*' LIMIT 1").fetchone())
+            return False
+        finally:
             conn.close()
+    except sqlite3.Error:
+        raise Conflict("creative_financial_recovery_required") from None
+
+
+def assert_legacy_restore_allowed(cfg,source=None):
+    if evidence(cfg) or _contains_creative(Path(cfg.db_path)):
+        raise Conflict("creative_common_restore_forbidden")
+    # Also refuse importing a bound or historical Creative ledger into a fresh profile.
+    if source is not None and _contains_creative(Path(source)):
+        raise Conflict("creative_common_restore_forbidden")
 
 
 def assert_before_db_open(cfg):
+    if evidence(cfg) and not Path(cfg.db_path).is_file():
+        raise Conflict("creative_financial_recovery_required")
     if exists(marker_path(cfg)):
         path=Path(cfg.db_path)
         if not path.is_file() or path.is_symlink():

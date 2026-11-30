@@ -99,3 +99,7 @@ Raccordement maintenance CLI avant création DB, garde restauration historique,
 identité de profil non comptable, récupération inspection seule si historique
 non prouvé. Recette sur checkout R05 temporaire avec points d'intégration
 explicites. Pas de restauration du registre ni activation réelle.
+
+V2 des archives avec identité de profil dans empreinte ; lecture V1 conservée
+sans restauration automatique. Refus de restaurer un registre Creative
+entrant dans un profil vierge. Tests de compatibilité et import ajoutés.

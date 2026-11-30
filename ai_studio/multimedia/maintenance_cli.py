@@ -27,6 +27,8 @@ def inspect_recovery(cfg,name):
     with bridge._offline(cfg):
         root=Path(cfg.data_dir)/"creative-snapshots"/bridge._name(name)
         manifest=bridge._verify(root,backup)
+        if manifest["version"]!=2:
+            return {"archive_verified":True,"ledger":"legacy_archive","recovery":"blocked"}
         live=Path(cfg.db_path)
         if not live.is_file() or live.is_symlink():
             return {"archive_verified":True,"ledger":"missing","recovery":"blocked"}

@@ -97,3 +97,19 @@ class RealMaintenance(unittest.TestCase):
             self.assertEqual(db.one("SELECT COUNT(*) FROM costs")[0],1)
         finally:
             db.conn.close()
+
+
+    def test_incoming_creative_ledger_refused_in_fresh_profile(self):
+        import shutil
+        from ai_studio.multimedia.backup_bridge import capture
+        archive=capture(self.cfg,"source")
+        with tempfile.TemporaryDirectory() as target:
+            cfg=load_config(Path(target))
+            dest=backup.backup_dir(cfg)/"incoming"
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copytree(archive/"common",dest)
+            self.assertFalse(cfg.db_path.exists())
+            with self.assertRaises(backup.BackupError):
+                backup.restore(cfg,"incoming",force=True)
+            self.assertFalse(cfg.db_path.exists())
+            self.assertTrue((dest/"studio.db").exists())

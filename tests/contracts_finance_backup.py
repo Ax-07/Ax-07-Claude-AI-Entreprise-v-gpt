@@ -56,7 +56,7 @@ class RealCloudBackup(unittest.TestCase):
             capture(self.cfg,"live-refused")
         self.db.conn.close()
         dest=capture(self.cfg,"snapshot")
-        self.assertEqual(verify(self.cfg,"snapshot")["version"],1)
+        self.assertEqual(verify(self.cfg,"snapshot")["version"],2)
         self.assertTrue((dest/"common"/"studio.db").is_file())
         with self.assertRaisesRegex(Conflict,"cloud_restore_existing_storage"):
             restore_missing_media(self.cfg,"snapshot")
@@ -157,7 +157,7 @@ backup_bridge.capture(cfg,"interrupted")
         self.assertEqual(result.returncode,79)
         self.assertFalse((first.parent/"interrupted").exists())
         self.assertTrue(any(first.parent.glob(".capture-*")))
-        self.assertEqual(verify(self.cfg,"first")["version"],1)
+        self.assertEqual(verify(self.cfg,"first")["version"],2)
         self.assertTrue(capture(self.cfg,"after-crash").exists())
 
     def test_cloud_active_and_verified_media_tampering_refused(self):
@@ -178,3 +178,24 @@ backup_bridge.capture(cfg,"interrupted")
         final.write_bytes(b"corrupted-fixture")
         with self.assertRaisesRegex(Conflict,"cloud_backup_media_integrity"):
             capture(self.cfg,"corrupt-media")
+
+
+    def test_old_manifest_remains_verifiable_but_cannot_restore(self):
+        import json
+        import sqlite3
+        from contextlib import closing
+        from ai_studio.multimedia import backup_bridge as bridge
+        self.settle()
+        self.db.conn.close()
+        dest=capture(self.cfg,"legacy-format")
+        manifest=json.loads((dest/bridge.MANIFEST).read_text(encoding="utf-8"))
+        # Reconstruct the v1 envelope as a test-only old archive (no profile digest).
+        with closing(sqlite3.connect(dest/"common"/"studio.db")) as db:
+            manifest["finance"]=bridge._finance_state(db,include_profile=False)
+        manifest["version"]=1
+        (dest/bridge.MANIFEST).write_text(json.dumps(manifest),encoding="utf-8")
+        self.assertEqual(verify(self.cfg,"legacy-format")["version"],1)
+        self.repo.path.parent.rename(self.cfg.data_dir/"preserved")
+        with self.assertRaisesRegex(Conflict,"creative_legacy_archive_inspection_only"):
+            restore_missing_media(self.cfg,"legacy-format")
+        self.assertFalse(self.repo.path.parent.exists())
