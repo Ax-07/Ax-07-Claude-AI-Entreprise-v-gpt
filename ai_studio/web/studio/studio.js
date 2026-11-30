@@ -1,6 +1,6 @@
 "use strict";
 const el = id => document.getElementById(id);
-let current = null, assets = [], timer = null, busy = false, dirty = false;
+let current = null, assets = [], timer = null, busy = false, dirty = false, selectedLicense = null;
 const status = message => { el("status").textContent = message; };
 async function api(path, data, raw) {
   const options = {};
@@ -35,8 +35,8 @@ async function run(action) {
   clearTimeout(timer);
   busy = true; controls();
   try { await action(); }
-  catch (err) { status(err.message); }
-  finally { busy = false; controls(); if (dirty) status("Modification non enregistrée. Réessayer ou recharger explicitement."); }
+  catch (err) { status(err.message + (dirty ? " · Modification non enregistrée." : "")); }
+  finally { busy = false; controls(); }
 }
 async function listProjects() {
   const rows = await api("projects");
@@ -80,10 +80,21 @@ function renderAssets() {
         await save();
         await change("save",{document:{...current.document,asset_ids:[...current.document.asset_ids,a.id]}});
       }:null,"Associer");
+    item(el("assets"),"Licence : "+a.license.status,async()=>editLicense(a),"Modifier la licence");
     if (attached) item(el("attached"),a.filename);
   }
 }
 async function listAssets() { assets=await api("assets");renderAssets(); }
+function editLicense(a) {
+  selectedLicense = a; el("license").hidden = false; el("license-name").textContent = a.filename;
+  for (const k of ["status","holder","reference","notes"]) el("license-"+k).value = a.license[k];
+}
+el("license").addEventListener("submit", e=>{e.preventDefault();run(async()=>{
+  await save(); if(!selectedLicense)return;
+  const document = Object.fromEntries(["status","holder","reference","notes"].map(k=>[k,el("license-"+k).value]));
+  await api("assets/"+selectedLicense.id+"/license",{document,expected:selectedLicense.license});
+  selectedLicense=null;el("license").hidden=true;await listAssets();status("Licence enregistrée");
+});});
 el("name").addEventListener("input",()=>{
   dirty=true;status("Sauvegarde en attente…");clearTimeout(timer);
   timer=setTimeout(()=>run(save),450);

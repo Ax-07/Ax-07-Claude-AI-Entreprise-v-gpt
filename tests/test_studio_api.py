@@ -22,3 +22,19 @@ class StudioApiTest(ServerBase):
         self.assertEqual(self.post("/api/studio-edit/assets/legacy",{"id":999})[0],400)
         self.assertEqual(self.post("/api/studio-edit/assets/upload?name=x.wav",{})[0],400)
         self.assertEqual(self.req("GET","/api/studio-edit/assets")[1],[])
+
+
+    def test_license_requires_current_value_and_owner(self):
+        import io
+        from unittest.mock import patch
+        from ai_studio.studio import media
+        from ai_studio.studio.repository import Store
+        with patch.object(media, "probe", return_value=("audio", 240000, None, None, "pcm_s16le")):
+            a = media.import_stream(self.cfg, Store(self.cfg), io.BytesIO(b"x"), "x.wav", 1)
+        path = "/api/studio-edit/assets/"+a["id"]+"/license"
+        doc = {**a["license"], "status":"licensed", "reference":"Contrat fictif"}
+        payload = {"expected":a["license"], "document":doc}
+        self.assertEqual(self.req("POST", path, payload, {"X-AI-Studio":"1"}, session=False)[0],401)
+        self.assertEqual(self.post(path,payload)[0],200)
+        self.assertEqual(self.post(path,payload)[0],409)
+        self.assertEqual(self.req("GET","/api/studio-edit/assets")[1][0]["license"],doc)

@@ -156,7 +156,9 @@ def validate_manifest(m):
 @contextmanager
 def read_archive(path, expected_kind):
     try:
-        with zipfile.ZipFile(checked(path, "file"), "r") as z:
+        source = checked(path, "file")
+        require(source.stat().st_size <= MAX_TOTAL + MAX_MANIFEST + 8 * 1024 * 1024, "Archive trop volumineuse")
+        with zipfile.ZipFile(source, "r") as z:
             infos = z.infolist()
             require(len(infos) <= MAX_ASSETS + 2, "Archive trop complexe")
             names = {i.filename for i in infos}
@@ -214,6 +216,7 @@ def restore_backup(cfg, path, destination):
     dest = Path(destination)
     with read_archive(path, "backup") as (z, m, assets):
         require(not dest.exists() and not dest.is_symlink(), "La destination doit être inexistante")
+        require(not dest.resolve().is_relative_to(Path(cfg.data_dir).resolve()), "Destination dans les données actives")
         dest.mkdir(mode=0o700)  # parent doit exister
         target = SimpleNamespace(data_dir=dest, get=cfg.get)
         store = Store(target)

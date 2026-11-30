@@ -14,5 +14,5 @@
 </section>
 <section><h2>Médiathèque</h2><p>Les fichiers originaux sont conservés. Aucune génération ni publication.</p>
 <form id="upload"><label for="file">Média local (256 Mio max.)</label><input id="file" type="file" required accept=".mp4,.mov,.mkv,.webm,.wav,.mp3,.flac,.png,.jpg,.jpeg"><button>Importer</button></form>
-<ul id="assets"></ul></section>
+<ul id="assets"></ul><form id="license" hidden><h3>Licence du média</h3><p id="license-name"></p><label for="license-status">Statut déclaré</label><select id="license-status"><option value="unknown">Inconnu</option><option value="owned">Droits détenus</option><option value="licensed">Sous licence</option><option value="public_domain">Domaine public</option><option value="restricted">Usage restreint</option></select><label for="license-holder">Titulaire</label><input id="license-holder" maxlength="200"><label for="license-reference">Référence</label><input id="license-reference" maxlength="500"><label for="license-notes">Notes</label><input id="license-notes" maxlength="1000"><button>Enregistrer la licence</button><p>Déclaration interne, pas une vérification juridique.</p></form></section>
 </main><footer>Éditeur multipiste et prévisualisation : phases suivantes. Utiliser des données fictives jusqu'à l'intégration du socle sécurisé.</footer></body></html>
