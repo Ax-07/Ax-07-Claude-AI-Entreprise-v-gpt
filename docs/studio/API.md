@@ -1,0 +1,14 @@
+# API studio-edit v1
+
+Toutes les routes sous /api/studio-edit exigent le cookie propriétaire. POST exige X-AI-Studio: 1 et les contrôles Origin existants. JSON strict, 100 000 octets maximum. Upload binaire Content-Type application/octet-stream, Content-Length obligatoire, nom via query encodée.
+
+GET projects ; GET projects/{id} ; GET projects/{id}/history ; GET assets.
+POST projects : name, preset (16:9, 9:16, 1:1).
+POST projects/{id}/save : expected_revision, document (format models.py).
+POST projects/{id}/duplicate : expected_revision, name.
+POST projects/{id}/undo et redo : expected_revision.
+POST projects/{id}/restore : expected_revision, revision.
+POST assets/upload?name=... : octets bruts.
+POST assets/legacy : id numérique d'une capture approuvée.
+
+201 création ; 200 succès ; 400 validation ; 401 session ; 403 origine ; 404 absent ; 409 révision obsolète ; 413 taille ; 503 stockage occupé. Les réponses n'exposent pas les chemins physiques. Aucun DELETE ni publication. Le format des projets est défini et validé dans models.py. Archivage par document.archived, renommage par document.name. La liste des médias ne confère aucun droit agent.
