@@ -94,3 +94,8 @@ explicite et test du refus historique. CI à vérifier.
 E2 : échec Windows 46446277416 sur alias NTFS 8.3 du chemin restauré ; correction
 canonique, assertions intactes. Contrat Linux 25/25, Windows 24/25 avant correction.
 Nouvelle recette Chromium positive R05 avec réconciliation fictive et révocation.
+
+Raccordement maintenance CLI avant création DB, garde restauration historique,
+identité de profil non comptable, récupération inspection seule si historique
+non prouvé. Recette sur checkout R05 temporaire avec points d'intégration
+explicites. Pas de restauration du registre ni activation réelle.

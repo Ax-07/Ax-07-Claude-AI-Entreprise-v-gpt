@@ -734,9 +734,17 @@ def main(argv=None):
     s.add_argument("--fournisseur", choices=["elevenlabs", "openai"]); s.add_argument("--voix", nargs="*")
     s = sub.add_parser("voix-choisir"); s.add_argument("chaine"); s.add_argument("voix")
     s.add_argument("--fournisseur", choices=["elevenlabs", "openai"])
+    from .multimedia.maintenance_cli import configure,dispatch
+    configure(sub)
     a = p.parse_args(argv)
 
     cfg = load_config()
+    try:
+        if dispatch(cfg,a,_out):
+            return
+    except Exception as e:
+        _out(f"Erreur : {e}")
+        sys.exit(1)
     db = DB(cfg.db_path)
     handlers = {"init": cmd_init, "objectif": cmd_objectif, "tache": cmd_tache, "run": cmd_run, "status": cmd_status,
                 "validations": cmd_validations, "taches": cmd_taches, "voir": cmd_voir, "journal": cmd_journal,

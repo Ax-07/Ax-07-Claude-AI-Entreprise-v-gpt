@@ -17,6 +17,7 @@ import re
 from .contracts import Conflict, InvalidRequest, PaidDisabled, Request
 from .runway import estimate_runway
 from .finance_schema import install_guards
+from .recovery_guard import bind_profile, check_binding
 
 PREFIX = "creative:r05:"
 ID = re.compile(r"[0-9a-f]{32}\Z")
@@ -113,6 +114,7 @@ class FinanceAdapter:
         self.db = db
         self.repo = repository
         self.cfg = cfg
+        bind_profile(cfg,db.conn)
         install_guards(db.conn)
 
     @contextmanager
@@ -122,6 +124,7 @@ class FinanceAdapter:
             raise Conflict("finance_transaction_open")
         conn.execute("BEGIN IMMEDIATE")
         try:
+            check_binding(self.cfg,conn)
             yield conn
             conn.commit()
         except BaseException:
@@ -175,6 +178,7 @@ class FinanceAdapter:
                             estimate.version,estimate.checked_at,estimate.microusd)
 
     def _read(self, conn, job_id):
+        check_binding(self.cfg,conn)
         row = conn.execute("SELECT v FROM kv WHERE k=?", (PREFIX+_job_id(job_id),)).fetchone()
         if row is None:
             raise Conflict("quote_required")

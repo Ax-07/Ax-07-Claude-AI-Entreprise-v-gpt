@@ -236,8 +236,12 @@ def restore(cfg, name: str, force: bool = False) -> dict:
 
     Vérifie la sauvegarde d'abord (rien n'est touché si elle est abîmée), prépare les dossiers à côté, puis échange.
     L'état actuel est conservé dans data/archives/avant-restauration-<date>/."""
-    if (Path(cfg.data_dir) / "multimedia").exists():
-        raise BackupError("Restauration historique refusée : stockage Creative présent ; procédure coordonnée requise.")
+    from .multimedia.recovery_guard import assert_legacy_restore_allowed
+    from .multimedia.contracts import Conflict
+    try:
+        assert_legacy_restore_allowed(cfg)
+    except Conflict as exc:
+        raise BackupError("Restauration historique refusée : procédure coordonnée requise.") from exc
     src = backup_dir(cfg) / name
     if not src.is_dir():
         raise FileNotFoundError(f"Sauvegarde introuvable : {name}")

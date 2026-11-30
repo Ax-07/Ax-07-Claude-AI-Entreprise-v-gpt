@@ -139,3 +139,10 @@ jobs:
           python -c "import shutil; shutil.copy2('cloud/tests/contracts_finance_backup.py','socle/tests/contracts_finance_backup.py')"
           cd socle
           python -m unittest discover -s tests -p contracts_finance_backup.py -v
+      - name: Commandes communes et récupération sans retour financier
+        shell: bash
+        run: |
+          python cloud/outils/assemble_finance_maintenance.py socle
+          python -c "import shutil; shutil.copy2('cloud/tests/contracts_finance_maintenance.py','socle/tests/contracts_finance_maintenance.py')"
+          cd socle
+          python -m unittest discover -s tests -p contracts_finance_maintenance.py -v

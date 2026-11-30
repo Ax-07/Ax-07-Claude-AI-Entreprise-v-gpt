@@ -162,3 +162,33 @@ Ajout d'une recette Chromium positive dans le vrai checkout R05 épinglé :
 devis, consentement distinct, persistance après actualisation, réconciliation
 sur réserve fictive créée exclusivement dans le test local, révocation, responsive,
 absence de réseau externe. Recette à vérifier avant clôture E.
+
+## Coordination des commandes et récupération financière
+Le raccordement CLI intervient avant ouverture/création de la DB. Commandes :
+- python -m ai_studio sauvegarder --hors-ligne --creative --nom NOM
+- python -m ai_studio sauvegardes --creative
+- python -m ai_studio verifier-sauvegarde NOM --creative
+- python -m ai_studio restaurer NOM --creative --confirmer
+- python -m ai_studio recuperer-finances-creative NOM (inspection seule)
+L'assemblage contractuel applique les points d'intégration explicites de
+outils/assemble_finance_maintenance.py au checkout temporaire R05 : capture hors
+ligne commune routée vers Creative, sauvegardes communes ordinaires marquées
+incomplètes, restauration/rollback historiques refusés en présence de preuves
+Creative, même si les médias ont disparu. Aucune modification du socle distant.
+Une identité aléatoire de profil (pas un registre de montants) lie la base
+commune à un marqueur local indépendant des archives. Création atomique sous
+transaction ; perte/désaccord ou historique ancien non lié : refus fermé.
+Le pont ne copie jamais ce marqueur ni ne recrée une DB financière. Si le
+registre a disparu, seule l'inspection de l'archive est autorisée : conserver
+les fichiers, rapprocher manuellement les factures et preuves avec le propriétaire,
+ne jamais réinjecter un état ancien ni réautoriser automatiquement. Le marqueur
+ne prouve pas l'absence de remplacement manuel par un ancien fichier portant la
+même identité ; une perte simultanée de toutes les preuves ne peut pas être
+résolue de manière automatique. Aucune reprise payante autorisée. Une procédure
+de réconciliation externe et vérification de l'historique intégral reste
+nécessaire avant activation réelle. Les anciennes installations E2 ayant déjà
+des consentements sans marqueur nécessitent une migration contrôlée ; aucun
+réamorçage automatique. Tests des commandes réelles, registre manquant/recréé,
+marqueur manquant, préservation des reçus et refus force/rollback.
+Socle actuel 85b2bf5 relu : réserve R05 et verrou commun restent présents ;
+recette initiale conservée sur a8151a0 pour isoler les régressions.

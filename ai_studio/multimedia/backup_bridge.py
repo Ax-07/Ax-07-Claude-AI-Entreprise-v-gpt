@@ -14,6 +14,7 @@ import uuid
 
 from .contracts import Conflict, PaidDisabled
 from .finance import FinanceQuote
+from .recovery_guard import KEY,check_binding
 from .locking import operation_lock
 from .media import MAX_FILE, MAX_STORAGE, TOKEN
 
@@ -87,6 +88,7 @@ def _finance_state(conn):
         for table in ("budget_operations","budget_reservations","budget_search_reservations","costs"):
             rows=conn.execute("SELECT * FROM "+table).fetchall()
             payload[table]=sorted(json.dumps(list(row),ensure_ascii=True,separators=(",",":")) for row in rows)
+        payload["profile"]=[list(row) for row in conn.execute("SELECT k,v FROM kv WHERE k=?",(KEY,))]
         payload["consent"]=[list(row) for row in conn.execute(
             "SELECT k,v FROM kv WHERE k GLOB 'creative:r05:*' ORDER BY k")]
         if conn.execute("SELECT 1 FROM budget_operations WHERE state IN ('active','uncertain') LIMIT 1").fetchone():
@@ -194,6 +196,7 @@ def capture(cfg,name):
         live=Path(cfg.data_dir)/"multimedia"
         _regular(live,True)
         with operation_lock(live/(DB+".operation.lock")), closing(_open(Path(cfg.db_path))) as common:
+            check_binding(cfg,common,allow_unbound=True)
             finance=_finance_state(common)
             before=_inventory(live,exclude=LOCKS)
             if DB not in before or any(p in before for p in (DB+"-wal",DB+"-shm",DB+"-journal")):
@@ -246,6 +249,7 @@ def restore_missing_media(cfg,name):
         if live.exists() or live.is_symlink():
             raise Conflict("cloud_restore_existing_storage")
         with closing(_open(Path(cfg.db_path))) as common:
+            check_binding(cfg,common,allow_unbound=True)
             if _finance_state(common)!=manifest["finance"]:
                 raise Conflict("cloud_restore_financial_history_changed")
             stage=Path(cfg.data_dir)/(".creative-restore-"+uuid.uuid4().hex)
