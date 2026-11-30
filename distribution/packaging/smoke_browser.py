@@ -9,6 +9,21 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
+
+def safe_error(exc):
+    # Fixed categories only; Playwright messages can include bootstrap URLs.
+    message = str(exc).casefold()
+    for needle, label in (
+        ("execution context was destroyed", "navigation-context-destroyed"),
+        ("target page, context or browser has been closed", "target-closed"),
+        ("cannot find context", "context-unavailable"),
+        ("net::err_", "browser-network-error"),
+        ("timeout", "timeout"),
+    ):
+        if needle in message:
+            return type(exc).__name__ + "/" + label
+    return type(exc).__name__
+
 root = Path(sys.argv[1]).resolve()
 exe = root / ("CommandHQ-Development.exe" if os.name == "nt" else "CommandHQ-Development")
 with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
@@ -37,9 +52,10 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
             try:
                 page.goto(url, wait_until="domcontentloaded")
                 stage = "session-exchange"
-                page.wait_for_function("location.hash === '' && document.title !== 'Command HQ - connexion locale'", timeout=15000)
+                page.wait_for_url(origin + "/desktop", wait_until="domcontentloaded", timeout=15000)
+                assert page.url == origin + "/desktop"
                 stage = "desktop-notification"
-                page.wait_for_function("document.querySelector('#desktop-notice')?.dataset.state === 'running'", timeout=15000)
+                page.locator("#desktop-notice[data-state='running']").wait_for(timeout=15000)
                 assert page.locator("#open-dashboard").get_attribute("href") == "/"
                 stage = "authenticated-status"
                 status = page.evaluate("async () => { const r = await fetch('/api/status'); return [r.status, await r.json()]; }")
@@ -64,7 +80,7 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 assert proc.poll() is None
             except Exception as exc:
                 # Log only fixed stage and exception class; never the URL, token or body.
-                raise RuntimeError("Packaged Chromium security smoke failed at " + stage + " (" + type(exc).__name__ + ")") from None
+                raise RuntimeError("Packaged Chromium security smoke failed at " + stage + " (" + safe_error(exc) + ")") from None
             finally:
                 ctx.close()
                 browser.close()
@@ -95,7 +111,9 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
             stage = "recovered-launcher"
             try:
                 page.goto(url2, wait_until="domcontentloaded")
-                page.wait_for_function("document.querySelector('#desktop-notice')?.dataset.state === 'recovered'", timeout=15000)
+                page.wait_for_url(origin2 + "/desktop", wait_until="domcontentloaded", timeout=15000)
+                assert page.url == origin2 + "/desktop"
+                page.locator("#desktop-notice[data-state='recovered']").wait_for(timeout=15000)
                 stage = "dashboard-navigation"
                 with ctx.expect_page() as tab:
                     page.locator("#open-dashboard").click()
@@ -103,17 +121,25 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 # A popup can initially expose about:blank with DOMContentLoaded
                 # before its real navigation commits. Wait for the exact local URL.
                 dashboard.wait_for_url(origin2 + "/", wait_until="domcontentloaded", timeout=15000)
-                dashboard.wait_for_function("document.title === 'Command HQ — AI Enterprise Studio'", timeout=15000)
+                assert dashboard.title() == "Command HQ — AI Enterprise Studio"
                 assert dashboard.url == origin2 + "/"
                 dashboard_status = dashboard.evaluate("async () => { const r = await fetch('/api/status'); return [r.status, await r.json()]; }")
                 assert dashboard_status[0] == 200 and dashboard_status[1]["provider"] == "disabled"
                 assert dashboard_status[1]["budget"]["day_limit"] == 0
                 dashboard.close()
-                stage = "authenticated-clean-stop"
-                page.locator("#stop-desktop").click()
-                page.wait_for_function("document.querySelector('#desktop-notice')?.dataset.state === 'stopping'", timeout=15000)
+                stage = "stop-return-to-launcher"
+                page.bring_to_front()
+                assert page.url == origin2 + "/desktop"
+                stage = "stop-click-and-http-response"
+                with page.expect_response(lambda response: response.url == origin2 + "/api/distribution/stop"
+                                          and response.request.method == "POST", timeout=15000) as stopped:
+                    page.locator("#stop-desktop").click(timeout=15000)
+                stage = "stop-response-status"
+                assert stopped.value.status == 202
+                stage = "stop-visible-notification"
+                page.locator("#desktop-notice[data-state='stopping']").wait_for(timeout=15000)
             except Exception as exc:
-                raise RuntimeError("Packaged desktop smoke failed at " + stage + " (" + type(exc).__name__ + ")") from None
+                raise RuntimeError("Packaged desktop smoke failed at " + stage + " (" + safe_error(exc) + ")") from None
             finally:
                 ctx.close()
                 browser.close()
