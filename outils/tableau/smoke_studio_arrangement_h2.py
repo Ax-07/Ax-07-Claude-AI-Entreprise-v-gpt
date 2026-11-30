@@ -18,7 +18,7 @@ def check_h2(page,cfg,out,base):
     pid=p["id"]
     page.goto(base+"/studio/montage.html?project="+pid,wait_until="domcontentloaded")
     expect(page.locator("#status")).to_have_text("Enregistré · Révision 2")
-    page.locator("#arrangement-panel summary").click()
+    page.locator("#arrangement-panel > summary").click()
     page.locator("#arrangement-mode").select_option("reorganize")
     page.get_by_label("Objectif du montage").fill("Réorganisation fictive")
     page.locator("#arrangement-media").select_option(v["id"])
@@ -49,7 +49,7 @@ def check_h2(page,cfg,out,base):
     page.locator("#arrangement-apply").click()
     expect(page.locator("#status")).to_have_text("Enregistré · Révision 3")
     assert store.get(pid)["document"]==q["after"]
-    page.locator("#arrangement-panel details summary").click()
+    page.locator("#arrangement-panel > details > summary").click()
     page.locator("#arrangement-audit-refresh").click()
     expect(page.locator("#arrangement-audit")).to_contain_text("Appliquée")
     assert service.audit(pid)[0]["status"]=="applied"

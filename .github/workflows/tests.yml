@@ -45,15 +45,33 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - name: ffmpeg pour le Studio vidéo (Windows, comme sur le PC du propriétaire)
         if: runner.os == 'Windows'
-        run: choco install ffmpeg -y --no-progress > $null
+        run: |
+          # Ne pas masquer les erreurs Chocolatey ni dépendre du PATH hérité.
+          if (-not $env:ChocolateyInstall) { throw "Chocolatey introuvable" }
+          $bin = Join-Path $env:ChocolateyInstall 'bin'
+          $env:PATH = "$bin;$env:PATH"
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            if ($attempt -eq 1) {
+              choco install ffmpeg -y --no-progress
+            } else {
+              choco install ffmpeg -y --no-progress --force
+            }
+            $installExit = $LASTEXITCODE
+            python -m outils.tableau.ci_studio_tests --check-tools
+            if ($installExit -in @(0, 1641, 3010) -and $LASTEXITCODE -eq 0) { exit 0 }
+            Write-Warning "Installation FFmpeg non vérifiée (tentative $attempt, code $installExit)"
+            if ($attempt -lt 3) { Start-Sleep -Seconds 5 }
+          }
+          throw "FFmpeg/FFprobe non disponibles après trois tentatives"
       - name: Outils du Studio vidéo
-        run: python -c "from ai_studio import video; print(video.tools_status(None))"
+        run: python -m outils.tableau.ci_studio_tests --check-tools
       - name: Navigateur utilisé pour les PDF
         run: python -c "from ai_studio import pdf; print(pdf.find_browser() or 'aucun (test de conversion réelle ignoré)')"
       - name: Compilation
         run: python -m compileall -q ai_studio tests
       - name: Tests
-        run: python -m unittest discover -s tests -v
+        run: python -m outils.tableau.ci_studio_tests
 
   browser:
     name: UX · Chromium (données fictives)

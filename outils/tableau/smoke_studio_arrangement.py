@@ -17,7 +17,7 @@ def check_arrangement(page,cfg,out,base):
     service=Arrangement(store)
     page.goto(base+"/studio/montage.html?project="+pid,wait_until="domcontentloaded")
     expect(page.locator("#status")).to_have_text("Enregistré · Révision 1")
-    page.locator("#arrangement-panel summary").click()
+    page.locator("#arrangement-panel > summary").click()
     def generate():
         page.get_by_label("Objectif du montage").fill("Suite locale fictive")
         page.get_by_label("Durée maximale ajoutée (s)").fill("1")
@@ -40,7 +40,7 @@ def check_arrangement(page,cfg,out,base):
     assert service.get(pid,p["id"])["status"]=="approved"
     page.reload(wait_until="domcontentloaded")
     expect(page.locator("#status")).to_have_text("Enregistré · Révision 1")
-    page.locator("#arrangement-panel summary").click()
+    page.locator("#arrangement-panel > summary").click()
     page.get_by_role("button",name="Actualiser les propositions").click()
     expect(page.locator("#arrangement-status")).to_have_text("Historique actualisé.")
     page.locator("#arrangement-list").select_option(p["id"])

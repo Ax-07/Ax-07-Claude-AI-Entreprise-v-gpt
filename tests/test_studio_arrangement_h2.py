@@ -102,11 +102,17 @@ class H2Test(base.RealRenderTest):
             self.assertEqual(inert.audit(p["id"]),records)
             self.assertEqual(inert.list(p["id"]),[])
             for old in (q,waiting):
-                with self.assertRaises(Missing):
-                    inert.apply(*self.decision(old))
+                for operation in (inert.approve,inert.reject,inert.apply):
+                    with self.assertRaises(Missing):
+                        operation(*self.decision(old))
             self.assertEqual(restored.get(p["id"]),applied)
             self.assertEqual(restored.change(p["id"],3,"undo")["document"],p["document"])
             self.assertEqual(archive.snapshot(restored)["arrangement_audit"],records)
+            second=root/"audit-restored.zip"
+            archive.export(restored,second)
+            with archive.read_archive(second,"backup") as (_,m,_assets):
+                self.assertEqual(m["version"],3)
+                self.assertEqual(m["arrangement_audit"],records)
 
     def test_edit_contract_and_concurrent_h2_apply(self):
         p,v,a=self.fixture()
@@ -155,6 +161,40 @@ class H2Test(base.RealRenderTest):
             ready.close();out.close()
         self.assertEqual(self.store.get(p["id"])["revision"],3)
         self.assertEqual(service.get(p["id"],q["id"])["status"],"applied")
+
+    def test_h2_license_recheck_after_analysis_and_before_application(self):
+        p,v,a=self.fixture()
+        clip=p["document"]["tracks"][0]["clips"][0]
+        plan={"schema":2,"operations":[{"op":"split","clip_id":clip["id"],"offset":TICKS}]}
+        provider=FakeProvider(plan)
+        service=Arrangement(self.store,provider,cfg=self.cfg)
+        owned={**EMPTY_LICENSE,"status":"owned"}
+        def revoke(_context):
+            self.store.set_license(v["id"],EMPTY_LICENSE,owned)
+            return copy.deepcopy(plan)
+        # Analyse FFmpeg réelle terminée ; révocation avant persistance.
+        with patch.object(provider,"propose",side_effect=revoke):
+            with self.assertRaisesRegex(StudioError,"Droits du média"):
+                service.propose(p["id"],2,"Révocation",TICKS,[v["id"]],"reorganize")
+        self.assertEqual(service.list(p["id"]),[])
+        self.assertEqual(self.store.get(p["id"]),p)
+        self.assertFalse((self.store.root/"analysis"/"work").exists())
+        grant(self.store,v)
+        q=service.propose(p["id"],2,"Découpage autorisé",TICKS,[v["id"]],"reorganize")
+        self.store.set_license(v["id"],EMPTY_LICENSE,owned)
+        with self.assertRaises(StudioError):
+            service.approve(*self.decision(q))
+        self.assertEqual(service.get(p["id"],q["id"])["status"],"pending")
+        grant(self.store,v)
+        service.approve(*self.decision(q))
+        self.store.set_license(v["id"],EMPTY_LICENSE,owned)
+        with self.assertRaises(StudioError):
+            service.apply(*self.decision(q))
+        self.assertEqual(self.store.get(p["id"]),p)
+        self.assertEqual(service.get(p["id"],q["id"])["status"],"approved")
+        service.reject(*self.decision(q))
+        with self.assertRaises(Conflict):
+            service.apply(*self.decision(q))
 
     def test_analysis_failure_no_proposal_and_preserves_unconfirmed_work(self):
         p,v,a=self.fixture()
