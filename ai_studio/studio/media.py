@@ -10,7 +10,8 @@ import subprocess
 import tempfile
 
 from .models import StudioError, TICKS, MAX_TIME, require, label
-from .repository import public_asset, stamp, uid
+from .repository import asset_with_license, stamp, uid
+from .guard import import_gate, disk_usage
 from .security import checked, digest, sync_dir
 
 FORMATS = {".mp4": ("mov", "video"), ".mov": ("mov", "video"),
@@ -39,6 +40,8 @@ def probe(cfg, path, suffix):
            "-analyzeduration", "5000000", "-protocol_whitelist", "file", "-format_whitelist", demuxer,
            "-f", demuxer, "-show_entries", "stream=codec_type,codec_name,width,height,duration:format=duration",
            "-of", "json", "-i", str(path)]
+    if demuxer == "mov":
+        cmd[cmd.index("-i"):cmd.index("-i")] = ["-enable_drefs", "0", "-use_absolute_path", "0"]
     try:
         p = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                            timeout=20, check=True)
@@ -69,10 +72,17 @@ def probe(cfg, path, suffix):
 
 
 def import_stream(cfg, store, stream, name, length, expected_sha=None):
+    with import_gate(store):
+        return import_locked(cfg, store, stream, name, length, expected_sha)
+
+
+def import_locked(cfg, store, stream, name, length, expected_sha=None, conn=None):
+    from contextlib import nullcontext
     name, suffix = filename(name)
     require(type(length) is int and 0 < length <= MAX_BYTES, "Taille de média hors limites")
     checked(store.staging, "dir")
     checked(store.blobs, "dir")
+    require(disk_usage(store) + length <= MAX_TOTAL + MAX_BYTES, "Quota physique de stockage atteint")
     # Un staging par requête, jamais le nom de l'utilisateur.
     fd, tmpname = tempfile.mkstemp(prefix="upload-", suffix=suffix, dir=store.staging)
     tmp = Path(tmpname)
@@ -91,12 +101,12 @@ def import_stream(cfg, store, stream, name, length, expected_sha=None):
         sha = h.hexdigest()
         require(expected_sha is None or sha == expected_sha, "Le média validé a changé")
         kind, duration, w, height, codec = probe(cfg, tmp, suffix)
-        with store.transaction(True) as conn:
+        with (store.transaction(True) if conn is None else nullcontext(conn)) as conn:
             existing = conn.execute("SELECT * FROM studio_assets WHERE sha256=?", (sha,)).fetchone()
             if existing:
                 target = store.blobs / (sha + existing["suffix"])
                 require(target.is_file() and digest(target) == sha, "Média stocké manquant ou altéré")
-                return public_asset(existing)
+                return asset_with_license(conn, existing)
             used = conn.execute("SELECT COALESCE(SUM(size),0) FROM studio_assets").fetchone()[0]
             require(used + length <= MAX_TOTAL, "Quota de la médiathèque atteint")
             target = checked(store.blobs / (sha + suffix), "file")
@@ -109,7 +119,7 @@ def import_stream(cfg, store, stream, name, length, expected_sha=None):
             aid = uid()
             conn.execute("INSERT INTO studio_assets VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                          (aid, sha, name, length, kind, duration, w, height, codec, suffix, stamp()))
-            return public_asset(conn.execute("SELECT * FROM studio_assets WHERE id=?", (aid,)).fetchone())
+            return asset_with_license(conn, conn.execute("SELECT * FROM studio_assets WHERE id=?", (aid,)).fetchone())
     finally:
         # Seulement le fichier temporaire créé par cette requête.
         tmp.unlink(missing_ok=True)

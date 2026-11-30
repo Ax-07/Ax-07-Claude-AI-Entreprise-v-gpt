@@ -56,6 +56,9 @@ def handle(handler, cfg, db, method, parts, q):
             if parts == ["assets", "legacy"]:
                 fields(data, ("id",))
                 return handler._send(200, import_approved(cfg, store, db, data["id"]))
+            if len(parts) == 3 and parts[0] == "assets" and parts[2] == "license":
+                fields(data, ("document", "expected"))
+                return handler._send(200, store.set_license(parts[1], data["document"], data["expected"]))
             if parts == ["projects"]:
                 fields(data, ("name", "preset"))
                 return handler._send(201, store.create(data["name"], data["preset"]))

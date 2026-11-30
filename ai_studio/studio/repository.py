@@ -52,8 +52,11 @@ class Store:
                 for sql in SCHEMA:
                     conn.execute(sql)
                 conn.execute("PRAGMA user_version=1")
-            elif version != 1:
+            elif version not in (1, 2):
                 raise StudioError("Version de stockage non prise en charge")
+            if version < 2:
+                conn.execute("CREATE TABLE studio_licenses(asset_id TEXT PRIMARY KEY REFERENCES studio_assets(id), document TEXT NOT NULL)")
+                conn.execute("PRAGMA user_version=2")
             if not write:
                 conn.commit()
                 conn.execute("BEGIN")
@@ -168,8 +171,43 @@ class Store:
 
     def media_list(self):
         with self.transaction() as conn:
-            return [public_asset(a) for a in self.assets(conn).values()]
+            return [asset_with_license(conn, a) for a in self.assets(conn).values()]
+
+    def set_license(self, aid, document, expected):
+        with self.transaction(True) as conn:
+            if ident(aid) not in self.assets(conn):
+                raise Missing("Média introuvable")
+            current = asset_license(conn, aid)
+            if current != expected:
+                raise Conflict("Licence modifiée : recharge la médiathèque")
+            value = license_document(document)
+            conn.execute("INSERT INTO studio_licenses VALUES(?,?) ON CONFLICT(asset_id) DO UPDATE SET document=excluded.document",
+                         (aid, json.dumps(value, ensure_ascii=True, sort_keys=True)))
+            return value
 
 
 def public_asset(a):
     return {k: a[k] for k in ("id", "sha256", "filename", "size", "kind", "duration_ticks", "width", "height", "codec", "created")}
+
+
+LICENSE_STATES = {"unknown", "owned", "licensed", "public_domain", "restricted"}
+EMPTY_LICENSE = {"status": "unknown", "holder": "", "reference": "", "notes": ""}
+
+
+def license_document(value):
+    from .models import fields, require
+    fields(value, EMPTY_LICENSE)
+    require(isinstance(value["status"], str) and value["status"] in LICENSE_STATES, "Statut de licence invalide")
+    for key, limit in (("holder", 200), ("reference", 500), ("notes", 1000)):
+        require(isinstance(value[key], str) and len(value[key]) <= limit
+                and all(ord(c) >= 32 and ord(c) != 127 for c in value[key]), "Métadonnée de licence invalide")
+    return dict(value)
+
+
+def asset_license(conn, aid):
+    row = conn.execute("SELECT document FROM studio_licenses WHERE asset_id=?", (aid,)).fetchone()
+    return license_document(json.loads(row[0])) if row else dict(EMPTY_LICENSE)
+
+
+def asset_with_license(conn, a):
+    return {**public_asset(a), "license": asset_license(conn, a["id"])}
