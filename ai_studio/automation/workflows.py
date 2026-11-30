@@ -11,6 +11,7 @@ from .supervision_schema import migrate_supervision
 from .scheduler_schema import migrate_scheduler
 from .directory_schema import migrate_directory
 from .exchange_schema import migrate_exchange
+from .design_schema import migrate_design
 from .validation import (canonical, parse, validate, require, identifier, integer, fields,
                          MAX_EXCHANGE_BYTES)
 
@@ -77,7 +78,11 @@ class Repository:
             if version == 7:
                 migrate_exchange(db)
                 db.execute("PRAGMA user_version=8")
-            elif version != 8:
+                version = 8
+            if version == 8:
+                migrate_design(db)
+                db.execute("PRAGMA user_version=9")
+            elif version != 9:
                 raise RuntimeError("unsupported automation database schema")
 
     @contextmanager
@@ -173,16 +178,20 @@ class Repository:
         require(integer(expected_version, 1, 2**63-2), "invalid expected version")
         raw, digest = self._prepare(document)
         with self._transaction() as db:
-            head = self._head(db, wid)
-            if head["head"] != expected_version:
-                raise Conflict("stale revision")
-            self._revision(db, wid, expected_version)
-            revision = expected_version + 1
-            result = db.execute("UPDATE automation_workflows SET head=? WHERE id=? AND head=?", (revision, wid, expected_version))
-            if result.rowcount != 1:
-                raise Conflict("stale revision")
-            self._append(db, wid, revision, raw, digest, author, now())
-            return revision
+            return self._save_tx(db, wid, raw, digest, expected_version, author)
+
+    def _save_tx(self, db, wid, raw, digest, expected_version, author):
+        """Shared CAS write; caller holds the repository transaction and validated bytes."""
+        head = self._head(db, wid)
+        if head["head"] != expected_version:
+            raise Conflict("stale revision")
+        self._revision(db, wid, expected_version)
+        revision = expected_version + 1
+        result = db.execute("UPDATE automation_workflows SET head=? WHERE id=? AND head=?", (revision, wid, expected_version))
+        if result.rowcount != 1:
+            raise Conflict("stale revision")
+        self._append(db, wid, revision, raw, digest, author, now())
+        return revision
 
     def duplicate(self, wid, *, expected_version, name, author):
         self._actor(author)

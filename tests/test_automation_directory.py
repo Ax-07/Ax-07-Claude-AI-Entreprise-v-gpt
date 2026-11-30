@@ -207,6 +207,8 @@ except Conflict:
         scheduler=Scheduler(self.path)
         s=scheduler.create(self.wid,version=1,request_key="schedule",definition={"kind":"event","topic":"demo"},mode="simulation")
         with closing(sqlite3.connect(self.path)) as db,db:
+            db.execute("DROP TABLE automation_design_decisions")
+            db.execute("DROP TABLE automation_design_proposals")
             db.execute("DROP TABLE automation_business_exchanges")
             db.execute("DROP TABLE automation_directory_reviews")
             db.execute("DROP TABLE automation_directory_versions")
@@ -215,7 +217,7 @@ except Conflict:
         self.assertEqual(self.engine.get(rid),before)
         self.assertEqual(scheduler.get(s["id"]),s)
         with closing(sqlite3.connect(self.path)) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],8)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],9)
 
 class DirectoryHttpTest(ServerBase):
     def post_auto(self,path,body,headers=None,session=True):

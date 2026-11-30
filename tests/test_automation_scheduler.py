@@ -246,6 +246,8 @@ else:
         self.engine.run_until_blocked(rid)
         before=self.engine.get(rid)
         with closing(sqlite3.connect(self.path)) as db,db:
+            db.execute("DROP TABLE automation_design_decisions")
+            db.execute("DROP TABLE automation_design_proposals")
             db.execute("DROP TABLE automation_business_exchanges")
             db.execute("DROP TABLE automation_directory_reviews")
             db.execute("DROP TABLE automation_directory_versions")
@@ -257,7 +259,7 @@ else:
         s=self.arm(self.create())
         self.s.event(s["id"],topic="demo",event_id="one")
         with closing(sqlite3.connect(self.path)) as db,db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],8)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],9)
             db.execute("PRAGMA recursive_triggers=OFF")
             for sql in ("UPDATE automation_schedules SET digest='changed'",
                         "DELETE FROM automation_schedules",

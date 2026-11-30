@@ -50,3 +50,6 @@ CI corrective 46449489386 / 4d91bac7fd6f58494d490f24814238baf77c0256 : sept jobs
 
 ## Phase I — échanges métier fictifs
 92870e5 : clôture H, migration additive V8 et journal de reçus immuables, six contrats fermés sur des étapes réussies de simulations pures terminées. 9ac9a6c : API propriétaire et écran de supervision des échanges. 9a254ad : huit tests supplémentaires, dont recette des six adaptateurs, concurrence, persistance, refus, migration et Chromium. Voir PHASE_I.md pour les contrats relus et limites. Aucune clôture I avant CI de tête.
+
+## Clôture I — 2026-11-30
+CI 46452099013 / 14aa251c53db4e0b6830f76fa49a812dcb0c2846 : 7/7 success, sept journaux examinés ; six suites de 453 tests OK, 98 Automation et 8 I réussis chacune. FFmpeg et FFprobe détectés sur les trois Windows, Windows 3.10 sans les 12 exclusions antérieures. Chromium success, artefact 15393024854. Audit ciblé V8, six contrats, références, CAS/transaction, immuabilité et API sans défaut bloquant démontré. I clôturée dans son périmètre fictif ; aucune compatibilité binaire interbranches ou production certifiée. J : assistant de conception fictif, sans GPT réel, sans exécution.
