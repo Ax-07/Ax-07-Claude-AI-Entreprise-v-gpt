@@ -67,6 +67,21 @@ CREATE TABLE IF NOT EXISTS budget_reservations (
     usd REAL NOT NULL,                               -- coût maximal possible de l'appel en cours
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS budget_operations (
+    reservation_id INTEGER PRIMARY KEY,
+    agent TEXT NOT NULL,
+    task_id INTEGER,
+    model TEXT NOT NULL,
+    reserved_usd REAL NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('active','uncertain','settled','released')),
+    actual_usd REAL,
+    cost_id INTEGER,
+    operation_key TEXT,
+    resolution TEXT,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_budget_operations_state ON budget_operations(state, task_id);
+CREATE INDEX IF NOT EXISTS idx_budget_operations_key ON budget_operations(operation_key, state);
 CREATE TABLE IF NOT EXISTS approvals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     agent TEXT NOT NULL,
@@ -474,15 +489,18 @@ class DB:
                       f"(COALESCE(trust,'agent')='external') ASC, id DESC LIMIT ?", tuple(params))
 
     # ---------- coûts ----------
-    def add_cost(self, agent: str, task_id, model: str, inp: int, out: int, searches: int, usd: float) -> None:
+    def add_cost(self, agent: str, task_id, model: str, inp: int, out: int, searches: int, usd: float, *, commit: bool = True) -> int:
         n = now()
         act = None
         if task_id is not None:
             r = self.one("SELECT activity FROM tasks WHERE id=?", (task_id,))
             act = r[0] if r else None
-        self.run("INSERT INTO costs(ts, day, month, agent, task_id, model, input_tokens, output_tokens, web_searches, usd, activity)"
-                 " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                 (iso(n), n.strftime("%Y-%m-%d"), n.strftime("%Y-%m"), agent, task_id, model, inp, out, searches, usd, act))
+        cur = self.conn.execute("INSERT INTO costs(ts, day, month, agent, task_id, model, input_tokens, output_tokens, web_searches, usd, activity)"
+                                " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                                (iso(n), n.strftime("%Y-%m-%d"), n.strftime("%Y-%m"), agent, task_id, model, inp, out, searches, usd, act))
+        if commit:
+            self.conn.commit()
+        return cur.lastrowid
 
     def spent(self, period: str = "day") -> float:
         n = now()

@@ -155,8 +155,10 @@ def _run_claimed(cfg, db, llm, guard, task) -> str:
             rid, max_out = guard.reserve(role.name, task["id"], model, system, msgs, tools, int(rt["max_output_tokens"]))
             try:
                 resp = llm.complete(model, system, msgs, tools, max_out)
-            except BaseException:
-                guard.release(rid)
+            except BaseException as exc:
+                guard.fail(rid, confirmed=isinstance(exc, LLMError) and not exc.uncertain)
+                if isinstance(exc, Exception) and not isinstance(exc, LLMError):
+                    raise LLMError("Appel interrompu : réconciliation financière requise.", uncertain=True) from None
                 raise
             guard.settle(rid, role.name, task["id"], model, resp.get("usage", {}))
             content = resp.get("content", [])
@@ -198,6 +200,11 @@ def _run_claimed(cfg, db, llm, guard, task) -> str:
         raise
     except LLMError as e:
         cost = db.task_cost(task["id"])
+        if e.uncertain:
+            db.set_task(task["id"], status="blocked", cost_usd=cost,
+                        result="Dépense incertaine : vérifier le fournisseur et réconcilier avant relance explicite.")
+            db.log(role.name, "budget", f"Tâche #{task['id']} : réconciliation financière requise", task["id"])
+            return "blocked"
         if e.fatal:
             # Problème de configuration (modèle, clé, paramètre) : la tâche n'y est pour rien, elle reste en attente.
             db.set_task(task["id"], status="pending", cost_usd=cost, attempts=task["attempts"])

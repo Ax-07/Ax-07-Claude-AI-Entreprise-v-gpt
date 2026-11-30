@@ -7,6 +7,7 @@ moteur (runner, outils, tests) n'a donc pas à savoir quel fournisseur est utili
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 import os
 import time
@@ -19,9 +20,10 @@ OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 
 
 class LLMError(Exception):
-    def __init__(self, message: str, status: int | None = None):
+    def __init__(self, message: str, status: int | None = None, *, uncertain: bool = False):
         super().__init__(message)
         self.status = status
+        self.uncertain = uncertain
 
     @property
     def fatal(self) -> bool:
@@ -41,29 +43,24 @@ def _http_post_json(url: str, body: dict, headers: dict, timeout: int) -> dict:
 
 
 def _post_with_retries(url: str, body: dict, headers: dict, timeout: int, transport=None) -> dict:
-    """POST JSON avec 3 nouvelles tentatives sur les erreurs temporaires (429, 5xx, réseau)."""
+    """Nom historique : un seul envoi, jamais de rejeu automatique après issue ambiguë."""
     send = transport or _http_post_json
-    delay = 5
-    for attempt in range(4):
-        try:
-            return send(url, body, headers, timeout)
-        except urllib.error.HTTPError as e:
-            detail = e.read().decode("utf-8", "replace")[:800]
-            if e.code in (429, 500, 502, 503, 529) and attempt < 3:
-                time.sleep(delay); delay *= 2
-                continue
-            # Classifier la réponse sans exposer un corps d'erreur pouvant contenir des données privées.
-            msg = detail.lower()
-            reason = ("reasoning_effort unsupported" if e.code == 400 and "reasoning_effort" in msg
-                      and any(x in msg for x in ("unsupported", "not supported", "unrecognized"))
-                      and "function tools" not in msg else "requête refusée")
-            raise LLMError(f"API {e.code} : {reason}", status=e.code) from None
-        except (urllib.error.URLError, TimeoutError) as e:
-            if attempt < 3:
-                time.sleep(delay); delay *= 2
-                continue
-            raise LLMError("Réseau : connexion impossible ou délai dépassé") from None
-    raise LLMError("Échec après plusieurs tentatives")
+    try:
+        return send(url, body, headers, timeout)
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")[:800]
+        msg = detail.lower()
+        reason = ("reasoning_effort unsupported" if e.code == 400 and "reasoning_effort" in msg
+                  and any(x in msg for x in ("unsupported", "not supported", "unrecognized"))
+                  and "function tools" not in msg else "requête refusée")
+        # Seuls les refus explicites ci-dessous sont traités comme non facturés.
+        uncertain = e.code not in (400, 401, 403, 404, 422, 429)
+        if uncertain:
+            reason = "issue financière incertaine ; réconciliation requise"
+        raise LLMError(f"API {e.code} : {reason}", status=e.code, uncertain=uncertain) from None
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+        raise LLMError("Réseau ou réponse illisible : issue financière incertaine ; réconciliation requise",
+                       uncertain=True) from None
 
 
 # ====================================================================== Anthropic
@@ -255,7 +252,7 @@ def compute_cost(prices: dict, model: str, usage: dict) -> tuple[float, int, int
 
 CHARS_PER_TOKEN = 3.0          # estimation prudente (le français compte plutôt 3,5 à 4 caractères par token)
 MIN_OUTPUT_TOKENS = 1024       # en dessous, la réponse serait inutilisable : l'appel est refusé
-RESERVATION_TTL_MIN = 15       # réservation d'un appel interrompu (programme arrêté) : ignorée après ce délai
+RESERVATION_TTL_MIN = 15       # compatibilité des réservations antérieures au registre R05 uniquement
 
 
 def estimate_input_tokens(system, messages, tools) -> int:
@@ -280,18 +277,19 @@ def _booked_micros(value):
 class BudgetGuard:
     """Réservation transactionnelle du coût ESTIMÉ avant appel, tous plafonds compris.
 
-    Les coûts fournisseurs réels, leurs tarifs, les nouvelles tentatives HTTP et les
-    réservations orphelines nécessitent une réconciliation séparée (R05).
+    Les appels R05 restent réservés jusqu'à règlement, refus confirmé ou réconciliation explicite.
+    Le registre ne constitue pas une facture fournisseur.
     """
 
     def __init__(self, cfg, db):
         self.cfg, self.db = cfg, db
+        self._handles = {}
 
     def _held(self, where: str = "", params: tuple = ()) -> float:
         from .db import iso, now
         from datetime import timedelta
         limit = iso(now() - timedelta(minutes=RESERVATION_TTL_MIN))
-        return float(self.db.one(f"SELECT COALESCE(SUM(usd),0) FROM budget_reservations WHERE created_at >= ? {where}",
+        return float(self.db.one(f"SELECT COALESCE(SUM(usd),0) FROM budget_reservations WHERE (created_at >= ? OR id IN (SELECT reservation_id FROM budget_operations)) {where}",
                                  (limit, *params))[0])
 
     def _task_cap(self, task_id) -> float:
@@ -339,6 +337,29 @@ class BudgetGuard:
             if left <= 0:
                 raise BudgetExceeded(reason)
 
+    @contextmanager
+    def _reservation(self):
+        from .process_lock import finance_gate, MaintenanceBusy
+        try:
+            handle = finance_gate(self.cfg.db_path)
+        except MaintenanceBusy as exc:
+            raise BudgetExceeded("Réconciliation financière en cours") from exc
+        try:
+            conn = self._begin_reservation()
+            try:
+                yield conn, handle
+            except BaseException:
+                conn.rollback()
+                raise
+        except BaseException:
+            handle.close()
+            raise
+
+    def _close_handle(self, rid):
+        handle = self._handles.pop(rid, None)
+        if handle is not None:
+            handle.close()
+
     def _begin_reservation(self):
         from .db import iso, now
         from datetime import timedelta
@@ -347,19 +368,36 @@ class BudgetGuard:
             raise RuntimeError("Réservation dans une transaction ouverte refusée.")
         conn.execute("BEGIN IMMEDIATE")
         try:
-            conn.execute("DELETE FROM budget_reservations WHERE created_at < ?",
+            conn.execute("DELETE FROM budget_reservations WHERE created_at < ? AND id NOT IN (SELECT reservation_id FROM budget_operations)",
                          (iso(now() - timedelta(minutes=RESERVATION_TTL_MIN)),))
         except BaseException:
             conn.rollback()
             raise
         return conn
 
-    def _insert_reservation(self, conn, agent, task_id, model, micros):
-        from .db import iso
+    def _insert_reservation(self, conn, handle, agent, task_id, model, micros, operation_key=None):
+        from .db import iso, now
+        from datetime import timedelta
+        cutoff = iso(now() - timedelta(minutes=RESERVATION_TTL_MIN))
+        # Une dépense incertaine (ou ancienne réservation active) ne doit pas être rejouée
+        # implicitement pour la même tâche ou le même canal de discussion.
+        scope = "task_id=?" if task_id is not None else "task_id IS NULL AND agent=? AND model=?"
+        params = (task_id,) if task_id is not None else (agent, model)
+        if conn.execute(f"SELECT 1 FROM budget_operations WHERE ({scope}) AND "
+                        "(state='uncertain' OR (state='active' AND updated_at<?))", (*params, cutoff)).fetchone():
+            raise LLMError("Dépense antérieure à réconcilier avant nouvel appel.", uncertain=True)
+        if operation_key and conn.execute("SELECT 1 FROM budget_operations WHERE operation_key=? "
+                                          "AND state IN ('active','uncertain')", (operation_key,)).fetchone():
+            raise BudgetExceeded("Opération identique déjà en cours ou à réconcilier.")
+        stamp, usd = iso(), micros / 1_000_000
         cur = conn.execute("INSERT INTO budget_reservations(agent, task_id, model, usd, created_at) VALUES (?,?,?,?,?)",
-                           (agent, task_id, model, micros / 1_000_000, iso()))
+                           (agent, task_id, model, usd, stamp))
+        rid = cur.lastrowid
+        conn.execute("INSERT INTO budget_operations(reservation_id,agent,task_id,model,reserved_usd,state,operation_key,updated_at) "
+                     "VALUES (?,?,?,?,?,'active',?,?)", (rid, agent, task_id, model, usd, operation_key, stamp))
         conn.commit()
-        return cur.lastrowid
+        self._handles[rid] = handle
+        return rid
 
     def reserve(self, agent: str, task_id, model: str, system, messages, tools, max_tokens: int) -> tuple[int, int]:
         """Réduit la sortie au solde le plus contraignant, ou refuse avant appel."""
@@ -375,8 +413,7 @@ class BudgetGuard:
                                                     "server_tool_use": {"web_search_requests": searches}})
             return _micros(usd)
 
-        conn = self._begin_reservation()
-        try:
+        with self._reservation() as (conn, handle):
             left, reason = min(self._limits(task_id), key=lambda item: item[0])
             allowed = max_tokens
             if left <= 0:
@@ -394,41 +431,154 @@ class BudgetGuard:
                     else:
                         hi = mid - 1
                 allowed = lo
-            return self._insert_reservation(conn, agent, task_id, model, cost(allowed)), allowed
-        except BaseException:
-            conn.rollback()
-            raise
+            return self._insert_reservation(conn, handle, agent, task_id, model, cost(allowed)), allowed
 
-    def reserve_fixed(self, agent: str, task_id, model: str, usd: float) -> int:
+    def reserve_fixed(self, agent: str, task_id, model: str, usd: float, *, operation_key=None) -> int:
         """Réservation à coût fixe sous les mêmes quatre plafonds."""
         amount = _micros(usd)
-        conn = self._begin_reservation()
-        try:
+        with self._reservation() as (conn, handle):
             left, reason = min(self._limits(task_id), key=lambda item: item[0])
             if left < amount:
                 raise BudgetExceeded(reason)
-            return self._insert_reservation(conn, agent, task_id, model, amount)
+            return self._insert_reservation(conn, handle, agent, task_id, model, amount, operation_key)
+
+    def _operation(self, rid):
+        return self.db.one("SELECT * FROM budget_operations WHERE reservation_id=?", (rid,))
+
+    def _transaction(self):
+        conn = self.db.conn
+        if conn.in_transaction:
+            raise RuntimeError("Transaction financière imbriquée refusée.")
+        conn.execute("BEGIN IMMEDIATE")
+        return conn
+
+    def _settle(self, rid, agent, task_id, model, usd, inp, out, searches, *, manual=False):
+        from .db import iso
+        usd = _micros(usd) / 1_000_000
+        if rid is None:
+            # Historique : enregistrement explicite sans réservation, non idempotent.
+            self.db.add_cost(agent, task_id, model, inp, out, searches, usd)
+            return usd
+        conn = self._transaction()
+        try:
+            row = self._operation(rid)
+            if row is None or (row["agent"], row["task_id"], row["model"]) != (agent, task_id, model):
+                raise ValueError("Identité de réservation inconnue ou incohérente.")
+            if row["state"] == "settled":
+                previous = self.db.one("SELECT input_tokens, output_tokens, web_searches FROM costs WHERE id=?", (row["cost_id"],))
+                if row["actual_usd"] != usd or (not manual and (previous is None or tuple(previous) != (inp, out, searches))):
+                    raise ValueError("Règlement déjà enregistré avec des valeurs différentes.")
+                conn.commit()
+                return usd
+            if row["state"] not in (("active", "uncertain") if manual else ("active",)):
+                raise ValueError("État incompatible avec le règlement.")
+            if not manual and rid not in self._handles:
+                raise ValueError("Réservation sans appel actif local : réconciliation explicite requise.")
+            cost_id = self.db.add_cost(agent, task_id, model, inp, out, searches, usd, commit=False)
+            conn.execute("UPDATE budget_operations SET state='settled', actual_usd=?, cost_id=?, resolution=?, updated_at=? "
+                         "WHERE reservation_id=?", (usd, cost_id, "manual" if manual else "response", iso(), rid))
+            conn.execute("DELETE FROM budget_reservations WHERE id=?", (rid,))
+            if _booked_micros(usd) > _booked_micros(row["reserved_usd"]):
+                conn.execute("INSERT INTO events(ts,agent,kind,message,task_id) VALUES (?,?,?,?,?)",
+                             (iso(), "systeme", "budget", f"Réservation #{rid} : coût supérieur au montant réservé", task_id))
+            conn.commit()
+            return usd
         except BaseException:
             conn.rollback()
             raise
+        finally:
+            self._close_handle(rid)
 
-    def settle_fixed(self, rid: int | None, agent: str, task_id, model: str, usd: float, units_in: int = 0, searches: int = 0) -> float:
-        """Remplace la réservation par le coût réel d'une dépense hors modèle de langage."""
-        if rid:
-            self.db.conn.execute("DELETE FROM budget_reservations WHERE id=?", (rid,))
-        usd = round(max(0.0, float(usd)), 6)
-        self.db.add_cost(agent, task_id, model, int(units_in), 0, int(searches), usd)
-        return usd
+    def settle_fixed(self, rid: int | None, agent: str, task_id, model: str, usd: float,
+                     units_in: int = 0, searches: int = 0) -> float:
+        try:
+            return self._settle(rid, agent, task_id, model, usd, int(units_in), 0, int(searches))
+        except Exception:
+            self.mark_uncertain(rid)
+            raise
 
     def release(self, rid: int | None) -> None:
-        if rid:
-            self.db.run("DELETE FROM budget_reservations WHERE id=?", (rid,))
+        """Refus confirmé avant facturation ; ne libère jamais une dépense incertaine."""
+        from .db import iso
+        if rid is None:
+            return
+        conn = self._transaction()
+        try:
+            row = self._operation(rid)
+            if row is None:
+                raise ValueError("Réservation inconnue.")
+            if row["state"] == "active":
+                if rid not in self._handles:
+                    raise ValueError("Réconciliation explicite requise.")
+                conn.execute("DELETE FROM budget_reservations WHERE id=?", (rid,))
+                conn.execute("UPDATE budget_operations SET state='released', actual_usd=0, resolution='confirmed_refusal', updated_at=? "
+                             "WHERE reservation_id=?", (iso(), rid))
+            elif row["state"] != "released":
+                raise ValueError("Une réservation incertaine ou réglée ne peut pas être libérée.")
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        finally:
+            self._close_handle(rid)
+
+    def mark_uncertain(self, rid):
+        from .db import iso
+        if rid is None:
+            return
+        try:
+            self.db.run("UPDATE budget_operations SET state='uncertain', resolution='unknown', updated_at=? "
+                        "WHERE reservation_id=? AND state='active'", (iso(), rid))
+        finally:
+            self._close_handle(rid)
+
+    def fail(self, rid, *, confirmed=False):
+        if confirmed:
+            self.release(rid)
+        else:
+            self.mark_uncertain(rid)
 
     def settle(self, rid: int | None, agent: str, task_id, model: str, usage: dict) -> float:
-        """Remplace la réservation par le coût réel (dans la même écriture)."""
-        if rid:
-            self.db.conn.execute("DELETE FROM budget_reservations WHERE id=?", (rid,))
-        return self.record(agent, task_id, model, usage)
+        try:
+            if not usage or not {"input_tokens", "output_tokens"} <= usage.keys():
+                raise LLMError("Usage manquant : réconciliation financière requise.", uncertain=True)
+            usd, inp, out, searches = compute_cost(self.cfg["prices"], model, usage)
+            return self._settle(rid, agent, task_id, model, usd, inp, out, searches)
+        except Exception:
+            self.mark_uncertain(rid)
+            raise
+
+    def unresolved(self):
+        return self.db.q("SELECT reservation_id,agent,task_id,model,reserved_usd,state,updated_at FROM budget_operations "
+                         "WHERE state IN ('active','uncertain') ORDER BY reservation_id")
+
+    def reconcile(self, rid: int, usd: float):
+        """Le propriétaire déclare le montant vérifié (0 = non facturé) ; aucun appel externe."""
+        from .process_lock import finance_gate
+        from .db import iso
+        usd = _micros(usd) / 1_000_000
+        with finance_gate(self.cfg.db_path, exclusive=True):
+            row = self._operation(rid)
+            if row is None:
+                raise ValueError("Réservation inconnue.")
+            if usd:
+                return self._settle(rid, row["agent"], row["task_id"], row["model"], usd, 0, 0, 0, manual=True)
+            conn = self._transaction()
+            try:
+                row = self._operation(rid)
+                if row["state"] == "released":
+                    conn.commit()
+                    return 0.0
+                if row["state"] not in ("active", "uncertain"):
+                    raise ValueError("Règlement déjà enregistré.")
+                conn.execute("DELETE FROM budget_reservations WHERE id=?", (rid,))
+                conn.execute("UPDATE budget_operations SET state='released', actual_usd=0, resolution='manual', updated_at=? "
+                             "WHERE reservation_id=?", (iso(), rid))
+                conn.commit()
+                return 0.0
+            except BaseException:
+                conn.rollback()
+                raise
 
     def searches_left(self) -> int:
         return max(0, int(self.cfg["budget"]["web_searches_per_day"]) - self.db.searches_today())

@@ -9,8 +9,8 @@
 - OpenAI : les voix sont optimisées pour l'anglais (marin et cedar sont les meilleures) ; le coût est estimé sur la
   durée de l'audio produit.
 - Le coût maximal est RÉSERVÉ avant chaque appel, avec les mêmes plafonds stricts que les appels au modèle (audit
-  FIN-01). Une erreur ne coûte rien (réservation libérée).
-- Cache : un même texte, avec la même voix et le même contexte, n'est jamais payé deux fois.
+  FIN-01). Un refus confirmé libère la réserve ; une issue ambiguë exige réconciliation.
+- Cache : réutilisation si présent ; les appels identiques actifs/incertains sont protégés.
 """
 from __future__ import annotations
 
@@ -39,7 +39,9 @@ PROVIDERS = ("openai", "elevenlabs")
 
 
 class TTSError(RuntimeError):
-    pass
+    def __init__(self, message, *, uncertain=True):
+        super().__init__(message)
+        self.uncertain = uncertain
 
 
 def _detail(e) -> str:
@@ -121,26 +123,21 @@ def _key(provider: str) -> str:
 
 
 def _call(send, url: str, body: dict, headers: dict) -> bytes:
-    audio = None
-    for attempt in range(3):
-        try:
-            audio = send(url, body, headers, 120)
-            break
-        except urllib.error.HTTPError as e:
-            if e.code in (429, 500, 502, 503) and attempt < 2:
-                time.sleep(4 * (attempt + 1)); continue
-            detail = _detail(e)
-            if e.code == 401:
-                help_ = PERMISSIONS_HELP if "elevenlabs" in url else "vérifie la clé dans .env"
-                raise TTSError(f"synthèse vocale refusée (401) : clé invalide ou sans permission"
-                               f"{' (' + detail + ')' if detail else ''}. {help_}") from None
-            raise TTSError(f"synthèse vocale refusée ({e.code}) : {detail}") from None
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            if attempt < 2:
-                time.sleep(4 * (attempt + 1)); continue
-            raise TTSError(f"synthèse vocale injoignable : {e}") from None
+    try:
+        audio = send(url, body, headers, 120)
+    except urllib.error.HTTPError as e:
+        detail = _detail(e)
+        if e.code == 401:
+            help_ = PERMISSIONS_HELP if "elevenlabs" in url else "vérifie la clé dans .env"
+            raise TTSError(f"synthèse vocale refusée (401) : clé invalide ou sans permission"
+                           f"{' (' + detail + ')' if detail else ''}. {help_}", uncertain=False) from None
+        uncertain = e.code not in (400, 401, 403, 404, 422, 429)
+        raise TTSError(f"synthèse vocale refusée ({e.code}) : " +
+                       ("issue financière incertaine" if uncertain else detail), uncertain=uncertain) from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise TTSError("synthèse vocale : issue financière incertaine") from None
     if not audio:
-        raise TTSError("synthèse vocale : réponse vide")
+        raise TTSError("synthèse vocale : réponse vide, issue financière incertaine")
     return audio
 
 
@@ -186,23 +183,34 @@ def speaker(cfg, db, agent: str, task_id, ch: dict, transport=None, duration=Non
         if cached.is_file() and cached.stat().st_size > 0:
             shutil.copyfile(cached, out)
             return
-        rid = guard.reserve_fixed(agent, task_id, f"{st['provider']}:{st['model']}", usd_max)
+        rid = guard.reserve_fixed(agent, task_id, f"{st['provider']}:{st['model']}", usd_max, operation_key="tts:" + sig)
         try:
+            # Un autre appel a pu publier le cache entre le premier contrôle et la réservation.
+            if cached.is_file() and cached.stat().st_size > 0:
+                guard.release(rid)
+                shutil.copyfile(cached, out)
+                return
             audio = _call(send, url, body, headers)
-        except BaseException:
-            guard.release(rid)                     # rien de produit : rien à payer (une erreur 4xx n'est pas facturée)
+        except BaseException as exc:
+            guard.fail(rid, confirmed=isinstance(exc, TTSError) and not exc.uncertain)
             raise
-        out.write_bytes(audio)
-        if st["provider"] == "elevenlabs":
-            usd = chars_usd(text, st["usd_per_1k_chars"])
-        else:
-            try:
-                usd = measure(out) / 60 * st["usd_per_minute"]
-            except Exception:                      # audio payé mais illisible : on compte l'estimation, pas zéro
-                usd = estimate_usd(text, st["usd_per_minute"]) / SAFETY
-        guard.settle_fixed(rid, agent, task_id, f"{st['provider']}:{st['model']}", usd, len(text))
-        cache.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(out, cached)
+        try:
+            out.write_bytes(audio)
+            if st["provider"] == "elevenlabs":
+                usd = chars_usd(text, st["usd_per_1k_chars"])
+            else:
+                try:
+                    usd = measure(out) / 60 * st["usd_per_minute"]
+                except Exception:
+                    usd = estimate_usd(text, st["usd_per_minute"]) / SAFETY
+            cache.mkdir(parents=True, exist_ok=True)
+            staged = cached.with_suffix(f".{rid}.tmp")
+            shutil.copyfile(out, staged)
+            os.replace(staged, cached)
+            guard.settle_fixed(rid, agent, task_id, f"{st['provider']}:{st['model']}", usd, len(text))
+        except BaseException:
+            guard.mark_uncertain(rid)
+            raise
 
     return speak
 

@@ -102,8 +102,10 @@ def send(cfg, db, text: str, thread: int | None = None) -> dict:
             rid, max_out = guard.reserve("pdg", None, model, system, messages, tools, int(cfg["runtime"]["max_output_tokens"]))
             try:
                 resp = llm.complete(model, system, messages, tools, max_out)
-            except BaseException:
-                guard.release(rid)
+            except BaseException as exc:
+                guard.fail(rid, confirmed=isinstance(exc, LLMError) and not exc.uncertain)
+                if isinstance(exc, Exception) and not isinstance(exc, LLMError):
+                    raise LLMError("Appel interrompu : réconciliation financière requise.", uncertain=True) from None
                 raise
             cost += guard.settle(rid, "pdg", None, model, resp.get("usage", {}))
             content = resp.get("content", [])

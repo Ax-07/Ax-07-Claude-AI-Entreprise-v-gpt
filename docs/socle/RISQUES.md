@@ -49,3 +49,6 @@ CI 7/7, 400/400 par environnement Python, aucune annulation ; R01/R02/R06 clos p
 
 ### P1 R03 / R04
 R03 : 1984a4c CI 7/7, 407/407 par suite ; validé pour concurrence coopérative et récupération testées, idempotence externe R05 distincte. R04 : soldes de quatre plafonds unifiés pour réservations LLM et fixes (TTS, Brave), mission avec/sans PM ; tests ajoutés, nouvelle CI requise. R05 reste ouvert : estimation et coût réel, retries, TTL de réservations, échecs incertains ; quota numérique de recherches et contrôle des tarifs distincts. Aucune réouverture P0.
+
+### R04 / R05
+R04 validé sur da76967 : 7/7, 416 tests par suite. R05 engagé : registre persistant, règlement idempotent, refus de rejouer transport ambigu, réconciliation manuelle sous verrou, alerte dépassement ; dix tests en attente. Réservations antérieures sans registre : TTL historique maintenu (recette de mise à niveau à faire moteur arrêté et factures vérifiées). Risques résiduels : coût fournisseur réel, imputations sur périodes de règlement, intégrité externe, cache et quota de recherches, autres outils payants éventuels, processus non coopératifs. Pas de garantie exactly-once externe. P0 inchangé.

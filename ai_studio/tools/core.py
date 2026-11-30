@@ -460,13 +460,15 @@ def brave_search(ctx: ToolContext, query: str, count: int = 5, country: str = "F
     tid = ctx.task["id"] if ctx.task is not None else None
     price = float(ctx.cfg["prices"].get("brave_search_per_call", 0.005))
     try:
-        rid = guard.reserve_fixed(ctx.agent, tid, "brave-search", price)
+        import hashlib
+        rid = guard.reserve_fixed(ctx.agent, tid, "brave-search", price,
+                                  operation_key="brave:" + hashlib.sha256(key.encode()).hexdigest())
     except BudgetExceeded as exc:
         return f"Refusé : {exc}"
     try:
         data = brave_request(params)
-    except BaseException:
-        guard.release(rid)
+    except BaseException as exc:
+        guard.fail(rid, confirmed=isinstance(exc, urllib.error.HTTPError) and exc.code in (400, 401, 403, 404, 422, 429))
         raise
     guard.settle_fixed(rid, ctx.agent, tid, "brave-search", price, searches=1)
     results = (data.get("web") or {}).get("results") or []

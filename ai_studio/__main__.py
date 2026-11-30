@@ -706,6 +706,9 @@ def main(argv=None):
     s = sub.add_parser("voir"); s.add_argument("id", type=int)
     s = sub.add_parser("journal"); s.add_argument("-n", type=int, default=30)
     sub.add_parser("couts"); sub.add_parser("agents"); sub.add_parser("objectifs")
+    sub.add_parser("depenses-incertaines")
+    s = sub.add_parser("reconcilier-depense"); s.add_argument("id", type=int); s.add_argument("--usd", required=True, type=str)
+    s.add_argument("--confirmer", action="store_true", help="montant vérifié par le propriétaire auprès du fournisseur")
     s = sub.add_parser("relancer"); s.add_argument("id", type=int, nargs="?")
     s = sub.add_parser("archiver"); s.add_argument("id", type=int)
     sub.add_parser("offres")
@@ -769,6 +772,23 @@ def main(argv=None):
     except Exception as e:
         _out(f"Erreur : {e}")
         sys.exit(1)
+    if a.cmd in ("depenses-incertaines", "reconcilier-depense"):
+        from .llm import BudgetGuard
+        try:
+            guard = BudgetGuard(cfg, db)
+            if a.cmd == "depenses-incertaines":
+                for row in guard.unresolved():
+                    _out(f"#{row['reservation_id']} — {row['state']} — {row['model']} — réservé {row['reserved_usd']:.6f} USD")
+            else:
+                if not a.confirmer:
+                    raise ValueError("Vérifier la facture fournisseur puis indiquer --confirmer.")
+                _out(f"Réconciliation enregistrée : {guard.reconcile(a.id, a.usd):.6f} USD")
+        except Exception as e:
+            _out(f"Erreur : {e}")
+            sys.exit(1)
+        finally:
+            db.conn.close()
+        return
     handlers = {"init": cmd_init, "objectif": cmd_objectif, "tache": cmd_tache, "run": cmd_run, "status": cmd_status,
                 "validations": cmd_validations, "taches": cmd_taches, "voir": cmd_voir, "journal": cmd_journal,
                 "couts": cmd_couts, "agents": cmd_agents, "relancer": cmd_relancer, "objectifs": cmd_objectifs, "activites": cmd_activites,

@@ -56,3 +56,8 @@ def task_gate(db_path, *, exclusive=False):
 def scheduler_gate(db_path):
     """Un seul cycle d'orchestration ou une seule récupération à la fois."""
     return acquire(db_path, exclusive=True, lock_name="studio.scheduler.lock")
+
+
+def finance_gate(db_path, *, exclusive=False):
+    """Appels facturables partagés, réconciliation manuelle exclusive."""
+    return acquire(db_path, exclusive=exclusive, lock_name="studio.finance.lock")

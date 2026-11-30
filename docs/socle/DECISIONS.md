@@ -7,3 +7,5 @@
 - ADR-005 (P1, implémenté à valider) : CAS transactionnel SQLite sur état/tentative, barrière de cycle et d'exécution, récupération conservatrice des tâches interrompues. Pas de nouveau schéma ni de lease temporel ; priorité à l'absence de double exécution automatique, vérification humaine avant reprise d'une tâche interrompue.
 
 - ADR-006 (P1 R04, à valider) : unifier les quatre soldes dans la transaction de réservation, micro-USD pour les comparaisons, plafonds de mission appliqués aux objectifs/commandes même sans PM ; garder les overrides de rôle et la désactivation explicite mission=0. R05 séparé pour la réconciliation des écarts et expirations.
+
+- ADR-007 (P1 R05, à valider) : registre additif des dépenses, conservation des réserves jusqu'à décision, transaction de règlement et reçu idempotent, verrou financier et réconciliation explicite ; refuser les replays ambigus plutôt que privilégier la disponibilité. Anciennes lignes non suivies gardent leur TTL pour compatibilité ; vérifier avant migration opérationnelle.
