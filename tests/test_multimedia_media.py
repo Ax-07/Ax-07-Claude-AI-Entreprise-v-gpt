@@ -1,3 +1,4 @@
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 import os
@@ -133,13 +134,13 @@ with r.operation_lock():
     def test_migration_v1_preserves_jobs(self):
         job = self.ready()
         # Construct the exact pre-v2 schema by removing only the empty test table.
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("DROP TABLE media_attempts")
             db.execute("PRAGMA user_version=1")
         reopened = Repository(self.path)
         self.assertEqual(reopened.get(job)["state"],"ready")
         self.assertEqual(reopened.media_history(job),[])
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],2)
 
 

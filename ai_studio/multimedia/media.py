@@ -123,13 +123,16 @@ def download_demo(repository, job_id):
         attempt = repository.begin_media(job_id)
         if attempt is None:
             raise Conflict("download_attempt_limit")
-        root = _root(repository)
         token = attempt["token"]
         if not TOKEN.fullmatch(token):
             raise Conflict("invalid_media_token")
-        folder = root / token
-        final = folder / "result.mp4"
         if attempt["state"] == "verified":
+            try:
+                root = _root(repository)
+            except (MediaError, OSError):
+                raise Conflict("media_integrity") from None
+            folder = root / token
+            final = folder / "result.mp4"
             # Never silently replace a corrupted/missing previously published result.
             if folder.is_symlink() or final.is_symlink() or not final.is_file():
                 raise Conflict("media_integrity")
@@ -141,7 +144,10 @@ def download_demo(repository, job_id):
                 raise Conflict("media_integrity")
             return attempt
         try:
+            root = _root(repository)
             _quota(root)
+            folder = root / token
+            final = folder / "result.mp4"
             folder.mkdir(mode=0o700)
             source = folder / "fixture.mp4"
             part = folder / "transfer.part"

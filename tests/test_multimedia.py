@@ -1,3 +1,4 @@
+from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
@@ -153,7 +154,7 @@ class MultimediaTests(unittest.TestCase):
         self.assertIsNone(self.service.submit_next())
 
     def test_unknown_schema_refused(self):
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("PRAGMA user_version=99")
         with self.assertRaises(Conflict):
             Repository(self.path)

@@ -11,3 +11,9 @@ d'intégration financière, résultat média et interface ne sont pas livrées.
 MP4 H.264 CPU fictif, transfert local interrompu/repris, historique média séparé,
 quota, empreintes et tests interprocessus. Aucun appel réseau ni payant.
 CI du nouveau lot à vérifier ; pas d'activation Runway avant validation B.
+
+CI initiale 46425604524 : Linux 3.10/3.11/3.13 (370 tests chacun) et Chromium verts.
+Windows 3.13 : test_unknown_schema_refused en erreur WinError 32 lors du nettoyage,
+connexion SQLite du test encore ouverte (le context manager sqlite3 ne ferme pas).
+Correction : closing explicite, y compris les sondes du nouveau test migration.
+Les deux autres jobs Windows étaient encore en cours au premier contrôle.
