@@ -82,6 +82,28 @@ def main():
                 with page.expect_download() as download:
                     page.get_by_role("link", name="Télécharger", exact=True).first.click()
                 assert download.value.suggested_filename == "rapport-demo.txt"
+                page.locator('[data-page="crm"]').click()
+                expect(page.locator("#workbody")).to_contain_text("Contact fictif")
+                page.get_by_label("Email fictif").fill("chromium@example.invalid")
+                page.get_by_label("Nom du contact", exact=True).fill("Parcours fictif")
+                page.get_by_role("button",name="Créer un contact").click()
+                expect(page.locator("#workbody")).to_contain_text("chromium@example.invalid")
+                page.get_by_label("Tags chromium@example.invalid").fill("vip")
+                row=page.locator("#workbody tbody tr").filter(has_text="chromium@example.invalid")
+                row.get_by_role("button",name="Enregistrer tags").click()
+                expect(row).to_contain_text("Révision 2")
+                page.once("dialog",lambda dialog:dialog.accept())
+                row.get_by_role("button",name="Opposition").click()
+                expect(row).to_contain_text("Opposition enregistrée")
+                row.get_by_role("button",name="Historique").click()
+                expect(page.get_by_label("Historique CRM")).to_contain_text("tags")
+                with page.expect_download() as downloaded:
+                    page.get_by_role("button",name="Exporter Excel").click()
+                assert downloaded.value.suggested_filename=="contacts-demo.xlsx"
+                page.screenshot(path=str(out / "crm-demo-1440.png"), animations="disabled")
+                page.locator('[data-page="home"]').click()
+                page.locator('[data-page="crm"]').click()
+                expect(page.locator("#workbody")).to_contain_text("chromium@example.invalid")
                 for key, title in (("sales", "Clients et commandes"), ("studio", "Studio vidéo"),
                                    ("maintenance", "Maintenance"), ("local-ai", "IA locales"), ("settings", "Paramètres"),
                                    ("objectives", "Objectifs")):

@@ -1,0 +1,23 @@
+from test_server import ServerBase
+
+class DemoApiTest(ServerBase):
+    def test_isolation_and_protection(self):
+        path="/api/business/demo"
+        self.assertEqual(self.req("GET",path,session=False)[0],401)
+        self.assertEqual(self.req("POST",path,{"action":"create"})[0],403)
+        self.assertEqual(self.post(path,{"action":"create","email":"real@example.com"})[0],400)
+        self.assertEqual(self.post(path,{"action":"create","email":"local@example.invalid","name":"Fictif"})[0],200)
+        st,d,_=self.req("GET",path)
+        self.assertEqual(st,200)
+        self.assertEqual(d["mode"],"demo")
+        self.assertIn("local@example.invalid",[r["email"] for r in d["contacts"]])
+        self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_contacts'"))
+        self.assertEqual(self.post(path,{"action":"send_email","to":"local@example.invalid"})[0],400)
+        self.assertEqual(self.db.one("SELECT count(*) FROM approvals")[0],0)
+
+    def test_import_only_fictitious(self):
+        import base64
+        path="/api/business/demo"
+        data=base64.b64encode(b"email,name,source,opposed\na@example.invalid,A,fixture,0\nb@example.com,B,fixture,0\n").decode()
+        self.assertEqual(self.post(path,{"action":"import_csv","data":data})[0],400)
+        self.assertEqual(len(self.req("GET",path)[1]["contacts"]),1)

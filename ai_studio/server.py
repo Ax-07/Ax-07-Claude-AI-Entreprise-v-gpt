@@ -17,6 +17,7 @@ import re
 import sys
 import mimetypes
 import threading
+import tempfile
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -662,7 +663,8 @@ def retry_task(cfg, db, task_id: int) -> dict:
 
 
 # ====================================================================== serveur HTTP
-def make_handler(cfg):
+def make_handler(cfg, demo_path=None):
+    demo_lock = threading.Lock()
     class Handler(BaseHTTPRequestHandler):
         server_version = "AIStudio/0.2"
 
@@ -762,6 +764,20 @@ def make_handler(cfg):
                     return self._send(403, {"error": "Origine refusée"})
                 if (self.headers.get("Sec-Fetch-Site") or "same-origin") not in ("same-origin", "none"):
                     return self._send(403, {"error": "Requête d'un autre site refusée"})
+            if path == "/api/business/demo":
+                if demo_path is None:
+                    return self._send(503, {"error":"Démonstration indisponible"})
+                from .business.demo_api import dispatch
+                try:
+                    body = self._body() if method == "POST" else {}
+                    with demo_lock:
+                        return self._send(200, dispatch(demo_path,method,q("q"),body))
+                except ApiError as e:
+                    return self._send(e.status, {"error":str(e)})
+                except (ValueError, TypeError) as e:
+                    return self._send(400, {"error":str(e)})
+                except Exception:
+                    return self._send(500, {"error":"Échec de la démonstration"})
             db = self._db()
             try:
                 parts = path.split("/")[2:]          # /api/<a>/<b>
@@ -1013,9 +1029,20 @@ def _chat_send(cfg, db, body: dict) -> dict:
 
 
 def make_server(cfg, port: int = 8765) -> ThreadingHTTPServer:
-    srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(cfg))
-    srv.daemon_threads = True
-    return srv
+    temporary = tempfile.TemporaryDirectory(prefix="command-hq-sales-demo-")
+    class DemoServer(ThreadingHTTPServer):
+        def server_close(self):
+            try:
+                super().server_close()
+            finally:
+                temporary.cleanup()
+    try:
+        srv = DemoServer(("127.0.0.1", port), make_handler(cfg, Path(temporary.name)/"demo.sqlite"))
+        srv.daemon_threads = True
+        return srv
+    except BaseException:
+        temporary.cleanup()
+        raise
 
 
 def serve_in_thread(cfg, port: int = 8765) -> ThreadingHTTPServer:
