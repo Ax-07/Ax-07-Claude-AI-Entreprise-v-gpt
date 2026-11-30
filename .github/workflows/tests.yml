@@ -145,6 +145,14 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Parcours UX
         run: python -m outils.tableau.smoke_browser
+      - name: Socle P2 qualifié pour Chromium composé (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 7e714b45ac0c1a68dae3f1456f0faa60b060e40e
+          path: _socle_browser
+          persist-credentials: false
+      - name: Chromium sur serveur commun composé
+        run: python -m outils.tableau.ci_automation_browser --socle _socle_browser --automation-sha "${{ github.sha }}"
       - name: Captures de démonstration
         if: always()
         uses: actions/upload-artifact@v4

@@ -52,6 +52,37 @@ def rebind_recipe(source,refs,original=ORIGINAL):
         raise SystemExit("Unexpected recipe modification")
     return adapted
 
+def compose_host(root):
+    ignore=shutil.ignore_patterns("__pycache__","*.pyc")
+    server=root/"ai_studio"/"server.py"
+    text=server.read_text(encoding="utf-8")
+    anchor="            from .module_witness import WitnessError\n"
+    send='            body = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode("utf-8")\n'
+    if text.count(anchor)!=1 or text.count(send)!=1:
+        raise SystemExit("Host HTTP contract changed: re-audit")
+    hook="""            from .automation.native_entry import http_hook
+            automation_result = http_hook(cfg, self, method, path, qs)
+            if automation_result is not None:
+    code, payload = automation_result
+    return self._send(code, payload)
+"""
+    drain="""            if (status in (401,403) and self.command=="POST"
+        and (urlparse(self.path).path.rstrip("/") == "/api/automation"
+             or urlparse(self.path).path.startswith("/api/automation/"))):
+    from .automation.http_api import discard_rejected_body
+    discard_rejected_body(self)
+    self.close_connection=True
+"""
+    composed=text.replace(anchor,hook+anchor).replace(send,drain+send)
+    if composed.replace(hook,"",1).replace(drain,"",1)!=text:
+        raise SystemExit("Unexpected host HTTP modification")
+    server.write_text(composed,encoding="utf-8")
+    target=root/"ai_studio"/"automation"
+    if target.exists():
+        raise SystemExit("Automation namespace collision")
+    shutil.copytree(ROOT/"ai_studio"/"automation",target,ignore=ignore)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ("socle","studio","cloud","crm"):
@@ -95,33 +126,7 @@ def main():
             if args.new_contract:
                 # The nine original native tests above ran without any server
                 # changes. Compose only the following disposable HTTP fixture.
-                server=root/"ai_studio"/"server.py"
-                text=server.read_text(encoding="utf-8")
-                anchor="            from .module_witness import WitnessError\n"
-                send='            body = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode("utf-8")\n'
-                if text.count(anchor)!=1 or text.count(send)!=1:
-                    raise SystemExit("Host HTTP contract changed: re-audit")
-                hook="""            from .automation.native_entry import http_hook
-            automation_result = http_hook(cfg, self, method, path, qs)
-            if automation_result is not None:
-                code, payload = automation_result
-                return self._send(code, payload)
-"""
-                drain="""            if (status in (401,403) and self.command=="POST"
-                    and (urlparse(self.path).path.rstrip("/") == "/api/automation"
-                         or urlparse(self.path).path.startswith("/api/automation/"))):
-                from .automation.http_api import discard_rejected_body
-                discard_rejected_body(self)
-                self.close_connection=True
-"""
-                composed=text.replace(anchor,hook+anchor).replace(send,drain+send)
-                if composed.replace(hook,"",1).replace(drain,"",1)!=text:
-                    raise SystemExit("Unexpected host HTTP modification")
-                server.write_text(composed,encoding="utf-8")
-                target=root/"ai_studio"/"automation"
-                if target.exists():
-                    raise SystemExit("Automation namespace collision")
-                shutil.copytree(ROOT/"ai_studio"/"automation",target,ignore=ignore)
+                compose_host(root)
             subprocess.run([sys.executable,"-B","-m","outils."+recipe],
                            cwd=root,env=env,timeout=420,check=True)
         finally:
