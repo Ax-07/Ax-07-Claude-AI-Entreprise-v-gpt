@@ -90,6 +90,8 @@ jobs:
           persist-credentials: false
       - name: Recette composition Marketing native (1 sans exclusion)
         run: python -m outils.recette_marketing_native
+      - name: Vérification détachée des preuves Marketing et FFprobe
+        run: python -m outils.verify_marketing_native_artifact artifacts/marketing-native
       - name: Preuves composition Marketing
         uses: actions/upload-artifact@v4
         with:

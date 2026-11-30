@@ -42,7 +42,9 @@ from ai_studio.studio.render.worker import run_one
 from ai_studio.multimedia.repository import Repository as CloudRepository
 from ai_studio.multimedia.contracts import Request
 from ai_studio.multimedia.service import Service
-from ai_studio.multimedia.studio_source import verified_media_reference
+from ai_studio.multimedia.studio_source import verified_media_reference, _read_source
+from ai_studio.multimedia.media import media_filename
+from ai_studio.multimedia.repository import Repository as NativeCloudRepository
 from ai_studio.automation.workflows import Repository
 from ai_studio.automation.engine import Engine
 from ai_studio.automation.business_exchange import BusinessExchange
@@ -51,7 +53,7 @@ from ai_studio.business.crm import CRM, Conflict
 from ai_studio.business.marketing import Marketing
 from ai_studio.business.marketing_native import compose, compose_linked, compose_media, anchor_instruction
 from ai_studio.business.commercial import fingerprint
-from ai_studio.module_coordination import _open
+from ai_studio.module_coordination import _open, _regular
 from ai_studio.automation.validation import canonical as auto_canonical, parse as auto_parse
 from ai_studio.studio.provenance import history as provenance_history
 from ai_studio.video import _which
@@ -106,18 +108,52 @@ def export_raw_proofs(bundle,output,evidence,editorial_handoff):
     for ref,record in zip(studio["license_evidence"],provenance):
         assert fingerprint(record)==ref["provenance_digest"]
     write_json(output/"studio-provenance.json",provenance)
+    p2=json.loads((bundle/"manifest.json").read_text(encoding="utf-8"))
+    media_paths={"studio-fixture.mp4":("studio-arrangement/exports/"+studio["id"]+"/result.mp4")}
+    cloud_db=bundle/"multimedia"/"jobs.sqlite3"
+    cloud_preimages=[]
     for index,ref in enumerate(evidence["cloud"]):
-        folder=bundle/"multimedia"/"jobs.sqlite3.media"/ref["token"]
-        files=list(folder.glob("*.mp4"))
-        assert len(files)==1
+        # Resolve exactly the same filename as the native validator. No glob,
+        # guessed suffix, alternate store or first matching file.
+        assert _read_source(cloud_db,ref["id"],immutable=True)==ref
+        with closing(_open(cloud_db)) as db:
+            db.row_factory=sqlite3.Row
+            job=NativeCloudRepository._get(db,ref["id"])
+            request_raw=job["request_json"]
+            request=Request(**json.loads(request_raw))
+            attempt=db.execute("SELECT * FROM media_attempts WHERE job_id=? AND attempt=?",
+                               (ref["id"],ref["attempt"])).fetchone()
+            assert attempt is not None and attempt["state"]=="verified"
+            cloud_preimages.append({"id":ref["id"],"revision":job["revision"],
+                "request":json.loads(request_raw),"request_sha256":job["request_hash"],
+                "attempt":{k:attempt[k] for k in ("attempt","token","state","sha256","size_bytes","width","height","duration_ms")}})
+        folder=cloud_db.with_name(cloud_db.name+".media")/ref["token"]
+        source=folder/media_filename(request)
+        _regular(folder.parent,directory=True);_regular(folder,directory=True);_regular(source)
+        rel=source.relative_to(bundle).as_posix()
+        assert p2["files"].get(rel)==ref["sha256"], "Média Cloud absent du manifeste natif exact: "+rel
         target=output/("cloud-fixture-"+str(index)+".mp4")
-        shutil.copyfile(files[0],target)
+        shutil.copyfile(source,target)
         assert hashlib.sha256(target.read_bytes()).hexdigest()==ref["sha256"]
         assert target.stat().st_size==ref["size_bytes"]
+        media_paths[target.name]=rel
+    write_json(output/"media-source-paths.json",media_paths)
+    write_json(output/"cloud-native-preimages.json",cloud_preimages)
+    with closing(_open(bundle/"studio-arrangement"/"exports.sqlite3")) as db:
+        db.row_factory=sqlite3.Row
+        row=db.execute("SELECT * FROM export_jobs WHERE id=?",(studio["id"],)).fetchone()
+        assert row is not None and row["status"]=="succeeded"
+        write_json(output/"studio-export-preimage.json",{"id":row["id"],"project_id":row["project_id"],
+            "revision":row["revision"],"status":row["status"],"plan":json.loads(row["plan"]),"result":json.loads(row["result"])})
     assert hashlib.sha256((output/"studio-fixture.mp4").read_bytes()).hexdigest()==studio["sha256"]
     assert (output/"studio-fixture.mp4").stat().st_size==studio["size_bytes"]
     shutil.copyfile(bundle/"manifest.json",output/"p2-manifest.json")
     assert hashlib.sha256((output/"p2-manifest.json").read_bytes()).hexdigest()==evidence["bundle_digest"]
+    export_automation_preimages(bundle,output,evidence,"automation-native-preimages.json")
+    write_json(output/"editorial-handoff.json",editorial_handoff)
+
+
+def export_automation_preimages(bundle,output,evidence,filename):
     with closing(_open(bundle/"automation.db")) as db:
         db.row_factory=sqlite3.Row
         connector=db.execute("SELECT * FROM automation_connector_receipts WHERE id=?",(evidence["automation"]["id"],)).fetchone()
@@ -130,10 +166,9 @@ def export_raw_proofs(bundle,output,evidence,editorial_handoff):
         assert hashlib.sha256(auto_canonical([source_request,source_result])).hexdigest()==source["digest"]==result["source_digest"]
         assert hashlib.sha256(auto_canonical(rev["document"])).hexdigest()==rev["digest"]
         assert hashlib.sha256(step["output"]).hexdigest()==source_result["output_digest"]
-        write_json(output/"automation-native-preimages.json",{"connector":{"request":request,"result":result,"digest":connector["digest"]},
+        write_json(output/filename,{"connector":{"request":request,"result":result,"digest":connector["digest"]},
             "source":{"request":source_request,"result":source_result,"digest":source["digest"]},
             "workflow":rev["document"],"workflow_digest":rev["digest"],"output":auto_parse(step["output"])})
-    write_json(output/"editorial-handoff.json",editorial_handoff)
 
 
 def hashes(root):
@@ -152,6 +187,7 @@ class NativeMarketing(unittest.TestCase):
                 m=Marketing(demo,CRM(demo))
                 brand,handoff=editorial(m)
                 media_brand,media_handoff=editorial(m,"video","video-native")
+                extra_media={channel:editorial(m,channel,channel+"-native") for channel in ("web","social")}
             finally:demo.conn.close()
             db=DB(cfg.db_path)
             try:
@@ -229,7 +265,22 @@ class NativeMarketing(unittest.TestCase):
                 self.assertFalse(media_evidence["editorial_link_proven"])
                 self.assertFalse(media_evidence["authorization"])
                 with self.assertRaises(Conflict):compose_linked(m,cfg,**media_args,automation_receipt_id=linked_connector["id"])
-                for proof in (linked,media_evidence):
+                other_proofs={}
+                for channel,(parent,hand) in extra_media.items():
+                    self.assertEqual(m.handoff(hand["item"]["key"]),hand)
+                    channel_args={**media_args,"item_key":hand["item"]["key"],"expected_handoff_digest":hand["digest"]}
+                    proof=compose_media(m,cfg,**channel_args)
+                    self.assertEqual(proof["channel"],channel)
+                    self.assertEqual(proof["editorial_digest"],hand["digest"])
+                    self.assertIsNone(proof["automation"])
+                    self.assertFalse(proof["editorial_link_proven"])
+                    self.assertFalse(proof["campaign_execution_proven"])
+                    self.assertFalse(proof["authorization"])
+                    self.assertFalse(proof["external_effect"])
+                    self.assertEqual(proof,compose_media(m,cfg,**channel_args))
+                    with self.assertRaises(Conflict):compose_linked(m,cfg,**channel_args,automation_receipt_id=linked_connector["id"])
+                    other_proofs[channel]=proof
+                for proof in (linked,media_evidence,*other_proofs.values()):
                     self.assertEqual(proof["digest"],fingerprint({k:v for k,v in proof.items() if k!="digest"}))
                 for override in ({"confirm":False},{"cloud_references":[ref,ref]},{"bundle_digest":"0"*64},
                                  {"expected_handoff_digest":"0"*64}):
@@ -249,13 +300,17 @@ class NativeMarketing(unittest.TestCase):
                 write_json(output/"marketing-native-linked-evidence.json",linked)
                 write_json(output/"marketing-native-media-evidence.json",media_evidence)
                 write_json(output/"media-editorial-handoff.json",media_handoff)
+                for channel,proof in other_proofs.items():
+                    write_json(output/("marketing-native-"+channel+"-evidence.json"),proof)
+                    write_json(output/(channel+"-editorial-handoff.json"),extra_media[channel][1])
                 export_raw_proofs(bundle,output,linked,handoff)
+                export_automation_preimages(bundle,output,result,"automation-unlinked-preimages.json")
                 self.assertEqual(hashes(bundle),before)
                 files={p.name:{"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"size":p.stat().st_size}
                        for p in sorted(output.iterdir()) if p.is_file() and p.name!="manifest.json"}
                 write_json(output/"manifest.json",{"schema_version":2,"pins":PINS,"bundle_digest":digest,
                     "evidence_digest":result["digest"],"linked_evidence_digest":linked["digest"],
-                    "media_evidence_digest":media_evidence["digest"],"files":files,
+                    "media_evidence_digest":media_evidence["digest"],"channel_evidence_digests":{k:v["digest"] for k,v in other_proofs.items()},"files":files,
                     "authorization":False,"external_effect":False})
             finally:demo.conn.close()
 
