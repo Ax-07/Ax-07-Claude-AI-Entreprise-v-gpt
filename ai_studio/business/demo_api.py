@@ -5,7 +5,7 @@ import io
 from urllib.parse import urlsplit
 from .crm import CRM, Conflict
 from .crm.store import email_key, clean, organization_key
-from .crm import excel, exchange, exchange_v3, paging, evidence, retention
+from .crm import excel, exchange, exchange_v3, paging, evidence, retention, rights
 from ..db import DB
 
 def fictional(email):
@@ -49,6 +49,10 @@ def dispatch(path, method, query, body):
             return {"reviews":retention.due(crm)}
         if action=="retention_list":
             return {"reviews":retention.listing(crm,body.get("id"))}
+        if action=="rights_page":
+            return rights.page(crm,body.get("id"),body.get("section","contacts"),body.get("after",0),body.get("size",25))
+        if action=="rights_export":
+            return {"data":base64.b64encode(rights.export(crm,body.get("id"))).decode("ascii")}
         if action=="dossier":
             return retention.dossier(crm,body.get("id"))
         if action=="references":

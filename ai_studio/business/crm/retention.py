@@ -28,14 +28,18 @@ def decide(crm,cid,revision,category,decision,reason):
     reason=clean(reason,500,True)
     with crm.transaction():
         before=crm._active(cid,revision)
+        # A later review never revokes an existing commercial STOP, even after a merge.
+        previous=crm.conn.execute(GROUP+"SELECT id,decision FROM crm_retention_reviews WHERE contact_id IN (SELECT id FROM linked) AND category=? ORDER BY id DESC LIMIT 1",(cid,category)).fetchone()
+        if previous and previous["decision"]=="restreindre" and decision=="conserver":
+            raise Conflict("Restriction conservée : soumettre à revue avant toute décision de conservation")
         deadline=(date.today()+timedelta(days=POLICY[category])).isoformat()
         rid=crm.conn.execute("INSERT INTO crm_retention_reviews(contact_id,category,policy_version,decision,reason,recorded_at,next_review_on) VALUES (?,?,?,?,?,?,?)",
              (cid,category,POLICY_VERSION,decision,reason,iso(),deadline)).lastrowid
         if decision=="restreindre":
             crm._suppress(before["email"])
         crm.conn.execute("UPDATE crm_contacts SET revision=revision+1 WHERE id=?",(cid,))
-        crm._history("contact",cid,revision+1,"retention_review",before,{"review_id":rid})
-        return {"id":rid,"next_review_on":deadline,"revision":revision+1}
+        crm._history("contact",cid,revision+1,"retention_review",before,{"review_id":rid,"previous_review_id":previous["id"] if previous else None,"effective_email_stop":crm.is_suppressed(before["email"])})
+        return {"id":rid,"next_review_on":deadline,"revision":revision+1,"effective_email_stop":crm.is_suppressed(before["email"])}
 
 def listing(crm,cid):
     group_ids(crm,cid)

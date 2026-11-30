@@ -192,7 +192,7 @@ def main():
                 expect(page.get_by_label("Page contacts")).to_contain_text("Page 2")
                 last=page.locator('#workbody tr[data-crm-email="page25@example.invalid"]')
                 expect(last).to_have_count(1)
-                last.get_by_label("Nom page25@example.invalid").fill("Dernière page fictive")
+                last.get_by_label("Nom page25@example.invalid",exact=True).fill("Dernière page fictive")
                 last.get_by_role("button",name="Modifier",exact=True).click()
                 expect(last).to_contain_text("Révision 2")
                 page.get_by_label("Rechercher un contact",exact=True).fill("Dernière page fictive")
