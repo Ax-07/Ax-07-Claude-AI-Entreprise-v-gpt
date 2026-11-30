@@ -41,7 +41,7 @@ def video_filters(plan, indexes):
             filters.append(f"[{i}:v:0]{trim},setpts=PTS-STARTPTS,fps={fps},{rotate}"
                            f"scale={sw}:{sh}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
                            f"format=rgba,pad={sw}:{sh}:(ow-iw)/2:(oh-ih)/2:color=black@0,setsar=1,"
-                           fx+f"setpts=PTS+{start}/TB[v{n}]")
+                           +fx+f"setpts=PTS+{start}/TB[v{n}]")
             x,y=round(w*e["x"]/100),round(h*e["y"]/100)
             filters.append(f"[{previous}][v{n}]overlay=x=(W-w)/2+({x}):y=(H-h)/2+({y}):"
                            f"eof_action=pass:repeatlast=0:enable='gte(t,{start})*lt(t,{end})'[{target}]")

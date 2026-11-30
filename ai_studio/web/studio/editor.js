@@ -1,11 +1,12 @@
 import {EditorState} from "./state.js";
-import {addTrack,toggleTrack,insert,updateClip,splitClip,findClip,snap,seconds} from "./commands.js";
+import {addTrack,toggleTrack,insert,insertText,updateClip,splitClip,findClip,snap,seconds,ticks} from "./commands.js";
 import {renderLibrary} from "./library.js";
 import {Timeline} from "./timeline.js";
 import {Playhead} from "./playhead.js";
 import {Preview} from "./preview.js";
 import {ExportPanel} from "./exports.js";
 import {renderInspector,readInspector} from "./inspector.js";
+import {textTrack} from "./effects.js";
 const el=id=>document.getElementById(id);
 const id=new URLSearchParams(location.search).get("project");
 let selected=null;
@@ -30,6 +31,10 @@ function render(){
   el("upload").querySelector("button").disabled=!state.editable;
   el("undo").disabled=!state.editable||!state.project.can_undo;el("redo").disabled=!state.editable||!state.project.can_redo;
   if(!findClip(state.document,selected))selected=null;
+  const target=el("caption-track"),old=target.value;target.replaceChildren();
+  for(const t of state.document.tracks.filter(t=>textTrack(t)&&!t.locked)){const opt=document.createElement("option");opt.value=t.id;opt.textContent=t.name;target.append(opt);}
+  if(Array.from(target.options).some(o=>o.value===old))target.value=old;
+  for(const input of el("add-caption").elements)input.disabled=!state.editable||!target.options.length;
   renderLibraryOnly();timeline.render(state,selected,head.value);renderInspector(el,state,selected);head.render(el);preview.sync();
 }
 function error(e){el("status").textContent=e.message;}
@@ -42,6 +47,7 @@ el("upload").onsubmit=async e=>{e.preventDefault();const f=el("file").files[0];i
 el("add-track").onclick=()=>edit(doc=>addTrack(doc,el("track-type").value),false);
 el("undo").onclick=()=>state.history("undo");el("redo").onclick=()=>state.history("redo");
 el("properties").onsubmit=e=>{e.preventDefault();try{const {tid,props}=readInspector(el);edit((doc,assets)=>updateClip(doc,assets,selected,tid,props));}catch(e){error(e);}};
+el("add-caption").onsubmit=e=>{e.preventDefault();try{const tid=el("caption-track").value,text=el("caption-text").value,duration=ticks(el("caption-duration").value);edit(doc=>insertText(doc,tid,snap(doc,head.value),text,duration));}catch(e){error(e);}};
 el("split").onclick=()=>edit((doc,assets)=>splitClip(doc,assets,selected,head.value));
 el("zoom").oninput=()=>{timeline.zoom=Number(el("zoom").value);el("zoom-value").textContent=timeline.zoom+" px/s";timeline.render(state,selected,head.value);};
 el("time").onchange=()=>{try{preview.pause();head.fromSeconds(el("time").value);timeline.render(state,selected,head.value);}catch(e){error(e);}};

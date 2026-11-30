@@ -1,3 +1,4 @@
+import {DEFAULTS,FADE_KEYS,textTrack} from "./effects.js";
 /* Commandes pures : seules les révisions validées par le serveur sont affichées. */
 export const TICKS = 240000;
 export const MAX_TIME = 21600*TICKS;
@@ -14,13 +15,15 @@ export function findClip(doc,id){for(const track of doc.tracks){const clip=track
 export function trackById(doc,id){const t=doc.tracks.find(t=>t.id===id);require(t,"Piste introuvable");return t;}
 function editable(t){require(!t.locked,"Piste verrouillée");}
 function checkClip(t,c,a){
-  require(compatible(t,a),"Média incompatible avec la piste");
+  require(c.asset_id===null?textTrack(t):compatible(t,a),"Média incompatible avec la piste");
   require([c.start,c.source_in,c.duration].every(Number.isSafeInteger)&&c.start>=0&&c.source_in>=0&&c.duration>0&&c.start+c.duration<=MAX_TIME,"Durée ou position invalide");
-  require(a.kind==="image"?c.source_in===0:c.source_in+c.duration<=a.duration_ticks,"Limite du média source dépassée");
+  require(c.asset_id===null||a.kind==="image"?c.source_in===0:c.source_in+c.duration<=a.duration_ticks,"Limite du média source dépassée");
+  const e={...DEFAULTS,...c.effects};
+  require(e.audio_in+e.audio_out<=c.duration&&e.video_in+e.video_out<=c.duration,"Fondus plus longs que le clip");
   require(!t.clips.some(other=>other.id!==c.id&&c.start<other.start+other.duration&&other.start<c.start+c.duration),"Chevauchement sur cette piste");
 }
 export function addTrack(doc,type){
-  require(allowed[type]&&doc.tracks.length<32,"Type ou nombre de pistes invalide");
+  require((allowed[type]||["text","subtitle"].includes(type))&&doc.tracks.length<32,"Type ou nombre de pistes invalide");
   const t={id:uid(),type,name:labels[type]+" "+(doc.tracks.filter(t=>t.type===type).length+1),locked:false,muted:false,hidden:false,clips:[]};
   doc.tracks.push(t);return t.id;
 }
@@ -32,16 +35,25 @@ export function insert(doc,assets,aid,tid,start){
   if(!doc.asset_ids.includes(aid))doc.asset_ids.push(aid);
   t.clips.push(c);return c.id;
 }
+export function insertText(doc,tid,start,text,duration){
+  const t=trackById(doc,tid);editable(t);require(textTrack(t),"Piste texte requise");
+  const c={id:uid(),asset_id:null,start,source_in:0,duration,text};checkClip(t,c,null);
+  doc.schema_version=2;t.clips.push(c);return c.id;
+}
 export function updateClip(doc,assets,id,tid,props){
   const found=findClip(doc,id);require(found,"Clip introuvable");const t=trackById(doc,tid);editable(found.track);editable(t);
-  const c={...found.clip,...props};checkClip(t,c,assets.get(c.asset_id));
+  const c={...found.clip,...props};
+  if(c.asset_id===null||Object.keys(c.effects||{}).length)doc.schema_version=2;
+  if(c.effects&&!Object.keys(c.effects).length)delete c.effects;
+  checkClip(t,c,assets.get(c.asset_id));
   found.track.clips=found.track.clips.filter(x=>x.id!==id);t.clips.push(c);return c.id;
 }
 export function splitClip(doc,assets,id,position){
   const found=findClip(doc,id);require(found,"Sélectionner un clip");const {track,clip}=found;editable(track);
   const delta=position-clip.start;require(delta>0&&delta<clip.duration,"La tête doit être à l’intérieur du clip");
+  require(!FADE_KEYS.some(k=>clip.effects?.[k]),"Retirer les fondus avant de scinder ce clip");
   const a=assets.get(clip.asset_id);const left={...clip,duration:delta};
-  const right={...clip,id:uid(),start:position,source_in:a.kind==="image"?0:clip.source_in+delta,duration:clip.duration-delta};
+  const right={...clip,id:uid(),start:position,source_in:clip.asset_id===null||a.kind==="image"?0:clip.source_in+delta,duration:clip.duration-delta};
   track.clips=track.clips.filter(x=>x.id!==id);checkClip(track,left,a);track.clips.push(left);checkClip(track,right,a);track.clips.push(right);
   return right.id;
 }

@@ -3,6 +3,7 @@ import json
 import math
 import subprocess
 from fractions import Fraction
+from pathlib import Path
 
 from ...video import _which
 from ..media import FORMATS
@@ -16,7 +17,7 @@ MAX_OUTPUT = 1024*1024*1024
 def tool(cfg, name):
     value = _which(cfg, name)
     require(value, name+" introuvable")
-    return value
+    return str(Path(value).absolute())
 
 
 def input_options(clip, path, fps):

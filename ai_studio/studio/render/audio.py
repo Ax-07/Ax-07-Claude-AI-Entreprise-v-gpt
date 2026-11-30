@@ -21,7 +21,7 @@ def audio_filters(plan, indexes, has_audio):
             fx+=f"afade=t=out:st={secs(c['duration']-e['audio_out'])}:d={secs(e['audio_out'])},"
         filters.append(f"[{i}:a:0]atrim=start={secs(c['source_in'])}:duration={secs(c['duration'])},"
                        f"asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
-                       fx+f"adelay={delay}S:all=1[a{n}]")
+                       +fx+f"adelay={delay}S:all=1[a{n}]")
         labels.append(f"[a{n}]")
     if len(labels)==1:
         filters.append("[silence]anull[aout]")
