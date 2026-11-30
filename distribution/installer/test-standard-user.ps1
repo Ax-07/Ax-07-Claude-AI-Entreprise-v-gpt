@@ -15,26 +15,66 @@ try {
  if (-not $profile -or -not $registered -or [IO.Path]::GetFullPath($profile).TrimEnd('\') -ne [IO.Path]::GetFullPath($registered).TrimEnd('\')) { throw 'Profile SID mapping mismatch' }
  if (-not (Test-Path -LiteralPath $profile -PathType Container)) { throw 'Expected profile not loaded' }
  if (-not (Test-Path -LiteralPath ("Registry::HKEY_USERS\" + $ExpectedSid))) { throw 'Expected user hive not loaded' }
- $prefix = [IO.Path]::GetFullPath($profile).TrimEnd('\') + '\'
- function Resolve-ProfileFolder([Environment+SpecialFolder]$Kind) {
-  $candidate = [Environment]::GetFolderPath($Kind,[Environment+SpecialFolderOption]::DoNotVerify)
-  if (-not $candidate) { throw "Known folder resolution failed: $Kind" }
-  $candidate = [IO.Path]::GetFullPath($candidate)
-  if (-not $candidate.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) { throw "Known folder outside fixture profile: $Kind" }
-  # Create only the fixture user's missing directory, never an admin/shared path.
+ # Start-Process -Credential may inherit the runner's environment even
+ # when the target account's registry hive is loaded. Rebuild only the
+ # fixture's profile-related environment before shell-folder resolution.
+ $prefix = [IO.Path]::GetFullPath($registered).TrimEnd('\') + '\'
+ $env:USERPROFILE = $registered
+ $env:HOME = $registered
+ $env:HOMEDRIVE = [IO.Path]::GetPathRoot($registered).TrimEnd('\')
+ $env:HOMEPATH = $registered.Substring($env:HOMEDRIVE.Length)
+ $env:LOCALAPPDATA = Join-Path $registered 'AppData\Local'
+ $env:APPDATA = Join-Path $registered 'AppData\Roaming'
+ $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
+ $env:TMP = $env:TEMP
+ # Confirm HKCU maps to the fixture hive, using a unique, temporary
+ # challenge written only through the SID-addressed registry path.
+ $challengeName = 'CommandHQ-CI-' + [Guid]::NewGuid().ToString('N')
+ $sidKey = "Registry::HKEY_USERS\$ExpectedSid\Software\$challengeName"
+ $cuKey = "HKCU:\Software\$challengeName"
+ try {
+  New-Item -Path $sidKey -Force | Out-Null
+  $challenge = [Guid]::NewGuid().ToString('N')
+  New-ItemProperty -LiteralPath $sidKey -Name 'Challenge' -Value $challenge -PropertyType String | Out-Null
+  if ((Get-ItemProperty -LiteralPath $cuKey -Name 'Challenge').Challenge -ne $challenge) { throw 'HKCU is not the fixture hive' }
+ } finally {
+  if (Test-Path -LiteralPath $sidKey) { Remove-Item -LiteralPath $sidKey }
+ }
+ Progress-Step 'fixture HKCU mapping verified'
+ # Native known-folder API receives an explicit current-user token, rather
+ # than relying on .NET's default cached folder resolution.
+ Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class CommandHQKnownFolder {
+ [DllImport("shell32.dll")]
+ public static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path);
+ [DllImport("ole32.dll")]
+ public static extern void CoTaskMemFree(IntPtr p);
+}
+'@
+ function Resolve-ProfileFolder([string]$Name,[string]$FolderId) {
+  $guid = [Guid]$FolderId
+  $ptr = [IntPtr]::Zero
+  try {
+   $hr = [CommandHQKnownFolder]::SHGetKnownFolderPath([ref]$guid,0x4000,$id.Token,[ref]$ptr)
+   if ($hr -ne 0 -or $ptr -eq [IntPtr]::Zero) { throw "Known folder resolution failed: $Name ($hr)" }
+   $candidate = [IO.Path]::GetFullPath([Runtime.InteropServices.Marshal]::PtrToStringUni($ptr))
+  } finally { if ($ptr -ne [IntPtr]::Zero) { [CommandHQKnownFolder]::CoTaskMemFree($ptr) } }
+  if (-not $candidate.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) { throw "Known folder outside fixture profile after environment repair: $Name" }
   New-Item -ItemType Directory -Path $candidate -Force | Out-Null
-  $actual = [Environment]::GetFolderPath($Kind)
-  if (-not $actual -or [IO.Path]::GetFullPath($actual) -ne $candidate) { throw "Known folder initialization failed: $Kind" }
-  Progress-Step ("profile folder ready: " + $Kind)
+  Progress-Step ("profile folder ready: " + $Name)
   return $candidate
  }
- $local = Resolve-ProfileFolder ([Environment+SpecialFolder]::LocalApplicationData)
- $desktop = Resolve-ProfileFolder ([Environment+SpecialFolder]::DesktopDirectory)
- $programs = Resolve-ProfileFolder ([Environment+SpecialFolder]::Programs)
- $roaming = Resolve-ProfileFolder ([Environment+SpecialFolder]::ApplicationData)
+ $local = Resolve-ProfileFolder 'LocalApplicationData' 'F1B32785-6FBA-4FCF-9D55-7B8E7F157091'
+ $desktop = Resolve-ProfileFolder 'Desktop' 'B4BFCC3A-DB2C-424C-B029-7FE99A87C641'
+ $programs = Resolve-ProfileFolder 'Programs' 'A77F5D77-2E2B-44C3-A6A2-ABA601054A51'
+ $roaming = Resolve-ProfileFolder 'RoamingApplicationData' '3EB685DB-65F9-4CF6-A03A-E3EF65729F3D'
  $env:LOCALAPPDATA = $local
  $env:APPDATA = $roaming
- $env:USERPROFILE = $profile
+ $env:TEMP = Join-Path $local 'Temp'
+ $env:TMP = $env:TEMP
+ New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null
  $env:OPENAI_API_KEY = 'fixture-not-used'
  $env:ANTHROPIC_API_KEY = 'fixture-not-used'
  $app = Join-Path $local 'Programs\Command HQ Développement'

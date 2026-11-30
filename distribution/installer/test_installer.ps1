@@ -76,6 +76,17 @@ try {
  Write-Output "COMMANDHQ RECIPE LAUNCH $launchMethod"
  $report = Join-Path $stage 'installer-test-report.json'
  $r = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+ $expectedChecks = @('install_standard_user_unicode','shortcuts_and_hkcu','uninstall_preserves_data','refuses_data_directory','refuses_unmarked_directory','refuses_junction','reinstall_preserves_data','second_uninstall_preserves_data')
+ if (@($r.checks.PSObject.Properties.Name | Where-Object { $_ -notin $expectedChecks }).Count -ne 0) { throw 'Unexpected check names' }
+ $expectedData = @('data\studio.db','data\studio.db.development.sha256','data\workspace\preuve-é.txt')
+ if ($r.data_files_verified -ne 3 -or @($r.data_sha256_before.PSObject.Properties).Count -ne 3 -or @($r.data_sha256_after.PSObject.Properties).Count -ne 3) { throw 'Incomplete data evidence' }
+ foreach ($rel in $expectedData) {
+  $before = $r.data_sha256_before.PSObject.Properties[$rel].Value
+  $after = $r.data_sha256_after.PSObject.Properties[$rel].Value
+  if ($before -notmatch '^[0-9A-Fa-f]{64}$' -or $before -ne $after) { throw 'Invalid data preservation evidence' }
+ }
+ $payloadManifest = Get-Content -LiteralPath (Join-Path $out 'build-manifest.json') -Raw | ConvertFrom-Json
+ if ($r.installed_files_verified -ne @($payloadManifest.files).Count) { throw 'Incomplete installed file evidence' }
  if ($r.standard_user -ne $true -or $r.production_approved -ne $false -or @($r.checks.PSObject.Properties).Count -ne 8 -or ($r.checks.PSObject.Properties | Where-Object { $_.Value -ne $true })) { throw 'Incomplete report' }
  Copy-Item -LiteralPath $report -Destination $out
  $mp = Join-Path $out 'installer-manifest.json'
