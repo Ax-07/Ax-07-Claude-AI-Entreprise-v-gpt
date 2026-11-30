@@ -124,6 +124,7 @@ a{background:#e2e8f0;color:#111827;text-decoration:none}button{background:#1f293
 <p id="desktop-notice" class="notice" role="status" aria-live="polite">Vérification de la session locale…</p>
 <p id="setup-notice" class="notice" role="status" aria-live="polite" data-state="checking">Vérification de la première configuration…</p>
 <p id="license-notice" class="notice" role="status" aria-live="polite" data-state="checking">Vérification de la licence fictive…</p>
+<details><summary>Gérer une licence de démonstration hors ligne</summary><p>Arrêtez Command HQ avant toute modification. Le lanceur local propose <code>--license-action inspect</code>, puis <code>install</code> ou <code>remove</code> avec dossier explicite, empreinte attendue et confirmation. Seules les licences fictives signées sont acceptées ; aucun module ni droit métier n’est activé. Aucun serveur de licence n’est contacté.</p></details>
 <div class="actions"><a href="/" id="open-dashboard" target="_blank" rel="noopener">Ouvrir le tableau de bord</a>
 <a href="/setup" id="setup-link">Assistant de configuration</a>
 <a href="/api/distribution/export" download="commandhq-export-developpement.json" id="export-link">Exporter le tableau de bord</a>

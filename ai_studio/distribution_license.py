@@ -1,6 +1,10 @@
 """Development-only Ed25519 licence reader. No entitlement is an authorization."""
+import hashlib
+import hmac
 import json
+import os
 import re
+import secrets
 import time
 from types import MappingProxyType
 
@@ -100,22 +104,90 @@ def evaluate(raw, now=None):
     return _result("active_fixture", p["edition"], p["expires_at"], p["modules"])
 
 
-def read_status(root, regular_file):
+def _private_regular(path, regular_file):
+    regular_file(path)
+    if os.name == "nt":
+        from .distribution_acl import verify_private, current_sid
+        verify_private(path, current_sid())
+
+
+def _read_record(root, regular_file):
     path = root / LICENSE_FILE
     try:
         path.lstat()
     except FileNotFoundError:
-        return _result("missing")
-    except OSError:
-        return _result("unavailable")
+        return None
+    _private_regular(path, regular_file)
+    with path.open("rb") as stream:
+        return stream.read(MAX_LICENSE_BYTES + 1)
+
+
+def read_status(root, regular_file):
     try:
-        regular_file(path)
-        import os
-        if os.name == "nt":
-            from .distribution_acl import verify_private, current_sid
-            verify_private(path, current_sid())
-        with path.open("rb") as stream:
-            raw = stream.read(MAX_LICENSE_BYTES + 1)
+        raw = _read_record(root, regular_file)
     except (OSError, ValueError):
         return _result("invalid")
-    return evaluate(raw)
+    return _result("missing") if raw is None else evaluate(raw)
+
+
+_SIGNED_STATES = frozenset({"active_fixture", "expired", "not_yet_valid"})
+
+
+def _fingerprint(raw):
+    return "absent" if raw is None else hashlib.sha256(raw).hexdigest()
+
+
+def manage_fixture(root, regular_file, action, expected=None, candidate=None):
+    """Offline fixture lifecycle. Caller holds the existing profile instance lock.
+
+    No activation, network, signing, recovery of unknown records or arbitrary
+    destination. Explicit CAS is cooperative, not protection from a hostile owner.
+    """
+    if action not in ("inspect", "install", "remove"):
+        raise ValueError("Unknown fixture operation")
+    raw = _read_record(root, regular_file)
+    current = _result("missing") if raw is None else evaluate(raw)
+    digest = _fingerprint(raw) if raw is None or len(raw) <= MAX_LICENSE_BYTES else None
+
+    def report(status, fingerprint, changed):
+        return {**status, "record_sha256": fingerprint, "changed": changed}
+
+    if action == "inspect":
+        if expected is not None or candidate is not None:
+            raise ValueError("Unexpected inspection arguments")
+        return report(current, digest, False)
+    if not isinstance(expected, str) or not re.fullmatch(r"absent|[0-9a-f]{64}", expected):
+        raise ValueError("Expected fixture fingerprint required")
+    if digest is None or not hmac.compare_digest(digest, expected):
+        raise ValueError("Fixture changed; inspect again")
+    if raw is not None and current["state"] not in _SIGNED_STATES:
+        raise ValueError("Unknown fixture retained")
+    path = root / LICENSE_FILE
+    if action == "remove":
+        if candidate is not None or raw is None:
+            raise ValueError("No signed fixture to remove")
+        if _read_record(root, regular_file) != raw:
+            raise ValueError("Fixture changed; inspect again")
+        path.unlink()
+        return report(_result("missing"), "absent", True)
+    replacement = evaluate(candidate)
+    if replacement["state"] not in _SIGNED_STATES:
+        raise ValueError("Unverified fixture refused")
+    if raw == candidate:
+        return report(replacement, digest, False)
+    temp = root / (".license-fixture-" + secrets.token_hex(16) + ".tmp")
+    fd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY |
+                 getattr(os, "O_BINARY", 0), 0o600)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(candidate)
+            stream.flush()
+            os.fsync(stream.fileno())
+        _private_regular(temp, regular_file)
+        if _read_record(root, regular_file) != raw:
+            raise ValueError("Fixture changed; inspect again")
+        os.replace(temp, path)
+    finally:
+        if temp.exists():
+            temp.unlink()
+    return report(replacement, _fingerprint(candidate), True)

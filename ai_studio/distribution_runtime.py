@@ -732,6 +732,11 @@ def main(argv=None):
     p.add_argument("--diagnostic", action="store_true")
     p.add_argument("--probe-ffmpeg", type=Path, help="Explicit trusted local FFmpeg binary; diagnostic only")
     p.add_argument("--self-test", action="store_true")
+    p.add_argument("--license-action", choices=("inspect", "install", "remove"),
+                   help="Offline development fixture only; existing sealed profile")
+    p.add_argument("--license-expect", help="Exact prior fixture SHA-256 or absent")
+    p.add_argument("--license-confirm", action="store_true",
+                   help="Confirm explicit local fixture replacement/removal, never activation")
     p.add_argument("--no-browser", action="store_true")
     p.add_argument("--ci-browser-pipe", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--ci-native-tray", action="store_true", help=argparse.SUPPRESS)
@@ -743,15 +748,44 @@ def main(argv=None):
         p.error("CI pipe requires explicit data directory and redirected stdout")
     if args.probe_ffmpeg and not args.diagnostic:
         p.error("--probe-ffmpeg requires --diagnostic")
+    if args.license_action:
+        if not args.data_dir or args.diagnostic or args.self_test or args.ci_browser_pipe or args.ci_native_tray:
+            p.error("Licence fixture management requires an explicit stopped profile and no other action")
+        if args.license_action == "inspect":
+            if args.license_expect is not None or args.license_confirm:
+                p.error("Inspection requires no confirmation or expected fingerprint")
+        elif not args.license_confirm or args.license_expect is None:
+            p.error("Fixture mutation requires explicit confirmation and expected fingerprint")
+        if args.license_action == "install" and sys.stdin.isatty():
+            p.error("Install a signed development fixture through redirected stdin")
+    elif args.license_expect is not None or args.license_confirm:
+        p.error("Licence options require --license-action")
     isolate_process_environment()
     from .distribution_network import install
     install()
     acquired = False
     try:
+        if args.license_action:
+            # Management is never a way to initialize or adopt a profile.
+            raw_root = args.data_dir
+            if not raw_root.is_absolute() or ".." in raw_root.parts:
+                raise ValueError("Existing normalized profile required")
+            _check_path(raw_root)
+            _regular(raw_root / MARKER)
         root = prepare_home(args.data_dir or default_home())
         with instance_lock(root):
             acquired = True
             _scan(root)
+            if args.license_action:
+                from .distribution_db import verify_fixture
+                from .distribution_license import manage_fixture, MAX_LICENSE_BYTES
+                verify_fixture(root / "data" / "studio.db")
+                candidate = (sys.stdin.buffer.read(MAX_LICENSE_BYTES + 1)
+                             if args.license_action == "install" else None)
+                report = manage_fixture(root, _regular, args.license_action,
+                                        args.license_expect, candidate)
+                print(json.dumps(report, ensure_ascii=True), flush=True)
+                return 0
             if args.diagnostic:
                 report = diagnostics(root)
                 if args.probe_ffmpeg:
@@ -764,7 +798,7 @@ def main(argv=None):
             return run_desktop(root, args)
         return 0
     except InstanceBusy:
-        if not acquired and not (args.no_browser or args.diagnostic or args.self_test or args.ci_browser_pipe):
+        if not acquired and not (args.no_browser or args.diagnostic or args.self_test or args.ci_browser_pipe or args.license_action):
             from .distribution_desktop import ReopenChannel
             try:
                 channel = ReopenChannel(root, instance_lock, InstanceBusy)

@@ -249,6 +249,8 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
                 from license_fixture import ACTIVE, EXPIRED
                 licence_file = data / "license-development.json"
                 assert not licence_file.exists()
+                locked = subprocess.run(cmd + ["--license-action", "inspect"], capture_output=True, timeout=30)
+                assert locked.returncode != 0 and not licence_file.exists()
                 page.locator("#license-notice[data-state='missing']").wait_for(timeout=15000)
                 export_before = page.evaluate("async () => { const r=await fetch('/api/distribution/export'); return [r.status,await r.json()]; }")
                 assert export_before[0] == 200 and export_before[1]["kind"] == "development-dashboard-export"
@@ -519,3 +521,36 @@ with tempfile.TemporaryDirectory(prefix="Command HQ Chromium é ") as tmp:
         if restarted.poll() is None:
             restarted.kill()
         restarted.communicate(timeout=15)
+
+
+    # Exercise offline fixture management on the actual executable after shutdown.
+    def offline(action, *options, candidate=b"", ok=True):
+        result = subprocess.run(cmd + ["--license-action", action, *options],
+                                input=candidate, capture_output=True, timeout=30)
+        if not ok:
+            assert result.returncode != 0
+            return
+        assert result.returncode == 0
+        return json.loads(result.stdout)
+
+    expired = offline("inspect")
+    assert expired["state"] == "expired"
+    previous = expired["record_sha256"]
+    assert previous == hashlib.sha256(EXPIRED).hexdigest()
+    setup_digest = hashlib.sha256((data / "setup-state.json").read_bytes()).hexdigest()
+    offline("install", "--license-expect", "absent", "--license-confirm", candidate=ACTIVE, ok=False)
+    offline("install", "--license-expect", previous, "--license-confirm", candidate=b"tampered", ok=False)
+    assert licence_file.read_bytes() == EXPIRED
+    renewed = offline("install", "--license-expect", previous, "--license-confirm", candidate=ACTIVE)
+    assert renewed["state"] == "active_fixture" and renewed["changed"]
+    assert renewed["effective_modules"] == [] and renewed["authorizations_granted"] is False
+    current = renewed["record_sha256"]
+    stamp = licence_file.stat().st_mtime_ns
+    assert offline("install", "--license-expect", current, "--license-confirm", candidate=ACTIVE)["changed"] is False
+    assert licence_file.stat().st_mtime_ns == stamp
+    offline("remove", "--license-expect", previous, "--license-confirm", ok=False)
+    assert offline("remove", "--license-expect", current, "--license-confirm")["state"] == "missing"
+    assert not licence_file.exists()
+    assert before == [hashlib.sha256(f.read_bytes()).hexdigest() for f in db_files]
+    assert setup_digest == hashlib.sha256((data / "setup-state.json").read_bytes()).hexdigest()
+    print("COMMANDHQ PACKAGED OFFLINE LICENSE LIFECYCLE OK")

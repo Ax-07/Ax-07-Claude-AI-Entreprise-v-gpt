@@ -335,3 +335,52 @@ class DesktopLifecycleTests(unittest.TestCase):
         self.assertFalse((self.root / "config.json").exists())
         self.assertFalse((self.root / ".env").exists())
         self.stop(p, origin, client)
+
+    def test_offline_licence_cli_existing_profile_only(self):
+        from ai_studio.distribution_license import LICENSE_FILE
+        from distribution.packaging.license_fixture import ACTIVE, EXPIRED
+
+        def invoke(action, *extra, candidate=b"", ok=True):
+            result = subprocess.run(self.cmd + ["--license-action", action, *extra],
+                                    input=candidate, capture_output=True, timeout=30)
+            if ok:
+                self.assertEqual(result.returncode, 0)
+                return json.loads(result.stdout)
+            self.assertNotEqual(result.returncode, 0)
+
+        invoke("inspect", ok=False)
+        self.assertFalse(self.root.exists())
+        p, origin, client = self.launch()
+        invoke("inspect", ok=False)
+        self.assertIsNone(p.poll())
+        self.stop(p, origin, client)
+        data = [self.root / "data/studio.db", self.root / "data/studio.db.development.sha256"]
+        before = [hashlib.sha256(f.read_bytes()).hexdigest() for f in data]
+        path = self.root / LICENSE_FILE
+        self.assertEqual(invoke("inspect")["record_sha256"], "absent")
+        invoke("install", "--license-expect", "absent", candidate=EXPIRED, ok=False)
+        self.assertFalse(path.exists())
+        invoke("install", "--license-expect", "absent", "--license-confirm", candidate=b"bad", ok=False)
+        result = invoke("install", "--license-expect", "absent", "--license-confirm", candidate=EXPIRED)
+        self.assertEqual(result["state"], "expired")
+        expired_digest = result["record_sha256"]
+        invoke("install", "--license-expect", "absent", "--license-confirm", candidate=ACTIVE, ok=False)
+        self.assertEqual(path.read_bytes(), EXPIRED)
+        p2, origin2, client2 = self.launch()
+        with client2.open(origin2 + "/api/distribution/export", timeout=10) as response:
+            exported = json.load(response)
+        invoke("remove", "--license-expect", expired_digest, "--license-confirm", ok=False)
+        self.assertEqual(path.read_bytes(), EXPIRED)
+        self.stop(p2, origin2, client2)
+        renewed = invoke("install", "--license-expect", expired_digest, "--license-confirm", candidate=ACTIVE)
+        self.assertEqual(renewed["state"], "active_fixture")
+        self.assertEqual(renewed["effective_modules"], [])
+        self.assertIs(renewed["authorizations_granted"], False)
+        self.assertEqual(invoke("remove", "--license-expect", renewed["record_sha256"],
+                                "--license-confirm")["state"], "missing")
+        self.assertFalse(path.exists())
+        p3, origin3, client3 = self.launch()
+        with client3.open(origin3 + "/api/distribution/export", timeout=10) as response:
+            self.assertEqual(json.load(response), exported)
+        self.stop(p3, origin3, client3)
+        self.assertEqual(before, [hashlib.sha256(f.read_bytes()).hexdigest() for f in data])

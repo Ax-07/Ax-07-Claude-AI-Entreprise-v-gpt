@@ -74,3 +74,44 @@ class LicenseTests(unittest.TestCase):
             os.link(path, other)
             self.assertEqual(read_status(root, _regular)["state"], "invalid")
             self.assertEqual(other.read_bytes(), before)
+
+    def test_offline_fixture_cas_refusal_and_idempotence(self):
+        from ai_studio.distribution_license import manage_fixture
+        with tempfile.TemporaryDirectory(prefix="Cycle licence é ") as tmp:
+            root = prepare_home(Path(tmp).resolve() / "data")
+            path = root / LICENSE_FILE
+            # This unit tests the function under the caller's lock contract.
+            from ai_studio.distribution_runtime import instance_lock
+            with instance_lock(root):
+                initial = manage_fixture(root, _regular, "inspect")
+                self.assertEqual(initial["record_sha256"], "absent")
+                self.assertFalse(initial["changed"])
+                result = manage_fixture(root, _regular, "install", "absent", EXPIRED)
+                self.assertEqual(result["state"], "expired")
+                self.assertTrue(result["changed"])
+                self.assert_closed(result)
+                digest = result["record_sha256"]
+                stamp = path.stat().st_mtime_ns
+                repeated = manage_fixture(root, _regular, "install", digest, EXPIRED)
+                self.assertFalse(repeated["changed"])
+                self.assertEqual(stamp, path.stat().st_mtime_ns)
+                for expected, candidate in (("absent", ACTIVE), (digest, b"tampered")):
+                    with self.assertRaises(ValueError):
+                        manage_fixture(root, _regular, "install", expected, candidate)
+                    self.assertEqual(path.read_bytes(), EXPIRED)
+                renewed = manage_fixture(root, _regular, "install", digest, ACTIVE)
+                self.assertEqual(renewed["state"], "active_fixture")
+                self.assert_closed(renewed)
+                with self.assertRaises(ValueError):
+                    manage_fixture(root, _regular, "remove", digest)
+                removed = manage_fixture(root, _regular, "remove", renewed["record_sha256"])
+                self.assertEqual(removed["state"], "missing")
+                self.assertFalse(path.exists())
+                path.write_bytes(b"unknown")
+                unknown = manage_fixture(root, _regular, "inspect")
+                self.assertEqual(unknown["state"], "invalid")
+                for action, candidate in (("install", ACTIVE), ("remove", None)):
+                    with self.assertRaises(ValueError):
+                        manage_fixture(root, _regular, action, unknown["record_sha256"], candidate)
+                self.assertEqual(path.read_bytes(), b"unknown")
+                self.assertEqual(list(root.glob(".license-fixture-*.tmp")), [])
