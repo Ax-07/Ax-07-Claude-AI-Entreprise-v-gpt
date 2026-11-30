@@ -49,3 +49,5 @@ annulation Runway incertaine et tests responsive Creative. CI à vérifier.
 D2 : devis vérifié invalidé après édition, contrôles bloqués pendant requête,
 lecteur avec fallback, plages HTTP authentifiées sur les octets vérifiés,
 tests décodage FFmpeg et Chromium conditionnel au codec.
+
+D2 complément : concurrence HTTP et redémarrage du serveur local sur la même base.

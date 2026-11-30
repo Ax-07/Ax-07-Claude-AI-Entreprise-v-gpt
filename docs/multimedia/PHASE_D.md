@@ -46,3 +46,8 @@ vérifiés, après authentification, sans cache ni accès cross-origin. Les plag
 multiples ou malformées sont refusées. Tests de décodage FFmpeg sans erreur, ranges,
 corruption et authentification ; Chromium vérifie la lecture effective si le codec
 est disponible (sinon fallback explicite et décodage par FFmpeg en CI Python).
+
+Tests additionnels : appels HTTP concurrents (même clé et soumission ciblée, un
+seul gagnant), arrêt puis réouverture du serveur HTTP sur le même répertoire,
+persistance des préférences, validation, tâche, média et historique, absence de
+nouveau POST simulé. Ce test redémarre le serveur dans le même processus, pas le système.

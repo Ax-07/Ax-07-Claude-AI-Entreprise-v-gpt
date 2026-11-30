@@ -1,9 +1,11 @@
 """Local authenticated API, real fictitious media, no provider connection."""
 from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
 import http.client
 import json
 import os
 import subprocess
+import threading
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -41,6 +43,52 @@ class CreativeTests(ServerBase):
                                   {"X-AI-Studio":"1","Origin":"https://evil.invalid"})[0],403)
         self.assertEqual(self.post("/api/creative/settings",{"preferred_provider":"runway","live_enabled":True})[0],400)
         self.assertEqual(self.post("/api/creative/jobs",{**self.body,"request_key":"paid","live":True})[0],400)
+
+    def test_concurrent_requests_and_targeted_submit(self):
+        def create(_):
+            return self.create("concurrent")
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            jobs=list(pool.map(create,range(8)))
+        self.assertEqual(len({j["id"] for j in jobs}),1)
+        job=jobs[0]
+        self.approve(job)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            responses=list(pool.map(lambda _:self.action(job,"submit"),range(4)))
+        self.assertEqual([x[0] for x in responses].count(200),1)
+        self.assertTrue(all(x[0] in (200,409) for x in responses))
+        history=self.req("GET","/api/creative/jobs/"+job["id"]+"/history")[1]
+        self.assertEqual([e["state"] for e in history["events"]].count("submitting"),1)
+        self.assertEqual(history["job"]["state"],"accepted")
+
+    def test_server_restart_preserves_validation_preference_and_media(self):
+        job=self.create("restart")
+        self.approve(job)
+        self.action(job,"submit")
+        self.action(job,"poll")
+        self.action(job,"poll")
+        self.assertEqual(self.action(job,"download")[1]["media_state"],"verified")
+        self.assertEqual(self.post("/api/creative/settings",{"preferred_provider":"runway"})[0],200)
+        # Reopen the real local HTTP service against the same data directory.
+        self.srv.shutdown()
+        self.srv.server_close()
+        from ai_studio.config import load_config
+        from ai_studio.server import make_server
+        restarted=make_server(load_config(self.dir),0)
+        self.addCleanup(restarted.server_close)
+        self.addCleanup(restarted.shutdown)
+        threading.Thread(target=restarted.serve_forever,daemon=True).start()
+        self.port=restarted.server_address[1]
+        status,data,_=self.req("GET","/api/creative")
+        self.assertEqual(status,200)
+        self.assertEqual(data["settings"]["preferred_provider"],"runway")
+        self.assertEqual(data["jobs"][0]["id"],job["id"])
+        self.assertEqual(data["jobs"][0]["state"],"succeeded")
+        self.assertEqual(data["jobs"][0]["media_state"],"verified")
+        self.assertEqual(self.create("restart")["id"],job["id"])
+        self.assertEqual(self.action(job,"submit")[0],409)
+        history=self.req("GET","/api/creative/jobs/"+job["id"]+"/history")[1]
+        self.assertEqual(len(history["media"]),1)
+        self.assertEqual([e["state"] for e in history["events"]].count("ready"),1)
 
     def test_strict_json_and_size_limits(self):
         from ai_studio.auth import COOKIE,get_key
