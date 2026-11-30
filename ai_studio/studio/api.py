@@ -38,6 +38,9 @@ def handle(handler, cfg, db, method, parts, q):
     try:
         store = Store(cfg)
         if method == "GET":
+            if len(parts) == 3 and parts[0] == "assets" and parts[2] == "stream":
+                from .stream import serve
+                return serve(handler, store, parts[1])
             if parts == ["projects"]:
                 return handler._send(200, store.list())
             if parts == ["assets"]:
