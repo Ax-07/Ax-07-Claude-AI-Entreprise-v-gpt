@@ -92,3 +92,9 @@ recette positive HTTP sur serveur intégré R05, pas de garde contre administrat
 Python, pas de protection globale pour les clés des autres modules, suppression de
 mission non encore protégée, sauvegarde/restauration cloud complète non intégrée.
 La CI E2 et les limites de maintenance/restauration restent à vérifier avant clôture.
+
+Première CI E2 46442366694 : les deux recettes contractuelles réelles sont vertes
+(16 tests par OS). Les jobs classiques ont rencontré une erreur de syntaxe dans
+le contrôle Origin de server.py (échappement de guillemets dans une f-string).
+Correction ciblée par concaténation simple, comparaison stricte identique.
+Nouvelle CI nécessaire ; pas de clôture E sur les seules recettes contractuelles.

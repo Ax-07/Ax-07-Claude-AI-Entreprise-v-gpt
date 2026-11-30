@@ -1028,7 +1028,7 @@ def make_handler(cfg):
                 elif method == "POST":
                     body = self._creative_body()
                     if len(parts)==4 and parts[:2]==["creative","finance"]:
-                        if self.headers.get("Origin") != f"http://{self.headers.get(\"Host\")}":
+                        if self.headers.get("Origin") != "http://" + self.headers.get("Host", ""):
                             return self._send(403,{"error":"finance_origin_required"})
                         from . import auth
                         from .multimedia.finance_owner import dispatch
