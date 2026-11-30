@@ -29,7 +29,8 @@ def main():
         meta, name = raw.split(b"\t", 1)
         rel = name.decode("utf-8")
         if not (rel.startswith("ai_studio/distribution_") and rel.endswith(".py")
-                or rel.startswith("distribution/packaging/")):
+                or rel.startswith("distribution/packaging/")
+                or rel.startswith("tests/test_distribution_") and rel.endswith(".py")):
             continue
         mode, kind, blob = meta.decode().split()
         if mode not in ("100644", "100755") or kind != "blob":

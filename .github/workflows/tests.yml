@@ -116,3 +116,159 @@ jobs:
           name: command-hq-ux-smoke
           path: artifacts/ux-smoke/
           if-no-files-found: ignore
+
+  p4_distribution:
+    name: P4 executable · ${{ matrix.os }}
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'consolidation-socle-v3' && github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            python: '3.14.10'
+            build-lock: requirements-build-windows.txt
+          - os: ubuntu-24.04
+            python: '3.11.18'
+            build-lock: requirements-build.txt
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      COMMANDHQ_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: 6af61d2a29a8a6649d5dba1e06d808fa3b84d5a0
+          path: .p4-distribution
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: ${{ matrix.python }}
+          architecture: x64
+      - name: Compose pinned native distribution
+        run: python -m outils.tableau.compose_distribution_p4
+      - name: Prepare Linux FFmpeg test dependency (not bundled)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          echo "COMMANDHQ_REQUIRE_FFMPEG=1" >> "$GITHUB_ENV"
+          ffmpeg -version
+          ffprobe -version
+      - name: Prepare Windows FFmpeg test dependency (not bundled)
+        if: runner.os == 'Windows'
+        run: |
+          choco install ffmpeg --version=9.1.0 -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg installation failed" }
+          $root = Join-Path $env:ChocolateyInstall 'lib\ffmpeg\tools'
+          $candidate = Get-ChildItem -LiteralPath $root -Recurse -File -Filter ffmpeg.exe |
+            Where-Object { Test-Path -LiteralPath (Join-Path $_.DirectoryName 'ffprobe.exe') } |
+            Select-Object -First 1
+          if (-not $candidate) { throw "Installed FFmpeg/FFprobe pair missing" }
+          $candidate.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "COMMANDHQ_CI_FFMPEG=$($candidate.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "COMMANDHQ_REQUIRE_FFMPEG=1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          & $candidate.FullName -version
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg executable failed" }
+          & (Join-Path $candidate.DirectoryName 'ffprobe.exe') -version
+          if ($LASTEXITCODE -ne 0) { throw "FFprobe executable failed" }
+      - name: Cross-contract tests (two mandatory)
+        run: python -m outils.tableau.recette_distribution_p4
+      - name: Distribution tests (native applicable cases only)
+        run: python -m outils.tableau.ci_distribution_p4
+      - name: Install hash-locked build wheels
+        run: |
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r distribution/packaging/${{ matrix.build-lock }}
+      - name: Build one-folder
+        run: python -m PyInstaller --noconfirm --clean distribution/packaging/commandhq.spec
+      - name: Smoke executable and inventory
+        run: python distribution/packaging/smoke_build.py dist/CommandHQ-Development
+      - name: Verify HQ icon in actual Windows executable
+        if: runner.os == 'Windows'
+        run: python distribution/packaging/verify_windows_icon.py dist/CommandHQ-Development/CommandHQ-Development.exe
+      - name: Actual Windows packaged FFmpeg diagnostic
+        if: runner.os == 'Windows'
+        run: python distribution/packaging/smoke_ffmpeg.py dist/CommandHQ-Development
+      - name: Enable Chromium sandbox on Ubuntu runner
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Browser harness Python (separate from packaged Windows runtime)
+        if: runner.os == 'Windows'
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13.17'
+          architecture: x64
+      - name: Browser test dependencies (not bundled)
+        run: |
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r distribution/packaging/requirements-browser.txt
+      - name: Chromium actual packaged executable
+        run: python distribution/packaging/smoke_browser.py dist/CommandHQ-Development
+      - name: Verify manifest and SBOM after real executable tests
+        run: python distribution/packaging/verify_inventory.py dist ${{ github.event.pull_request.head.sha }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: P4-DEVELOPMENT-NOT-FOR-PRODUCTION-${{ matrix.os }}-${{ github.event.pull_request.head.sha }}
+          path: |
+            dist/CommandHQ-Development/
+            dist/build-manifest.json
+            dist/build-sbom.cdx.json
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Stage verified fresh host payload for pinned native installer
+        if: runner.os == 'Windows'
+        run: python -m outils.tableau.stage_installer_p4
+      - name: Build native development installer from verified composed payload
+        if: runner.os == 'Windows'
+        working-directory: .p4-distribution
+        run: |
+          $e = Get-Content -LiteralPath '../p4-installer-input.json' -Raw | ConvertFrom-Json
+          if ($e.host -ne $env:COMMANDHQ_HEAD_SHA -or $e.distribution -ne '6af61d2a29a8a6649d5dba1e06d808fa3b84d5a0') { throw 'Wrong P4 provenance' }
+          Get-ChildItem -LiteralPath 'distribution/installer' -Filter '*.ps1' -File | ForEach-Object {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
+            if ($errors.Count -ne 0) { throw 'Native installer syntax error' }
+          }
+          ./distribution/installer/build_installer.ps1 -Commit $e.host -RecipeCommit $e.distribution -InputArchiveSha256 $e.sha256
+      - name: Verify HQ icon in actual Windows Setup
+        if: runner.os == 'Windows'
+        working-directory: .p4-distribution
+        run: python distribution/packaging/verify_windows_icon.py dist-installer/CommandHQ-Development-Setup.exe
+      - name: Real installation under standard Windows user
+        if: runner.os == 'Windows'
+        working-directory: .p4-distribution
+        run: ./distribution/installer/test_installer.ps1
+      - name: Collect verified installer evidence
+        if: runner.os == 'Windows'
+        run: |
+          if (Test-Path -LiteralPath 'dist-installer') { throw 'Unexpected installer output' }
+          Copy-Item -LiteralPath '.p4-distribution/dist-installer' -Destination 'dist-installer' -Recurse
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: runner.os == 'Windows'
+        with:
+          name: P4-INSTALLER-DEVELOPMENT-NOT-FOR-PRODUCTION-${{ github.event.pull_request.head.sha }}
+          path: dist-installer/
+          retention-days: 3
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: P4-SOURCE-COMPOSITION-${{ matrix.os }}-${{ github.event.pull_request.head.sha }}
+          path: p4-composition.json
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: runner.os == 'Windows'
+        with:
+          name: P4-INSTALLER-INPUT-${{ github.event.pull_request.head.sha }}
+          path: |
+            p4-installer-input.json
+            p4-payload.zip
+          retention-days: 7
+          if-no-files-found: error
