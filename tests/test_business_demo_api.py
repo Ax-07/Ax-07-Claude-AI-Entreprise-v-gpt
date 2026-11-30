@@ -2,9 +2,30 @@ from test_server import ServerBase
 
 class DemoApiTest(ServerBase):
     def post(self,path,body):
-        if isinstance(body.get('action'),str) and body['action'].startswith(('billing_','support_')):
+        if isinstance(body.get('action'),str) and body['action'].startswith(('billing_','support_','marketing_')):
             return self.req('POST',path,body,{'X-AI-Studio':'1','Origin':f'http://127.0.0.1:{self.port}'})
         return super().post(path,body)
+
+    def test_marketing_owner_origin_closed_actions(self):
+        path="/api/business/demo"
+        request={"action":"marketing_board"}
+        self.assertEqual(self.req("POST",path,request,session=False)[0],401)
+        self.assertEqual(self.req("POST",path,request)[0],403)
+        self.assertEqual(self.req("POST",path,request,{"X-AI-Studio":"1","Origin":"https://foreign.invalid"})[0],403)
+        st,board,_=self.post(path,request)
+        self.assertEqual(st,200)
+        self.assertFalse(board["authorization"])
+        self.assertEqual(board["brands"],[])
+        payload={"action":"marketing_save","kind":"brand","key":"brand-demo","revision":0,"digest":None,"state":"draft","data":{"name":"Marque fictive","positioning":"Démo","tone":"Clair","language":"fr"},"confirm":True}
+        self.assertEqual(self.post(path,{**payload,"confirm":False})[0],400)
+        st,b,_=self.post(path,payload)
+        self.assertEqual(st,200)
+        self.assertEqual(b["revision"],1)
+        self.assertEqual(self.post(path,{"action":"marketing_publish","key":"brand-demo"})[0],400)
+        self.assertEqual(self.post(path,{**request,"mode":"live"})[0],400)
+        self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_marketing_brands'"))
+        for table in ("sales","tasks","costs","approvals","objectives"):
+            self.assertEqual(self.db.one("SELECT count(*) FROM "+table)[0],0)
 
     def test_isolation_and_protection(self):
         path="/api/business/demo"

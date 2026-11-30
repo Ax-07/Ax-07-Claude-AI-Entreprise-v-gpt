@@ -43,6 +43,16 @@ def dispatch(path, method, query, body, cfg=None):
             return {"mode":"demo","contacts":entries(False),"archived_contacts":entries(True),
                     "organizations":crm.organizations(),"limit":200}
         action=body.get("action")
+        if isinstance(action,str) and action.startswith("marketing_"):
+            from .marketing import Marketing
+            fields={"marketing_board":{"action"},
+                    "marketing_history":{"action","kind","key"},
+                    "marketing_save":{"action","kind","key","revision","digest","state","data","confirm"}}
+            if action not in fields or set(body)!=fields[action]: raise ValueError("Action ou paramètres marketing invalides")
+            service=Marketing(db,crm)
+            if action=="marketing_board": return service.board()
+            if action=="marketing_history": return service.history(body["kind"],body["key"])
+            return service.save(body["kind"],body["key"],body["revision"],body["digest"],body["state"],body["data"],body["confirm"])
         if isinstance(action,str) and action.startswith("support_"):
             from .support import Support
             fields={"support_board":({"action"},{"after","limit"}),

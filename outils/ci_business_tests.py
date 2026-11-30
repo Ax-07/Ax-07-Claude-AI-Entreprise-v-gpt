@@ -3,8 +3,8 @@ import unittest
 def main():
     suite=unittest.defaultTestLoader.discover("tests")
     result=unittest.TextTestRunner(verbosity=2).run(suite)
-    if result.testsRun!=476 or result.skipped:
-        raise SystemExit("Recette commerciale incomplète : 476 tests requis sans exclusion.")
+    if result.testsRun!=480 or result.skipped:
+        raise SystemExit("Recette commerciale incomplète : 480 tests requis sans exclusion.")
     raise SystemExit(0 if result.wasSuccessful() else 1)
 if __name__=="__main__":
     main()

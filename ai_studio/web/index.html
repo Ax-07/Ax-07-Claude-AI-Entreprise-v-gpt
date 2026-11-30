@@ -323,7 +323,7 @@ document.addEventListener("keydown", e => { if(e.key==="Escape") $("#chat").clas
 // ------------------------------------------------ navigation (même menu que la maquette)
 const NAV=[["PILOTAGE",[
 ["home","Vue d’ensemble","HOME",()=>{}],["decisions","Centre de décisions","SHIELD",()=>openDecisions()],["missions","Missions","FLAG",()=>openMissions("open")],["objectives","Objectifs","TARGET",()=>openObjectives()],["agents","Équipe IA","USERS",()=>openTeam()],["city","Ville de l’entreprise","GRID",()=>{}]]],
-["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["crm","Sales Center · CRM démo","USERS",()=>openCRM()],["pipeline","Pipeline commercial démo","TARGET",()=>openPipeline()],["commercial","Catalogue et devis démo","COIN",()=>openCommercial()],["billing","Facturation démo","COIN",()=>openBilling()],["support","Support client démo","USERS",()=>openSupport()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["analyses","Finances","CHART",()=>openCosts()]]],
+["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["crm","Sales Center · CRM démo","USERS",()=>openCRM()],["pipeline","Pipeline commercial démo","TARGET",()=>openPipeline()],["commercial","Catalogue et devis démo","COIN",()=>openCommercial()],["billing","Facturation démo","COIN",()=>openBilling()],["support","Support client démo","USERS",()=>openSupport()],["marketing","Marketing Hub démo","TARGET",()=>openMarketing()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["analyses","Finances","CHART",()=>openCosts()]]],
 ["RESSOURCES",[["files","Documents","BOOK",()=>openFiles()],["events","Journal d’activité","BELL",()=>openEvents()],["integrations","Intégrations","PLUG",()=>openIntegrations()],["local-ai","IA locales","CHIP",()=>openLocalAI()],["maintenance","Maintenance","SHIELD",()=>openMaintenance()],["settings","Paramètres","GEAR",()=>openSettings()]]]];
 let studioStart="videos";
 const ROUTES=Object.fromEntries(NAV.flatMap(([,rows])=>rows.map(r=>[r[0],r])));
@@ -726,6 +726,49 @@ function openProspect(p){const source=/^https?:\/\//i.test(p.source||"")?h("a",{
 
 
 // ------------------------------------------------ Sales Center : démonstration isolée
+async function openMarketing(){
+  const epoch=navEpoch,alive=()=>PAGE==="marketing"&&epoch===navEpoch;
+  const root=h("div",{class:"v2stack"}),status=h("p",{role:"status","aria-label":"État marketing"},"Chargement…"),forms=h("div",{class:"v2stack"}),content=h("div",{class:"v2stack"});
+  const call=p=>api("POST","/api/business/demo",p),btn=(label,fn)=>h("button",{class:"btn",type:"button",onclick:fn},label);
+  const title={brand:"Marque",campaign:"Campagne",item:"Contenu éditorial"},plural={brand:"brands",campaign:"campaigns",item:"items"};
+  const labels={draft:"Brouillon",prepared:"Préparé (local)",archived:"Archivé"};
+  let board=null,busy=false,editing={};
+  const field=(label,value="",type="text",max=800)=>h("input",{type,value,maxlength:max,"aria-label":label,class:"input"});
+  const select=(label,options,value)=>{const e=h("select",{"aria-label":label,class:"input"},...options.map(([v,t])=>h("option",{value:v},t)));e.value=value||options[0]?.[0]||"";return e};
+  const wrap=(label,e)=>h("label",{class:"v2stack",style:{flex:"1",minWidth:"0"}},h("span",{class:"small muted"},label),e);
+  async function load(){const r=await call({action:"marketing_board"});if(alive()){board=r;draw();}}
+  async function run(p){if(!alive()||busy||!confirm("Confirmer cette préparation fictive locale ? Aucun envoi ni publication."))return;
+    busy=true;status.textContent="Enregistrement…";
+    try{await call({...p,confirm:true});if(alive()){delete editing[p.kind];await load();status.textContent="Preuve marketing fictive enregistrée."}}
+    catch(e){if(alive())status.textContent=e.message;}finally{busy=false;}}
+  function form(kind){
+    const row=editing[kind],d=row?.data||{},inputs={},controls=[];
+    function add(k,label,type="text",max=800){const e=field(label,d[k]||"",type,max);inputs[k]=e;controls.push(wrap(label,e));}
+    function choice(k,label,options,value){const e=select(label,options,value);inputs[k]=e;controls.push(wrap(label,e));}
+    let parent=null;
+    if(kind==="brand"){add("name","Nom marque","text",120);add("positioning","Positionnement marque");add("tone","Ton marque","text",160);choice("language","Langue marque",[["fr","Français"],["en","Anglais"]],d.language);}
+    if(kind==="campaign"){parent="brand";add("name","Nom campagne","text",160);add("objective","Objectif campagne");choice("channel","Canal campagne",[["email","Email"],["social","Réseaux sociaux"],["web","Web"],["video","Vidéo"]],d.channel);add("start_on","Début campagne","date");add("end_on","Fin campagne","date");add("segment_tag","Tag CRM campagne","text",50);}
+    if(kind==="item"){parent="campaign";add("title","Titre éditorial","text",160);add("brief","Brief éditorial","text",1200);add("planned_on","Date éditoriale","date");}
+    if(parent){const options=board[plural[parent]].filter(x=>x.state!=="archived").map(x=>[x.entity_key,x.data.name+" · v"+x.revision]);choice("parent",kind==="campaign"?"Marque campagne":"Campagne éditoriale",options,d[parent+"_key"]);}
+    const key=row?.entity_key||kind+"-"+crypto.randomUUID();
+    function save(){const data=Object.fromEntries(Object.entries(inputs).filter(([k])=>k!=="parent").map(([k,e])=>[k,e.value]));
+      if(parent){const ref=board[plural[parent]].find(x=>x.entity_key===inputs.parent.value);if(!ref){status.textContent="Référence requise.";return;}data[parent+"_key"]=ref.entity_key;data[parent+"_revision"]=ref.revision;data[parent+"_digest"]=ref.digest;}
+      run({action:"marketing_save",kind,key,revision:row?.revision||0,digest:row?.digest||null,state:"draft",data});}
+    return h("div",{class:"box"},h("h3",{},(row?"Modifier ":"Créer ")+title[kind]),h("div",{class:"topactions"},...controls,btn("Enregistrer "+title[kind].toLowerCase()+" fictive",save),row?btn("Annuler modification "+title[kind],()=>{delete editing[kind];draw();}):null));
+  }
+  function card(kind,row){const d=row.data,history=h("div",{class:"v2stack"}),change=state=>run({action:"marketing_save",kind,key:row.entity_key,revision:row.revision,digest:row.digest,state,data:d});
+    return h("div",{class:"box","data-marketing-kind":kind,"data-marketing-state":row.state},h("strong",{},d.name||d.title),h("p",{class:"small"},labels[row.state]+" · version "+row.revision+(row.references_current?"":" · Référence périmée")),
+      h("p",{},d.positioning||d.objective||d.brief),kind==="brand"?h("p",{class:"small"},d.tone+" · "+d.language):kind==="campaign"?h("p",{class:"small"},d.start_on+" → "+d.end_on+" · "+d.channel+" · tag "+(d.segment_tag||"—")):h("p",{class:"small"},d.planned_on),
+      row.audience?h("p",{"data-audience":row.audience.not_excluded_count,class:"small"},row.audience.sample_count+" contacts examinés, "+row.audience.excluded_count+" exclus ; "+row.audience.not_excluded_count+" non exclus dans l’échantillon (aucun droit d’envoi)."+(row.audience.possibly_truncated?" Échantillon plafonné.":"")):null,
+      h("div",{class:"topactions"},row.state!=="archived"?btn("Modifier "+title[kind].toLowerCase(),()=>{editing[kind]=row;draw();forms.scrollIntoView({block:"start"});}):null,
+        row.state==="draft"?btn("Préparer "+title[kind].toLowerCase(),()=>change("prepared")):null,row.state!=="archived"?btn("Archiver "+title[kind].toLowerCase(),()=>change("archived")):null,
+        btn("Historique "+title[kind].toLowerCase(),async()=>{try{const r=await call({action:"marketing_history",kind,key:row.entity_key});if(alive())put(history,...r.versions.map(v=>h("p",{class:"small"},"v"+v.revision+" · "+labels[v.state]+" · "+v.created_at+" · "+v.digest)));}catch(e){if(alive())status.textContent=e.message;}})),history);
+  }
+  function draw(){put(forms,...["brand","campaign","item"].map(form));put(content,...["brand","campaign","item"].flatMap(kind=>[h("h3",{},kind==="item"?"Calendrier éditorial fictif":title[kind]+"s"),...board[plural[kind]].map(row=>card(kind,row))]));}
+  put(root,h("p",{class:"box"},"Marketing Hub — préparation fictive locale. Aucun envoi, achat, publication, planificateur ni activation. Un état préparé ne confère aucune autorisation."),status,forms,content);
+  modal("Marketing Hub · Démo",root);try{await load();if(alive())status.textContent="Données fictives uniquement.";}catch(e){if(alive())status.textContent=e.message;}
+}
+
 async function openSupport(){
   const epoch=navEpoch,alive=()=>PAGE==="support"&&epoch===navEpoch;
   const root=h("div",{class:"v2stack"}),status=h("p",{role:"status","aria-label":"État support"},"Chargement…"),content=h("div",{class:"v2stack"});

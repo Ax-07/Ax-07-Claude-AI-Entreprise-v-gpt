@@ -638,6 +638,43 @@ def main():
                     assert live.one("SELECT 1 FROM sqlite_master WHERE name='crm_support_deliveries'") is None
                     assert live.one("SELECT count(*) FROM sales")[0]==0
                 finally: live.conn.close()
+                page.locator('[data-page="marketing"]').click()
+                expect(page.get_by_label("État marketing")).to_have_text("Données fictives uniquement.")
+                for label,value in (("Nom marque","Marque Chromium fictive"),("Positionnement marque","Service fictif"),("Ton marque","Clair")):
+                    page.get_by_label(label,exact=True).fill(value)
+                page.once("dialog",lambda d:d.accept())
+                page.get_by_role("button",name="Enregistrer marque fictive",exact=True).click()
+                brand=page.locator('[data-marketing-kind="brand"]')
+                expect(brand).to_have_attribute("data-marketing-state","draft")
+                page.once("dialog",lambda d:d.accept())
+                brand.get_by_role("button",name="Préparer marque",exact=True).click()
+                expect(brand).to_have_attribute("data-marketing-state","prepared")
+                for label,value in (("Nom campagne","Campagne Chromium fictive"),("Objectif campagne","Préparer localement"),("Début campagne","2026-11-01"),("Fin campagne","2026-12-31"),("Tag CRM campagne","demo")):
+                    page.get_by_label(label,exact=True).fill(value)
+                page.once("dialog",lambda d:d.accept())
+                page.get_by_role("button",name="Enregistrer campagne fictive",exact=True).click()
+                campaign=page.locator('[data-marketing-kind="campaign"]')
+                expect(campaign).to_have_attribute("data-marketing-state","draft")
+                page.once("dialog",lambda d:d.accept())
+                campaign.get_by_role("button",name="Préparer campagne",exact=True).click()
+                expect(campaign).to_have_attribute("data-marketing-state","prepared")
+                for label,value in (("Titre éditorial","Contenu Chromium fictif"),("Brief éditorial","Brief sans publication"),("Date éditoriale","2026-12-01")):
+                    page.get_by_label(label,exact=True).fill(value)
+                page.once("dialog",lambda d:d.accept())
+                page.get_by_role("button",name="Enregistrer contenu éditorial fictive",exact=True).click()
+                item=page.locator('[data-marketing-kind="item"]')
+                expect(item).to_have_attribute("data-marketing-state","draft")
+                page.once("dialog",lambda d:d.accept())
+                item.get_by_role("button",name="Préparer contenu éditorial",exact=True).click()
+                expect(item).to_have_attribute("data-marketing-state","prepared")
+                item.get_by_role("button",name="Historique contenu éditorial",exact=True).click()
+                expect(item.get_by_text("v2 · Préparé (local)",exact=False)).to_be_visible()
+                page.screenshot(path=str(out / "marketing-demo-1440.png"),animations="disabled",full_page=True)
+                live=DB(cfg.db_path)
+                try:
+                    assert live.one("SELECT 1 FROM sqlite_master WHERE name='crm_marketing_brands'") is None
+                    assert live.one("SELECT count(*) FROM sales")[0]==0
+                finally:live.conn.close()
                 for key, title in (("sales", "Clients et commandes"), ("studio", "Studio vidéo"),
                                    ("maintenance", "Maintenance"), ("local-ai", "IA locales"), ("settings", "Paramètres"),
                                    ("objectives", "Objectifs")):
