@@ -150,10 +150,12 @@ def from_openai_response(resp: dict) -> dict:
     if any(b["type"] == "tool_use" for b in content):
         stop = "tool_use"
     u = resp.get("usage") or {}
-    cached = int((u.get("prompt_tokens_details") or {}).get("cached_tokens", 0) or 0)
-    usage = {"input_tokens": max(0, int(u.get("prompt_tokens", 0)) - cached),
-             "cache_read_input_tokens": cached,
-             "output_tokens": int(u.get("completion_tokens", 0))}
+    usage = {}
+    if {"prompt_tokens", "completion_tokens"} <= u.keys():
+        cached = int((u.get("prompt_tokens_details") or {}).get("cached_tokens", 0) or 0)
+        usage = {"input_tokens": max(0, int(u["prompt_tokens"]) - cached),
+                 "cache_read_input_tokens": cached,
+                 "output_tokens": int(u["completion_tokens"])}
     return {"content": content, "stop_reason": stop, "usage": usage}
 
 
@@ -383,8 +385,13 @@ class BudgetGuard:
         # implicitement pour la même tâche ou le même canal de discussion.
         scope = "task_id=?" if task_id is not None else "task_id IS NULL AND agent=? AND model=?"
         params = (task_id,) if task_id is not None else (agent, model)
-        if conn.execute(f"SELECT 1 FROM budget_operations WHERE ({scope}) AND "
-                        "(state='uncertain' OR (state='active' AND updated_at<?))", (*params, cutoff)).fetchone():
+        # Le moteur ne doit jamais rouvrir une tâche avec une opération active,
+        # même juste après un crash. Les discussions distinctes restent concurrentes.
+        if task_id is not None:
+            predicate, extra = "state IN ('active','uncertain')", ()
+        else:
+            predicate, extra = "(state='uncertain' OR (state='active' AND updated_at<?))", (cutoff,)
+        if conn.execute(f"SELECT 1 FROM budget_operations WHERE ({scope}) AND {predicate}", (*params, *extra)).fetchone():
             raise LLMError("Dépense antérieure à réconcilier avant nouvel appel.", uncertain=True)
         if operation_key and conn.execute("SELECT 1 FROM budget_operations WHERE operation_key=? "
                                           "AND state IN ('active','uncertain')", (operation_key,)).fetchone():
@@ -469,6 +476,7 @@ class BudgetGuard:
                 if row["actual_usd"] != usd or (not manual and (previous is None or tuple(previous) != (inp, out, searches))):
                     raise ValueError("Règlement déjà enregistré avec des valeurs différentes.")
                 conn.commit()
+                self._close_handle(rid)
                 return usd
             if row["state"] not in (("active", "uncertain") if manual else ("active",)):
                 raise ValueError("État incompatible avec le règlement.")
@@ -482,12 +490,11 @@ class BudgetGuard:
                 conn.execute("INSERT INTO events(ts,agent,kind,message,task_id) VALUES (?,?,?,?,?)",
                              (iso(), "systeme", "budget", f"Réservation #{rid} : coût supérieur au montant réservé", task_id))
             conn.commit()
+            self._close_handle(rid)
             return usd
         except BaseException:
             conn.rollback()
             raise
-        finally:
-            self._close_handle(rid)
 
     def settle_fixed(self, rid: int | None, agent: str, task_id, model: str, usd: float,
                      units_in: int = 0, searches: int = 0) -> float:
@@ -524,7 +531,9 @@ class BudgetGuard:
 
     def mark_uncertain(self, rid):
         from .db import iso
-        if rid is None:
+        # Un autre processus ne peut ni régler, ni dégrader un appel actif.
+        # Les orphelins ne sont traités que par la réconciliation exclusive.
+        if rid not in self._handles:
             return
         try:
             self.db.run("UPDATE budget_operations SET state='uncertain', resolution='unknown', updated_at=? "
@@ -542,6 +551,8 @@ class BudgetGuard:
         try:
             if not usage or not {"input_tokens", "output_tokens"} <= usage.keys():
                 raise LLMError("Usage manquant : réconciliation financière requise.", uncertain=True)
+            if any(type(usage[k]) is not int or usage[k] < 0 for k in ("input_tokens", "output_tokens")):
+                raise LLMError("Usage invalide : réconciliation financière requise.", uncertain=True)
             usd, inp, out, searches = compute_cost(self.cfg["prices"], model, usage)
             return self._settle(rid, agent, task_id, model, usd, inp, out, searches)
         except Exception:

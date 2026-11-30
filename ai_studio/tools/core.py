@@ -455,7 +455,7 @@ def brave_search(ctx: ToolContext, query: str, count: int = 5, country: str = "F
                 "déjà faites), la mémoire ou fetch_url.")
     params = {"q": query[:300], "count": max(1, min(int(count or 5), 10)), "country": country,
               "search_lang": "fr" if country == "FR" else "en"}
-    from ..llm import BudgetGuard, BudgetExceeded
+    from ..llm import BudgetGuard, BudgetExceeded, LLMError
     guard = BudgetGuard(ctx.cfg, ctx.db)
     tid = ctx.task["id"] if ctx.task is not None else None
     price = float(ctx.cfg["prices"].get("brave_search_per_call", 0.005))
@@ -463,24 +463,33 @@ def brave_search(ctx: ToolContext, query: str, count: int = 5, country: str = "F
         import hashlib
         rid = guard.reserve_fixed(ctx.agent, tid, "brave-search", price,
                                   operation_key="brave:" + hashlib.sha256(key.encode()).hexdigest())
-    except BudgetExceeded as exc:
+    except (BudgetExceeded, LLMError) as exc:
         return f"Refusé : {exc}"
     try:
+        # Relire le cache sous la réservation : une autre recherche peut l'avoir publié.
+        hit = ctx.db.cache_get("search", key, SEARCH_CACHE_DAYS)
+        if hit:
+            guard.release(rid)
+            return (f"[Recherche déjà faite le {hit['created_at'][:10]} par {hit['agent']} : résultats repris de la bibliothèque, "
+                    "sans coût ni quota]\n" + hit["content"])
         data = brave_request(params)
     except BaseException as exc:
         guard.fail(rid, confirmed=isinstance(exc, urllib.error.HTTPError) and exc.code in (400, 401, 403, 404, 422, 429))
         raise
-    guard.settle_fixed(rid, ctx.agent, tid, "brave-search", price, searches=1)
-    results = (data.get("web") or {}).get("results") or []
-    if not results:
-        return "Aucun résultat."
-    lines = []
-    for i, r in enumerate(results, 1):
-        extra = " ".join(_clean(x) for x in (r.get("extra_snippets") or [])[:2])
-        lines.append(f"{i}. {_clean(r.get('title'))}\n   {r.get('url')}\n   {_clean(r.get('description'))} {extra}".rstrip())
-    out = "\n".join(lines)[:6000]
-    ctx.db.cache_put("search", key, ctx.agent, ctx.task["id"] if ctx.task is not None else None, out)
-    return out
+    try:
+        results = (data.get("web") or {}).get("results") or []
+        lines = []
+        for i, r in enumerate(results, 1):
+            extra = " ".join(_clean(x) for x in (r.get("extra_snippets") or [])[:2])
+            lines.append(f"{i}. {_clean(r.get('title'))}\n   {r.get('url')}\n   {_clean(r.get('description'))} {extra}".rstrip())
+        out = "\n".join(lines)[:6000] if lines else "Aucun résultat."
+        # Publier le résultat (même vide) avant de rendre la clé de déduplication disponible.
+        ctx.db.cache_put("search", key, ctx.agent, tid, out)
+        guard.settle_fixed(rid, ctx.agent, tid, "brave-search", price, searches=1)
+        return out
+    except BaseException:
+        guard.mark_uncertain(rid)
+        raise
 
 
 @tool("search_library",

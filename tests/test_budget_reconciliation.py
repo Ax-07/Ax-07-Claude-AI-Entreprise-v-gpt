@@ -129,3 +129,72 @@ class ReconciliationTest(Base):
             self.guard.settle(rid, "pdg", None, "claude-sonnet-5-5", {})
         self.assertEqual(self.guard.unresolved()[0]["state"], "uncertain")
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM costs")[0], 0)
+
+    def test_foreign_settlement_does_not_change_live_reservation(self):
+        rid = self.guard.reserve_fixed("pdg", None, "tts", .02)
+        other = DB(self.cfg.db_path)
+        try:
+            foreign = BudgetGuard(self.cfg, other)
+            with self.assertRaises(ValueError):
+                foreign.settle_fixed(rid, "pdg", None, "tts", .01)
+            foreign.mark_uncertain(rid)
+            self.assertEqual(self.guard.unresolved()[0]["state"], "active")
+        finally:
+            other.conn.close()
+        self.assertEqual(self.guard.settle_fixed(rid, "pdg", None, "tts", .01), .01)
+
+    def test_openai_missing_usage_preserves_uncertain_reservation(self):
+        from ai_studio.llm import OpenAIClient
+        client = OpenAIClient(api_key="fictif", transport=lambda *a: {
+            "choices": [{"finish_reason": "stop", "message": {"content": "Texte fictif"}}]})
+        tid = self.db.add_task("Tâche fictive", "data")
+        self.assertEqual(run_task(self.cfg, self.db, client, self.guard, self.db.task(tid)), "blocked")
+        self.assertEqual(self.guard.unresolved()[0]["state"], "uncertain")
+        self.assertEqual(self.db.spent("day"), 0)
+
+    def test_live_or_orphan_task_reservation_blocks_new_paid_call(self):
+        tid = self.db.add_task("Tâche fictive", "data")
+        rid = self.guard.reserve_fixed("data", tid, "tts", .01)
+        with self.assertRaises(LLMError):
+            self.guard.reserve_fixed("data", tid, "other", .01)
+        self.guard.mark_uncertain(rid)
+        with self.assertRaises(LLMError):
+            self.guard.reserve_fixed("data", tid, "other", .01)
+        self.guard.reconcile(rid, 0)
+        new = self.guard.reserve_fixed("data", tid, "other", .01)
+        self.guard.release(new)
+
+    def test_brave_concurrent_identical_calls_and_empty_cache(self):
+        import os
+        import threading
+        import concurrent.futures
+        from ai_studio.tools import ToolContext
+        from ai_studio.tools.core import brave_search
+        ready, finish = threading.Event(), threading.Event()
+        calls = []
+        def transport(params):
+            calls.append(1)
+            ready.set()
+            if not finish.wait(20):
+                raise TimeoutError("test")
+            return {}
+        def search():
+            db = DB(self.cfg.db_path)
+            try:
+                ctx = ToolContext(self.cfg, db, "recherche", None, [])
+                return brave_search(ctx, "requête fictive")
+            finally:
+                db.conn.close()
+        with patch.dict(os.environ, {"BRAVE_API_KEY": "fictif"}), patch("ai_studio.tools.core.brave_request", side_effect=transport):
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                future = pool.submit(search)
+                try:
+                    self.assertTrue(ready.wait(15))
+                    ctx = ToolContext(self.cfg, self.db, "recherche", None, [])
+                    self.assertIn("Refusé", brave_search(ctx, "requête fictive"))
+                finally:
+                    finish.set()
+                self.assertEqual(future.result(timeout=30), "Aucun résultat.")
+            self.assertIn("sans coût", brave_search(ctx, "requête fictive"))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.db.searches_today(), 1)

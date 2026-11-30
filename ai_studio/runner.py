@@ -160,7 +160,13 @@ def _run_claimed(cfg, db, llm, guard, task) -> str:
                 if isinstance(exc, Exception) and not isinstance(exc, LLMError):
                     raise LLMError("Appel interrompu : réconciliation financière requise.", uncertain=True) from None
                 raise
-            guard.settle(rid, role.name, task["id"], model, resp.get("usage", {}))
+            try:
+                guard.settle(rid, role.name, task["id"], model, resp.get("usage", {}))
+            except LLMError:
+                raise
+            except Exception:
+                guard.mark_uncertain(rid)
+                raise LLMError("Règlement interrompu : réconciliation financière requise.", uncertain=True) from None
             content = resp.get("content", [])
             messages.append({"role": "assistant", "content": content})
             texts = [b.get("text", "") for b in content if b.get("type") == "text"]

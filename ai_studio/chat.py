@@ -107,7 +107,13 @@ def send(cfg, db, text: str, thread: int | None = None) -> dict:
                 if isinstance(exc, Exception) and not isinstance(exc, LLMError):
                     raise LLMError("Appel interrompu : réconciliation financière requise.", uncertain=True) from None
                 raise
-            cost += guard.settle(rid, "pdg", None, model, resp.get("usage", {}))
+            try:
+                cost += guard.settle(rid, "pdg", None, model, resp.get("usage", {}))
+            except LLMError:
+                raise
+            except Exception:
+                guard.mark_uncertain(rid)
+                raise LLMError("Règlement interrompu : réconciliation financière requise.", uncertain=True) from None
             content = resp.get("content", [])
             messages.append({"role": "assistant", "content": content})
             texts = [b.get("text", "") for b in content if b.get("type") == "text" and b.get("text")]
