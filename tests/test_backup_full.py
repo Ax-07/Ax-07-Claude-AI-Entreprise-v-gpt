@@ -434,6 +434,131 @@ class FullBackupTest(Base):
         finally:
             self.db = DB(self.cfg.db_path)
 
+    def test_r09_versioned_archive_preserves_both_registries(self):
+        from ai_studio import local_ai, schema_migrations as schema
+        jid = local_ai.enqueue(self.cfg, {"kind": "install"}, start=lambda cfg: None)["id"]
+        d = backup.make_backup(self.cfg, self.db, "r09-versionnee")
+        originals = {}
+        for filename, names in (("studio.db", schema.STUDIO_MIGRATIONS),
+                                ("engine.sqlite", schema.ENGINE_MIGRATIONS)):
+            path = d / filename
+            con = sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+            try:
+                self.assertEqual(schema.check_version(con, names), 1)
+                originals[filename] = con.execute("SELECT * FROM _hq_schema_migrations").fetchall()
+            finally:
+                con.close()
+        self.db.add_objective("Après capture")
+        self.db.conn.close()
+        try:
+            self.assertTrue(backup.restore(self.cfg, "r09-versionnee")["local_ai_restored"])
+            self.db = DB(self.cfg.db_path)
+            self.assertEqual([tuple(r) for r in self.db.q("SELECT * FROM _hq_schema_migrations")],
+                             originals["studio.db"])
+            self.assertEqual(self.db.one("SELECT COUNT(*) FROM objectives")[0], 1)
+            with local_ai.store(self.cfg) as con:
+                self.assertEqual([tuple(r) for r in con.execute("SELECT * FROM _hq_schema_migrations")],
+                                 originals["engine.sqlite"])
+                self.assertEqual(con.execute("SELECT state FROM jobs WHERE id=?", (jid,)).fetchone()[0], "queued")
+        finally:
+            self.db.conn.close()
+            self.db = DB(self.cfg.db_path)
+
+    def test_r09_offline_legacy_archive_migrates_only_after_restore(self):
+        from ai_studio import local_ai, schema_migrations as schema
+        jid = local_ai.enqueue(self.cfg, {"kind": "install"}, start=lambda cfg: None)["id"]
+        self.db.run("INSERT INTO chat(role,text,created_at) VALUES ('owner','héritage fictif','2025')")
+        self.db.conn.close()
+        paths = (Path(self.cfg.db_path), local_ai.root(self.cfg) / "engine.sqlite")
+        names = (schema.STUDIO_MIGRATIONS, schema.ENGINE_MIGRATIONS)
+        # Reconstituer sur des bases fictives le format pré-R09 : mêmes tables
+        # métier que R08, sans les seules métadonnées introduites par R09.
+        def version(path, expected_names):
+            con = sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+            try:
+                return schema.check_version(con, expected_names)
+            finally:
+                con.close()
+        try:
+            for path in paths:
+                con = sqlite3.connect(path)
+                try:
+                    con.execute("DROP TABLE _hq_schema_migrations")
+                    con.execute("PRAGMA user_version=0")
+                    con.commit()
+                    con.execute("PRAGMA journal_mode=DELETE")
+                finally:
+                    con.close()
+            before = [p.read_bytes() for p in paths]
+            d = backup.make_offline_backup(self.cfg, "r09-ancienne")
+            self.assertEqual([p.read_bytes() for p in paths], before)
+            archives = [d / p.name for p in paths]
+            archived_bytes = [p.read_bytes() for p in archives]
+            self.assertEqual([version(p, n) for p, n in zip(archives, names)], [0, 0])
+            self.assertEqual(backup.verify_dir(d), [])
+            # Simuler un état plus récent, puis restaurer la sauvegarde ancienne.
+            db = DB(self.cfg.db_path)
+            try:
+                db.add_objective("Après capture")
+            finally:
+                db.conn.close()
+            with local_ai.store(self.cfg) as con:
+                con.execute("UPDATE jobs SET state='cancelled' WHERE id=?", (jid,))
+            self.assertTrue(backup.restore(self.cfg, "r09-ancienne")["local_ai_restored"])
+            self.assertEqual([version(p, n) for p, n in zip(paths, names)], [0, 0])
+            self.db = DB(self.cfg.db_path)
+            self.assertEqual(schema.check_version(self.db.conn, names[0]), 1)
+            self.assertEqual(self.db.one("SELECT COUNT(*) FROM objectives")[0], 1)
+            self.assertEqual(self.db.one("SELECT text FROM chat")[0], "héritage fictif")
+            self.assertIsNotNone(self.db.one("SELECT thread_id FROM chat")[0])
+            with local_ai.store(self.cfg) as con:
+                self.assertEqual(schema.check_version(con, names[1]), 1)
+                self.assertEqual(con.execute("SELECT state FROM jobs WHERE id=?", (jid,)).fetchone()[0], "queued")
+            self.assertEqual([p.read_bytes() for p in archives], archived_bytes)
+            self.assertEqual(backup.verify_dir(d), [])
+        finally:
+            self.db.conn.close()
+            self.db = DB(self.cfg.db_path)
+
+    def test_r09_future_or_incomplete_archive_refused_before_restore(self):
+        from ai_studio import local_ai
+        local_ai.enqueue(self.cfg, {"kind": "install"}, start=lambda cfg: None)
+        cases = (("studio.db", "PRAGMA user_version=99"),
+                 ("engine.sqlite", "PRAGMA user_version=99"),
+                 ("studio.db", "UPDATE _hq_schema_migrations SET applied_at=''"),
+                 ("engine.sqlite", "UPDATE _hq_schema_migrations SET applied_at=''"))
+        self.cfg.data["backup"]["keep"] = 10
+        labels = []
+        for i, (filename, sql) in enumerate(cases):
+            label = "r09-invalide-" + str(i)
+            d = backup.make_backup(self.cfg, self.db, label)
+            # Corruption sémantique malgré un manifeste d'empreintes valide.
+            path = d / filename
+            con = sqlite3.connect(path)
+            try:
+                con.execute(sql)
+                con.commit()
+            finally:
+                con.close()
+            manifest = d / "manifeste.json"
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+            data["files"][filename] = {"size": path.stat().st_size, "sha256": backup._sha256(path)}
+            manifest.write_text(json.dumps(data), encoding="utf-8")
+            self.assertTrue(backup.verify_dir(d))
+            labels.append(label)
+        self.db.conn.close()
+        paths = (Path(self.cfg.db_path), local_ai.root(self.cfg) / "engine.sqlite")
+        before = [p.read_bytes() for p in paths]
+        try:
+            for label in labels:
+                with self.subTest(label=label):
+                    with self.assertRaisesRegex(backup.BackupError, "non restaurable"):
+                        backup.restore(self.cfg, label, force=True)
+                    self.assertEqual([p.read_bytes() for p in paths], before)
+                    self.assertEqual(self.report.read_text(encoding="utf-8"), "Rapport V1")
+        finally:
+            self.db = DB(self.cfg.db_path)
+
     def test_local_queue_active_or_missing_output_refuses_backup(self):
         from ai_studio import local_ai
         jid = local_ai.enqueue(self.cfg, {"kind": "install"}, start=lambda cfg: None)["id"]

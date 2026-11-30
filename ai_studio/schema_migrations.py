@@ -25,9 +25,13 @@ def _version(conn, names):
         return version
     if entry is None or entry[0] != "table":
         raise SchemaError("Registre des migrations SQLite absent ou invalide.")
-    rows = [tuple(row) for row in conn.execute(
-        "SELECT version, name FROM _hq_schema_migrations ORDER BY version")]
-    if rows != list(enumerate(names[:version], 1)):
+    try:
+        rows = [tuple(row) for row in conn.execute(
+            "SELECT version, name, applied_at FROM _hq_schema_migrations ORDER BY version")]
+    except sqlite3.Error as exc:
+        raise SchemaError("Structure du registre des migrations SQLite invalide.") from exc
+    if ([row[:2] for row in rows] != list(enumerate(names[:version], 1))
+            or any(not isinstance(row[2], str) or not row[2].strip() for row in rows)):
         raise SchemaError("Historique des migrations SQLite incompatible.")
     return version
 

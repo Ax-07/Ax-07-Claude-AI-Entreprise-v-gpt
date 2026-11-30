@@ -96,6 +96,23 @@ class SchemaMigrationTest(unittest.TestCase):
         with self.assertRaises(schema.SchemaError):
             DB(self.path)
 
+    def test_incomplete_registry_refuses_open_in_both_stores(self):
+        for path, names in ((self.path, schema.STUDIO_MIGRATIONS),
+                            (ai.root(self.cfg) / "engine.sqlite", schema.ENGINE_MIGRATIONS)):
+            con = self.raw(path)
+            con.execute("CREATE TABLE _hq_schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+            con.execute("INSERT INTO _hq_schema_migrations VALUES (1,?)", (names[0],))
+            con.execute("PRAGMA user_version=1")
+            con.commit()
+            with self.assertRaises(schema.SchemaError):
+                schema.check_version(con, names)
+            con.close()
+        with self.assertRaises(schema.SchemaError):
+            DB(self.path)
+        with self.assertRaises(schema.SchemaError):
+            with ai.store(self.cfg):
+                self.fail("registre incomplet accepté")
+
     def test_exception_rolls_back_ddl_data_and_registry(self):
         con = self.raw()
         con.execute("CREATE TABLE marker(value TEXT)")

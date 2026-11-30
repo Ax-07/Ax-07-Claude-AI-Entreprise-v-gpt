@@ -55,12 +55,29 @@ class ChatTest(Base):
             chat.send(self.cfg, self.db, "?", 999)
 
     def test_legacy_messages_grouped(self):
+        import sqlite3
         from ai_studio.db import DB
-        self.db.run("INSERT INTO chat(role, text, created_at) VALUES ('owner','ancien','2026-11-27T20:00:00+00:00')")
-        DB(self.cfg.db_path).conn.close()                                      # réouverture : migration
-        db2 = DB(self.cfg.db_path)
-        self.assertEqual([t["title"] for t in chat.threads(db2)], ["Première discussion"])
-        self.assertEqual(chat.history(db2)[0]["text"], "ancien")
+        from ai_studio import schema_migrations as schema
+        # Véritable schéma historique avant les fils et R09 : ne pas injecter
+        # des lignes anciennes dans une base déjà migrée.
+        path = self.dir / "chat-legacy.db"
+        con = sqlite3.connect(path)
+        try:
+            con.execute("CREATE TABLE chat(id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL, "
+                        "text TEXT NOT NULL, cost_usd REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL)")
+            con.execute("INSERT INTO chat(role, text, created_at) VALUES ('owner','ancien','2026-11-27T20:00:00+00:00')")
+            con.commit()
+            self.assertEqual(schema.check_version(con, schema.STUDIO_MIGRATIONS), 0)
+        finally:
+            con.close()
+        for _ in range(2):
+            db2 = DB(path)
+            try:
+                self.assertEqual(schema.check_version(db2.conn, schema.STUDIO_MIGRATIONS), 1)
+                self.assertEqual([t["title"] for t in chat.threads(db2)], ["Première discussion"])
+                self.assertEqual([m["text"] for m in chat.history(db2)], ["ancien"])
+            finally:
+                db2.conn.close()
 
     def test_limits(self):
         chat.LLM_FACTORY = lambda cfg: FakeLLM([])
