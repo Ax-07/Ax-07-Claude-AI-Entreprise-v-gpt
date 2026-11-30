@@ -125,7 +125,7 @@ class CoordinationTest(Base):
         self.db.conn.close()
         report = mc.inspect_profile(self.cfg)
         self.assertEqual({name: report[name]["version"] for name in ("automation", "studio", "cloud")},
-                         {"automation": 9, "studio": 2, "cloud": 3})
+                         {"automation": 10, "studio": 2, "cloud": 3})
         self.assertEqual(report["cloud"]["restore"], "native_adapter_required")
         path = self.cfg.data_dir / "automation.db"
         conn = sqlite3.connect(path)

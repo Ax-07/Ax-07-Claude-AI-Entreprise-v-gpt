@@ -3,7 +3,8 @@
 Aucun import de module indiqué par un payload. Aucun transport. Le registre
 commun n'est jamais remplacé par cette procédure de restauration. Les stores
 existants ne sont jamais écrasés. Les services métiers doivent être arrêtés :
-Studio et Automation n'ont pas encore tous les accès sous la barrière P0.
+Studio coopère désormais avec P0 ; Automation exige toujours l'arrêt et le
+verrou SQLite exclusif aux écritures.
 """
 from contextlib import ExitStack, closing, contextmanager
 import hashlib
@@ -52,12 +53,30 @@ def _digest(path):
     return backup._sha256(path)
 
 
-def _inventory(root):
+def _inventory(root, *, exclude=()):
+    """Vérifier tous les chemins, sans lire les octets des seuls mutex natifs.
+    Windows interdit de lire un octet verrouillé, même dans le processus
+    qui détient le verrou. Aucun mutex n'est supprimé ou déplacé.
+    """
     mc._regular(root, directory=True)
-    result = backup._file_inventory(root)
-    for p in root.rglob("*"):
-        if p.is_file() and p.stat().st_nlink != 1:
-            _fail("Lien physique refusé dans le bundle.")
+    result = {}
+
+    def walk(folder):
+        for path in sorted(folder.iterdir()):
+            rel = path.relative_to(root).as_posix()
+            st = path.lstat()
+            if stat.S_ISDIR(st.st_mode):
+                mc._regular(path, directory=True)
+                if rel in exclude:
+                    _fail("Mutex natif non ordinaire.")
+                walk(path)
+            else:
+                mc._regular(path)
+                if st.st_nlink != 1:
+                    _fail("Lien physique refusé dans le bundle.")
+                if rel not in exclude:
+                    result[rel] = _digest(path)
+    walk(root)
     return result
 
 
@@ -150,7 +169,24 @@ def _automation_check(path):
     # Lecture des vraies versions avec les validateurs natifs, sans Repository()
     # qui pourrait lancer une migration ou créer une base absente.
     from .automation.workflows import Repository
-    _db_check(path, 9)
+    with closing(mc._open(path)) as conn:
+        schema = conn.execute("PRAGMA user_version").fetchone()[0]
+    if schema not in (9,10):
+        _fail("Version Automation incompatible.")
+    _db_check(path, schema)
+    if schema==10:
+        # Audit natif V10 : référence de schéma temporaire indépendante, pas
+        # de migration du store. Le coordinateur détient la barrière P0 et
+        # le verrou d'écriture sur la source pendant la capture.
+        from .automation.offline_recovery import inspect_offline
+        report=inspect_offline(path)
+        if report["schema_version"]!=10 or report["authorization"] is not False or report["global_restore_allowed"] is not False or report["real_cost_microusd"]!=0:
+            _fail("Contrat de diagnostic Automation divergent.")
+        # Contrat hôte plus restrictif : aucun réveil de planificateur.
+        with closing(mc._open(path)) as db:
+            if db.execute("SELECT 1 FROM automation_schedules WHERE state!='disabled'").fetchone():
+                _fail("Planification Automation non désactivée.")
+        return
     with closing(mc._open(path)) as db:
         db.row_factory = sqlite3.Row
         if db.execute("SELECT 1 FROM automation_design_proposals p WHERE NOT EXISTS "
@@ -170,30 +206,47 @@ def _automation_check(path):
                 revision = Repository._revision(db, row["id"], version)
                 if revision["document"]["enabled"] is not False:
                     _fail("Workflow Automation activé.")
+        # Les méthodes natives de validation ci-dessous n'ouvrent aucune
+        # connexion et n'écrivent rien. Ne pas appeler les constructeurs qui
+        # migreraient les bases : la connexion est immutable.
+        from .automation.business_exchange import BusinessExchange
+        exchange = object.__new__(BusinessExchange)
+        exchange.repo = Repository
+        for row in db.execute("SELECT * FROM automation_business_exchanges"):
+            exchange._receipt(db,row)
 
 
-def _studio_check(path):
+def _studio_check(cfg, path):
     _db_check(path / "projects.sqlite3", 2)
     with closing(mc._open(path / "projects.sqlite3")) as db:
-        if "studio_arrangements" in mc._tables(db) and db.execute(
-                "SELECT 1 FROM studio_arrangements WHERE status IN ('pending','approved')").fetchone():
-            _fail("Arrangement Studio non terminal.")
-    exports = path / "exports.sqlite3"
-    if mc._exists(exports):
-        _db_check(exports, 1)
-        with closing(mc._open(exports)) as db:
-            if db.execute("SELECT 1 FROM export_jobs WHERE status NOT IN ('succeeded','failed','cancelled','interrupted')").fetchone():
-                _fail("Export Studio non terminal.")
-            # Le stockage des exports n'est pas encore couvert par le contrat
-            # de référence natif : refus plutôt que restaurer un résultat ambigu.
-            if db.execute("SELECT 1 FROM export_jobs").fetchone():
-                _fail("Historique exports Studio : contrat natif complémentaire requis.")
-    if mc._exists(path/"exports") and _inventory(path/"exports"):
-        _fail("Productions Studio hors contrat.")
+        for table in ("studio_arrangements","studio_arrangement_audit"):
+            if table in mc._tables(db) and db.execute(
+                    "SELECT 1 FROM "+table+" WHERE status IN ('pending','approved')").fetchone():
+                _fail("Arrangement Studio non terminal.")
+    _studio_exports(cfg,path)
     for name in ("staging", "quarantine"):
         folder = path / name
         if mc._exists(folder) and _inventory(folder):
             _fail("Fichiers Studio en attente ou quarantaine : conserver et traiter séparément.")
+
+
+def _studio_exports(cfg,path):
+    """Réutiliser le contrat natif E1 ; aucune réexécution de rendu."""
+    from .studio.native_policy import _inspect
+    from .studio.models import StudioError
+    exports=path/"exports.sqlite3"
+    if mc._exists(exports):
+        _db_check(exports,1)
+    # Contrôles de chemin et liens du socle avant le validateur natif.
+    folder=path/"exports"
+    if mc._exists(folder):
+        _inventory(folder)
+    try:
+        report=_inspect(cfg,path)
+    except (StudioError, OSError, sqlite3.Error, ValueError, TypeError, KeyError) as exc:
+        _fail("Export Studio non couvert : "+str(exc))
+    if report["version"]!=1:
+        _fail("Contrat export Studio inconnu.")
 
 
 def _cloud_check(path, common):
@@ -234,7 +287,7 @@ def _crm_check(current, saved):
 
 def _copy_cloud(source, dest, common):
     bridge, _ = _native_cloud()
-    _inventory(source)
+    _inventory(source, exclude=CLOUD_LOCKS)
     before = bridge._inventory(source, exclude=CLOUD_LOCKS)
     dest.mkdir()
     for relative in before:
@@ -248,20 +301,23 @@ def _copy_cloud(source, dest, common):
 
 def _copy_studio(cfg, source, dest):
     archive, Store, import_gate = _native_studio()
-    _studio_check(source)
-    # Capture complète des octets, plus archive métier native validée. Pas de
-    # migration sur le profil vivant. Le garde import natif ne couvre pas
-    # tous les writers : comparaison avant/après et arrêt propriétaire requis.
+    _studio_check(cfg,source)
+    # Capture complète des octets, plus archive métier native validée. Aucun
+    # appel au Store vivant sous la barrière P0 exclusive.
     before = _inventory(source)
     shutil.copytree(source, dest)
     if _inventory(dest) != before or _inventory(source) != before:
         _fail("Stockage Studio modifié pendant capture.")
-    _studio_check(dest)
+    _studio_check(cfg,dest)
+    # Générer le ZIP natif sur une copie de travail indépendante, avec sa
+    # propre barrière P0 ; ne jamais désactiver la barrière du profil vivant.
     from types import SimpleNamespace
-    clone = Store(SimpleNamespace(data_dir=dest.parent, get=cfg.get))
-    archive.export(clone, dest.parent / "studio-native.zip")
-    _studio_archive_check(dest, dest.parent / "studio-native.zip")
-    _studio_check(dest)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        isolated = Path(tmp)
+        shutil.copytree(dest,isolated/"studio-arrangement")
+        clone = Store(SimpleNamespace(data_dir=isolated,db_path=isolated/"studio.db",get=cfg.get))
+        archive.export(clone,dest.parent/"studio-native.zip")
+    _studio_archive_check(dest,dest.parent/"studio-native.zip")
 
 
 def _studio_archive_check(store_path, zip_path):
@@ -289,6 +345,37 @@ def _studio_archive_check(store_path, zip_path):
                     h.update(chunk)
             if h.hexdigest() != asset["sha256"]:
                 _fail("Archive média Studio divergente.")
+        return manifest
+
+
+def _studio_sources(cfg,manifest,common,media_zip):
+    # Le transfert natif conserve une référence historique exacte. Si elle
+    # est devenue divergente, refuser plutôt que réattribuer les droits.
+    records = manifest.get("media_provenance",[])
+    if not records:
+        return
+    inventory = backup._zip_inventory(media_zip)
+    root = Path(cfg.data_dir)/"medias"
+    for record in records:
+        source = record["source"]
+        row = common.execute("SELECT file,status,sha256,updated_at FROM medias WHERE id=?", (source["id"],)).fetchone()
+        exact = row is not None and tuple(row[1:]) == ("approved",source["sha256"],source["updated_at"])
+        if exact:
+            path=Path(row[0])
+            try:
+                rel=path.relative_to(root)
+                exact=path.is_absolute() and ".." not in rel.parts and inventory.get(rel.as_posix())==source["sha256"]
+            except ValueError:
+                exact=False
+        if not exact:
+            # La réconciliation restrictive native produit une preuve
+            # explicite et irréversible de révocation. Préserver cette
+            # histoire n'autorise jamais un nouvel usage du média.
+            from .studio.provenance import REVOKED_REFERENCE
+            versions=[v["license"] for v in record["versions"]]
+            revocation=next((i for i,v in enumerate(versions) if v["reference"]==REVOKED_REFERENCE and v["status"]=="restricted"),None)
+            if revocation is None or any(v["status"] not in ("unknown","restricted") for v in versions[revocation:]):
+                _fail("Provenance Studio / socle divergente sans révocation restrictive.")
 
 
 @contextmanager
@@ -314,18 +401,18 @@ def _freeze(cfg, stores):
         if "studio-arrangement" in stores:
             source = root/"studio-arrangement"
             _inventory(source)
-            _studio_check(source)
-            _, Store, gate = _native_studio()
-            stack.enter_context(gate(Store(cfg)))
+            _studio_check(cfg,source)
+            # La version Studio qualifiée exige la barrière P0 partagée sur
+            # Store, import, worker et exports. Nous détenons déjà P0 exclusif :
+            # appeler Store(cfg) ici serait une acquisition récursive interdite.
+            from .studio.cooperation import access
             stack.enter_context(_freeze_sqlite(source/"projects.sqlite3"))
             if mc._exists(source/"exports.sqlite3"):
-                from .studio.render.jobs import Queue
-                stack.enter_context(Queue(Store(cfg)).worker_gate())
                 stack.enter_context(_freeze_sqlite(source/"exports.sqlite3"))
         if "automation.db" in stores:
             stack.enter_context(_freeze_sqlite(root/"automation.db"))
         if "multimedia" in stores:
-            _inventory(root/"multimedia")
+            _inventory(root/"multimedia", exclude=CLOUD_LOCKS)
             _, lock = _native_cloud()
             stack.enter_context(lock(root/"multimedia"/"jobs.sqlite3.operation.lock"))
         yield
@@ -413,8 +500,9 @@ def _verify(cfg, root, expected_digest):
         for key in manifest["stores"]:
             target = root / key
             if key == "studio-arrangement":
-                _studio_check(target)
-                _studio_archive_check(target, root/"studio-native.zip")
+                _studio_check(cfg,target)
+                studio_manifest = _studio_archive_check(target,root/"studio-native.zip")
+                _studio_sources(cfg,studio_manifest,saved,root/"common"/"medias.zip")
             elif key == "automation.db":
                 _automation_check(target)
             else:
@@ -438,6 +526,12 @@ def restore_missing(cfg, name, expected_digest, *, confirmed=False):
         _crm_check(Path(cfg.db_path), root/"common"/"studio.db")
         data = Path(cfg.data_dir)
         stores = manifest["stores"]
+        coverage=set(stores)
+        if "multimedia" in stores:
+            coverage.update(("creative-finance.bound","creative-snapshots"))
+        # Même garde P0 qu'à la capture : aucun store supplémentaire ou
+        # sidecar orphelin ne peut être silencieusement laissé hors périmètre.
+        require_covered(cfg,covered=coverage)
         if any(mc._exists(data/k) for k in stores):
             _fail("Store existant : aucun écrasement autorisé.")
         keep = data/"archives"/("avant-restauration-native-"+uuid.uuid4().hex)
@@ -481,6 +575,8 @@ def rollback_missing(cfg, state, marker):
             or state.get("present") != {key:False for key in stores}):
         _fail("Journal natif incompatible.")
     data = Path(cfg.data_dir)
+    if "automation.db" in stores:
+        backup._require_no_sqlite_sidecars(data/"automation.db")
     keep = data/"archives"/name
     mc._regular(keep, directory=True)
     for key in stores:

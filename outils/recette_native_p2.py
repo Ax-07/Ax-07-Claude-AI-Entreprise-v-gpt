@@ -18,10 +18,10 @@ sys.path.insert(0,str(ROOT))
 sys.path.insert(0,str(ROOT/"tests"))
 
 REFS={
-    "studio":("studio","383ddbd1c8e2b0c8fa9d510538d5f1da760b1e40"),
-    "automation":("automation","7b7f1610ea11224db573b5fb518a660bd17e3625"),
-    "multimedia":("cloud","09f697f0d2d030f10e6f3e57196f6028b65f5553"),
-    "business":("crm","7c8d514ee481dde993e2b6556f4b63a77ade7494"),
+    "studio":("studio","9bd42806c72e78c18c9f11c2cb4466a7acd15acf"),
+    "automation":("automation","682c5090d7095ea1f2826c07a7e79da9a069d630"),
+    "multimedia":("cloud","acd63102f09db45e1417c83e261fd7cb97bbce36"),
+    "business":("crm","eac4156d1f485660400e1830b2c7d3762cabaa26"),
 }
 
 
@@ -42,18 +42,29 @@ def mount():
 
 
 mount()
-from ai_studio import auth, backup, module_native_backup as nb, module_authorization as ma
+from ai_studio import auth, backup, medias, module_native_backup as nb, module_authorization as ma
 from ai_studio.config import load_config
 from ai_studio.db import DB
 from ai_studio.module_maintenance import CoordinationError
 from ai_studio.process_lock import MaintenanceBusy
-from ai_studio.studio.repository import Store
+from ai_studio.studio.repository import Store, uid, EMPTY_LICENSE
 from ai_studio.studio import media
+from ai_studio.studio.integration import transfer_media, reconcile_source
+from ai_studio.studio.render.jobs import Queue
+from ai_studio.studio.render.worker import run_one
 from ai_studio.automation.workflows import Repository as AutomationRepository
+from ai_studio.automation.library import Library
+from ai_studio.automation.connectors import Connectors
+from ai_studio.automation.engine import Engine
+from ai_studio.automation.business_exchange import BusinessExchange
 from ai_studio.multimedia.repository import Repository as CloudRepository
 from ai_studio.multimedia.contracts import Request, Conflict as CloudConflict
 from ai_studio.multimedia.finance import FinanceAdapter
 from ai_studio.multimedia.service import Service
+from ai_studio.multimedia.catalog import TRANSCRIPT_FORMAT
+from ai_studio.multimedia.transcript_fixture import inspect_transcript
+from ai_studio.multimedia.locking import operation_lock
+from ai_studio.video import _which
 from ai_studio.business.crm import CRM
 from test_core import Base
 from test_module_authorization import AuthMixin
@@ -84,9 +95,47 @@ class NativeCoordinationTest(AuthMixin,Base):
             w.setnchannels(1);w.setsampwidth(2);w.setframerate(8000);w.writeframes(b"\0\0"*8000)
         data=raw.getvalue()
         self.asset=media.import_stream(self.cfg,self.store,io.BytesIO(data),"fixture.wav",len(data))
-        self.project=self.store.create("Studio fictif")
+        # Image réelle de recette, transférée par le port natif et versionnée.
+        image=self.cfg.data_dir/"medias"/"fixture.png"
+        image.parent.mkdir(exist_ok=True)
+        subprocess.run([_which(self.cfg,"ffmpeg"),"-y","-f","lavfi","-i","color=c=blue:s=64x64",
+                        "-frames:v","1","-threads","1",str(image)],capture_output=True,check=True,timeout=30)
+        mid=medias.register(self.cfg,self.db,image,"Fixture","","fixture",status="approved")
+        source=self.db.one("SELECT sha256,updated_at FROM medias WHERE id=?",(mid,))
+        transfer=transfer_media(self.cfg,self.store,self.db,{"version":2,"kind":"socle_image","id":mid,
+                                 "sha256":source["sha256"],"updated_at":source["updated_at"]})
+        self.image=transfer["asset"]
+        self.mid=mid
+        self.store.set_license(self.image["id"],dict(EMPTY_LICENSE,status="owned",holder="Fixture"),EMPTY_LICENSE,expected_version=1)
+        project=self.store.create("Studio fictif")
+        project["document"]["asset_ids"]=[self.asset["id"],self.image["id"]]
+        project["document"]["tracks"]=[{"id":uid(),"type":"audio","name":"Son","locked":False,"muted":False,"hidden":False,
+            "clips":[{"id":uid(),"asset_id":self.asset["id"],"start":0,"source_in":0,"duration":240000}]},
+            {"id":uid(),"type":"video","name":"Image","locked":False,"muted":False,"hidden":False,
+            "clips":[{"id":uid(),"asset_id":self.image["id"],"start":0,"source_in":0,"duration":240000}]}]
+        self.project=self.store.change(project["id"],1,"save",project["document"])
         self.auto=AutomationRepository(self.cfg.data_dir/"automation.db")
         self.wid=self.auto.create(automation_document(),author="owner")
+        library=Library(self.cfg.data_dir/"automation.db")
+        values={"name":"Fictif","duration_seconds":300}
+        self.template=library.save("fixture",0,{"schema_version":1,"enabled":False,"recipe":"research","defaults":values},mode="simulation")
+        preview=library.preview("fixture",1,values,mode="simulation")
+        self.instance_body={"mode":"simulation","request_key":"native-instance","parameters":values,
+                            "preview_digest":preview["preview_digest"],"confirmed":True}
+        self.instance=library.instantiate("fixture",1,self.instance_body)
+        doc=automation_document()
+        doc["nodes"]=doc["nodes"][:2]
+        doc["edges"]=doc["edges"][:1]
+        doc["nodes"][1]["config"]["agent_id"]="ventes"
+        wid=self.auto.create(doc,author="owner")
+        engine=Engine(self.cfg.data_dir/"automation.db")
+        rid=engine.start(wid,version=1,request_key=wid,mode="simulation")
+        self.assertEqual(engine.run_until_blocked(rid),"succeeded")
+        receipt=BusinessExchange(self.cfg.data_dir/"automation.db").submit({"schema_version":1,"mode":"simulation",
+                    "run_id":rid,"node_id":"research","action":"core.mission","source_id":None})
+        self.connector_body={"schema_version":1,"contract_version":1,"mode":"simulation","connector":"fixture.github",
+                             "action":"preview_issue","source_id":receipt["id"],"confirmed":True}
+        self.connector=Connectors(self.cfg.data_dir/"automation.db").submit(self.connector_body)
         self.cloud=CloudRepository(self.cfg.data_dir/"multimedia"/"jobs.sqlite3")
         service=Service(self.cloud)
         self.job=service.create("native-test",Request("demo","demo-video","text_to_video","Fixture",2,"16:9"))
@@ -96,6 +145,15 @@ class NativeCoordinationTest(AuthMixin,Base):
         service.poll(self.job["id"])
         service.poll(self.job["id"])
         self.media=service.download(self.job["id"])
+        self.transcript_request=Request("elevenlabs","fixture-stt","speech_to_text","Fictional transcription",2,TRANSCRIPT_FORMAT,"fixture-audio")
+        self.transcript_job=service.create("native-transcript",self.transcript_request)
+        self.cloud.request_approval(self.transcript_job["id"])
+        self.cloud.approve_demo(self.transcript_job["id"],self.transcript_job["request_hash"],"transcript-approval")
+        service.submit_next(self.transcript_job["id"])
+        service.poll(self.transcript_job["id"])
+        service.poll(self.transcript_job["id"])
+        self.transcript=service.download(self.transcript_job["id"])
+        self.assertEqual(self.transcript["state"],"verified")
         # Même contrat financier natif que la branche Cloud, sans transport.
         adapter=FinanceAdapter(self.cfg,self.db,self.cloud)
         task=self.db.add_task("Mission financière fictive","creative",objective_id=self.db.add_objective("Fictif"))
@@ -124,6 +182,10 @@ class NativeCoordinationTest(AuthMixin,Base):
             (self.cfg.data_dir/key).rename(preserved/key)
 
     def test_roundtrip_actual_stores_and_common_receipt(self):
+        queue=Queue(self.store)
+        queued=queue.enqueue(self.project["id"],self.project["revision"],"draft")
+        export=run_one(self.cfg,queue)
+        self.assertEqual(export["status"],"succeeded")
         dest,digest=self.snapshot()
         self.assertEqual(nb.verify(self.cfg,"bundle",digest)["stores"],list(nb.TARGETS))
         before=backup._sha256(self.cfg.db_path)
@@ -133,9 +195,25 @@ class NativeCoordinationTest(AuthMixin,Base):
         self.assertEqual(nb.restore_missing(self.cfg,"bundle",digest,confirmed=True),list(nb.TARGETS))
         self.assertEqual(backup._sha256(self.cfg.db_path),before)
         self.assertEqual(Store(self.cfg).get(self.project["id"]),self.project)
-        self.assertEqual(Store(self.cfg).media_list()[0]["sha256"],self.asset["sha256"])
+        self.assertIn(self.asset["sha256"],{row["sha256"] for row in Store(self.cfg).media_list()})
+        restored=Queue(Store(self.cfg))
+        self.assertEqual(restored.get(queued["id"]),export)
+        self.assertIsNone(run_one(self.cfg,restored))
+        self.assertEqual(backup._sha256(restored.root/export["result"]["filename"]),export["result"]["sha256"])
         self.assertEqual(AutomationRepository(self.cfg.data_dir/"automation.db").get(self.wid)["document"],automation_document())
+        library=Library(self.cfg.data_dir/"automation.db")
+        self.assertEqual(library.get("fixture",1),self.template)
+        self.assertEqual(library.instantiate("fixture",1,self.instance_body),self.instance)
+        self.assertEqual(Connectors(self.cfg.data_dir/"automation.db").submit(self.connector_body),self.connector)
+        with Store(self.cfg).transaction() as conn:
+            from ai_studio.studio.provenance import history
+            self.assertEqual(len(history(conn,self.image["id"])["versions"]),2)
         self.assertEqual(Service(CloudRepository(self.cfg.data_dir/"multimedia"/"jobs.sqlite3")).download(self.job["id"])["sha256"],self.media["sha256"])
+        restored_cloud=CloudRepository(self.cfg.data_dir/"multimedia"/"jobs.sqlite3")
+        result=Service(restored_cloud).download(self.transcript_job["id"])
+        self.assertEqual(result["sha256"],self.transcript["sha256"])
+        json_path=restored_cloud.path.with_name(restored_cloud.path.name+".media")/result["token"]/"result.json"
+        self.assertEqual(inspect_transcript(json_path.read_bytes(),self.transcript_request)["language"],"fr")
         self.db=DB(self.cfg.db_path)
         self.assertEqual(CRM(self.db).search()[0]["id"],self.cid)
         self.assertEqual(ma.receipt(self.cfg,self.db,self.aid)["reservation"]["state"],"settled")
@@ -150,6 +228,13 @@ class NativeCoordinationTest(AuthMixin,Base):
         self.move_stores()
         with self.assertRaisesRegex(CoordinationError,"Empreinte"):
             nb.restore_missing(self.cfg,"bundle","0"*64,confirmed=True)
+        # Sidecar fictif orphelin : ni suppression ni écrasement par l'hôte.
+        sidecar=self.cfg.data_dir/"automation.db-journal"
+        sidecar.write_bytes(b"fixture interrupted journal")
+        with self.assertRaises(CoordinationError):
+            nb.restore_missing(self.cfg,"bundle",digest,confirmed=True)
+        self.assertEqual(sidecar.read_bytes(),b"fixture interrupted journal")
+        sidecar.unlink()  # uniquement le faux fichier créé par cette recette
         self.db=DB(self.cfg.db_path)
         self.db.add_objective("Après capture")
         self.db.conn.close()
@@ -169,6 +254,55 @@ class NativeCoordinationTest(AuthMixin,Base):
         self.assertTrue((keep/"studio-arrangement.restauration-interrompue").is_dir())
         self.assertFalse(any((self.cfg.data_dir/k).exists() for k in nb.TARGETS))
         self.assertEqual(nb.restore_missing(self.cfg,"bundle",digest,confirmed=True),list(nb.TARGETS))
+
+    def test_locked_cloud_inventory_and_tampered_json(self):
+        live=self.cloud.path.parent
+        with operation_lock(live/"jobs.sqlite3.operation.lock"):
+            inv=nb._inventory(live,exclude=nb.CLOUD_LOCKS)
+            self.assertNotIn("jobs.sqlite3.operation.lock",inv)
+            self.assertIn("jobs.sqlite3",inv)
+        path=self.cloud.path.with_name(self.cloud.path.name+".media")/self.transcript["token"]/"result.json"
+        path.write_bytes(b"{}")
+        self.db.conn.close()
+        with self.assertRaises((ValueError,RuntimeError)):
+            nb.capture(self.cfg,"corrupt")
+        self.assertFalse((self.cfg.data_dir/nb.ROOT/"corrupt").exists())
+
+    def test_pending_export_and_missing_result_refused(self):
+        queue=Queue(self.store)
+        job=queue.enqueue(self.project["id"],self.project["revision"],"draft")
+        self.db.conn.close()
+        with self.assertRaisesRegex(CoordinationError,"Export Studio non couvert"):
+            nb.capture(self.cfg,"pending")
+        result=run_one(self.cfg,queue)
+        self.assertEqual(result["status"],"succeeded")
+        (queue.root/result["result"]["filename"]).rename(queue.root/"preserved.mp4")
+        with self.assertRaisesRegex(CoordinationError,"Export Studio non couvert"):
+            nb.capture(self.cfg,"missing")
+        self.assertFalse((self.cfg.data_dir/nb.ROOT/"missing").exists())
+
+    def test_revoked_source_restores_only_restricted_history(self):
+        # Le propriétaire a retiré l'approbation de cette fixture. Sans
+        # décision restrictive Studio, le bundle doit rester interdit.
+        self.db.run("UPDATE medias SET status='rejected' WHERE id=?",(self.mid,))
+        self.db.conn.close()
+        with self.assertRaisesRegex(CoordinationError,"Provenance Studio"):
+            nb.capture(self.cfg,"unreconciled")
+        self.db=DB(self.cfg.db_path)
+        decision=reconcile_source(self.cfg,self.store,self.db,self.image["id"],expected_version=2,confirmed=True)
+        self.assertEqual(decision["status"],"restricted")
+        dest,digest=self.snapshot()
+        self.move_stores()
+        nb.restore_missing(self.cfg,"bundle",digest,confirmed=True)
+        restored=Store(self.cfg)
+        with restored.transaction() as conn:
+            from ai_studio.studio.provenance import history
+            versions=history(conn,self.image["id"])["versions"]
+            self.assertEqual(len(versions),3)
+            self.assertEqual(versions[-1]["license"]["status"],"restricted")
+        from ai_studio.studio.models import StudioError
+        with self.assertRaises(StudioError):
+            Queue(restored).enqueue(self.project["id"],self.project["revision"],"draft")
 
     def test_live_and_pending_cloud_refused(self):
         with self.assertRaises(MaintenanceBusy):
@@ -191,4 +325,8 @@ if __name__=="__main__":
         nb.os.rename=crash
         nb.restore_missing(cfg,"bundle",sys.argv[3],confirmed=True)
         raise SystemExit(84)
-    unittest.main(verbosity=2)
+    program=unittest.main(verbosity=2,exit=False)
+    result=program.result
+    if result.testsRun!=7 or result.skipped:
+        raise SystemExit("Recette native incomplète : 7 tests requis sans exclusion.")
+    raise SystemExit(0 if result.wasSuccessful() else 1)

@@ -17,7 +17,7 @@ from .process_lock import acquire, journal_path
 
 # Contrats audités aux têtes indiquées dans docs/socle/MODULES.md.
 STORES = (
-    ("automation", "automation.db", 9, ("automation_runs", "automation_steps")),
+    ("automation", "automation.db", 10, ("automation_runs", "automation_steps", "automation_template_versions", "automation_template_instances", "automation_connector_receipts")),
     ("studio", "studio-arrangement/projects.sqlite3", 2,
      ("studio_projects", "studio_revisions", "studio_assets", "studio_licenses")),
     ("cloud", "multimedia/jobs.sqlite3", 3, ("jobs", "media_attempts")),
@@ -151,7 +151,13 @@ def inspect_profile(cfg):
                         _regular(store_root, directory=True)
                     with closing(_open(path)) as db:
                         actual = db.execute("PRAGMA user_version").fetchone()[0]
-                        if actual != version or not set(required) <= _tables(db):
+                        expected = required
+                        # Les archives historiques v9 restent inspectables sans migration.
+                        if ident=="automation" and actual==9:
+                            expected=required[:2]
+                        elif actual!=version:
+                            raise CoordinationError("Schéma métier incompatible : " + ident)
+                        if not set(expected) <= _tables(db):
                             raise CoordinationError("Schéma métier incompatible : " + ident)
                         if db.execute("PRAGMA integrity_check").fetchone() != ("ok",) or db.execute("PRAGMA foreign_key_check").fetchone():
                             raise CoordinationError("Intégrité métier invalide : " + ident)

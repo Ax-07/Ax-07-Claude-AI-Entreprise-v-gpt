@@ -11,7 +11,7 @@ from contextlib import contextmanager, closing
 from .process_lock import acquire
 
 # Noms réservés aux stores connus; aucun chemin arbitraire fourni par un module.
-DEDICATED = ("automation.db", "automation.db-wal", "automation.db-shm",
+DEDICATED = ("automation.db", "automation.db-wal", "automation.db-shm", "automation.db-journal",
              "studio-arrangement", "multimedia", "business", "business.db", "crm.db",
              "creative-finance.bound", "creative-snapshots")
 

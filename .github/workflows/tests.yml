@@ -57,30 +57,30 @@ jobs:
         run: python -c "from ai_studio import pdf; print(pdf.find_browser() or 'aucun (test de conversion réelle ignoré)')"
       - name: Compilation
         run: python -m compileall -q ai_studio tests
-      - name: Tests
-        run: python -m unittest discover -s tests -v
+      - name: Tests socle (530 sans exclusion)
+        run: python -m outils.ci_socle_tests --expected 530
       - name: Source native studio (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: 383ddbd1c8e2b0c8fa9d510538d5f1da760b1e40
+          ref: 9bd42806c72e78c18c9f11c2cb4466a7acd15acf
           path: .native-p2/studio
           persist-credentials: false
       - name: Source native automation (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: 7b7f1610ea11224db573b5fb518a660bd17e3625
+          ref: 682c5090d7095ea1f2826c07a7e79da9a069d630
           path: .native-p2/automation
           persist-credentials: false
       - name: Source native cloud (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: 09f697f0d2d030f10e6f3e57196f6028b65f5553
+          ref: acd63102f09db45e1417c83e261fd7cb97bbce36
           path: .native-p2/cloud
           persist-credentials: false
       - name: Source native crm (lecture seule)
         uses: actions/checkout@v4
         with:
-          ref: 7c8d514ee481dde993e2b6556f4b63a77ade7494
+          ref: eac4156d1f485660400e1830b2c7d3762cabaa26
           path: .native-p2/crm
           persist-credentials: false
       - name: Recettes natives P2 obligatoires (quatre branches épinglées)
