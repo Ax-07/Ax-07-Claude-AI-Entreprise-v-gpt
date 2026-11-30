@@ -14,3 +14,5 @@ Import/export désactivés par défaut, activation seulement par argument de con
 Complément audit B : les entrées Python non JSON (notamment tuples) sont refusées avant sérialisation ; les nombres flottants JSON sont interdits, même 1.0 ou 1e999. Le document reste limité à 100000 octets, l'enveloppe d'échange à 100064 ; un document valide à la taille maximale peut être exporté puis réimporté. Lecture : empreinte et encodage canonique vérifiés, tête/historique cohérents ; une sauvegarde ne prolonge pas une tête corrompue. Le hash n'est pas une signature et ne protège pas contre un administrateur du fichier. Aucun accès SQL arbitraire par les workflows.
 
 Depuis C, Repository migre également le stockage vers user_version=3 (tables d'exécution uniquement ; format JSON toujours v1). Voir PHASE_C.md. Les versions existantes et leurs empreintes sont conservées.
+
+Depuis D, migration additive SQLite user_version=4 pour gouvernance fictive, format de définition JSON inchangé v1. Voir PHASE_D.md ; aucune autorisation ou réserve exportable dans la définition.

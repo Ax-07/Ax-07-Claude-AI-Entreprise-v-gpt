@@ -9,3 +9,8 @@ Complément audit : fermeture explicite des connexions de fixtures Windows (les 
 CI 46431155994 / a4abb19 : 7/7 jobs, 374 tests sur chacune des six suites Python (19 automation), Chromium réussi. Journaux des sept jobs vérifiés. B clôturée.
 ## Phase C
 python -m unittest discover -s tests -p 'test_automation*.py' -v : fondations et 15 tests moteur, comprenant quatre processus concurrents, concurrence entre clés distinctes, corruption du lien de version et deux destructions de processus (avant/après commit). Les fixtures v1 et v2 sont reconstruites uniquement dans des bases temporaires ; aucune migration destructive en production. La nouvelle CI doit confirmer l'ensemble. Le smoke Chromium reste celui de V2 ; aucune UI Automation en C.
+
+## Validation C
+CI 46433392411 / 206a7eb : 7/7 jobs, 389 tests par suite Python (34 automation), Chromium réussi ; sept journaux vérifiés. C clôturée.
+## Phase D
+17 tests supplémentaires dans test_automation_governance.py : intersection des portées et cible agent, défaut/refus réel, validation exacte et séparée, anti-rejeu, expiration, révocation, migration v3, budgets globaux et workflow/run, concurrence threads/processus, changement jour/mois UTC, annulation et arrêt brutal après claim, réconciliation, immuabilité des enregistrements, intégration control.approval. 51 tests automation attendus au total, 406 tests par suite Python si tous découverts. Commande python -m unittest discover -s tests -p 'test_automation*.py' -v. Fixtures uniquement ; CI de tête requise.

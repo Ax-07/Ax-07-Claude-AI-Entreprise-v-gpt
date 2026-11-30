@@ -32,6 +32,7 @@ class SharedGovernancePort(Protocol):
     """
     def reserve_authorized(self, request: GuardedRequest) -> ReservationReceipt: ...
     def claim(self, request: GuardedRequest, reservation: str) -> ReservationReceipt: ...
+    def settle(self, request: GuardedRequest, reservation: str, actual_microusd: int) -> ReservationReceipt: ...
     def mark_uncertain(self, request: GuardedRequest, reservation: str) -> ReservationReceipt: ...
     def reconcile(self, request: GuardedRequest, reservation: str,
                   actual_microusd: int | None) -> ReservationReceipt: ...
@@ -40,6 +41,8 @@ class DisabledSharedGovernance:
     def reserve_authorized(self, request):
         raise PermissionError("real governance integration disabled")
     def claim(self, request, reservation):
+        raise PermissionError("real governance integration disabled")
+    def settle(self, request, reservation, actual_microusd):
         raise PermissionError("real governance integration disabled")
     def mark_uncertain(self, request, reservation):
         raise PermissionError("real governance integration disabled")

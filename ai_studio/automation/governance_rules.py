@@ -52,8 +52,13 @@ def capabilities(node):
 def allowed(policy, run, node, scope):
     grants = {tuple(x) for x in policy["grants"]}
     subjects = ("local",scope["activity"],scope["team"],scope["agent"],run["workflow_id"],node["type"])
-    return all((layer,subject,cap) in grants
-               for cap in capabilities(node) for layer,subject in zip(SCOPES,subjects))
+    if not all((layer,subject,cap) in grants
+               for cap in capabilities(node) for layer,subject in zip(SCOPES,subjects)):
+        return False
+    # Delegation additionally needs a grant for the actual target agent from the immutable node.
+    if node["type"]=="agent.task":
+        return ("agent",node["config"]["agent_id"],"agent.request") in grants
+    return True
 
 def binding(run, node, inputs, scope):
     return {"run_id":run["id"],"workflow_id":run["workflow_id"],"version":run["version"],

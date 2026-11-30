@@ -11,3 +11,6 @@ Types provisoires dans contracts.py ; pas d'implémentation réelle, pas de fall
 
 ## Phase C
 Le moteur Engine ne raccorde aucun de ces ports. Il appelle exclusivement simulation.py, fonctions pures et fermées. Une référence media simulée n'est pas un asset Studio ; fixture_approval=True n'est jamais une approbation propriétaire. Aucun résultat de simulation ne doit devenir une permission, une réservation ou un effet externe. La transaction par étape n'est pas transposable aux opérations réelles ; leur protocole durable d'acquisition/réconciliation relève de D, après autorisation distincte.
+
+## Phase D
+SharedGovernancePort (governance_contracts.py) est une frontière provisoire, sans implémentation réelle. Identité/autorisation/approbation/ledger réels appartiennent exclusivement au socle commun. Réservation autorisée et consommation de l'approbation exactes doivent être atomiques avec les plafonds partagés ; claim persiste la frontière d'effet et revérifie les droits. Incertitude durable sans libération TTL ; rapprochement explicite et idempotent. DisabledSharedGovernance refuse toutes les méthodes. MockGovernance ne produit que des enregistrements de test, aucune comptabilité réelle, aucun dispatch. Voir PHASE_D.md.

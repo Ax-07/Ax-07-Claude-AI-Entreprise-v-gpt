@@ -14,3 +14,6 @@ Commit moteur ca7e35d : migration additive v3, run lié à version/digest, clé 
 
 ## Clôture C — 2026-11-30
 CI 46433392411 sur 206a7ebfec86ab529c1d661a5d34d1674bda9ec6 : 7/7 jobs success ; six suites de 389 tests dont 34 automation, Chromium success. Journaux des sept jobs consultés : concurrence threads/processus, arrêt brutal avant/après commit, intégrité, reprise et refus réel réussis. Relecture ciblée du moteur et du schéma sans défaut bloquant dans le périmètre simulé. Clôture logicielle C ; aucune autorisation de mise en production ni garantie exactly-once externe. D exclusivement mocks.
+
+## Phase D — gouvernance mock
+Migration additive v4, contexte de run immuable et passerelle de gouvernance intégrée aux blocs à capacité déclarée, intersection de six portées plus cible agent, relecture exacte et décision unique, politique CAS, réservation micro-USD atomique, acquisition sans effet, incertitude durable et réconciliation explicite propriétaire. Seuls mocks ; contrat socle sans implémentation réelle et refus par défaut. Tests dédiés et documentation PHASE_D.md. Phase D non clôturée avant CI de tête.

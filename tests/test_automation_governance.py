@@ -32,7 +32,7 @@ def grants(*wids):
     common=[["global","local","agent.request"],["activity","activity","agent.request"],
             ["team","team","agent.request"],["agent","agent","agent.request"],
             ["action","agent.task","agent.request"]]
-    return common+[["workflow",wid,"agent.request"] for wid in wids]
+    return common+[["workflow",wid,"agent.request"] for wid in wids]+[["agent","recherche","agent.request"]]
 
 class GovernanceTests(unittest.TestCase):
     def setUp(self):
@@ -80,7 +80,7 @@ class GovernanceTests(unittest.TestCase):
                 activity="activity",team="team",agent="agent",mode="simulation")
         disabled=DisabledSharedGovernance()
         for name,args in (("reserve_authorized",(None,)),("claim",(None,"r")),
-                          ("mark_uncertain",(None,"r")),("reconcile",(None,"r",0))):
+                          ("settle",(None,"r",0)),("mark_uncertain",(None,"r")),("reconcile",(None,"r",0))):
             with self.assertRaises(PermissionError):
                 getattr(disabled,name)(*args)
 
@@ -88,9 +88,9 @@ class GovernanceTests(unittest.TestCase):
         self.configure()
         rid=self.start()
         revision=1
-        for missing in range(6):
+        for missing in (0,1,2,3,4,5,7):
             with self.subTest(missing=missing):
-                # The six entries relevant to wid are the first six.
+                # Six scope grants and the additional target-agent grant.
                 subset=[g for i,g in enumerate(self.grants) if i!=missing]
                 revision=self.owner.configure(subset,limits(100),expected_revision=revision)
                 with self.assertRaises(PermissionError):
@@ -233,7 +233,7 @@ class GovernanceTests(unittest.TestCase):
     def test_uncertain_holds_across_utc_day_and_month(self):
         self.configure()
         # 2025-01-31 23:59 UTC and 2025-02-01 00:01 UTC.
-        with patch("ai_studio.automation.governance.stamp",return_value=1738367940),              patch("ai_studio.automation.governance_rules.stamp",return_value=1738367940):
+        with patch("ai_studio.automation.governance.stamp",return_value=1738367940), patch("ai_studio.automation.governance_rules.stamp",return_value=1738367940):
             r1=self.start()
             a=self.approve(r1,60)
             self.operator.reserve(*a)
@@ -358,3 +358,55 @@ time.sleep(120)
         self.assertFalse(engine.get(rid)["mock_guarded"])
         with closing(sqlite3.connect(self.path)) as db:
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],4)
+
+    def test_guarded_approval_node_requires_own_review(self):
+        wid=self.repo.create(document(),author="owner")
+        extra=[["global","local","approval.request"],["activity","activity","approval.request"],
+               ["team","team","approval.request"],["agent","agent","approval.request"],
+               ["workflow",wid,"approval.request"],["action","control.approval","approval.request"]]
+        self.owner.configure(grants(wid)+extra,limits(100),expected_revision=0)
+        rid=self.start(wid)
+        first=self.approve(rid,0)
+        self.operator.reserve(*first)
+        self.operator.claim(*first)
+        self.operator.settle(*first,actual_microusd=0)
+        self.assertEqual(self.engine.advance(rid),"running")
+        self.assertEqual(self.engine.advance(rid),"awaiting_governance")
+        second=self.prepare(rid,0)
+        self.assertNotEqual(first,second)
+        self.assertEqual(self.owner.inspect(*second)["payload"]["binding"]["inputs"],{"document":"SIMULATION: Test"})
+        with self.assertRaises(Conflict):
+            self.owner.decide(second[0],first[1],approve=True)
+        self.owner.decide(*second,approve=True)
+        self.operator.reserve(*second)
+        self.operator.claim(*second)
+        self.operator.settle(*second,actual_microusd=0)
+        self.assertEqual(self.engine.advance(rid),"succeeded")
+        self.assertEqual(self.engine.get(rid)["steps"][-1]["output"],{"approved":True})
+
+    def test_cumulative_run_cap(self):
+        d=graph()
+        d["nodes"].append({"id":"second","type":"agent.task","type_version":1,
+                           "config":{"agent_id":"recherche","instruction":"Second"},"position":{"x":0,"y":0}})
+        d["edges"].append({"from":"start","output":"event","to":"second","input":"trigger"})
+        wid=self.repo.create(d,author="owner")
+        self.owner.configure(grants(wid),limits(1000),expected_revision=0)
+        rid=self.start(wid)
+        a=self.approve(rid,60)
+        self.operator.reserve(*a)
+        self.operator.claim(*a)
+        self.operator.settle(*a,actual_microusd=60)
+        self.assertEqual(self.engine.advance(rid),"running")
+        b=self.approve(rid,50)
+        with self.assertRaises(PermissionError):
+            self.operator.reserve(*b)
+
+    def test_expired_reservation_cannot_be_claimed(self):
+        self.configure()
+        a=self.approve(self.start())
+        self.operator.reserve(*a)
+        expires=self.owner.inspect(*a)["expires_at"]
+        with patch("ai_studio.automation.governance.stamp",return_value=expires):
+            with self.assertRaisesRegex(Conflict,"expired"):
+                self.operator.claim(*a)
+        self.assertEqual(self.operator.cancel(*a),"released")
