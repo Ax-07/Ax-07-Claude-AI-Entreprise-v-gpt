@@ -39,7 +39,8 @@ def main():
         print("Recette croisée Studio / socle "+PIN,flush=True)
         result=subprocess.run([sys.executable,"-B","-m","unittest","-v","recette_studio_socle",
                                "test_module_authorization.OwnerHTTPTest",
-                               "test_module_services.OwnerBoundaryTest"],
+                               "test_module_services.OwnerBoundaryTest",
+                               "test_module_coordination"],
                               cwd=root,env=env,timeout=180)
         subprocess.run(["git","-C",str(core),"diff","--quiet","HEAD","--"],check=True)
         return result.returncode

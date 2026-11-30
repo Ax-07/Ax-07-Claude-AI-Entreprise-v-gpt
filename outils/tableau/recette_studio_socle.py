@@ -5,13 +5,23 @@ import io
 import json
 from pathlib import Path
 import struct
+import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import wave
 import zlib
 from unittest.mock import patch
 
-from ai_studio import backup, medias, module_authorization as ma, module_maintenance as mm
+from ai_studio import backup, medias, module_authorization as ma, module_maintenance as mm, module_snapshot as ms
+from ai_studio.config import load_config
+from ai_studio.db import DB
+from ai_studio.studio import provenance
+from ai_studio.studio.guard import import_gate
+from ai_studio.studio.stream import verified_blob
+from ai_studio.studio.render.jobs import Queue
+from ai_studio.studio.render.worker import run_one
+from ai_studio.studio.templates.repository import Catalog
 from ai_studio.llm import BudgetExceeded
 from ai_studio.module_contracts import ModuleRegistry, ModuleContractError
 from ai_studio.process_lock import acquire, MaintenanceBusy
@@ -196,3 +206,185 @@ class CrossContractTest(Base):
         # Base de test rouverte pour le tearDown de la classe du socle.
         from ai_studio.db import DB
         self.db=DB(self.cfg.db_path)
+
+
+def image_fixture(cfg,db):
+    def chunk(name,data):
+        return struct.pack(">I",len(data))+name+data+struct.pack(">I",zlib.crc32(name+data)&0xffffffff)
+    png=(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",2,2,8,2,0,0,0))+
+         chunk(b"IDAT",zlib.compress((b"\0"+b"\xff\0\0"*2)*2))+chunk(b"IEND",b""))
+    folder=medias.medias_dir(cfg);folder.mkdir(exist_ok=True)
+    path=folder/"transfert-fictif.png";path.write_bytes(png)
+    mid=medias.register(cfg,db,path,"Fictif","","fixture",status="pending")
+    medias.decide(db,{"media_id":mid},True)
+    row=db.one("SELECT updated_at FROM medias WHERE id=?",(mid,))
+    return {"version":2,"kind":"socle_image","id":mid,"sha256":hashlib.sha256(png).hexdigest(),
+            "updated_at":row["updated_at"]},path
+
+
+class TransferAndCoordinationTest(Base):
+    def test_exact_transfer_license_history_and_v4_restore(self):
+        ref,path=image_fixture(self.cfg,self.db)
+        store=Store(self.cfg)
+        for bad in ({**ref,"updated_at":"obsolete"},{**ref,"sha256":"0"*64},{**ref,"path":str(path)}):
+            with self.assertRaises(StudioError):
+                integration.transfer_media(self.cfg,store,self.db,bad)
+        self.assertEqual(store.media_list(),[])
+        imported=integration.transfer_media(self.cfg,store,self.db,ref)
+        aid=imported["asset"]["id"]
+        self.assertEqual(imported["asset"]["license"],EMPTY_LICENSE)
+        self.assertEqual(imported["provenance"]["source"],ref)
+        self.assertEqual(integration.transfer_media(self.cfg,store,self.db,ref),imported)
+        self.assertFalse(self.db.conn.in_transaction)
+        self.assertEqual(len(store.media_list()),1)
+        owned={**EMPTY_LICENSE,"status":"owned"}
+        store.set_license(aid,owned,EMPTY_LICENSE,expected_version=1)
+        p=store.create("I2 fictif")
+        service=Arrangement(store,FakeProvider(),cfg=self.cfg)
+        q=service.propose(p["id"],1,"Image synthétique",TICKS,[aid])
+        service.approve(*decision(p,q))
+        store.set_license(aid,EMPTY_LICENSE,owned,expected_version=2)
+        store.set_license(aid,owned,EMPTY_LICENSE,expected_version=3)
+        with self.assertRaises(Conflict):
+            store.set_license(aid,EMPTY_LICENSE,owned,expected_version=2)
+        with self.assertRaisesRegex(StudioError,"Version de licence"):
+            service.apply(*decision(p,q))
+        self.assertEqual(store.get(p["id"]),p)
+        with store.transaction() as conn:
+            record=provenance.history(conn,aid)
+        self.assertEqual([x["version"] for x in record["versions"]],[1,2,3,4])
+        self.assertEqual([x["license"] for x in record["versions"]],[EMPTY_LICENSE,owned,EMPTY_LICENSE,owned])
+        # Une référence socle révoquée ne peut pas être transférée de nouveau.
+        medias.decide(self.db,{"media_id":ref["id"]},False)
+        with self.assertRaises(StudioError):
+            integration.transfer_media(self.cfg,store,self.db,ref)
+        self.assertEqual(store.media_list()[0]["license"],owned)
+        target=self.dir/"media-v4.zip";dest=self.dir/"restored-v4"
+        archive.export(store,target)
+        manifest=archive.snapshot(store)
+        self.assertEqual(manifest["version"],4)
+        self.assertEqual(manifest["media_provenance"],[record])
+        import copy
+        for change in ("source","version","license"):
+            bad=copy.deepcopy(manifest)
+            item=bad["media_provenance"][0]
+            if change=="source": item["source"]["sha256"]="0"*64
+            if change=="version": item["versions"][1]["version"]=3
+            if change=="license": item["versions"][-1]["license"]=EMPTY_LICENSE
+            with self.assertRaises(StudioError):
+                archive.validate_manifest(bad)
+        result=archive.restore_backup(self.cfg,target,dest)
+        self.assertEqual(result["media_provenance"],1)
+        restored=Store(SimpleNamespace(data_dir=dest,get=self.cfg.get))
+        with restored.transaction() as conn:
+            self.assertEqual(provenance.history(conn,aid),record)
+        inert=Arrangement(restored)
+        self.assertEqual(inert.audit(p["id"])[0]["status"],"approved")
+        with self.assertRaises(Missing):
+            inert.apply(*decision(p,q))
+        self.assertEqual(archive.snapshot(restored)["media_provenance"],[record])
+
+    def test_native_barrier_covers_store_stream_worker_archive_and_arrangement(self):
+        store,service,p,q=project(self.cfg)
+        aid=store.media_list()[0]["id"]
+        queue=Queue(store)
+        catalog=Catalog(store)
+        jid=queue.enqueue(p["id"],1,"draft") if p["document"]["tracks"] else None
+        self.db.conn.close()
+        try:
+            for gate in (store.transaction(),import_gate(store),verified_blob(store,aid),queue.worker_gate()):
+                with gate:
+                    with self.assertRaises(MaintenanceBusy):
+                        with acquire(self.cfg.db_path,exclusive=True):
+                            self.fail("barrière non détenue")
+            with acquire(self.cfg.db_path,exclusive=True):
+                calls=(lambda:Store(self.cfg),lambda:store.get(p["id"]),
+                       lambda:service.approve(*decision(p,q)),lambda:service.propose(p["id"],1,"Refus",TICKS,[aid]),
+                       lambda:catalog.list(),lambda:queue.list(),lambda:run_one(self.cfg,queue),
+                       lambda:archive.export(store,self.dir/"refused.zip"))
+                for call in calls:
+                    with self.assertRaises(Conflict):
+                        call()
+            self.assertFalse((self.dir/"refused.zip").exists())
+            report=integration.inspect_offline(self.cfg)
+            self.assertEqual(report["studio"],{"present":True,"version":2,"restore":"native_adapter_required"})
+            self.assertEqual(service.get(p["id"],q["id"])["status"],"pending")
+        finally:
+            self.db=DB(self.cfg.db_path)
+
+    def test_studio_archive_fixture_coordinated_crash_and_restore(self):
+        # Deux profils fictifs distincts : ne jamais contourner require_covered
+        # du vrai store Studio. Le second contient uniquement le payload de recette P2.
+        store,service,p,q=project(self.cfg)
+        service.approve(*decision(p,q))
+        source=self.dir/"before-studio.zip";archive.export(store,source)
+        profile=self.dir/"fixture-profile";profile.mkdir()
+        target=load_config(profile)
+        db=DB(target.db_path)
+        try:
+            db.add_objective("Paire initiale")
+        finally:
+            db.conn.close()
+        ms.fixture_write(target,1,source.read_bytes())
+        initial=backup.make_offline_backup(target,"coordinated")
+        self.assertEqual(backup.verify_dir(initial),[])
+        self.assertEqual(json.loads((initial/"manifeste.json").read_text())["version"],4)
+        applied=service.apply(*decision(p,q))["project"]
+        current=self.dir/"current-studio.zip";archive.export(store,current)
+        ms.fixture_write(target,2,current.read_bytes())
+        db=DB(target.db_path)
+        try:
+            db.add_objective("Paire récente")
+        finally:
+            db.conn.close()
+        script="""
+import os,sys
+from pathlib import Path
+from ai_studio.config import load_config
+from ai_studio import backup,module_snapshot as ms
+cfg=load_config(Path(sys.argv[1]))
+original=os.replace
+def crash(source,destination):
+    if Path(source).name==ms.STORE+'.restauration':
+        os._exit(81)
+    return original(source,destination)
+backup.os.replace=crash
+backup.restore(cfg,'coordinated',force=True)
+"""
+        result=subprocess.run([sys.executable,"-c",script,str(profile)],capture_output=True,text=True,timeout=60)
+        self.assertEqual(result.returncode,81,result.stderr)
+        with self.assertRaises(MaintenanceBusy):
+            DB(target.db_path)
+        # Le Studio coopératif doit lui aussi refuser l'accès pendant le journal.
+        with self.assertRaises(Conflict):
+            Store(target)
+        self.assertIsNotNone(backup.recover_restore(target))
+        self.assertEqual((target.data_dir/ms.STORE/"document.txt").read_bytes(),current.read_bytes())
+        self.assertTrue(ms.validate_tree(target.data_dir/ms.STORE))
+        db=DB(target.db_path)
+        try:
+            self.assertEqual(db.one("SELECT COUNT(*) FROM objectives")[0],2)
+        finally:
+            db.conn.close()
+        # Restauration réelle de la paire fictive, via le service P0 existant.
+        backup.restore(target,"coordinated",force=True)
+        self.assertEqual((target.data_dir/ms.STORE/"document.txt").read_bytes(),source.read_bytes())
+        db=DB(target.db_path)
+        try:
+            self.assertEqual(db.one("SELECT COUNT(*) FROM objectives")[0],1)
+        finally:
+            db.conn.close()
+        zip_copy=self.dir/"fixture-recovered.zip"
+        zip_copy.write_bytes((target.data_dir/ms.STORE/"document.txt").read_bytes())
+        dest=self.dir/"fixture-studio-restored"
+        archive.restore_backup(self.cfg,zip_copy,dest)
+        restored=Store(SimpleNamespace(data_dir=dest,get=self.cfg.get))
+        self.assertEqual(restored.get(p["id"]),p)
+        inert=Arrangement(restored)
+        self.assertEqual(inert.audit(p["id"])[0]["status"],"approved")
+        with self.assertRaises(Missing):
+            inert.apply(*decision(p,q))
+        # La source native et son montage appliqué n'ont jamais été restaurés.
+        self.assertEqual(store.get(p["id"]),applied)
+        with self.assertRaises(mm.CoordinationError):
+            integration.backup_preflight(self.cfg)

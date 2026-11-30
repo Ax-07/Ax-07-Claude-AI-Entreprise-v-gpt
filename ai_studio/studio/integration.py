@@ -115,7 +115,7 @@ from contextlib import contextmanager
 
 
 @contextmanager
-def _approved_source(cfg,db,ref):
+def _approved_source(cfg,db,ref,*,transfer=False):
     """Hôte seulement, pas un outil agent : vérification réelle via médias du socle.
 
     Ne retourne jamais le chemin ni les octets et n'accorde aucune licence Studio.
@@ -129,7 +129,8 @@ def _approved_source(cfg,db,ref):
     with module_access(cfg):
         require(not db.conn.in_transaction,"Transaction hôte déjà ouverte")
         # Même instantané SQLite pour le chemin contrôlé et le service historique.
-        db.conn.execute("BEGIN")
+        # Le transfert fige aussi les écritures concurrentes de la base commune.
+        db.conn.execute("BEGIN IMMEDIATE" if transfer else "BEGIN")
         try:
             row=db.one("SELECT file FROM medias WHERE id=? AND status='approved'",(ref["id"],))
             require(row is not None,"Média non approuvé")
@@ -185,7 +186,7 @@ def transfer_media(cfg,store,db,ref):
     from .file_identity import OPEN_FLAGS, descriptor_identity,verify_path
     _same_store(cfg,store)
     ref=validate_source(ref)
-    with store.access(),_approved_source(cfg,db,ref) as (_,path),import_gate(store):
+    with store.access(),_approved_source(cfg,db,ref,transfer=True) as (_,path),import_gate(store):
         with store.transaction(True) as conn,os.fdopen(os.open(path,OPEN_FLAGS),"rb") as source:
             identity=descriptor_identity(source.fileno())
             require(0<identity[2]<=MEDIA_LIMIT,"Image hors quota")
