@@ -288,3 +288,39 @@ def reconcile_source(cfg,store,db,aid,*,expected_version,confirmed):
                         "notes":"Référence source révoquée ou différente ; aucune réactivation automatique."}
             store.set_license(aid,restricted,old,expected_version=expected_version)
             return {"status":"restricted","version":expected_version+(old!=restricted)}
+
+
+def inspect_creative_bundle(cfg,store,db,pid,name,digest,refs,*,confirmed):
+    """Précontrôle propriétaire de preuves Cloud, jamais un port de transfert.
+
+    La preuve du bundle est historique ; elle ne confère ni licence, ni
+    permission d'import, ni preuve de révocation actuelle. Le coordinateur
+    doit d'abord reconnaître explicitement la provenance Creative.
+    """
+    from .mission import PREFIX,_decode
+    from ..module_maintenance import module_access
+    require(confirmed is True,"Confirmation propriétaire requise")
+    pid=ident(pid)
+    _same_store(cfg,store)
+    require(Path(db.path).resolve()==Path(cfg.db_path).resolve(),"Base commune différente")
+    try:
+        from ..multimedia.studio_source import verify_native_bundle_references
+    except ImportError as exc:
+        raise StudioError("Contrat Cloud natif groupé indisponible") from exc
+    with module_access(cfg),store.access():
+        require(not db.conn.in_transaction,"Transaction hôte ouverte")
+        db.conn.execute("BEGIN IMMEDIATE")
+        try:
+            require(not store.get(pid)["document"]["archived"],"Montage archivé")
+            try:
+                binding=_decode(db,db.kv_get(PREFIX+pid))
+            except (ValueError,TypeError,KeyError,IndexError):
+                raise StudioError("Mission absente, invalide ou terminale") from None
+            verified=verify_native_bundle_references(cfg,name,digest,refs)
+            require(not store.get(pid)["document"]["archived"],"Montage archivé")
+            return {"version":1,"project_id":pid,"binding":binding,
+                    "references":verified,"transfer_allowed":False,"rights_granted":False,
+                    "reason":"native_provenance_contract_required"}
+        finally:
+            db.conn.rollback()
+

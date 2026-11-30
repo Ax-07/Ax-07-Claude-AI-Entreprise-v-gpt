@@ -608,6 +608,48 @@ class MissionAndRightsTest(Base):
             queue.enqueue(p["id"],current["revision"],"draft")
 
 
+    def test_existing_local_license_cannot_be_inherited_by_native_transfer(self):
+        ref,path=image_fixture(self.cfg,self.db)
+        store=Store(self.cfg)
+        raw=path.read_bytes()
+        asset=media.import_stream(self.cfg,store,io.BytesIO(raw),"local.png",len(raw))
+        owned={**EMPTY_LICENSE,"status":"owned"}
+        store.set_license(asset["id"],owned,EMPTY_LICENSE)
+        with self.assertRaisesRegex(StudioError,"Licence locale préexistante"):
+            integration.transfer_media(self.cfg,store,self.db,ref)
+        with store.transaction() as conn:
+            self.assertIsNone(provenance.history(conn,asset["id"]))
+        self.assertEqual(store.media_list()[0]["license"],owned)
+        self.assertEqual(len(store.media_list()),1)
+        self.assertFalse(self.db.conn.in_transaction)
+
+    def test_v4_rejects_reactivation_after_revocation_even_if_head_matches(self):
+        import copy
+        ref,_=image_fixture(self.cfg,self.db)
+        store=Store(self.cfg)
+        aid=integration.transfer_media(self.cfg,store,self.db,ref)["asset"]["id"]
+        owned={**EMPTY_LICENSE,"status":"owned"}
+        store.set_license(aid,owned,EMPTY_LICENSE,expected_version=1)
+        medias.decide(self.db,{"media_id":ref["id"]},False)
+        integration.reconcile_source(self.cfg,store,self.db,aid,expected_version=2,confirmed=True)
+        manifest=archive.snapshot(store)
+        archive.validate_manifest(manifest)
+        forged=copy.deepcopy(manifest)
+        versions=forged["media_provenance"][0]["versions"]
+        versions.append({"version":4,"license":owned,"created":versions[-1]["created"]})
+        forged["assets"][0]["license"]=owned
+        with self.assertRaisesRegex(StudioError,"Historique de révocation réactivé"):
+            archive.validate_manifest(forged)
+        # Reproduire la même divergence dans la base fictive, pas un vrai profil.
+        with store.transaction(True) as conn:
+            conn.execute("INSERT INTO studio_license_versions VALUES(?,?,?,?)",
+                         (aid,4,json.dumps(owned),versions[-1]["created"]))
+            conn.execute("UPDATE studio_licenses SET document=? WHERE asset_id=?",(json.dumps(owned),aid))
+        with store.transaction() as conn:
+            with self.assertRaisesRegex(StudioError,"Historique de révocation réactivé"):
+                provenance.history(conn,aid)
+
+
 class NativeCandidateProbe(Base):
     def test_native_capture_refuses_nested_p0_in_current_candidate(self):
         from ai_studio import module_native_backup as native

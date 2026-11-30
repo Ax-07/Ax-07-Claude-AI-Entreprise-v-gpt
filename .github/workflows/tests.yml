@@ -122,6 +122,14 @@ jobs:
           persist-credentials: false
       - name: Recette multibase étendue avec Studio courant (fixtures)
         run: python -m outils.tableau.ci_studio_socle --socle _socle_multibase --native-multibase --automation _native_automation --multimedia _native_multimedia --business _native_business
+      - name: Candidat Cloud H groupé (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 36d85b30e921373d7700d4c861684e5d52eda4de
+          path: _native_creative
+          persist-credentials: false
+      - name: Preuves Cloud natives et refus de transfert Studio (fixtures)
+        run: python -m outils.tableau.ci_studio_socle --socle _socle_multibase --creative-proof --automation _native_automation --creative _native_creative --business _native_business
 
   browser:
     name: UX · Chromium (données fictives)

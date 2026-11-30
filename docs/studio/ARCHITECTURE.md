@@ -63,3 +63,6 @@ Liaison mission dans KV commun, aucune ACL parallèle ; réconciliation explicit
 
 ### Ordre des verrous et qualification multibase
 P0 partagé, réservation commune SQLite, puis transaction Studio pour décision locale H/E1. La réservation commune n'est jamais conservée pendant FFmpeg ; nouveau contrôle sous réservation avant publication. Le coordinateur P0 exclusif est seul propriétaire du bundle/journal/restauration ; la recette reprend les neuf tests du socle 7e714b4 en copie jetable avec les namespaces courants épinglés, aucun changement de validateur. Le KV commun porte les restrictions mission/commande/média ; l'archive portable ne leur confère aucun droit.
+
+### Frontière Creative
+Les preuves historiques MP4/PNG/WAV sont inspectées par le véritable contrat Cloud groupé, sous P0 et réservation commune, sans importer d'octets ni conférer de droit. Le coordinateur doit prendre en charge la nouvelle famille de provenance avant toute persistance. Contrat socle_image inchangé ; les validateurs v4 refusent une réactivation historique après révocation et une première attache ne peut hériter de droits locaux par déduplication.

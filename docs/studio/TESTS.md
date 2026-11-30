@@ -79,3 +79,6 @@ Deux tests NativeCandidateRoundtrip sur 33071c8, exécutés dans chacune des six
 
 ### Qualification étendue de I
 Trois recettes supplémentaires : commande/média hors périmètre, refus H avec révocation persistée sans réconciliation explicite, révocation après un vrai FFmpeg et avant publication. Les anciens tests de mission exigent maintenant une liaison média explicite. Le candidat multibase 7e714b4 exécute les neuf tests natifs d'origine (seul montage des imports adapté à la copie de test), sur les trois vrais stores et le CRM. Total attendu par suite : 25 référence + 1 refus + 2 Studio natif + 9 multibase = 37, 444 sur les deux matrices. Aucun skip média accepté. Résultats à constater.
+
+### Qualification des derniers refus
+06dc764 : 14/14, 444/444 croisés et 108/108 multibase, zéro skip média. Deux nouvelles recettes de régression (licence locale préexistante, historique v4 réactivé) et une recette groupe Cloud MP4/PNG/WAV sous le socle P2 7e714b4 et Cloud 36d85b3. 27 référence + 1 refus + 2 Studio natif + 9 multibase historiques + 1 Cloud = 40 par suite, 480 attendues. Le nouveau port ne transfère aucun média ; tests de mission, preuve, absence de mutation et refus du transfert. CI obligatoire.

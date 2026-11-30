@@ -2,7 +2,7 @@
 import json
 import re
 from .models import fields, ident, integer, label, require, Conflict, Missing
-from .repository import asset_license,license_document,stamp
+from .repository import asset_license,license_document,stamp,EMPTY_LICENSE
 
 SHA=re.compile(r"[0-9a-f]{64}\Z")
 LIMIT=5000
@@ -38,6 +38,18 @@ def ensure(conn):
         PRIMARY KEY(asset_id,version))""")
 
 
+def _validate_revocation_history(versions):
+    revoked=False
+    for v in versions:
+        rights=v["license"]
+        if rights["reference"]==REVOKED_REFERENCE:
+            require(rights["status"]=="restricted","Marqueur de révocation invalide")
+            revoked=True
+        if revoked:
+            require(rights["status"] in ("unknown","restricted"),
+                    "Historique de révocation réactivé")
+
+
 def history(conn,aid):
     if not _exists(conn):
         return None
@@ -49,6 +61,7 @@ def history(conn,aid):
     require(bool(versions) and len(versions)<=MAX_VERSIONS and
             all(v["version"]==i for i,v in enumerate(versions,1)) and
             versions[-1]["license"]==asset_license(conn,aid),"Historique de licence incohérent")
+    _validate_revocation_history(versions)
     return {"asset_id":aid,"source":validate_source(json.loads(row["source"])),"created":row["created"],"versions":versions}
 
 
@@ -67,6 +80,8 @@ def attach(conn,aid,source):
         if existing["source"]!=source:
             raise Conflict("Provenance précédente différente : aucune réattribution silencieuse")
         return existing
+    # La déduplication du blob ne vaut pas une attribution de droits source.
+    require(asset_license(conn,aid)==EMPTY_LICENSE,"Licence locale préexistante : transfert refusé")
     require(conn.execute("SELECT COUNT(*) FROM studio_media_provenance").fetchone()[0]<LIMIT,"Limite de provenance")
     now=stamp()
     conn.execute("INSERT INTO studio_media_provenance VALUES(?,?,?)",(aid,_json(source),now))
@@ -83,6 +98,8 @@ def advance(conn,aid,value,current,expected_version=None):
     head=record["versions"][-1]["version"]
     if expected_version is not None and (type(expected_version) is not int or expected_version!=head):
         raise Conflict("Version de licence obsolète")
+    if value["reference"]==REVOKED_REFERENCE:
+        require(value["status"]=="restricted","Marqueur de révocation invalide")
     if any(v["license"]["reference"]==REVOKED_REFERENCE for v in record["versions"]):
         require(value["status"] in ("unknown","restricted"),"Source révoquée : nouvelle provenance propriétaire requise")
     if value==current:
@@ -116,6 +133,7 @@ def validate_records(records,assets):
             license_document(v["license"]);label(v["created"],100)
             if i>1:
                 require(v["license"]!=versions[i-2]["license"],"Version de licence redondante")
+        _validate_revocation_history(versions)
         require(versions[-1]["license"]==assets[aid]["license"],"Licence courante divergente")
 
 
