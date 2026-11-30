@@ -28,6 +28,10 @@ class ArrangementApiTest(ServerBase):
         decision={"expected_revision":1,"digest":proposal["digest"]}
         self.assertEqual(self.req("GET",path)[1],proposal)
         self.assertEqual(self.post(path+"/apply",decision)[0],409)
+        adjustment={**decision,"plan":{"schema":2,"operations":[]}}
+        self.assertEqual(self.req("POST",path+"/revise",adjustment)[0],403)
+        self.assertEqual(self.post(path+"/revise",adjustment)[0],400)
+        self.assertEqual(self.post(path+"/revise",{**adjustment,"provider":"network"})[0],400)
         self.assertEqual(self.req("POST",path+"/approve",decision)[0],403)
         self.assertEqual(self.post(path+"/approve",{**decision,"approved":True})[0],400)
         self.assertEqual(self.post(path+"/approve",decision)[1]["status"],"approved")

@@ -101,6 +101,20 @@ class Arrangement:
         return assets
 
     def propose(self,pid,revision,brief,duration,ids,mode="append"):
+        return self._propose(pid,revision,brief,duration,ids,mode)
+
+    def revise(self,pid,aid,revision,token,plan):
+        """Remplace une proposition H2 par une nouvelle, jamais déjà approuvée."""
+        with self.transaction() as conn:
+            _,previous=self._decision(conn,pid,aid,revision,token,("pending","approved"))
+            self.store._expect(self.store.row(conn,pid),revision)
+            require(previous["analysis"] and all("technical" in a for a in previous["analysis"]),
+                    "Ajustement réservé aux propositions H2")
+        return self._propose(pid,revision,previous["brief"],previous["duration_ticks"],
+                             [a["id"] for a in previous["analysis"]],"reorganize",
+                             replacement=(aid,token,copy.deepcopy(plan)))
+
+    def _propose(self,pid,revision,brief,duration,ids,mode,replacement=None):
         require(isinstance(mode,str) and mode in ("append","reorganize"),"Mode inconnu")
         if mode=="reorganize":
             from .analysis import analyze,MAX_ANALYSIS_MEDIA,MAX_ANALYSIS_BYTES
@@ -113,6 +127,8 @@ class Arrangement:
             require(len(ids)<=MAX_ANALYSIS_MEDIA,"Choisir au plus quatre médias")
         with self.transaction() as conn:
             self.store._expect(self.store.row(conn,pid),revision)
+            if replacement is not None:
+                self._decision(conn,pid,replacement[0],revision,replacement[1],("pending","approved"))
             before=self.store.current(conn,pid)["document"]
             require(not before["archived"],"Projet archivé")
             assets=self.store.assets(conn)
@@ -140,16 +156,23 @@ class Arrangement:
                 for item in analysis:
                     item["technical"]=metrics[item["id"]]
                 context.update(mode=mode,clips=clips,occupied={t["id"]:[[c["start"],c["start"]+c["duration"],c["id"]] for c in t["clips"]] for t in before["tracks"] if t["id"] in {c["track_id"] for c in clips}})
-            try:
-                plan=self.provider.propose(copy.deepcopy(context))
-            except Exception:
-                raise Conflict("Fournisseur d’arrangement indisponible") from None
+            if replacement is not None:
+                plan=replacement[2]
+                provider="owner_adjustment"
+            else:
+                try:
+                    plan=self.provider.propose(copy.deepcopy(context))
+                except Exception:
+                    raise Conflict("Fournisseur d’arrangement indisponible") from None
+                provider="simulation_locale" if type(self.provider) is LocalSimulation else "interface_injectee"
             after,used=(build_edits if mode=="reorganize" else build)(before,plan,assets,ids,duration)
             aid=uid()
-            payload=canonical({"proposal_id":aid,"source_project":pid,"source_revision":revision,
-                               "provider":"simulation_locale" if type(self.provider) is LocalSimulation else "interface_injectee",
-                               "brief":brief,"duration_ticks":duration,"analysis":analysis,
-                               "before":before,"after":after,"media":{a:expected[a] for a in ids if a in used}})
+            document={"proposal_id":aid,"source_project":pid,"source_revision":revision,
+                      "provider":provider,"brief":brief,"duration_ticks":duration,"analysis":analysis,
+                      "before":before,"after":after,"media":{a:expected[a] for a in ids if a in used}}
+            if replacement is not None:
+                document["replaces"]={"id":replacement[0],"digest":replacement[1]}
+            payload=canonical(document)
             with self.transaction() as conn:
                 self.store._expect(self.store.row(conn,pid),revision)
                 self._recheck(conn,expected,verified)
@@ -157,8 +180,13 @@ class Arrangement:
                 require(len(snapshot(conn))<MAX_AUDIT,"Limite d’audit atteinte")
                 require(conn.execute("SELECT COUNT(*) FROM studio_arrangements").fetchone()[0]<MAX_PROPOSALS,
                         "Limite de propositions atteinte")
+                now=stamp()
+                if replacement is not None:
+                    self._decision(conn,pid,replacement[0],revision,replacement[1],("pending","approved"))
+                    conn.execute("UPDATE studio_arrangements SET status='rejected',rejected=? WHERE id=?",
+                                 (now,replacement[0]))
                 conn.execute("INSERT INTO studio_arrangements VALUES(?,?,?,?,?,'pending',?,NULL,NULL,NULL,NULL)",
-                             (aid,pid,revision,payload,digest(payload),stamp()))
+                             (aid,pid,revision,payload,digest(payload),now))
                 return self._public(self._row(conn,pid,aid))
 
     def _decision(self,conn,pid,aid,revision,token,statuses):

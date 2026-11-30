@@ -33,6 +33,9 @@ export class ArrangementPanel{
       if(id)this.action(async()=>this.show(await api(this.path()+"/"+id)));
       else this.show(null);
     };
+    el("arrangement-adjust").onsubmit=e=>{e.preventDefault();this.revise();};
+    el("arrangement-adjust-op").onchange=()=>this.adjustValue();
+    el("arrangement-adjust-clip").onchange=()=>this.adjustValue();
     el("arrangement-confirm").onchange=()=>this.controls();
     for(const op of ["approve","apply","reject"])el("arrangement-"+op).onclick=()=>this.decide(op);
   }
@@ -73,6 +76,9 @@ export class ArrangementPanel{
     e("arrangement-approve").disabled=!(fresh&&p.status==="pending"&&e("arrangement-confirm").checked);
     e("arrangement-apply").disabled=!(fresh&&p.status==="approved");
     e("arrangement-reject").disabled=!editable||!p||!["pending","approved"].includes(p.status);
+    const adjust=Boolean(p?.analysis?.some(a=>a.technical)&&["pending","approved"].includes(p.status));
+    e("arrangement-adjust").hidden=!adjust;
+    for(const input of e("arrangement-adjust").elements)input.disabled=!(adjust&&fresh);
     if(p)e("arrangement-heading").textContent=labels[p.status]+" · Révision source "+p.revision+
       (p.revision!==s.project?.revision&&["pending","approved"].includes(p.status)?" · Obsolète":"");
   }
@@ -101,6 +107,13 @@ export class ArrangementPanel{
       section.append(list);root.append(section);
     }
   }
+  adjustValue(){
+    const e=this.el,p=this.current;
+    const clip=p?.before.tracks.flatMap(t=>t.clips).find(c=>c.id===e("arrangement-adjust-clip").value);
+    const split=e("arrangement-adjust-op").value==="split";
+    e("arrangement-adjust-label").textContent=split?"Décalage intérieur (s)":"Nouvelle position (s)";
+    e("arrangement-adjust-time").value=clip?seconds(split?Math.floor(clip.duration/2):clip.start):"";
+  }
   show(p){
     this.clearReaders();this.current=p;const e=this.el;e("arrangement-detail").hidden=!p;e("arrangement-confirm").checked=false;
     if(p){
@@ -111,6 +124,11 @@ export class ArrangementPanel{
       for(const side of ["before","after"]){e("arrangement-seek-"+side).max=String(duration(p[side])/TICKS);this.readers[side].head.set(0);}
       const metrics=p.analysis.filter(a=>a.technical).map(a=>{const t=a.technical;return (this.getState().assets.get(a.id)?.filename||a.id)+" : "+(t.video?.scene_ticks.length??0)+" changement(s), RMS "+(t.audio?.rms??"—")+", "+(t.audio?.silences.length??0)+" silence(s)";});
       if(metrics.length)e("arrangement-analysis").textContent+=" · "+metrics.join(" ; ");
+      const select=e("arrangement-adjust-clip"),selected=new Set(p.analysis.map(a=>a.id));select.replaceChildren();
+      if(metrics.length)for(const track of p.before.tracks)if(!track.locked)for(const clip of track.clips)if(selected.has(clip.asset_id)){
+        option(select,clip.id,track.name+" · "+(this.getState().assets.get(clip.asset_id)?.filename||clip.asset_id)+" · "+seconds(clip.start)+" s");
+      }
+      e("arrangement-adjust-op").value="move";this.adjustValue();
     }
     this.controls();
   }
@@ -123,6 +141,18 @@ export class ArrangementPanel{
     const data={expected_revision:s.project.revision,brief:e("arrangement-brief").value,duration_ticks:duration*240000,asset_ids:ids,mode:e("arrangement-mode").value};
     return this.action(async()=>{
       this.show(await api(this.path(),data));await this.refresh();this.message("Proposition créée · montage inchangé.");
+    });
+  }
+  revise(){
+    const e=this.el,p=this.current,s=this.getState();
+    if(!p||!s.editable||p.revision!==s.project.revision||!["pending","approved"].includes(p.status))return;
+    const raw=e("arrangement-adjust-time").value,op=e("arrangement-adjust-op").value;
+    const value=Math.round(Number(raw)*TICKS);
+    if(raw===""||!Number.isSafeInteger(value)||value<0||!["move","split"].includes(op)){this.message("Valeur d’ajustement invalide.");return;}
+    const operation={op,clip_id:e("arrangement-adjust-clip").value,[op==="move"?"start":"offset"]:value};
+    return this.action(async()=>{
+      const next=await api(this.path()+"/"+p.id+"/revise",{expected_revision:p.revision,digest:p.digest,plan:{schema:2,operations:[operation]}});
+      this.show(next);await this.refresh();this.message("Proposition ajustée · ancienne proposition rejetée · montage inchangé.");
     });
   }
   decide(op){

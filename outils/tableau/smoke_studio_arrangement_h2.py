@@ -46,6 +46,23 @@ def check_h2(page,cfg,out,base):
     page.locator("#arrangement-approve").click()
     expect(page.locator("#arrangement-status")).to_contain_text("Approbation enregistrée")
     assert store.get(pid)==p
+    # Ajuster une proposition déjà approuvée exige une nouvelle approbation.
+    original=q
+    page.locator("#arrangement-adjust-clip").select_option(doc["tracks"][0]["clips"][0]["id"])
+    page.locator("#arrangement-adjust-op").select_option("move")
+    page.locator("#arrangement-adjust-time").fill("0.250")
+    page.locator("#arrangement-adjust-submit").click()
+    expect(page.locator("#arrangement-status")).to_have_text("Proposition ajustée · ancienne proposition rejetée · montage inchangé.",timeout=90000)
+    q=service.get(pid,service.list(pid)[0]["id"])
+    assert q["id"]!=original["id"] and q["status"]=="pending"
+    assert q["after"]["tracks"][0]["clips"][0]["start"]==TICKS//4
+    assert service.get(pid,original["id"])["status"]=="rejected"
+    assert store.get(pid)==p
+    expect(page.locator("#arrangement-apply")).to_be_disabled()
+    expect(page.locator("#arrangement-confirm")).not_to_be_checked()
+    page.locator("#arrangement-confirm").check()
+    page.locator("#arrangement-approve").click()
+    expect(page.locator("#arrangement-status")).to_contain_text("Approbation enregistrée")
     page.locator("#arrangement-apply").click()
     expect(page.locator("#status")).to_have_text("Enregistré · Révision 3")
     assert store.get(pid)["document"]==q["after"]

@@ -196,6 +196,58 @@ class H2Test(base.RealRenderTest):
         with self.assertRaises(Conflict):
             service.apply(*self.decision(q))
 
+    def test_manual_adjustment_replaces_approval_atomically(self):
+        p,v,a=self.fixture()
+        clip=p["document"]["tracks"][0]["clips"][0]
+        plan={"schema":2,"operations":[{"op":"split","clip_id":clip["id"],"offset":TICKS}]}
+        provider=FakeProvider(plan)
+        service=Arrangement(self.store,provider,cfg=self.cfg)
+        old=service.propose(p["id"],2,"Découpage",TICKS,[v["id"]],"reorganize")
+        service.approve(*self.decision(old))
+        bad={"schema":2,"operations":[{"op":"split","clip_id":clip["id"],"offset":0}]}
+        with self.assertRaises(StudioError):
+            service.revise(*self.decision(old),bad)
+        self.assertEqual(service.get(p["id"],old["id"])["status"],"approved")
+        self.assertEqual(len(service.list(p["id"])),1)
+        newplan={"schema":2,"operations":[{"op":"split","clip_id":clip["id"],"offset":2*TICKS}]}
+        with patch.object(provider,"propose",side_effect=AssertionError("aucun fournisseur pour une décision manuelle")) as call:
+            new=service.revise(*self.decision(old),newplan)
+            call.assert_not_called()
+        self.assertEqual(new["status"],"pending")
+        self.assertEqual(new["provider"],"owner_adjustment")
+        self.assertEqual(new["replaces"],{"id":old["id"],"digest":old["digest"]})
+        self.assertNotEqual(new["digest"],old["digest"])
+        self.assertEqual(new["after"]["tracks"][0]["clips"][1]["source_in"],2*TICKS)
+        self.assertEqual(service.get(p["id"],old["id"])["status"],"rejected")
+        self.assertEqual(self.store.get(p["id"]),p)
+        service=Arrangement(Store(self.cfg),provider,cfg=self.cfg)
+        for previous in (old,new):
+            with self.assertRaises(Conflict):
+                service.apply(*self.decision(previous))
+        with self.assertRaises(Conflict):
+            service.revise(*self.decision(old),newplan)
+        service.approve(*self.decision(new))
+        self.assertEqual(service.apply(*self.decision(new))["project"]["document"],new["after"])
+
+    def test_adjustment_cannot_replace_concurrently_applied_proposal(self):
+        p,v,a=self.fixture()
+        clip=p["document"]["tracks"][0]["clips"][0]
+        plan={"schema":2,"operations":[{"op":"split","clip_id":clip["id"],"offset":TICKS}]}
+        service=Arrangement(self.store,FakeProvider(plan),cfg=self.cfg)
+        q=service.propose(p["id"],2,"Découpage",TICKS,[v["id"]],"reorganize")
+        service.approve(*self.decision(q))
+        original=analysis.analyze
+        def interleave(*args):
+            metrics=original(*args)
+            service.apply(*self.decision(q))
+            return metrics
+        with patch.object(analysis,"analyze",side_effect=interleave):
+            with self.assertRaises(Conflict):
+                service.revise(*self.decision(q),plan)
+        self.assertEqual(len(service.list(p["id"])),1)
+        self.assertEqual(service.get(p["id"],q["id"])["status"],"applied")
+        self.assertEqual(self.store.get(p["id"])["revision"],3)
+
     def test_analysis_failure_no_proposal_and_preserves_unconfirmed_work(self):
         p,v,a=self.fixture()
         service=Arrangement(self.store,FakeProvider(),cfg=self.cfg)
