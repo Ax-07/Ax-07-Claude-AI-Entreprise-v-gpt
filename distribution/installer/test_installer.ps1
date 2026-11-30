@@ -80,7 +80,7 @@ try {
  Copy-Item -LiteralPath $report -Destination $out
  $mp = Join-Path $out 'installer-manifest.json'
  $m = Get-Content -LiteralPath $mp -Raw | ConvertFrom-Json
- if ($r.commit -ne $m.commit) { throw 'Report commit mismatch' }
+ if ($r.commit -ne $m.commit -or $r.recipe_commit -ne $m.recipe_commit) { throw 'Report commit mismatch' }
  $hashes = @{'CommandHQ-Development-Setup.exe'=$m.installer.sha256;'build-manifest.json'=$m.input_manifest_sha256;'build-sbom.cdx.json'=$m.input_sbom_sha256}
  foreach ($n in $hashes.Keys) { if ((Get-FileHash -LiteralPath (Join-Path $out $n)).Hash.ToLowerInvariant() -ne $hashes[$n]) { throw 'Evidence changed' } }
  $m | Add-Member -NotePropertyName recipe_launch_method -NotePropertyValue $launchMethod

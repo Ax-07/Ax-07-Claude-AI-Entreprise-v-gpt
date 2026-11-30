@@ -140,7 +140,7 @@ try {
  Uninstall-App 'uninstall-again'
  Assert-Data $hashes
  $checks.second_uninstall_preserves_data = $true
- [ordered]@{kind='development-installer-standard-user-test';commit=$expected.commit;standard_user=$true;checks=$checks;installed_files_verified=@($expected.files).Count;data_files_verified=$hashes.Count;data_sha256_before=$hashes;data_sha256_after=([ordered]@{'data\studio.db'=(Get-FileHash -LiteralPath (Join-Path $data 'data\studio.db')).Hash;'data\studio.db.development.sha256'=(Get-FileHash -LiteralPath (Join-Path $data 'data\studio.db.development.sha256')).Hash;'data\workspace\preuve-é.txt'=(Get-FileHash -LiteralPath $fixture).Hash});production_approved=$false} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $Stage 'installer-test-report.json') -Encoding utf8
+ [ordered]@{kind='development-installer-standard-user-test';commit=$expected.commit;recipe_commit=$sm.recipe_commit;standard_user=$true;checks=$checks;installed_files_verified=@($expected.files).Count;data_files_verified=$hashes.Count;data_sha256_before=$hashes;data_sha256_after=([ordered]@{'data\studio.db'=(Get-FileHash -LiteralPath (Join-Path $data 'data\studio.db')).Hash;'data\studio.db.development.sha256'=(Get-FileHash -LiteralPath (Join-Path $data 'data\studio.db.development.sha256')).Hash;'data\workspace\preuve-é.txt'=(Get-FileHash -LiteralPath $fixture).Hash});production_approved=$false} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $Stage 'installer-test-report.json') -Encoding utf8
  Write-Output 'COMMANDHQ INSTALLER STANDARD USER OK'
 } catch {
  $_ | Out-String | Set-Content -LiteralPath (Join-Path $Stage 'installer-error.txt') -Encoding utf8
