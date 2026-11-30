@@ -49,7 +49,7 @@ export class Preview{
     if(e instanceof HTMLMediaElement){e.preload="auto";e.playsInline=true;e.controls=false;}
     else e.alt=asset.filename;
     e.addEventListener("error",()=>{if(this.nodes.get(key)===n)this.fail(key,"Média non lisible : "+asset.filename+" (codec, fichier ou accès).");});
-    e.addEventListener("loadedmetadata",()=>{if(this.nodes.get(key)===n)this.sync();});
+    for(const event of ["loadedmetadata","seeked","canplay","load"]){e.addEventListener(event,()=>{if(this.nodes.get(key)===n)this.sync();});}
     e.src=URL_FOR(asset.id);this.root.append(e);return n;
   }
   sync(){

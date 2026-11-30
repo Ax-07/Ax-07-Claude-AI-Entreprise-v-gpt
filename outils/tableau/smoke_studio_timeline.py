@@ -114,8 +114,9 @@ def check_timeline(page, cfg, out: Path):
     page.get_by_role("button",name="Rétablir",exact=True).click()
     assert saved(15)["tracks"][2]["locked"]
     # Rechargement puis concurrence : refus d'écraser une modification externe.
+    expected_document = store.get(pid)["document"]
     page.reload(wait_until="domcontentloaded")
-    saved(15)
+    assert saved(15) == expected_document
     expect(clip(right["id"])).to_be_visible()
     external = store.get(pid)
     external["document"]["name"] = "Montage concurrent"

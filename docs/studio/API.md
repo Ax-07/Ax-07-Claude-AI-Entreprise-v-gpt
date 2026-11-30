@@ -16,3 +16,7 @@ POST assets/legacy : id numérique d'une capture approuvée.
 ## Licences v2
 GET assets inclut license : status (unknown, owned, licensed, public_domain, restricted), holder, reference, notes.
 POST assets/{id}/license : document et expected (objet précédent complet). 409 si la déclaration a changé. Une déclaration n'est ni une approbation juridique ni une permission agent. Les opérations d'archives sont des commandes locales explicites, pas de nouvelles routes HTTP.
+
+
+## Flux de médias D1
+GET assets/{id}/stream (session propriétaire, même origine). 200 complet, 206 plage unique (bytes=start-end, bytes=start-, bytes=-suffix), 416 plage invalide ou multiple, Content-Range bytes */taille. ETag SHA-256 ; If-Range non correspondant renvoie la réponse complète. 400 intégrité invalide, 404 média absent, 503 saturation. Aucun chemin physique exposé, aucun HEAD ni multipart. Voir PHASE_D.md.

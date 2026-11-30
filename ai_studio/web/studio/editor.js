@@ -45,5 +45,6 @@ el("zoom").oninput=()=>{timeline.zoom=Number(el("zoom").value);el("zoom-value").
 el("time").onchange=()=>{try{preview.pause();head.fromSeconds(el("time").value);timeline.render(state,selected,head.value);}catch(e){error(e);}};
 el("backward").onclick=()=>{preview.pause();head.step(state.document,-1);};el("forward").onclick=()=>{preview.pause();head.step(state.document,1);};
 window.addEventListener("pagehide",()=>preview.clear());
+document.addEventListener("visibilitychange",()=>{if(document.hidden)preview.pause();});
 window.addEventListener("beforeunload",e=>{if(state.busy){e.preventDefault();e.returnValue="";}});
 if(id&&/^[0-9a-f]{32}$/.test(id))state.load();else{el("status").textContent="Identifiant de projet invalide. Retourner aux projets.";el("reload").disabled=true;}

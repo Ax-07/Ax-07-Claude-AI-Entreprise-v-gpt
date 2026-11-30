@@ -21,3 +21,7 @@ Les workflows 46413111228 (push) et 46413122821 (PR) : chacun 5/7 jobs réussis.
 Le parcours Chromium existant appelle smoke_studio_timeline.check_timeline : création de pistes, recherche, glisser-déposer catalogue et clip, zoom, tête de lecture, scission, inspecteur, refus de durée hors source, insertion par bouton, verrou, undo/redo, réouverture et conflit concurrent. Médias synthétiques et probe simulée dans cette recette UX ; API, SQLite et navigateur réels. Captures bureau et mobile. Les tests FFmpeg/FFprobe réels restent ceux de la matrice Python. Ne pas déclarer la CI C1 verte avant résultats du SHA final.
 
 Le parcours C1 couvre aussi le bouton plein écran, le filtre par type et le refus de chevauchement sur une piste.
+
+
+## Validation C1 et D1
+5bc3cf3 : 14/14 jobs verts (46421135683 et 46421146727), 374 tests push et 379 PR par environnement, restauration complète réelle 12/12. Chromium réussi dans les deux workflows, artefacts 15379131813 et 15379076500. C1 clôturée logiciel. Ajout du test HTTP Range test_studio_stream.py et du parcours réel smoke_studio_preview.py ; voir PHASE_D.md. Ne pas déclarer D1 validée avant la CI du SHA final.

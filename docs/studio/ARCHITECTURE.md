@@ -22,3 +22,7 @@ Recherche/tags, streaming authentifié, prévisualisation et import/export par i
 
 ## Phase C1
 Voir PHASE_C.md : éditeur autonome, même schéma et API, commandes client sur copie et validation serveur. Aucune génération ni lecture réelle.
+
+
+## Phase D1
+Voir PHASE_D.md. stream.py est appelé depuis l'API studio après les contrôles communs ; preview.js synchronise les lecteurs natifs avec la tête de lecture. Pas de modification du serveur commun, de table ni de dépendance de production. Lecture bornée, pas de transcodage ni de rendu.

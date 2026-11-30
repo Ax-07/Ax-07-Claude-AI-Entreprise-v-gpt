@@ -8,3 +8,6 @@
 
 
 2026-11-30 — phase B validée logiciel : 60500eb, 14/14 jobs, restauration réelle complète 12/12. Démarrage phase C1 : écran autonome, édition de pistes et clips, recherche/filtre, glisser-déposer, zoom, tête de lecture, inspecteur, sauvegarde transactionnelle. Moniteur de repérage seulement. Recette Chromium ajoutée. Aucune fusion ni modification du socle.
+
+
+2026-11-30 — C1 validée : 5bc3cf3, 14/14 jobs. D1 : streaming local authentifié, HTTP Range, contrôle SHA-256, lecture native et horloge de projet. Tests HTTP et Chromium réels (WebM/WAV synthétiques). Pas de compositing ni rendu, aucun changement de socle. CI D1 à vérifier.

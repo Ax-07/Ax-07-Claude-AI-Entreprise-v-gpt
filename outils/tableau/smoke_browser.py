@@ -136,6 +136,8 @@ def main():
                 page.screenshot(path=str(out / "studio-projets-1440.png"), animations="disabled")
                 from outils.tableau.smoke_studio_timeline import check_timeline
                 check_timeline(page, cfg, out)
+                from outils.tableau.smoke_studio_preview import check_preview
+                check_preview(page, cfg, out, base)
                 page.goto(base + "/#home", wait_until="domcontentloaded")
                 expect(page.locator("#urgenttext")).to_contain_text("à décider", timeout=20000)
                 page.locator('[data-page="objectives"]').click()

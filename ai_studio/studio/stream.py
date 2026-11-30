@@ -6,7 +6,7 @@ import re
 import stat
 import threading
 
-from .models import Conflict, Missing, StudioError, ident, require
+from .models import Missing, StudioError, ident, require
 from .security import checked
 
 MIME = {".mp4":"video/mp4", ".mov":"video/quicktime", ".webm":"video/webm",
@@ -61,8 +61,13 @@ def verified_blob(store, aid):
         require(stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and before.st_size == size, "Média altéré")
         require(fingerprint(before) == fingerprint(path.lstat()), "Média modifié")
         h = hashlib.sha256()
-        for data in iter(lambda:stream.read(CHUNK),b""):
+        remaining = size
+        while remaining:
+            data = stream.read(min(CHUNK,remaining))
+            require(bool(data), "Média tronqué")
             h.update(data)
+            remaining -= len(data)
+        require(not stream.read(1), "Média agrandi")
         require(h.hexdigest() == sha and fingerprint(before) == fingerprint(os.fstat(stream.fileno())),
                 "Média altéré")
         stream.seek(0)
@@ -94,6 +99,9 @@ def serve(handler, store, aid):
                 handler.send_header("Accept-Ranges","bytes")
                 handler.send_header("Content-Length","0")
                 handler.send_header("Cache-Control","no-store")
+                handler.send_header("Cross-Origin-Resource-Policy","same-origin")
+                handler.send_header("X-Content-Type-Options","nosniff")
+                sent = True
                 handler.end_headers()
                 return
             start,end = partial if partial else (0,size-1)
