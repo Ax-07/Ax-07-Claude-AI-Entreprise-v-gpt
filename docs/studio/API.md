@@ -20,3 +20,7 @@ POST assets/{id}/license : document et expected (objet précédent complet). 409
 
 ## Flux de médias D1
 GET assets/{id}/stream (session propriétaire, même origine). 200 complet, 206 plage unique (bytes=start-end, bytes=start-, bytes=-suffix), 416 plage invalide ou multiple, Content-Range bytes */taille. ETag SHA-256 ; If-Range non correspondant renvoie la réponse complète. 400 intégrité invalide, 404 média absent, 503 saturation. Aucun chemin physique exposé, aucun HEAD ni multipart. Voir PHASE_D.md.
+
+
+## File d'export E1
+GET exports (option project=ID) ; GET exports/{id} ; POST exports avec project_id, expected_revision, profile (draft/standard/high/uhd) ; POST exports/{id}/cancel avec objet vide. Authentification et protections POST communes. États queued, running, cancelling, cancelled, succeeded, failed, interrupted. Progression 0–100, horodatages, erreur générique et métadonnées/chemin relatif uniquement en cas de succès. Plan de rendu interne non exposé. Aucune route d'exécution ou de commande arbitraire, aucun téléchargement HTTP des exports à ce stade. Worker local explicite : voir PHASE_E.md.

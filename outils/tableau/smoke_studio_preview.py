@@ -105,5 +105,29 @@ def check_preview(page,cfg,out,base):
            return {status:r.status,size:(await r.arrayBuffer()).byteLength};
         }""",v["id"])
         assert result == {"status":206,"size":16}
+        # E1 : file persistante depuis l'interface, pas de worker HTTP.
+        from ai_studio.studio.render.jobs import Queue
+        from ai_studio.studio.render.worker import run_one
+        page.locator("#export-panel summary").click()
+        page.get_by_label("Qualité",exact=True).select_option("draft")
+        page.get_by_role("button",name="Mettre en file",exact=True).click()
+        expect(page.locator("#export-jobs")).to_contain_text("En attente")
+        page.get_by_role("button",name="Annuler l’export",exact=False).click()
+        expect(page.locator("#export-jobs")).to_contain_text("Annulé")
+        page.get_by_role("button",name="Mettre en file",exact=True).click()
+        expect(page.locator("#export-jobs")).to_contain_text("En attente")
+        queue=Queue(store)
+        exported=run_one(cfg,queue)
+        assert exported["status"]=="succeeded", exported
+        page.get_by_role("button",name="Actualiser les exports",exact=True).click()
+        expect(page.locator("#export-jobs")).to_contain_text("Export validé")
+        expect(page.locator("#export-jobs")).to_contain_text("100 %")
+        page.screenshot(path=str(out/"studio-export-real-1440.png"),animations="disabled",full_page=True)
+        page.reload(wait_until="domcontentloaded")
+        expect(page.locator("#status")).to_have_text("Enregistré · Révision 3")
+        page.locator("#export-panel summary").click()
+        expect(page.locator("#export-jobs")).to_contain_text("Export validé")
+        expect(page.locator("#export-jobs")).to_contain_text("Annulé")
+        assert store.get(pid)["document"] == expected_document
     finally:
         page.remove_listener("response",record)

@@ -29,3 +29,7 @@ Le parcours C1 couvre aussi le bouton plein écran, le filtre par type et le ref
 
 ## Diagnostic D1 fa75031
 Les deux jobs Chromium réussissent (artefacts 15379913754 et 15378759934). Les journaux Windows Python 3.13 des deux workflows révèlent 9 assertions en échec dans test_full_and_ranges, test_invalid_ranges et test_concurrency_limit ; la lecture d'un média intact est refusée par le contrôle d'identité (400). Correctif natif Windows dans file_identity.py, maintien de tous les contrôles, tests supplémentaires et recette Chromium renforcée. Vérifier la matrice complète du correctif avant de commencer E.
+
+
+## Validation D1 et tests E1
+1010928 : 14/14 jobs verts, workflows 46425005729 et 46425015856. 383 tests push / 388 PR par environnement, correction Windows 3.13 confirmée, Range, identité, restauration réelle et Chromium synchronisé réussis. E1 ajoute test_studio_render.py (tests transactionnels et FFmpeg réel), test_studio_render_api.py, et la recette Chromium de file/export réel. Aucun GPU, tests synthétiques CPU, résultats du SHA final à vérifier.

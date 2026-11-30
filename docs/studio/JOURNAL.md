@@ -14,3 +14,6 @@
 
 
 2026-11-30 — diagnostic D1 : Chromium réel réussi dans les deux workflows fa75031, régression Windows 3.13 du contrôle d'identité du fichier. Correction native par descripteur, tests de distinction de fichiers et renforcement de la recette synchronisation/persistance. Pas de contournement des vérifications. Phase E différée jusqu'à validation.
+
+
+2026-11-30 — D1 validée : 1010928, 14/14 jobs. E1 engagé : moteur FFmpeg CPU modulaire, composition et mixage, file persistante, worker local explicite, progression et annulation, profils, validation FFprobe, tests et interface. Aucun changement des agents ou du socle, aucune fusion. Sauvegarde de la file et recette matérielle restent séparées.

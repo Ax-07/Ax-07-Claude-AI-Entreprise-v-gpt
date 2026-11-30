@@ -70,7 +70,10 @@ class QueueTest(unittest.TestCase):
             self.assertEqual(q.get(j["id"])["progress"],20)
             self.assertEqual(q.cancel(j["id"])["status"],"cancelling")
             self.assertTrue(q.progress(j["id"],99))
-            result=q.finish(j["id"],result={"fake":"not published"})
+            from unittest.mock import Mock
+            publish=Mock()
+            result=q.finish(j["id"],result={"fake":"not published"},publish=publish)
+            publish.assert_not_called()
             self.assertEqual(result["status"],"cancelled")
             self.assertIsNone(result["result"])
         self.assertEqual(q.list(self.p["id"])[0]["status"],"cancelled")
@@ -125,8 +128,15 @@ class RealRenderTest(unittest.TestCase):
 
     def video(self,color):
         path=self.root/(color+".mp4")
-        self.ff("-f","lavfi","-i",f"color=c={color}:s=64x64:r=25:d=3",
-                "-c:v","libx264","-pix_fmt","yuv420p",str(path))
+        if color=="red":
+            # Une seconde jaune, puis deux rouges : le trim source est réellement testé.
+            self.ff("-f","lavfi","-i","color=c=yellow:s=64x64:r=25:d=1",
+                    "-f","lavfi","-i","color=c=red:s=64x64:r=25:d=2",
+                    "-filter_complex","[0:v][1:v]concat=n=2:v=1:a=0[v]","-map","[v]",
+                    "-c:v","libx264","-pix_fmt","yuv420p",str(path))
+        else:
+            self.ff("-f","lavfi","-i",f"color=c={color}:s=64x64:r=25:d=3",
+                    "-c:v","libx264","-pix_fmt","yuv420p",str(path))
         return self.asset(path)
 
     def tone(self,hz):
@@ -181,6 +191,7 @@ class RealRenderTest(unittest.TestCase):
         self.assertEqual(result["status"],"succeeded",str(result))
         output=self.queue.root/result["result"]["filename"]
         self.assertEqual(result["progress"],100)
+        self.assertFalse((output.parent/"result.pending.mp4").exists())
         self.assertEqual(result["result"]["sha256"],hashlib.sha256(output.read_bytes()).hexdigest())
         self.assertAlmostEqual(result["result"]["duration"],4,delta=.1)
         for ts,channel in ((.5,2),(1.5,0),(2.5,0),(3.5,1)):
@@ -227,4 +238,24 @@ class RealRenderTest(unittest.TestCase):
         self.assertEqual(result["status"],"cancelled")
         self.assertIsNone(result["result"])
         self.assertLess(result["progress"],100)
+        self.assertFalse((self.queue.root/job["id"]/"result.mp4").exists())
         self.assertEqual(self.store.get(p["id"]),p)
+
+
+    def test_real_embedded_audio_and_hidden_track(self):
+        path=self.root/"with-audio.mp4"
+        self.ff("-f","lavfi","-i","color=c=blue:s=64x64:r=25:d=2",
+                "-f","lavfi","-i","sine=frequency=440:duration=2",
+                "-c:v","libx264","-pix_fmt","yuv420p","-c:a","aac","-shortest",str(path))
+        v=self.asset(path)
+        hidden=self.video("red")
+        p=self.project([track("video",v,duration=2),
+                        track("overlay",hidden,duration=2,hidden=True)],[v,hidden])
+        job=self.queue.enqueue(p["id"],2,"standard")
+        result=worker.run_one(self.cfg,self.queue)
+        self.assertEqual(result["status"],"succeeded",str(result))
+        output=self.queue.root/result["result"]["filename"]
+        rgb=self.rgb(output,.5)
+        self.assertGreater(rgb[2],200)
+        self.assertLess(rgb[0],50)
+        self.assertGreater(self.amplitudes(output,.5)[0],500)

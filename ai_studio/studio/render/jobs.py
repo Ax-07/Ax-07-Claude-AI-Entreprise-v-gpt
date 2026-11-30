@@ -122,11 +122,13 @@ class Queue:
                 conn.execute("UPDATE export_jobs SET progress=MAX(progress,?) WHERE id=?",(min(99,max(0,int(value))),jid))
             return row["status"]=="cancelling"
 
-    def finish(self,jid,result=None,error=None):
+    def finish(self,jid,result=None,error=None,publish=None):
         with self.transaction() as conn:
             row=self.row(conn,jid)
             require(row["status"] in ("running","cancelling"),"Export non actif")
             status="cancelled" if row["status"]=="cancelling" else "succeeded" if result is not None else "failed"
+            if status=="succeeded" and publish is not None:
+                publish()
             conn.execute("UPDATE export_jobs SET status=?,progress=?,finished=?,error=?,result=? WHERE id=?",
                          (status,100 if status=="succeeded" else row["progress"],stamp(),
                           error if status=="failed" else None,json.dumps(result) if status=="succeeded" else None,jid))

@@ -26,3 +26,7 @@ Voir PHASE_C.md : éditeur autonome, même schéma et API, commandes client sur 
 
 ## Phase D1
 Voir PHASE_D.md. stream.py est appelé depuis l'API studio après les contrôles communs ; preview.js synchronise les lecteurs natifs avec la tête de lecture. Pas de modification du serveur commun, de table ni de dépendance de production. Lecture bornée, pas de transcodage ni de rendu.
+
+
+## Phase E1
+Voir PHASE_E.md. Nouveau sous-package render isolé, file SQLite dédiée et worker CLI explicite. Aucun changement de tables communes, agents, orchestration, autorisations ou sauvegardes globales. La sauvegarde B n'inclut pas les exports E1. Sources copiées/vérifiées, résultat publié sans écrasement seulement après validation FFprobe. Le socle P0 et le durcissement OS restent des conditions de production.

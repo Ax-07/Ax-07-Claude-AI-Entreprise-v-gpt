@@ -105,7 +105,7 @@ def run_one(cfg,queue):
         try:
             folder=queue.root/jid
             folder.mkdir(mode=0o700)  # jamais réutiliser un dossier existant
-            output=folder/"result.mp4"
+            output=folder/"result.pending.mp4"
             with tempfile.TemporaryDirectory(prefix="inputs-",dir=folder) as temp:
                 paths=copy_inputs(queue,job,Path(temp))
                 has_audio=[]
@@ -128,7 +128,13 @@ def run_one(cfg,queue):
                 sync_dir(folder)
             sync_dir(queue.root)
             result["filename"]=jid+"/result.mp4"
-            return queue.finish(jid,result=result)
+            def publish():
+                # Publication exclusive, sous la transaction qui tranche la course avec Annuler.
+                final=folder/"result.mp4"
+                os.link(output,final)
+                output.unlink()  # seulement le fichier temporaire créé pour cet export
+                sync_dir(folder)
+            return queue.finish(jid,result=result,publish=publish)
         except Exception as exc:
             # Aucun chemin ni commande brute dans le statut HTTP ; logs dans le dossier privé.
             message=str(exc) if isinstance(exc,StudioError) else "Erreur locale de rendu"
