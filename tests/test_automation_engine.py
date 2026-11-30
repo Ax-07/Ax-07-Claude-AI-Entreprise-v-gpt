@@ -176,6 +176,8 @@ class EngineTests(unittest.TestCase):
         before = self.repo.get(self.wid)
         # Disposable fixture representing the previous schema; no real user data.
         with closing(sqlite3.connect(self.path)) as db, db:
+            for table in ("automation_mock_events","automation_mock_operations","automation_mock_contexts","automation_mock_policy"):
+                db.execute("DROP TABLE " + table)
             db.execute("DROP TABLE automation_steps")
             db.execute("DROP TABLE automation_runs")
             db.execute("PRAGMA user_version=2")
