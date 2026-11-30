@@ -28,3 +28,6 @@ C2 : migration additive v3, simulation explicite dans la file B, devis indicatif
 séparé du montant payable zéro, acquisition par type, cooldown persistant,
 annulation verrouillée avant effet, récupération du résultat via GET sans POST,
 media_attempts commun. Tests de reprise et déduplication ajoutés. CI à vérifier.
+
+C2 complément : résolution d'incertitude sous verrou OS, en-têtes REST contrôlés
+par fixture, test MP4 persistant et récupération sans nouveau transfert.

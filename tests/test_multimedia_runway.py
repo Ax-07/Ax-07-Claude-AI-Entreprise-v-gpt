@@ -66,6 +66,9 @@ class RunwayTests(unittest.TestCase):
         a,t = self.adapter({("GET","/v1/organization"):[Reply(200,{"creditBalance":123})]})
         self.assertTrue(a.check_connection())
         self.assertEqual(t.calls,[("GET","/v1/organization",None)])
+        self.assertEqual(t.headers,[{"X-Runway-Version":"2024-11-06",
+                                    "Content-Type":"application/json",
+                                    "Authorization":"Bearer fixture-only"}])
 
     def test_submit_poll_and_rate(self):
         a,t = self.adapter({("POST","/v1/text_to_video"):[Reply(200,{"id":ID})],

@@ -2,13 +2,16 @@ from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 import sqlite3
+import hashlib
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from ai_studio.multimedia.contracts import Conflict, PaidDisabled, Request
 from ai_studio.multimedia.repository import Repository
-from ai_studio.multimedia.runway import FixtureTransport, Reply, RunwayAdapter
+from ai_studio.multimedia.runway import DownloadReply, FixtureTransport, Reply, RunwayAdapter
 from ai_studio.multimedia.runway_service import RunwaySimulationService
 from ai_studio.multimedia.service import Service
 
@@ -33,8 +36,8 @@ class RunwayQueueTests(unittest.TestCase):
         self.addCleanup(clock.stop)
         self.request = Request("runway","gen4.5","text_to_video","Fixture",5,"16:9")
 
-    def service(self,replies=None,reopen=False):
-        transport = FixtureTransport(replies)
+    def service(self,replies=None,reopen=False,downloads=None):
+        transport = FixtureTransport(replies,downloads)
         repo = Repository(self.path) if reopen else self.repo
         return RunwaySimulationService(repo,RunwayAdapter(transport,clock=lambda:self.now/1000)),transport
 
@@ -130,6 +133,45 @@ class RunwayQueueTests(unittest.TestCase):
         self.assertEqual([x[0] for x in t2.calls],["GET","DOWNLOAD"])
         self.assertEqual(self.repo.get(row["id"])["state"],"succeeded")
         self.assertEqual(len(self.repo.media_history(row["id"])),2)
+
+    def test_verified_download_persists_and_never_redownloads(self):
+        self.request=replace(self.request,duration=2)
+        s,_=self.service({("POST","/v1/text_to_video"):[Reply(200,{"id":ID})],
+                          ("GET",TASK):[status("SUCCEEDED",output=[URL])]})
+        row=self.ready(s)
+        s.submit_next()
+        s.poll(row["id"])
+        source=Path(self.temp.name)/"fixture.mp4"
+        subprocess.run([shutil.which("ffmpeg") or "ffmpeg","-nostdin","-v","error",
+            "-f","lavfi","-i","color=c=blue:s=1280x720:r=12","-t","2","-an",
+            "-c:v","libx264","-threads","1","-pix_fmt","yuv420p",str(source)],
+            check=True,timeout=30,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        data=source.read_bytes()
+        ip="93.184.216.34"
+        reply=DownloadReply(200,(ip,),ip,"video/mp4",len(data),
+                            tuple(data[i:i+65536] for i in range(0,len(data),65536)))
+        self.now+=5000
+        restarted,t=self.service({("GET",TASK):[status("SUCCEEDED",output=[URL])]},
+                                 reopen=True,downloads={URL:reply})
+        result=restarted.download(row["id"])
+        self.assertEqual(result["state"],"verified",result)
+        self.assertEqual(result["sha256"],hashlib.sha256(data).hexdigest())
+        self.assertEqual((result["width"],result["height"],result["duration_ms"]),(1280,720,2000))
+        again,t2=self.service(reopen=True)
+        self.assertEqual(again.download(row["id"]),result)
+        self.assertEqual(t2.calls,[])
+        self.assertEqual([x[0] for x in t.calls],["GET","DOWNLOAD"])
+        self.assertEqual(len(self.repo.media_history(row["id"])),1)
+
+    def test_resolution_refused_during_active_cancellation(self):
+        s,_=self.service({("POST","/v1/text_to_video"):[Reply(200,{"id":ID})]})
+        row=self.ready(s)
+        s.submit_next()
+        with self.repo.operation_lock():
+            self.repo.begin_runway_cancel(row["id"])
+            with self.assertRaisesRegex(Conflict,"operation_busy"):
+                Repository(self.path).resolve_demo_uncertain(row["id"],confirmed=True)
+        self.assertEqual(self.repo.get(row["id"])["state"],"uncertain")
 
     def test_v2_migration_preserves_demo_job(self):
         demo=Service(self.repo).create("demo",Request("demo","demo-video","text_to_video","Fixture",2,"16:9"))

@@ -89,3 +89,9 @@ sans re-téléchargement ; fichiers partiels conservés. Une coupure ne rejoue p
 Les URL signées et données d'erreur brutes restent hors SQLite. Pas de cache durable
 des URL ; actual_microusd reste inconnu/non applicable. Arrêter anciennes versions
 avant migration ; sauvegarde, finance, auth et transport réel restent bloquants.
+
+Le transport fixture vérifie le contrat des en-têtes (version, JSON, marqueur
+Bearer fictif fixe, qui n'est pas une clé API). La résolution d'une incertitude
+utilise également le verrou OS ; aucun règlement pendant une annulation active.
+Un test de bout en bout FFmpeg/FFprobe contrôle le résultat persistant et la
+réouverture sans requête supplémentaire.

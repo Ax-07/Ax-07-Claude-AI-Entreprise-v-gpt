@@ -50,8 +50,13 @@ class FixtureTransport:
         self._replies = {k:list(v) for k,v in (replies or {}).items()}
         self._downloads = dict(downloads or {})
         self.calls = []
+        self.headers = []
 
-    def request(self, method, path, body=None):
+    def request(self, method, path, body=None, *, headers=None):
+        if headers != {"X-Runway-Version":API_VERSION,"Content-Type":"application/json",
+                       "Authorization":"Bearer fixture-only"}:
+            raise OSError("fixture_headers_invalid")
+        self.headers.append(dict(headers))
         self.calls.append((method,path,body))
         entries = self._replies.get((method,path),[])
         if not entries:
@@ -162,12 +167,18 @@ class RunwayAdapter:
         self._requests = {}
         self._lock = RLock()
 
+    def _request(self, method, path, body=None):
+        # Literal marker for wire-format fixtures, NOT an API key or live auth.
+        return self._transport.request(method,path,body,headers={
+            "X-Runway-Version":API_VERSION,"Content-Type":"application/json",
+            "Authorization":"Bearer fixture-only"})
+
     def list_models(self):
         return ("gen4.5","gen4_turbo")
 
     def check_connection(self):
         try:
-            r = self._transport.request("GET","/v1/organization")
+            r = self._request("GET","/v1/organization")
             return (r.status == 200 and type(r.payload) is dict
                     and type(r.payload.get("creditBalance")) is int
                     and r.payload["creditBalance"] >= 0)
@@ -192,7 +203,7 @@ class RunwayAdapter:
             return remote
         self._submissions[job_id] = (request,None)
         try:
-            r = self._transport.request("POST",path,body)
+            r = self._request("POST",path,body)
             if r.status != 200 or type(r.payload) is not dict:
                 raise UncertainSubmission("submission_unconfirmed")
             remote = _id(r.payload.get("id"))
@@ -226,7 +237,7 @@ class RunwayAdapter:
             raise Conflict("poll_too_soon")
         self._last_poll[remote] = now
         try:
-            r = self._transport.request("GET","/v1/tasks/"+remote)
+            r = self._request("GET","/v1/tasks/"+remote)
         except Exception:
             raise Conflict("poll_unavailable") from None
         if r.status in (429,500,502,503,504):
@@ -286,7 +297,7 @@ class RunwayAdapter:
         # DELETE can delete completed tasks: require a fresh provider poll first.
         # Simulation still cannot eliminate the race between GET and DELETE.
         try:
-            r = self._transport.request("GET","/v1/tasks/"+remote)
+            r = self._request("GET","/v1/tasks/"+remote)
             if r.status != 200 or type(r.payload) is not dict or r.payload.get("id") != remote:
                 raise Conflict("cancel_state_unknown")
             if r.payload.get("status") not in ("PENDING","THROTTLED","RUNNING"):
@@ -295,7 +306,7 @@ class RunwayAdapter:
             self._tasks[remote] = Task(remote,State.UNCERTAIN,error_code="cancel_state_unknown")
             return Cancellation(False,State.UNCERTAIN)
         try:
-            r = self._transport.request("DELETE","/v1/tasks/"+remote)
+            r = self._request("DELETE","/v1/tasks/"+remote)
             acknowledged = r.status == 204
         except Exception:
             acknowledged = False

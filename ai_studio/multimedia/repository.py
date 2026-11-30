@@ -263,7 +263,7 @@ class Repository:
         """Explicit simulation-only resolution, never resubmits the old operation."""
         if confirmed is not True:
             raise Conflict("confirmation_required")
-        with self._transaction() as db:
+        with self.operation_lock(), self._transaction() as db:
             row = self._get(db,job_id)
             if row["state"] != State.UNCERTAIN.value:
                 raise Conflict("invalid_transition")
