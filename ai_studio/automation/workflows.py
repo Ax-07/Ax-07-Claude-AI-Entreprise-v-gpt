@@ -5,6 +5,7 @@ import uuid
 from contextlib import contextmanager, closing
 from datetime import datetime, timezone
 from pathlib import Path
+from .execution_schema import migrate_execution
 from .validation import (canonical, parse, validate, require, identifier, integer, fields,
                          MAX_EXCHANGE_BYTES)
 
@@ -47,7 +48,11 @@ class Repository:
                                 WHERE workflow_id=NEW.workflow_id AND version=NEW.version)
                     BEGIN SELECT RAISE(ABORT, 'immutable version'); END""")
                 db.execute("PRAGMA user_version=2")
-            elif version != 2:
+                version = 2
+            if version == 2:
+                migrate_execution(db)
+                db.execute("PRAGMA user_version=3")
+            elif version != 3:
                 raise RuntimeError("unsupported automation database schema")
 
     @contextmanager
