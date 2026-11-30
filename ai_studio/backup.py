@@ -28,7 +28,42 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
-FILES = ("studio.db", "livrables.zip", "pieces_validees.zip", "config.json")
+FILES = ("studio.db", "livrables.zip", "pieces_validees.zip", "config.json", "medias.zip", "videos.zip")
+MEDIA_ARCHIVES = {"medias": "medias.zip", "videos": "videos.zip"}
+
+
+def _backup_sources(cfg):
+    return {"livrables": Path(cfg.workspace), "pieces_validees": _vault(cfg),
+            "medias": Path(cfg.data_dir) / "medias", "videos": Path(cfg.data_dir) / "videos"}
+
+
+def _file_inventory(root):
+    """Empreintes des fichiers ordinaires ; pas de suivi de liens symboliques."""
+    result = {}
+    if root.is_symlink():
+        raise BackupError("Lien symbolique refusé dans la sauvegarde.")
+    if root.exists():
+        for path in root.rglob("*"):
+            if path.is_symlink():
+                raise BackupError("Lien symbolique refusé dans la sauvegarde.")
+            if path.is_file():
+                result[path.relative_to(root).as_posix()] = _sha256(path)
+    return result
+
+
+def _zip_inventory(path):
+    result = {}
+    with zipfile.ZipFile(path) as z:
+        for item in z.infolist():
+            if not item.is_dir():
+                if item.filename in result:
+                    raise BackupError("Entrée d'archive dupliquée.")
+                with z.open(item) as fh:
+                    digest = hashlib.sha256()
+                    for chunk in iter(lambda: fh.read(1 << 20), b""):
+                        digest.update(chunk)
+                result[item.filename] = digest.hexdigest()
+    return result
 
 
 class BackupError(RuntimeError):
@@ -118,21 +153,29 @@ def _make_backup(cfg, db, label: str) -> Path:
     tmp = dest.with_name(dest.name + ".en-cours")
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
+    sources = _backup_sources(cfg)
+    version = db.conn.execute("PRAGMA data_version").fetchone()[0]
+    inventories = {name: _file_inventory(src) for name, src in sources.items()}
     target = sqlite3.connect(str(tmp / "studio.db"))
     try:
         db.conn.backup(target)
     finally:
         target.close()
-    for name, src in (("livrables", Path(cfg.workspace)), ("pieces_validees", _vault(cfg))):
+    for name, src in sources.items():
         if src.exists():
             shutil.make_archive(str(tmp / name), "zip", src)
         else:
             with zipfile.ZipFile(tmp / f"{name}.zip", "w"):
                 pass
+    if any(_zip_inventory(tmp / (name + ".zip")) != inventories[name] or
+           _file_inventory(src) != inventories[name] for name, src in sources.items()):
+        raise BackupError("Fichiers modifiés pendant la sauvegarde : réessayer.")
+    if db.conn.execute("PRAGMA data_version").fetchone()[0] != version:
+        raise BackupError("Base modifiée pendant la sauvegarde : réessayer.")
     conf = Path(cfg.root) / "config.json" if hasattr(cfg, "root") else None
     if conf and conf.is_file():
         shutil.copy2(conf, tmp / "config.json")
-    manifest = {"created_at": datetime.now().isoformat(timespec="seconds"), "files": {
+    manifest = {"version": 2, "created_at": datetime.now().isoformat(timespec="seconds"), "files": {
         f.name: {"sha256": _sha256(f), "size": f.stat().st_size} for f in sorted(tmp.iterdir()) if f.is_file()}}
     (tmp / "manifeste.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
     problems = verify_dir(tmp)
@@ -151,18 +194,28 @@ def verify_dir(d: Path) -> list[str]:
         manifest = json.loads((d / "manifeste.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return ["manifeste absent ou illisible (sauvegarde ancienne ou abîmée)"]
-    for name, info in manifest.get("files", {}).items():
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("files"), dict):
+        return ["manifeste invalide"]
+    version = manifest.get("version", 1)
+    if version not in (1, 2):
+        return ["version de manifeste inconnue"]
+    for name, info in manifest["files"].items():
+        if name not in FILES or not isinstance(info, dict) or not {"size", "sha256"} <= info.keys():
+            return ["entrée de manifeste invalide"]
         p = d / name
         if not p.is_file():
             problems.append(f"{name} manquant")
         elif p.stat().st_size != info["size"] or _sha256(p) != info["sha256"]:
             problems.append(f"{name} modifié ou abîmé (empreinte différente)")
-    for name in ("studio.db", "livrables.zip", "pieces_validees.zip"):
+    required = ("studio.db", "livrables.zip", "pieces_validees.zip")
+    if version == 2:
+        required += tuple(MEDIA_ARCHIVES.values())
+    for name in required:
         if name not in manifest.get("files", {}):
             problems.append(f"{name} absent du manifeste")
     if problems:
         return problems
-    con = sqlite3.connect(f"file:{d / 'studio.db'}?mode=ro", uri=True)
+    con = sqlite3.connect((d / "studio.db").resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
     try:
         if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             problems.append("base SQLite corrompue")
@@ -170,7 +223,7 @@ def verify_dir(d: Path) -> list[str]:
         problems.append(f"base SQLite illisible ({e})")
     finally:
         con.close()
-    for name in ("livrables.zip", "pieces_validees.zip"):
+    for name in (n for n in manifest["files"] if n.endswith(".zip")):
         try:
             with zipfile.ZipFile(d / name) as z:
                 bad = z.testzip()
@@ -343,13 +396,15 @@ def _restore(cfg, name: str, force: bool) -> dict:
     keep = data / "archives" / f"avant-restauration-{stamp}"
     keep.mkdir(parents=True, exist_ok=False)
     # Tous les éléments sont préparés dans une archive unique avant toute mutation.
-    entries = _restore_entries(cfg, keep)
+    manifest = json.loads((src / "manifeste.json").read_text(encoding="utf-8"))
+    extra = [key for key, archive in MEDIA_ARCHIVES.items() if archive in manifest["files"]]
+    entries = _restore_entries(cfg, keep, extra)
     for key, live, stage, old in entries:
         if key == "studio.db":
             shutil.copy2(src / key, stage)
         else:
             stage.mkdir()
-            zname = {"workspace": "livrables.zip", "pieces_validees": "pieces_validees.zip"}[key]
+            zname = {"workspace": "livrables.zip", "pieces_validees": "pieces_validees.zip", **MEDIA_ARCHIVES}[key]
             with zipfile.ZipFile(src / zname) as z:
                 for member in z.namelist():
                     target = (stage / member).resolve()
@@ -382,14 +437,15 @@ def _restore(cfg, name: str, force: bool) -> dict:
     except Exception:
         _rollback(cfg)
         raise
-    return {"db": str(db_path), "workspace": str(cfg.workspace), "vault": str(_vault(cfg)), "previous": str(keep)}
+    return {"db": str(db_path), "workspace": str(cfg.workspace), "vault": str(_vault(cfg)), "previous": str(keep),
+            "media_restored": extra, "legacy_media_preserved": len(extra) != len(MEDIA_ARCHIVES)}
 
 
-def _restore_entries(cfg, keep):
-    return [(key, live, keep / (key + ".restauration"), keep / key)
-            for key, live in (("studio.db", Path(cfg.db_path)),
-                              ("workspace", Path(cfg.workspace)),
-                              ("pieces_validees", _vault(cfg)))]
+def _restore_entries(cfg, keep, extra=()):
+    targets = [("studio.db", Path(cfg.db_path)), ("workspace", Path(cfg.workspace)),
+               ("pieces_validees", _vault(cfg))]
+    targets.extend((key, Path(cfg.data_dir) / key) for key in extra)
+    return [(key, live, keep / (key + ".restauration"), keep / key) for key, live in targets]
 
 
 def _rollback(cfg):
@@ -405,7 +461,7 @@ def _rollback(cfg):
     keep = Path(cfg.data_dir) / "archives" / _safe_name(name)
     if not keep.is_dir():
         raise BackupError("Archive de récupération introuvable.")
-    entries = _restore_entries(cfg, keep)
+    entries = _restore_entries(cfg, keep, [key for key in MEDIA_ARCHIVES if key in state["present"]])
     if set(state["present"]) != {key for key, _, _, _ in entries}:
         raise BackupError("Journal de restauration incomplet.")
     _require_no_sqlite_sidecars(Path(cfg.db_path))

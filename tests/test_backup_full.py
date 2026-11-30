@@ -330,3 +330,72 @@ class FullBackupTest(Base):
             self.db = DB(self.cfg.db_path)
         self.assertEqual(self.report.read_text(encoding="utf-8"), "Version actuelle")
         self.assertEqual(len(self.db.q("SELECT * FROM objectives")), 2)
+
+    def test_media_and_videos_are_backed_up_and_restored(self):
+        media = self.cfg.data_dir / "medias"
+        videos = self.cfg.data_dir / "videos"
+        for folder in (media, videos):
+            folder.mkdir(exist_ok=True)
+            (folder / "fictif.bin").write_bytes(b"version initiale")
+        d = backup.make_backup(self.cfg, self.db, "sauv")
+        self.assertEqual(backup.verify_dir(d), [])
+        for folder in (media, videos):
+            (folder / "fictif.bin").write_bytes(b"version recente")
+        self.db.conn.close()
+        try:
+            result = backup.restore(self.cfg, "sauv")
+            self.assertEqual(set(result["media_restored"]), {"medias", "videos"})
+            for folder in (media, videos):
+                self.assertEqual((folder / "fictif.bin").read_bytes(), b"version initiale")
+                self.assertEqual((Path(result["previous"]) / folder.name / "fictif.bin").read_bytes(), b"version recente")
+        finally:
+            self.db = DB(self.cfg.db_path)
+
+    def test_backup_rejects_file_change_during_capture(self):
+        from unittest.mock import patch
+        d = backup.make_backup(self.cfg, self.db, "sauv")
+        archive = shutil.make_archive
+
+        def changed(*args, **kwargs):
+            result = archive(*args, **kwargs)
+            if Path(args[0]).name == "livrables":
+                self.report.write_text("Modification concurrente", encoding="utf-8")
+            return result
+
+        with patch.object(backup.shutil, "make_archive", side_effect=changed):
+            with self.assertRaisesRegex(backup.BackupError, "Fichiers modifiés"):
+                backup.make_backup(self.cfg, self.db, "sauv")
+        self.assertEqual(backup.verify_dir(d), [])
+
+    def test_backup_rejects_database_change_during_capture(self):
+        from unittest.mock import patch
+        archive = shutil.make_archive
+        other = DB(self.cfg.db_path)
+
+        def changed(*args, **kwargs):
+            result = archive(*args, **kwargs)
+            if Path(args[0]).name == "livrables":
+                other.add_objective("Écriture concurrente")
+            return result
+
+        try:
+            with patch.object(backup.shutil, "make_archive", side_effect=changed):
+                with self.assertRaisesRegex(backup.BackupError, "Base modifiée"):
+                    backup.make_backup(self.cfg, self.db, "sauv")
+        finally:
+            other.conn.close()
+
+    def test_local_ai_store_obeys_maintenance_gate(self):
+        from ai_studio import local_ai
+        from ai_studio.process_lock import acquire, MaintenanceBusy
+        self.db.conn.close()
+        try:
+            with acquire(self.cfg.db_path, exclusive=True):
+                with self.assertRaises(MaintenanceBusy):
+                    with local_ai.store(self.cfg):
+                        pass
+            with local_ai.store(self.cfg):
+                with self.assertRaises(MaintenanceBusy):
+                    acquire(self.cfg.db_path, exclusive=True)
+        finally:
+            self.db = DB(self.cfg.db_path)

@@ -43,6 +43,14 @@ def root(cfg):
 
 @contextmanager
 def store(cfg):
+    from .process_lock import acquire
+    with acquire(Path(cfg.data_dir) / "studio.db"):
+        with _store(cfg) as conn:
+            yield conn
+
+
+@contextmanager
+def _store(cfg):
     conn = sqlite3.connect(root(cfg) / "engine.sqlite", timeout=15)
     conn.row_factory = sqlite3.Row
     try:

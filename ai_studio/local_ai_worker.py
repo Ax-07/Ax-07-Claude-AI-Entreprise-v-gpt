@@ -22,9 +22,18 @@ def config(root):
 
 
 def run_command(args, log, *, env=None, timeout=7200):
-    with log.open("ab") as fh:
-        subprocess.run(args, cwd=str(CODE), env=env, stdin=subprocess.DEVNULL, stdout=fh,
-                       stderr=subprocess.STDOUT, timeout=timeout, check=True, shell=False)
+    # Une sortie de dépendance peut contenir des chemins, prompts ou identifiants.
+    # Conserver uniquement les étapes et le résultat du processus, jamais sa sortie brute.
+    with log.open("a", encoding="utf-8") as fh:
+        fh.write("Démarrage sous-processus\n")
+        try:
+            subprocess.run(args, cwd=str(CODE), env=env, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=timeout, check=True, shell=False)
+        except subprocess.CalledProcessError as exc:
+            fh.write("Échec sous-processus (code %d)\n" % exc.returncode)
+            raise
+        fh.write("Sous-processus terminé\n")
 
 
 def install(cfg, log):
@@ -141,15 +150,17 @@ def supervise(cfg):
                 run_command([str(ai.python_path(cfg)), "-m", "ai_studio.local_ai_worker", str(cfg.root), "--job", str(jid)], log, env=env)
             ai.update(cfg, jid, state="done", progress=100, message="Terminé")
         except Exception as exc:
-            # Le détail reste dans le journal local ; aucune trace de secret dans l'API.
             with log.open("a", encoding="utf-8") as fh:
-                fh.write("\n"+type(exc).__name__+": "+str(exc)+"\n")
-            message = str(exc) if isinstance(exc, ai.EngineError) else "Échec du moteur ; consulte data/local_ai/logs/%d.log" % jid
+                fh.write("\nÉchec du moteur local\n")
+            message = "Échec du moteur ; consulte data/local_ai/logs/%d.log" % jid
             ai.update(cfg, jid, state="failed", message=message[:400])
 
 
 if __name__ == "__main__":
     cfg = config(sys.argv[1])
-    if len(sys.argv) == 4 and sys.argv[2] == "--job":
-        sys.exit(child(cfg, int(sys.argv[3])))
-    supervise(cfg)
+    from .process_lock import acquire
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    with acquire(cfg.data_dir / "studio.db"):
+        if len(sys.argv) == 4 and sys.argv[2] == "--job":
+            sys.exit(child(cfg, int(sys.argv[3])))
+        supervise(cfg)

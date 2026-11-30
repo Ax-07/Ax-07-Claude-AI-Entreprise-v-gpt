@@ -63,7 +63,7 @@ def send(cfg, db, title: str, message: str) -> bool:
         ok = runner(toast_xml(title, message, url))
     except Exception as e:  # PowerShell absent, délai dépassé…
         ok = False
-        db.log("systeme", "notification", f"Notification impossible : {e}")
+        db.log("systeme", "notification", "Notification impossible (erreur du canal)")
     return ok
 
 

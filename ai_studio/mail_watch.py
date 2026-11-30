@@ -66,7 +66,7 @@ def watch(cfg, open_db, connect=None, stop: threading.Event | None = None, max_l
                     pass
             last_error = ""
         except Exception as e:                              # coupure réseau, mot de passe changé… : on réessaie
-            msg = f"{type(e).__name__} : {e}"[:200]
+            msg = type(e).__name__
             if msg != last_error:
                 db.log("systeme", "email", f"Surveillance en temps réel de la boîte mail interrompue ({msg}) : nouvel essai dans 1 min")
                 last_error = msg

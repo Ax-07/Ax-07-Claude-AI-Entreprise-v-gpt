@@ -51,12 +51,17 @@ def _post_with_retries(url: str, body: dict, headers: dict, timeout: int, transp
             if e.code in (429, 500, 502, 503, 529) and attempt < 3:
                 time.sleep(delay); delay *= 2
                 continue
-            raise LLMError(f"API {e.code} : {detail}", status=e.code) from None
+            # Classifier la réponse sans exposer un corps d'erreur pouvant contenir des données privées.
+            msg = detail.lower()
+            reason = ("reasoning_effort unsupported" if e.code == 400 and "reasoning_effort" in msg
+                      and any(x in msg for x in ("unsupported", "not supported", "unrecognized"))
+                      and "function tools" not in msg else "requête refusée")
+            raise LLMError(f"API {e.code} : {reason}", status=e.code) from None
         except (urllib.error.URLError, TimeoutError) as e:
             if attempt < 3:
                 time.sleep(delay); delay *= 2
                 continue
-            raise LLMError(f"Réseau : {e}") from None
+            raise LLMError("Réseau : connexion impossible ou délai dépassé") from None
     raise LLMError("Échec après plusieurs tentatives")
 
 

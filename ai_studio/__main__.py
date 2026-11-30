@@ -744,6 +744,8 @@ def main(argv=None):
             if a.cmd == "restaurer":
                 r = restore(cfg, a.nom, force=a.forcer)
                 _out(f"Sauvegarde restaurée. État précédent : {r['previous']}")
+                if r.get("legacy_media_preserved"):
+                    _out("Ancienne sauvegarde : médias non inclus, laissés en place ; vérifier leur cohérence.")
             else:
                 archive = recover_restore(cfg)
                 _out(f"État précédent récupéré : {archive}" if archive else "Aucune restauration interrompue.")
