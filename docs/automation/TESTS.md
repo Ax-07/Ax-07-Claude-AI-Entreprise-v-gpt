@@ -79,3 +79,6 @@ CI 46468916739 / bed1bf846d0c813e5a9c06e3547bdd8f95ce45c8 : sept jobs success et
 
 ## Validation intégrale de la composition HTTP/CLI précédente
 CI 46471707157 / 95a61cbc7b017b1925a151df1e84b00cabd7dde1 : sept jobs success et sept journaux récupérés ; six suites 489/489 (134 Automation/14 L), six fois 112/112 + 4/4 + 7/7 + 3/3 + 9/9 + 5/5, soit 629 par environnement et 3774 exécutions Python réussies. Aucun skip. FFmpeg/FFprobe effectivement exécutés 8.0.1 Linux et 9.1 Windows. Chromium 15402024064. Composition HTTP/CLI sur socle 7e714b4, contrôle R09, témoin P2, refus P0, CAS concurrent, absence de migration et isolation validés sur les pins. Aucune régression bloquante démontrée. Le worker borné et Chromium composé du nouveau lot restent à qualifier ; L ouverte.
+
+## Reprise 04.1
+Conserver les 632 tests historiques par environnement et ajouter les neuf recettes natives et huit recettes HTTP/CLI/worker sur les pins candidats exacts : 649 attendus, soit 3894 exécutions Python pour six matrices. Chromium autonome et composé de référence restent obligatoires ; un troisième parcours composé candidat écrit ses captures dans candidate/. L’état du sélecteur après le worker doit correspondre à la relecture persistante. Aucun skip attendu ; résultats à constater.

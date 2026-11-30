@@ -30,6 +30,14 @@ NEXT_ORIGINAL={
     "business":("crm","74ab7b468187671fae3a0ef519bedcd58be59634"),
 }
 
+CANDIDATE_CORE="6c3fdf0b6cff129abb53664173cecd9e115d35ab"
+CANDIDATE_REFS={
+    "studio": "1ea79384df4c3581407ce39901c950066e959e9d",
+    "multimedia": "47240941ce308062d215d13bb2218f0c35627acc",
+    "business": "069ee7a2f40e977f5b6d9b70e8757e388922f812",
+}
+
+
 def check_checkout(path,expected):
     head=subprocess.check_output(["git","-C",str(path),"rev-parse","HEAD"],text=True).strip()
     if head!=expected:
@@ -91,14 +99,18 @@ def main():
     for name in ("socle","studio","cloud","crm"):
         parser.add_argument("--"+name,required=True,type=Path)
     parser.add_argument("--automation-sha",required=True)
-    parser.add_argument("--new-contract",action="store_true")
+    group=parser.add_mutually_exclusive_group()
+    group.add_argument("--new-contract",action="store_true")
+    group.add_argument("--candidate",action="store_true")
     args=parser.parse_args()
     core=args.socle.resolve()
-    pin=NEXT_CORE if args.new_contract else CORE
-    original=NEXT_ORIGINAL if args.new_contract else ORIGINAL
+    current_contract=args.new_contract or args.candidate
+    pin=CANDIDATE_CORE if args.candidate else (NEXT_CORE if current_contract else CORE)
+    original=NEXT_ORIGINAL if current_contract else ORIGINAL
     checkouts={"studio":args.studio.resolve(),"automation":ROOT,
                "multimedia":args.cloud.resolve(),"business":args.crm.resolve()}
-    refs={pkg:(str(path),args.automation_sha if pkg=="automation" else original[pkg][1])
+    refs={pkg:(str(path),args.automation_sha if pkg=="automation" else
+               CANDIDATE_REFS[pkg] if args.candidate else original[pkg][1])
           for pkg,path in checkouts.items()}
     checks=[(core,pin),*((checkouts[pkg],ref[1]) for pkg,ref in refs.items())]
     for path,sha in checks:
@@ -115,7 +127,7 @@ def main():
         shutil.copytree(core/"tests",root/"tests",ignore=ignore)
         (root/"outils").mkdir()
         (root/"outils"/"recette_native_p2.py").write_text(rebind_recipe(source,refs,original),encoding="utf-8")
-        recipe="recette_automation_composed" if args.new_contract else "recette_automation_integrated"
+        recipe="recette_automation_composed" if current_contract else "recette_automation_integrated"
         shutil.copy2(ROOT/"outils"/"tableau"/(recipe+".py"),root/"outils"/(recipe+".py"))
         allowed={"PATH","SYSTEMROOT","WINDIR","COMSPEC","PATHEXT","TEMP","TMP","TMPDIR",
                  "USERPROFILE","HOME","PROGRAMDATA","PROGRAMFILES","PROGRAMFILES(X86)","LOCALAPPDATA",
@@ -126,7 +138,7 @@ def main():
             # The original recipe itself enforces seven tests and zero skips.
             subprocess.run([sys.executable,"-B","-m","outils.recette_native_p2"],
                            cwd=root,env=env,timeout=420,check=True)
-            if args.new_contract:
+            if current_contract:
                 # The nine original native tests above ran without any server
                 # changes. Compose only the following disposable HTTP fixture.
                 compose_host(root)

@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from .ci_automation_integrated import ROOT, NEXT_CORE, check_checkout, compose_host
+from .ci_automation_integrated import ROOT, NEXT_CORE, CANDIDATE_CORE, check_checkout, compose_host
 
 def compose_ui(root):
     web=root/"ai_studio"/"web"
@@ -41,9 +41,14 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--socle",type=Path,required=True)
     parser.add_argument("--automation-sha",required=True)
+    parser.add_argument("--candidate",action="store_true")
     args=parser.parse_args()
     core=args.socle.resolve()
-    checks=((core,NEXT_CORE),(ROOT,args.automation_sha))
+    pin=CANDIDATE_CORE if args.candidate else NEXT_CORE
+    checks=((core,pin),(ROOT,args.automation_sha))
+    output=ROOT/"artifacts"/"ux-smoke"
+    if args.candidate:
+        output=output/"candidate"
     for path,sha in checks:
         check_checkout(path,sha)
     with tempfile.TemporaryDirectory(prefix="automation-composed-ux-") as tmp:
@@ -59,7 +64,7 @@ def main():
         env.update(PYTHONPATH=str(root),PYTHONUTF8="1",PYTHONIOENCODING="utf-8",PYTHONDONTWRITEBYTECODE="1")
         try:
             subprocess.run([sys.executable,"-B","-m","smoke_automation_composed",
-                            str(ROOT/"artifacts"/"ux-smoke")],cwd=root,env=env,timeout=240,check=True)
+                            str(output)],cwd=root,env=env,timeout=240,check=True)
         finally:
             for path,sha in checks:
                 check_checkout(path,sha)

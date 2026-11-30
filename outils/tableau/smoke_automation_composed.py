@@ -59,6 +59,7 @@ def main(out):
                 assert json.loads(result.stdout)["state"]=="succeeded"
                 page.get_by_role("button",name="Ouvrir la simulation",exact=True).click()
                 expect(page.locator("#auto-run-state")).to_contain_text("succeeded")
+                expect(page.locator("#auto-runs option:checked")).to_contain_text(" · succeeded · ")
                 expect(page.locator("#auto-run-state")).to_contain_text("0 micro-USD")
                 page.screenshot(path=str(out/"automation-composed-completed.png"),animations="disabled")
                 page.locator("#auto-readiness").click()

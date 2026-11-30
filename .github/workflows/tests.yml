@@ -12,8 +12,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
-  cancel-in-progress: true
+  group: tests-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   tests:
@@ -130,6 +130,33 @@ jobs:
       - name: Contrat actualisé et composition HTTP CLI worker (9 + 8)
         run: python outils/tableau/ci_automation_integrated.py --socle _socle_composed --studio _studio_composed --cloud _cloud_composed --crm _crm_composed --automation-sha "${{ github.sha }}" --new-contract
 
+      - name: Candidat Socle P3 (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 6c3fdf0b6cff129abb53664173cecd9e115d35ab
+          path: _socle_candidate
+          persist-credentials: false
+      - name: Candidat Studio (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 1ea79384df4c3581407ce39901c950066e959e9d
+          path: _studio_candidate
+          persist-credentials: false
+      - name: Candidat Cloud (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 47240941ce308062d215d13bb2218f0c35627acc
+          path: _cloud_candidate
+          persist-credentials: false
+      - name: Candidat CRM (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 069ee7a2f40e977f5b6d9b70e8757e388922f812
+          path: _crm_candidate
+          persist-credentials: false
+      - name: Qualification candidate distincte (9 + 8 recettes)
+        run: python outils/tableau/ci_automation_integrated.py --socle _socle_candidate --studio _studio_candidate --cloud _cloud_candidate --crm _crm_candidate --automation-sha "${{ github.sha }}" --candidate
+
   browser:
     name: UX · Chromium (données fictives)
     runs-on: ubuntu-latest
@@ -153,6 +180,14 @@ jobs:
           persist-credentials: false
       - name: Chromium sur serveur commun composé
         run: python -m outils.tableau.ci_automation_browser --socle _socle_browser --automation-sha "${{ github.sha }}"
+      - name: Socle P3 candidat pour Chromium (lecture seule)
+        uses: actions/checkout@v4
+        with:
+          ref: 6c3fdf0b6cff129abb53664173cecd9e115d35ab
+          path: _socle_browser_candidate
+          persist-credentials: false
+      - name: Chromium composé candidat
+        run: python -m outils.tableau.ci_automation_browser --socle _socle_browser_candidate --automation-sha "${{ github.sha }}" --candidate
       - name: Captures de démonstration
         if: always()
         uses: actions/upload-artifact@v4

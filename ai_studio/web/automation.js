@@ -197,6 +197,11 @@ async function openAutomation(){
   }
   async function control(action){run=await api("POST",base+"/runs/"+run.id+"/"+action,{expected_event:run.event_revision});if(terminal())requestKey=null;drawRun();if(terminal())await refreshHistory();}
   function drawRun(){
+    // The persisted run may have advanced in a distinct native worker.
+    if(run){
+      const option=Array.from(runSelect.options).find(o=>o.value===run.id);
+      if(option)option.textContent="v"+run.version+" · "+run.state+" · "+run.id.slice(0,8);
+    }
     put(runBox,title("Simulation hors ligne"),h("p",{class:"muted"},"Aucune dépense ni validation réelle. Les simulations pures n’accordent aucun droit."),h("div",{class:"auto-bar"},startBtn,runSelect,runLoad,runBox.dataset.runOffset&&Number(runBox.dataset.runOffset)>0?btn("Simulations précédentes",()=>act(()=>refreshHistory(0,Math.max(0,Number(runBox.dataset.runOffset)-50)))):null,runBox.dataset.nextRun?btn("Simulations suivantes",()=>act(()=>refreshHistory(0,Number(runBox.dataset.nextRun)))):null),h("div",{class:"auto-bar"},advanceBtn,pauseBtn,resumeBtn,cancelBtn),
       run?h("div",{id:"auto-run-state",role:"status"},"État : "+run.state+" · version "+run.version+" · "+run.simulated_cost_microusd+" micro-USD réels"):null,
       run?h("div",{id:"auto-steps"},...run.steps.map(s=>h("div",{class:"auto-panel"},h("strong",{},s.node_id+" · "+s.state),s.reason?h("p",{},s.reason):null,s.output!==null?h("pre",{class:"auto-log"},JSON.stringify(s.output,null,2)):null))):null);
