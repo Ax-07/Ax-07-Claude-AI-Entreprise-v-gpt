@@ -90,7 +90,10 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
   if not ApprovedProgramPath(ExpandConstant('{app}')) then
+  begin
+    Log('COMMANDHQ PATH POLICY REFUSED');
     Result := 'Unapproved, linked or unmarked program directory. Existing data retained.';
+  end;
 end;
 function InitializeUninstall(): Boolean;
 begin

@@ -20,43 +20,83 @@ try {
  & (Join-Path $env:SystemRoot 'System32\icacls.exe') $stage /grant ("*" + $sid + ':(OI)(CI)M') | Out-Null
  if ($LASTEXITCODE -ne 0) { throw 'Stage ACL failure' }
  $pwsh = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
- $body = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'test-standard-user.ps1') -Raw -Encoding utf8
- $command = "& { " + $body + " } -Stage '" + $stage.Replace("'","''") + "' -ExpectedSid '" + $sid + "'"
- $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
- # Start-Process -Credential is rejected by this CI runner. Use a
- # temporary password-logon task with Limited run level, never SYSTEM.
- $action = New-ScheduledTaskAction -Execute $pwsh -Argument ("-NoProfile -NonInteractive -EncodedCommand " + $encoded) -WorkingDirectory $stage
- $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+ # CreateProcessWithLogonW limits its command line to 1024 characters.
+ # Stage the reviewed script as a file, not a long encoded command.
+ $script = Join-Path $stage 'test-standard-user.ps1'
+ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'test-standard-user.ps1') -Destination $script
+ $arguments = '-NoLogo -NoProfile -NonInteractive -File "' + $script + '" -Stage "' + $stage + '" -ExpectedSid "' + $sid + '"'
+ if (($pwsh.Length + $arguments.Length + 4) -ge 1024) { throw 'Credential launch command too long' }
  $credential = [Management.Automation.PSCredential]::new("$env:COMPUTERNAME\$name",$password)
- $plain = $credential.GetNetworkCredential().Password
+ $process = $null
  try {
-  Register-ScheduledTask -TaskName $task -Action $action -Settings $settings -User $credential.UserName -Password $plain -RunLevel Limited | Out-Null
-  $taskCreated = $true
- } finally { Remove-Variable plain -ErrorAction SilentlyContinue }
- Start-ScheduledTask -TaskName $task
- $deadline = [DateTime]::UtcNow.AddMinutes(10)
+  $process = Start-Process -FilePath $pwsh -Credential $credential -LoadUserProfile -WorkingDirectory $stage -ArgumentList $arguments -PassThru
+ } catch {
+  Write-Output ("Short credential launch unavailable: " + $_.Exception.Message)
+ }
  $reportPath = Join-Path $stage 'installer-test-report.json'
  $errorPath = Join-Path $stage 'installer-error.txt'
- do {
-  Start-Sleep -Seconds 2
-  $state = (Get-ScheduledTask -TaskName $task).State
-  if (Test-Path -LiteralPath $errorPath) { Get-Content -LiteralPath $errorPath; throw 'Standard user recipe failed' }
-  if ((Test-Path -LiteralPath $reportPath) -and $state -ne 'Running') { break }
- } while ([DateTime]::UtcNow -lt $deadline)
- $info = Get-ScheduledTaskInfo -TaskName $task
- if (-not (Test-Path -LiteralPath $reportPath) -or $state -eq 'Running' -or $info.LastTaskResult -ne 0) { throw "Standard user task failed or timed out: $($info.LastTaskResult)" }
+ $startedPath = Join-Path $stage 'installer-started.json'
+ if ($null -ne $process) {
+  $launchMethod = 'credential-short-file'
+  if (-not $process.WaitForExit(360000)) {
+   $process.Kill()
+   throw 'Standard user process timeout'
+  }
+  if ($process.ExitCode -ne 0) { throw "Standard user process exit $($process.ExitCode)" }
+ } else {
+  # Fallback only when direct creation failed, never after a test failure.
+  $launchMethod = 'limited-task-short-file'
+  $action = New-ScheduledTaskAction -Execute $pwsh -Argument $arguments -WorkingDirectory $stage
+  $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 6) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+  $plain = $credential.GetNetworkCredential().Password
+  try {
+   Register-ScheduledTask -TaskName $task -Action $action -Settings $settings -User $credential.UserName -Password $plain -RunLevel Limited | Out-Null
+   $taskCreated = $true
+  } finally { Remove-Variable plain -ErrorAction SilentlyContinue }
+  Start-ScheduledTask -TaskName $task
+  $startDeadline = [DateTime]::UtcNow.AddSeconds(60)
+  $deadline = [DateTime]::UtcNow.AddMinutes(6)
+  do {
+   Start-Sleep -Seconds 2
+   $state = (Get-ScheduledTask -TaskName $task).State
+   $info = Get-ScheduledTaskInfo -TaskName $task
+   if (Test-Path -LiteralPath $errorPath) { throw 'Standard user recipe failed' }
+   if ($state -ne 'Running' -and (Test-Path -LiteralPath $reportPath)) { break }
+   if (-not (Test-Path -LiteralPath $startedPath) -and [DateTime]::UtcNow -gt $startDeadline) {
+    throw "Standard user task did not start: state=$state result=$($info.LastTaskResult)"
+   }
+   if ($state -ne 'Running' -and (Test-Path -LiteralPath $startedPath)) {
+    throw "Standard user task ended without report: $($info.LastTaskResult)"
+   }
+  } while ([DateTime]::UtcNow -lt $deadline)
+  $info = Get-ScheduledTaskInfo -TaskName $task
+  if (-not (Test-Path -LiteralPath $reportPath) -or $state -eq 'Running' -or $info.LastTaskResult -ne 0) { throw "Standard user task failed or timed out: $($info.LastTaskResult)" }
+ }
+ if (-not (Test-Path -LiteralPath $startedPath)) { throw 'Missing standard user identity observation' }
+ Write-Output "COMMANDHQ RECIPE LAUNCH $launchMethod"
  $report = Join-Path $stage 'installer-test-report.json'
  $r = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
- if ($r.standard_user -ne $true -or $r.production_approved -ne $false -or @($r.checks.PSObject.Properties).Count -ne 6 -or ($r.checks.PSObject.Properties | Where-Object { $_.Value -ne $true })) { throw 'Incomplete report' }
+ if ($r.standard_user -ne $true -or $r.production_approved -ne $false -or @($r.checks.PSObject.Properties).Count -ne 8 -or ($r.checks.PSObject.Properties | Where-Object { $_.Value -ne $true })) { throw 'Incomplete report' }
  Copy-Item -LiteralPath $report -Destination $out
  $mp = Join-Path $out 'installer-manifest.json'
  $m = Get-Content -LiteralPath $mp -Raw | ConvertFrom-Json
  if ($r.commit -ne $m.commit) { throw 'Report commit mismatch' }
  $hashes = @{'CommandHQ-Development-Setup.exe'=$m.installer.sha256;'build-manifest.json'=$m.input_manifest_sha256;'build-sbom.cdx.json'=$m.input_sbom_sha256}
  foreach ($n in $hashes.Keys) { if ((Get-FileHash -LiteralPath (Join-Path $out $n)).Hash.ToLowerInvariant() -ne $hashes[$n]) { throw 'Evidence changed' } }
+ $m | Add-Member -NotePropertyName recipe_launch_method -NotePropertyValue $launchMethod
  $m | Add-Member -NotePropertyName standard_user_test_sha256 -NotePropertyValue ((Get-FileHash -LiteralPath (Join-Path $out 'installer-test-report.json')).Hash.ToLowerInvariant())
  $m | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $mp -Encoding utf8
  Write-Output 'COMMANDHQ INSTALLER STANDARD USER OK'
+} catch {
+ # Only bounded fixture diagnostics; no credentials, environment dump or task XML.
+ foreach ($n in @('installer-error.txt','installer-progress.txt','install-first.log','refused-data.log','refused-unmarked.log','refused-junction.log','uninstall-first.log','install-again.log','uninstall-again.log')) {
+  $log = Join-Path $stage $n
+  if (Test-Path -LiteralPath $log) {
+   Write-Output "Fixture diagnostic: $n"
+   Get-Content -LiteralPath $log -Tail 35 | Write-Output
+  }
+ }
+ throw
 } finally {
  if ($taskCreated) {
   Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue

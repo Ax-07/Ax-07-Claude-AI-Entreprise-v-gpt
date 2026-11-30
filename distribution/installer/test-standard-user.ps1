@@ -4,6 +4,9 @@ try {
  $id = [Security.Principal.WindowsIdentity]::GetCurrent()
  $principal = [Security.Principal.WindowsPrincipal]::new($id)
  if ($id.User.Value -ne $ExpectedSid -or $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Not expected standard user' }
+ [ordered]@{standard_user=$true;identity_verified=$true} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Stage 'installer-started.json') -Encoding utf8
+ function Progress-Step([string]$Step) { Add-Content -LiteralPath (Join-Path $Stage 'installer-progress.txt') -Value $Step -Encoding utf8 }
+ Progress-Step 'standard user verified'
  $local = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
  $desktop = [Environment]::GetFolderPath([Environment+SpecialFolder]::DesktopDirectory)
  $programs = [Environment]::GetFolderPath([Environment+SpecialFolder]::Programs)
@@ -24,14 +27,16 @@ try {
  $reg = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{A42A7C74-24D4-45DC-9A92-754D08C82B16}_is1'
  $checks = [ordered]@{}
  function Invoke-Setup([string]$File,[string[]]$Arguments,[bool]$Success=$true) {
+  Progress-Step ('setup invocation: ' + [IO.Path]::GetFileName($File))
   $p = Start-Process -FilePath $File -ArgumentList $Arguments -PassThru
   if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'Installer timeout' }
   if ($Success -and $p.ExitCode -ne 0) { throw "Installer exit $($p.ExitCode)" }
   if (-not $Success -and $p.ExitCode -eq 0) { throw 'Forbidden install succeeded' }
+  if (-not $Success -and $p.ExitCode -ne 7) { throw "Refusal did not reach path policy: $($p.ExitCode)" }
  }
  function Install-App([string]$Name) {
   $log = Join-Path $Stage "$Name.log"
-  Invoke-Setup $setup @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LANG=english','/TASKS=desktopicon',('/LOG="' + $log + '"'))
+  Invoke-Setup $setup @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/LANG=english','/TASKS=desktopicon',('/LOG="' + $log + '"'))
  }
  function Assert-Installed {
   $exe = Join-Path $app 'CommandHQ-Development.exe'
@@ -80,10 +85,33 @@ try {
  Uninstall-App 'uninstall-first'
  Assert-Data $hashes
  $checks.uninstall_preserves_data = $true
- Invoke-Setup $setup @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LANG=english',('/DIR="' + $data + '"')) $false
+ Invoke-Setup $setup @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/LANG=english',('/DIR="' + $data + '"'),('/LOG="' + (Join-Path $Stage 'refused-data.log') + '"')) $false
  Assert-Data $hashes
  if (Test-Path -LiteralPath (Join-Path $data 'CommandHQ-Development.exe')) { throw 'Program in data dir' }
  $checks.refuses_data_directory = $true
+ # Exercise the actual fixed program path with an unrelated directory,
+ # then a junction to a synthetic target. Never recurse into the junction.
+ if (Test-Path -LiteralPath $app) { throw 'Program directory still present' }
+ New-Item -ItemType Directory -Path $app -Force | Out-Null
+ $unrelated = Join-Path $app 'unrelated-fixture.txt'
+ [IO.File]::WriteAllText($unrelated,'Not owned by installer')
+ $unrelatedHash = (Get-FileHash -LiteralPath $unrelated).Hash
+ Invoke-Setup $setup @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/LANG=english',('/LOG="' + (Join-Path $Stage 'refused-unmarked.log') + '"')) $false
+ if ((Get-FileHash -LiteralPath $unrelated).Hash -ne $unrelatedHash -or (Test-Path -LiteralPath (Join-Path $app 'CommandHQ-Development.exe'))) { throw 'Unmarked directory modified' }
+ Remove-Item -LiteralPath $unrelated
+ [IO.Directory]::Delete($app)
+ $target = Join-Path $local 'CommandHQ-CI-Junction-Target'
+ New-Item -ItemType Directory -Path $target | Out-Null
+ $sentinel = Join-Path $target 'program-marker.txt'
+ [IO.File]::WriteAllText($sentinel,'COMMANDHQ-DEVELOPMENT-PROGRAM-V1')
+ $targetHash = (Get-FileHash -LiteralPath $sentinel).Hash
+ New-Item -ItemType Junction -Path $app -Target $target | Out-Null
+ Invoke-Setup $setup @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/LANG=english',('/LOG="' + (Join-Path $Stage 'refused-junction.log') + '"')) $false
+ if ((Get-FileHash -LiteralPath $sentinel).Hash -ne $targetHash -or (Test-Path -LiteralPath (Join-Path $target 'CommandHQ-Development.exe'))) { throw 'Junction target modified' }
+ [IO.Directory]::Delete($app)
+ $checks.refuses_unmarked_directory = $true
+ $checks.refuses_junction = $true
+ Assert-Data $hashes
  Install-App 'install-again'
  Assert-Installed
  Assert-Data $hashes
@@ -91,7 +119,7 @@ try {
  Uninstall-App 'uninstall-again'
  Assert-Data $hashes
  $checks.second_uninstall_preserves_data = $true
- [ordered]@{kind='development-installer-standard-user-test';commit=$expected.commit;standard_user=$true;checks=$checks;installed_files_verified=@($expected.files).Count;data_files_verified=$hashes.Count;production_approved=$false} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $Stage 'installer-test-report.json') -Encoding utf8
+ [ordered]@{kind='development-installer-standard-user-test';commit=$expected.commit;standard_user=$true;checks=$checks;installed_files_verified=@($expected.files).Count;data_files_verified=$hashes.Count;data_sha256_before=$hashes;data_sha256_after=([ordered]@{'data\studio.db'=(Get-FileHash -LiteralPath (Join-Path $data 'data\studio.db')).Hash;'data\studio.db.development.sha256'=(Get-FileHash -LiteralPath (Join-Path $data 'data\studio.db.development.sha256')).Hash;'data\workspace\preuve-é.txt'=(Get-FileHash -LiteralPath $fixture).Hash});production_approved=$false} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $Stage 'installer-test-report.json') -Encoding utf8
  Write-Output 'COMMANDHQ INSTALLER STANDARD USER OK'
 } catch {
  $_ | Out-String | Set-Content -LiteralPath (Join-Path $Stage 'installer-error.txt') -Encoding utf8
