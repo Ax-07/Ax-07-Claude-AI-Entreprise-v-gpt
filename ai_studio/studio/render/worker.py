@@ -1,0 +1,125 @@
+"""Un export par invocation explicite. Aucun agent, aucune exécution shell."""
+import hashlib
+import os
+import subprocess
+import tempfile
+import time
+
+from ..models import StudioError, require
+from ..security import checked, directory, sync_dir
+from ..stream import verified_blob, CHUNK
+from ..file_identity import descriptor_identity
+from .ffmpeg import command, audio_present, validate_output, MAX_OUTPUT
+
+MAX_DISK=8*1024*1024*1024
+MAX_SECONDS=1800
+
+
+def disk_usage(root):
+    total=0
+    for path in checked(root,"dir").iterdir():
+        checked(path,"dir")
+        for p in path.iterdir():
+            # Les snapshots après interruption restent comptabilisés.
+            if p.is_dir():
+                checked(p,"dir")
+                for f in p.iterdir():
+                    total+=checked(f,"file").stat().st_size
+            else:
+                total+=checked(p,"file").stat().st_size
+    return total
+
+
+def copy_inputs(queue,job,temp):
+    plan=job["plan"]
+    unique={c["asset_id"]:c for c in plan["clips"]}
+    require(disk_usage(queue.root)+sum(c["size"] for c in unique.values())+MAX_OUTPUT<=MAX_DISK,
+            "Quota physique des exports atteint")
+    paths={}
+    for aid,c in unique.items():
+        if queue.progress(job["id"],0):
+            raise StudioError("Export annulé")
+        with verified_blob(queue.store,aid) as (source,asset,identity):
+            require(all(c[k]==asset[k] for k in ("sha256","suffix","size","kind")),"Source du plan modifiée")
+            dest=temp/(aid+asset["suffix"])
+            h=hashlib.sha256()
+            remaining=asset["size"]
+            with dest.open("xb") as target:
+                while remaining:
+                    require(descriptor_identity(source.fileno())==identity,"Source modifiée")
+                    block=source.read(min(CHUNK,remaining))
+                    require(bool(block),"Source tronquée")
+                    target.write(block);h.update(block);remaining-=len(block)
+                target.flush()
+                os.fsync(target.fileno())
+            require(descriptor_identity(source.fileno())==identity and h.hexdigest()==asset["sha256"],"Source modifiée")
+            paths[aid]=dest
+    return paths
+
+
+def run_process(queue,job,args,folder):
+    progress_path=folder/"progress.txt"
+    errors_path=folder/"errors.txt"
+    started=time.monotonic()
+    value=0
+    with progress_path.open("xb") as progress,errors_path.open("xb") as errors:
+        proc=subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=progress,stderr=errors)
+        try:
+            while proc.poll() is None:
+                if progress_path.stat().st_size>4*1024*1024 or errors_path.stat().st_size>4*1024*1024:
+                    raise StudioError("Journal FFmpeg hors quota")
+                with progress_path.open("rb") as reader:
+                    reader.seek(max(0,progress_path.stat().st_size-8192))
+                    lines=reader.read(16384).decode("ascii","ignore").splitlines()
+                for line in lines:
+                    if line.startswith("out_time_us="):
+                        raw=line.split("=",1)[1]
+                        if raw.isdigit():
+                            # out_time_us * 240000 / 1e6 / duration_ticks * 100
+                            value=max(value,int(int(raw)*24/job["plan"]["duration_ticks"]))
+                if queue.progress(job["id"],value):
+                    raise StudioError("Export annulé")
+                if time.monotonic()-started>MAX_SECONDS:
+                    raise StudioError("Délai de rendu dépassé")
+                time.sleep(.2)
+            require(proc.returncode==0,"FFmpeg : échec du rendu (journal local)")
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+
+
+def run_one(cfg,queue):
+    from pathlib import Path
+    with queue.worker_gate():
+        job=queue.claim()
+        if job is None:
+            return None
+        jid=job["id"]
+        try:
+            folder=queue.root/jid
+            folder.mkdir(mode=0o700)  # jamais réutiliser un dossier existant
+            output=folder/"result.mp4"
+            with tempfile.TemporaryDirectory(prefix="inputs-",dir=folder) as temp:
+                paths=copy_inputs(queue,job,Path(temp))
+                has_audio=[audio_present(cfg,c,paths[c["asset_id"]]) for c in job["plan"]["clips"]]
+                if queue.progress(jid,0):
+                    raise StudioError("Export annulé")
+                run_process(queue,job,command(cfg,job["plan"],paths,has_audio,output),folder)
+                if queue.progress(jid,99):
+                    raise StudioError("Export annulé")
+                result=validate_output(cfg,job["plan"],output)
+                with output.open("rb") as f:
+                    os.fsync(f.fileno())
+                sync_dir(folder)
+            sync_dir(queue.root)
+            result["filename"]=jid+"/result.mp4"
+            return queue.finish(jid,result=result)
+        except Exception as exc:
+            # Aucun chemin ni commande brute dans le statut HTTP ; logs dans le dossier privé.
+            message=str(exc) if isinstance(exc,StudioError) else "Erreur locale de rendu"
+            return queue.finish(jid,error=message)
