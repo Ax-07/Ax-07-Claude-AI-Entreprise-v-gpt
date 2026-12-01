@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 import threading
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from ..recette_integration_b import NativeB
 from ai_studio import auth
 from ai_studio.server import make_server
@@ -27,24 +27,28 @@ def main():
             page.locator("#project").fill(case.pid)
             page.locator("#job").fill(ref["id"])
             page.locator("#inspect").click()
-            page.wait_for_function("document.querySelector('#status').textContent==='Références chargées'")
+            expect(page.locator("#status")).to_have_text("Références chargées")
             for action in ("authorize","transfer","draft"):
                 page.locator("#confirm").check()
                 with page.expect_response(lambda r:r.url.endswith("/"+action) and r.request.method=="POST") as response:
                     page.locator("#"+action).click()
                 assert response.value.status==200
-                page.wait_for_function("!document.querySelector('#inspect').disabled")
+                expect(page.locator("#inspect")).to_be_enabled()
             page.locator("#confirm").check()
             with page.expect_response(lambda r:r.url.endswith("/preview")) as response:
                 page.locator("#preview").click()
             assert response.value.status==200
-            page.wait_for_function("document.querySelector('#media img')?.naturalWidth>0")
+            expect(page.locator("#media img")).to_have_js_property("naturalWidth",ref["width"])
             page.locator("#confirm").check()
-            page.locator("#revoke").click()
-            page.wait_for_function("!document.querySelector('#inspect').disabled")
-            assert page.locator("#media img").count()==0
+            with page.expect_response(lambda r:r.url.endswith("/revoke") and r.request.method=="POST") as response:
+                page.locator("#revoke").click()
+            assert response.value.status==200
+            expect(page.locator("#inspect")).to_be_enabled()
+            expect(page.locator("#status")).to_have_text("Opération confirmée")
+            expect(page.locator("#details")).to_contain_text('"consentement": "revoked"')
+            expect(page.locator("#media img")).to_have_count(0)
             page.locator("#confirm").check()
-            assert page.locator("#preview").is_disabled()
+            expect(page.locator("#preview")).to_be_disabled()
             context.close()
             browser.close()
         out=Path("artifacts/ux-smoke")

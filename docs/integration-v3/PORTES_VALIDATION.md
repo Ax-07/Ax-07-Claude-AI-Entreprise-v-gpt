@@ -20,3 +20,5 @@ B engagée (B1). Aucun passage C. Le transfert réservé et le contrôle de bund
 B1 qualifiée dans son périmètre d'import réservé. B2 doit démontrer les nouveaux tests, le port brouillon et les refus, la restauration de fixtures et la qualification historique sélectionnée, puis poursuivre les raccordements et usages restants. A maintenue, B ouverte, C non engagée.
 
 B2 qualifiée sur son périmètre. B3 exige six matrices 535+9+6+6+6+67, P4 74, Chromium B2/B3 et sept ZIP contrôlés ; pas de clôture B sans critères métier restants. C non engagée.
+
+B3 non clôturée : 46605409250 échec partiel. Exiger nouvelle qualification complète du correctif, même compteurs 3848, deux suites historiques adaptées sans contourner P0/P2 et preuve Chromium B3. PREUVES_B3_CI.md. B ouverte, C non engagée.
