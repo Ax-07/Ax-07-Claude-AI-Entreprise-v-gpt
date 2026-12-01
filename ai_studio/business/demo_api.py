@@ -277,14 +277,14 @@ def seed_local_marketing(path):
             draft=service.save(kind,key,0,None,"draft",value,True)
             return service.save(kind,key,draft["revision"],draft["digest"],"prepared",value,True)
         start=date.today()
-        brand=prepared("brand","local-brand",{"name":"Marque fictive","positioning":"Démonstration",
+        brand=prepared("brand","brand-local",{"name":"Marque fictive","positioning":"Démonstration",
                        "tone":"Clair","language":"fr"})
-        campaign=prepared("campaign","local-campaign",{"name":"Campagne fictive",
+        campaign=prepared("campaign","campaign-local",{"name":"Campagne fictive",
             "objective":"Préparer un contenu de démonstration","channel":"email",
             "start_on":start.isoformat(),"end_on":(start+timedelta(days=14)).isoformat(),
             "segment_tag":"","brand_key":brand["entity_key"],
             "brand_revision":brand["revision"],"brand_digest":brand["digest"]})
-        service.save("item","local-item",0,None,"draft",{"title":"Contenu fictif",
+        service.save("item","item-local",0,None,"draft",{"title":"Contenu fictif",
             "brief":"Préparer et faire relire un dossier fictif ; aucune publication",
             "planned_on":start.isoformat(),"campaign_key":campaign["entity_key"],
             "campaign_revision":campaign["revision"],"campaign_digest":campaign["digest"]},True)
