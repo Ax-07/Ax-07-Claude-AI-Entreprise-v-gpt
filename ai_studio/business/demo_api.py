@@ -263,3 +263,30 @@ def dispatch(path, method, query, body, cfg=None):
         raise ValueError("Opération de démonstration inconnue")
     finally:
         db.conn.close()
+
+
+def seed_local_marketing(path):
+    """Brouillons natifs uniquement dans le store neuf du lanceur, hors HTTP."""
+    from datetime import date, timedelta
+    from .marketing import Marketing
+    dispatch(path,"GET","",{})
+    db=DB(path)
+    try:
+        service=Marketing(db,CRM(db))
+        def prepared(kind,key,value):
+            draft=service.save(kind,key,0,None,"draft",value,True)
+            return service.save(kind,key,draft["revision"],draft["digest"],"prepared",value,True)
+        start=date.today()
+        brand=prepared("brand","local-brand",{"name":"Marque fictive","positioning":"Démonstration",
+                       "tone":"Clair","language":"fr"})
+        campaign=prepared("campaign","local-campaign",{"name":"Campagne fictive",
+            "objective":"Préparer un contenu de démonstration","channel":"email",
+            "start_on":start.isoformat(),"end_on":(start+timedelta(days=14)).isoformat(),
+            "segment_tag":"","brand_key":brand["entity_key"],
+            "brand_revision":brand["revision"],"brand_digest":brand["digest"]})
+        service.save("item","local-item",0,None,"draft",{"title":"Contenu fictif",
+            "brief":"Préparer et faire relire un dossier fictif ; aucune publication",
+            "planned_on":start.isoformat(),"campaign_key":campaign["entity_key"],
+            "campaign_revision":campaign["revision"],"campaign_digest":campaign["digest"]},True)
+    finally:
+        db.conn.close()

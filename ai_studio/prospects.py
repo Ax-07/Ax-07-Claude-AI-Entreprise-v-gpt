@@ -54,6 +54,8 @@ def set_status(db, email: str, status: str, note: str = "", **dates) -> bool:
         return False                        # une opposition est définitive
     sets, vals = ["status=?", "updated_at=?"], [status, iso()]
     for k, v in dates.items():
+        if k not in {"first_contact_at", "last_contact_at", "next_action_at", "replied_at"}:
+            raise ValueError("Invalid date field")
         sets.append(f"{k}=?"); vals.append(v)
     if note:
         sets.append("notes=trim(notes || char(10) || ?)"); vals.append(f"[{iso()[:10]}] {note}"[:500])

@@ -56,6 +56,9 @@ def main():
                                if route.request.url.startswith(base+"/") else route.abort())
                     page.goto(url, wait_until="domcontentloaded")
                     expect(page.locator("#map svg")).to_be_visible(timeout=20000)
+                    page.locator('[data-page="prospects"]').click()
+                    expect(page.locator("#workbody")).to_contain_text("prospect@example.invalid",timeout=20000)
+                    expect(page.locator("#workbody")).to_contain_text("stop@example.invalid")
                     page.locator('[data-page="automation"]').click()
                     expect(page.locator("#automation-editor")).to_be_visible(timeout=20000)
                     expect(page.locator("#auto-workflow")).to_contain_text("Conception fictive")
@@ -67,6 +70,9 @@ def main():
                         assert response.value.ok, f"API fictive {key}: {response.value.status}"
                         expect(page.locator(f'[data-page="{key}"]')).to_have_attribute("aria-current","page")
                         expect(page.locator("#workbody")).to_contain_text("Données fictives uniquement", timeout=20000)
+                        if key=="marketing":
+                            expect(page.locator("#workbody")).to_contain_text("Marque fictive",timeout=20000)
+                            expect(page.locator("#workbody")).to_contain_text("Campagne fictive")
                         page.screenshot(path=str(out/f"consolidation-{key}.png"))
                     page.locator('[data-page="studio"]').click()
                     page.locator("#creative-demo-open").click()
@@ -103,8 +109,22 @@ def main():
                     expect(page.locator("#projects")).to_contain_text("Montage fictif",timeout=20000)
                     expect(page.locator("#assets")).to_contain_text("studio-fixture.mp4",timeout=20000)
                     page.screenshot(path=str(out/"consolidation-studio.png"))
+                    page.locator("#projects li").filter(has_text="Montage fictif").get_by_role("button",name="Ouvrir",exact=True).click()
+                    expect(page.locator("#details")).to_contain_text("Révision 2")
+                    page.locator("#montage").click()
+                    expect(page.locator("#timeline-grid [data-clip]")).to_have_count(1,timeout=20000)
+                    page.locator("#timeline-grid [data-clip]").click()
+                    page.locator("#time").fill("1")
+                    page.locator("#time").press("Tab")
+                    page.locator("#split").click()
+                    expect(page.locator("#timeline-grid [data-clip]")).to_have_count(2,timeout=20000)
+                    page.locator("#undo").click()
+                    expect(page.locator("#timeline-grid [data-clip]")).to_have_count(1,timeout=20000)
+                    page.locator("#redo").click()
+                    expect(page.locator("#timeline-grid [data-clip]")).to_have_count(2,timeout=20000)
+                    page.screenshot(path=str(out/"consolidation-studio-timeline.png"))
                     assert not errors, "Erreurs JavaScript dans les parcours consolidés"
-                    print("Recette locale : Automation, six écrans Business, Creative simulation native et Studio accessibles",flush=True)
+                    print("Recette locale : Prospects, Automation, six écrans Business, Creative et timeline Studio (scission/undo/redo) accessibles",flush=True)
                 finally:
                     browser.close()
         finally:

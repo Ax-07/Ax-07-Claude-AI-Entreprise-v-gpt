@@ -1222,6 +1222,10 @@ def make_server(cfg, port: int = 8765, *, demo_mode=False, creative_demo=False) 
                 raise
             finally:
                 demo_db.conn.close()
+            if creative_demo:
+                # Opt-in du véritable lanceur, uniquement le store temporaire.
+                from .business.demo_api import seed_local_marketing
+                seed_local_marketing(demo_path)
         srv = _GuardedServer(("127.0.0.1", port), make_handler(cfg, demo_path, creative_demo=creative_demo))
     except BaseException:
         handle.close()

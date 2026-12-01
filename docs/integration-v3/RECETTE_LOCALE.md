@@ -27,16 +27,16 @@ Pour chaque ligne, noter OK / échec / non disponible avec capture (sans URL con
 
 | Domaine | Essai manuel sur données fictives | Résultat attendu / limite |
 |---|---|---|
-| Socle | Carte, navigation, agents, objectifs, file, mission, décision fictive, fichiers | Affichage et mutations locales autorisées ; aucun agent lancé, aucune décision d'envoi ou paiement |
+| Socle | Carte, navigation, agents, objectifs, file, mission, décision fictive, fichiers, deux prospects fictifs dont un STOP | Affichage et mutations locales autorisées ; aucun agent lancé, aucune décision d'envoi ou paiement |
 | Finance socle | Analyses, budget, reçus | Historique fictif et zéro dépense réelle ; autorisations positives et rapprochements externes non ouverts |
-| Studio général | Studio vidéo > Montage natif · démo isolée ; projet fictif, média bleu, ajouter piste/clip, déplacement, découpe, undo/redo, historique, modèles | API native studio-edit sur ce serveur uniquement, médiathèque locale, aucun worker de rendu lancé ; ne pas demander de traitement de fichier réel |
+| Studio général | Studio vidéo > Montage natif · démo isolée ; projet fictif déjà muni d’un clip bleu sur la timeline native, ajouter piste/clip, déplacement, découpe, undo/redo, historique, modèles | API native studio-edit sur ce serveur uniquement, médiathèque locale, aucun worker de rendu lancé ; ne pas demander de traitement de fichier réel |
 | Creative | Studio vidéo > Creative Cloud · simulation : choisir fournisseur, modèle, format et référence fictive, préparer, confirmer, soumettre, suivre, récupérer et consulter historique ; relever le job, puis Studio / Creative — espace propriétaire : consentement/transfert, placement et aperçu autorisé, révisions et retrait | Devis payable zéro, génération native fictive ; aucune route média générique ; MP4/PNG/WAV et transcription fixture, aucune voix réelle ; pas de licence, pas de rendu Creative ; après retrait refus des lectures concernées. Le devis financier réel et la récupération d’une soumission active restent fermés. |
 | Automation | Automation Center ; ouvrir le brouillon de démonstration, créer un workflow désactivé, connecter des blocs, enregistrer, simuler, avancer explicitement, lire historique et diagnostic | CAS natif, mode simulation uniquement, aucun scheduler ou worker permanent, aucun appel fournisseur |
 | CRM | Sales Center · CRM démo ; contact .invalid, organisation, recherche, édition, opposition, import/export fictifs | Store séparé, refus email réel, aucune modification des tables communes |
 | Pipeline / commerce | Pipeline commercial démo ; opportunité, catalogue, devis et commandes fictives | Versions et contrôles natifs, pas de paiement ni facturation réelle |
 | Facturation | Facturation démo ; plan, événements simulés, indicateurs, export | Données et documents clairement fictifs, aucune transaction Stripe |
 | Support | Support client démo ; ticket, transitions, livraison fictive | Pas de communication externe |
-| Marketing | Marketing Hub démo ; marque, campagne, calendrier, contenu, revue | Pas de publication ; raccordement natif intermodules Marketing encore à qualifier |
+| Marketing | Marketing Hub démo ; marque/campagne fictives déjà préparées, contenu en brouillon, calendrier, revue et dossier de transfert | Aucun avis éditorial préaccordé, pas de publication ; composition G4 historique sur bundle P2 vérifié uniquement hors HTTP |
 | IA locales / intégrations | Lire l'état et vérifier l'absence de clés | Aucun lancement ComfyUI, TTS, réseau ou fournisseur ; actions refusées dans ce profil |
 | Sauvegardes / crypto | Lire maintenance et lancer les recettes P2/B8 depuis le dépôt | Aucun restore réel. L'inventaire des copies et la garde des clés opérationnelles ne sont pas qualifiés par ce test |
 | Distribution | Aucun installateur à utiliser | Qualification P4 historique conservée ; nouveaux modules non certifiés dans le paquet natif |
@@ -46,3 +46,6 @@ Les recettes historiques restent inchangées. Nouveau banc Automation : `python 
 
 ## État lot 2
 CI 46662299162 (6442922) : 4319 tests réussis, neuf jobs, zéro skip ; les ajouts Creative du lot 2 nécessitent leur propre CI. Le nouveau parcours ne réutilise jamais l’installation courante. L’aperçu direct des jobs n’est pas adopté : les médias réservés restent exclusivement sous les autorisations du projet Studio/Creative. Les tests manuels PC ne sont pas effectués.
+
+## Lot 3 — candidat
+La recette de navigation Creative de 4d7255a a réussi. Le lanceur du lot 3 initialise un montage ordinaire et deux prospects historiques fictifs, ainsi qu’un dossier Marketing dans le store commercial neuf. La scission et undo/redo sont vérifiés dans la recette Chromium existante étendue. Le banc G4 source est rejoué sur l’arbre réellement consolidé, et son vérificateur de médias/préimages est conservé sans modification. Les 4319 tests historiques restent exigés, plus cette recette G4 (4320 exécutions unittest). Aucun droit réel, aucun rendu Creative, aucune migration R09 ; ce candidat nécessite qualification et validation manuelle PC.

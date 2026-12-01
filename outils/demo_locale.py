@@ -20,12 +20,12 @@ def refuse_network(event,args):
         raise PermissionError("Réseau sortant interdit dans la recette locale")
 
 def prepare():
-    from ai_studio import auth, video
+    from ai_studio import auth, video, prospects
     from ai_studio.config import load_config
     from ai_studio.db import DB, iso
     from ai_studio.automation.workflows import Repository as AutoRepository
     from ai_studio.automation.design import candidate
-    from ai_studio.studio.repository import Store
+    from ai_studio.studio.repository import Store, uid
     from ai_studio.studio import media
     from ai_studio.studio.mission import bind_owner
     from ai_studio.studio.creative_transfer import transfer_creative
@@ -66,6 +66,12 @@ def prepare():
                ("demo-order",stamp,120,"EUR","client@example.invalid",0,stamp,"a_livrer"))
         db.run("INSERT INTO inbox(from_addr,subject,body,recorded_at) VALUES (?,?,?,?)",
                ("client@example.invalid","Demande fictive","Message de démonstration",stamp))
+        # Deux prospects du socle, sans rapprochement implicite avec le CRM.
+        prospects.save(db,"prospect@example.invalid","https://example.invalid",
+                       name="Prospect fictif",company="Entreprise fictive",offer="Montage vidéo démo")
+        prospects.save(db,"stop@example.invalid","https://example.invalid",
+                       name="Opposition fictive",company="Entreprise fictive")
+        prospects.set_status(db,"stop@example.invalid","stop",next_action_at=None)
         auto=AutoRepository(cfg.data_dir/"automation.db")
         auto.create(candidate("research",None),author="owner")
         store=Store(cfg)
@@ -76,7 +82,15 @@ def prepare():
                         "color=c=blue:s=320x180:r=25","-t","2","-c:v","libx264","-pix_fmt","yuv420p",
                         "-y",str(sample)],check=True,timeout=60)
         with sample.open("rb") as stream:
-            media.import_stream(cfg,store,stream,sample.name,sample.stat().st_size)
+            asset=media.import_stream(cfg,store,stream,sample.name,sample.stat().st_size)
+        # Révision native réelle, prête pour l'inspecteur et undo/redo.
+        doc=ordinary["document"]
+        doc["asset_ids"]=[asset["id"]]
+        doc["tracks"]=[{"id":uid(),"type":"video","name":"Vidéo fictive",
+                        "locked":False,"muted":False,"hidden":False,
+                        "clips":[{"id":uid(),"asset_id":asset["id"],"start":0,
+                                  "source_in":0,"duration":asset["duration_ticks"]}]}]
+        ordinary=store.change(ordinary["id"],ordinary["revision"],"save",doc)
         creative=store.create("Creative fictif — droits non accordés")
         bind_owner(cfg,store,db,creative["id"],objective,confirmed=True)
         cloud=CloudRepository(cfg.data_dir/"multimedia"/"jobs.sqlite3")

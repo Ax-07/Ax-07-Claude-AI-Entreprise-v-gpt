@@ -26,20 +26,24 @@ def fresh_start(cfg, db, agent_memory: bool = False, all_prospects: bool = False
     # gardés (historique de prospection) sauf --prospects ; les oppositions « STOP » sont TOUJOURS gardées.
     from .config import test_recipients
     test_addrs = [e.lower() for e in (test_recipients(cfg) or [])]
+    prospect_args = ()
     if all_prospects:
         where_p = "status!='stop'"
     elif test_addrs:
-        where_p = f"status!='stop' AND email IN ({','.join(repr(e) for e in test_addrs)})"
+        where_p = "status!='stop' AND email IN (" + ",".join("?" for _ in test_addrs) + ")"
+        prospect_args = tuple(test_addrs)
     else:
         where_p = "0"
-    out["prospects"] = counts("prospects", where_p)
+    if db.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='crm_contacts'"):
+        where_p = f"({where_p}) AND id NOT IN (SELECT legacy_prospect_id FROM crm_contacts WHERE legacy_prospect_id IS NOT NULL)"
+    out["prospects"] = db.one(f"SELECT COUNT(*) FROM prospects WHERE {where_p}", prospect_args)[0]
     with db.conn:
         for t in ("tasks", "objectives", "approvals", "events", "chat", "chat_threads"):
             db.conn.execute(f"DELETE FROM {t}")
         db.conn.execute("DELETE FROM sales WHERE livemode=0")              # essais : aucune valeur comptable
         db.conn.execute("DELETE FROM videos WHERE status!='published'")   # vidéos d'essai (les publiées restent : historique)
         db.conn.execute("UPDATE inbox SET task_id=NULL")
-        db.conn.execute(f"DELETE FROM prospects WHERE {where_p}")
+        db.conn.execute(f"DELETE FROM prospects WHERE {where_p}", prospect_args)
         db.conn.execute("DELETE FROM kv WHERE k LIKE 'order_%' OR k LIKE 'mission_stuck_%' OR k LIKE 'legal_round_task_%' "
                         "OR k LIKE 'video_task_%' OR k IN ('security_review_day')")
         # numérotation repartant de 1 pour les missions, validations et discussions (pas pour les tâches : les coûts
