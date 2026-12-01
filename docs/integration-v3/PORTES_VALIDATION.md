@@ -11,3 +11,6 @@ Chaque porte a état ouvert tant qu'une preuve obligatoire manque. Aucune clôtu
 
 ## Relevé du premier candidat A
 7fe1f3e : 46531511411, 3264 réussites et Chromium, P4 skipped pour filtre de branche ; une archive UX vérifiée. Le correctif du filtre ne change pas les tests ni les pins historiques. Les 62 journaux historiques et 26 archives ont été vérifiés (PREUVES_A.md). La porte A exige encore neuf jobs effectifs sur le commit correctif, les sept archives de cette CI et leur vérification indépendante, et revue des limites documentaires. Les cahiers originaux ne sont pas retrouvés dans les fichiers disponibles, ne pas annoncer un inventaire exhaustif. La clôture de préparation A ne pourra pas valider une exigence métier non fournie. B demeure interdite avant décision A.
+
+## Décision actuelle (01/12/2026)
+A : **clôturée dans le périmètre de préparation documenté**, référence 982ad5a2acc74eb931f70012202da3b4bc6e9485, CI 46532943393. Les neuf jobs, neuf journaux et sept artefacts ont satisfait les critères ci-dessus, voir CLOTURE_A.md. L'exhaustivité des cahiers originaux reste non démontrée et séparée des preuves disponibles. B : non engagée, exige prochaine intervention autorisée ; toutes les autres portes inchangées, aucune autorisation dérivée. Les états ouverts historiques ci-dessus sont remplacés pour A uniquement par cette décision.

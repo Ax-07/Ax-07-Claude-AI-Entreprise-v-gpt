@@ -1,7 +1,8 @@
 # Registre des exigences ouvertes
 | Sujet | État | Porte |
 |---|---|---|
-| Preuves A (journaux, artefacts, CI propre, cahiers exhaustifs) | ouvert | A |
+| Preuves A (journaux, artefacts, CI propre) | qualifiées sur 982ad5a ; CLOTURE_A.md | A clôturée (périmètre documenté) |
+| Exhaustivité des cahiers originaux non retrouvés | ouverte, rapprochement si documents fournis ; aucune certification des exigences absentes | avant qualification métier correspondante / F |
 | Provenance Creative, autorisation et transfert natifs | bloquant I Studio/H Cloud | B |
 | Adoption permanente Automation, worker et distribution | bloquant L | C/G |
 | Adoption Marketing et preuve hôte/distribution | bloquant G Commerce | D/G |
@@ -10,7 +11,7 @@
 | Contrat de distribution global, droits et licences | bloquant G ; J 06 verrouillée | G |
 | Installation PC, validation utilisateur, matériel/GPU | non autorisées/non qualifiées | H |
 | Conformité, prix, vente, appels payants | non approuvés, hors préparation | décision distincte |
-Ne pas assimiler maturité indicative à couverture mesurée. Aucun droit ou effet réel dérivé des preuves simulées. Les cahiers des charges complets et critères non couverts seront rapprochés de l'inventaire avant clôture A.
+Ne pas assimiler maturité indicative à couverture mesurée. Aucun droit ou effet réel dérivé des preuves simulées. Les cahiers des charges originaux absents et critères non couverts restent explicitement ouverts ; rapprocher ces documents de l'inventaire dès disponibilité, avant qualification des fonctions concernées. A clôturée sur les seuls critères documentés, pas sur une couverture exhaustive.
 
 ## Traçabilité détaillée des exigences disponibles
 Sources de référence exactes : REFERENCES.md et les fichiers suivants sur leurs SHA. Rapprochement des critères documentés, pas équivalence automatique à un cahier original exhaustif.
@@ -38,3 +39,6 @@ Sources de référence exactes : REFERENCES.md et les fichiers suivants sur leur
 | X-UI | état fonctionnel historique et matrice des conflits | préserver ville interactive, bâtiments, navigation, agents, outils, écrans historiques, source/généré concordants et parcours historiques | E,F |
 
 Le périmètre exact des cahiers originaux n'a pas été retrouvé par deux recherches dans les fichiers du projet ; ne pas déclarer une couverture exhaustive. Les sources Git utilisées sont les critères disponibles de pilotage et doivent être rapprochées des documents originaux si ceux-ci sont fournis. Les fonctions avancées non engagées ne deviennent pas qualifiées par convergence. Ne pas modifier le périmètre autorisé ou les portes existantes.
+
+## Décision A (01/12/2026)
+Qualification de référence acquise, voir CLOTURE_A.md. Aucun des critères métiers B-H ni des décisions externes n'est clôturé par cette décision. B non engagée.

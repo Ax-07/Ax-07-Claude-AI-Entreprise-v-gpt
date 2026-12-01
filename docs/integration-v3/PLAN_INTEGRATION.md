@@ -13,3 +13,6 @@
 | H | Recette PC, installation sur profil isolé | G et autorisation explicite |
 
 Privilégier les fichiers métiers nouveaux, revue ciblée à trois voies pour les fichiers communs. Ne pas importer les versions autonomes de server.py/db.py/backup.py/approvals.py/__main__.py en bloc. Conserver les protections de l'hôte et ajouter uniquement les raccordements vérifiés. Chaque phase exige commit exact, CI complète, artefacts et refus négatifs. Toute évolution des pins est explicitement revue. Ne pas réduire les compteurs ou ajouter des tests vides.
+
+## État actuel (01/12/2026)
+A clôturée dans le périmètre de préparation documenté sur 982ad5a2acc74eb931f70012202da3b4bc6e9485 / CI 46532943393. Voir CLOTURE_A.md. B non engagée ; ouvrir uniquement dans une intervention autorisée ultérieure. Toutes les restrictions et dépendances C-H restent inchangées. Ce jalon n'est pas une qualification du produit intégré.
