@@ -160,22 +160,37 @@ def _unwrap(raw, key, *, use_recovery):
         raise StudioError("Clé de protection divergente") from None
 
 
-def require_fresh_keys(cfg, record, *, old_key, new_key, new_recovery_key, session):
-    """Rotation versionnée : refuser aussi la réutilisation de l'autre ancien KEK."""
+def require_fresh_keys(cfg, entries, *, old_key, new_key, new_recovery_key, session):
+    """Refuser la réutilisation dans TOUT l'historique conservé du dossier."""
     old_key = _key(old_key, session)
     new_key = _key(new_key, session)
     new_recovery_key = _key(new_recovery_key, session)
     require(len({old_key, new_key, new_recovery_key}) == 3, "Clés de rotation non distinctes")
-    raw = _record_bytes(cfg, record)
-    if record["format"] == "aes256gcm-kw-v2":
-        _, unwrap, invalid = _keywrap()
+    from cryptography.exceptions import InvalidTag
+    _, unwrap, invalid = _keywrap()
+    for entry in entries:
+        if "retention" not in entry:
+            continue
+        record = entry["retention"]
+        raw = _record_bytes(cfg, record)
         for candidate in (new_key, new_recovery_key):
-            for start in (len(WRAPPED_MAGIC), len(WRAPPED_MAGIC)+WRAP_BYTES):
+            if record["format"] == "aes256gcm-kw-v2":
+                for start in (len(WRAPPED_MAGIC), len(WRAPPED_MAGIC)+WRAP_BYTES):
+                    try:
+                        unwrap(candidate, raw[start:start+WRAP_BYTES])
+                    except invalid:
+                        continue
+                    raise StudioError("Ancienne clé de protection réutilisée")
+            else:
+                start = len(MAGIC)
+                # CHQCR1 ne comporte aucun identifiant de clé : seul un
+                # véritable contrôle GCM permet de reconnaître une ancienne clé.
                 try:
-                    unwrap(candidate, raw[start:start+WRAP_BYTES])
-                except invalid:
+                    _aes(candidate).decrypt(raw[start:start+12], raw[start+12:],
+                                            _aad(entry["dossier"], entry["version"], record))
+                except InvalidTag:
                     continue
-                raise StudioError("Ancienne clé de protection réutilisée")
+                raise StudioError("Ancienne clé de conservation réutilisée")
 
 
 def publish(cfg, dossier, version, evidence, *, key, session, retain_until, used_bytes, recovery_key=None):

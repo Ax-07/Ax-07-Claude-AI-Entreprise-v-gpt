@@ -14,7 +14,7 @@ from ai_studio import backup, module_native_backup as native, module_witness as 
 from ai_studio.db import DB
 from ai_studio.module_coordination import _open
 from ai_studio.studio.creative_render_review import review
-from ai_studio.studio.creative_review_history import remember,recheck,rotate_retention,withdraw,PREFIX,verify_archived,verify_vault_inventory
+from ai_studio.studio.creative_review_history import remember,recheck,rotate_retention,withdraw,retention_restriction,PREFIX,verify_archived,verify_vault_inventory
 from ai_studio.studio.models import StudioError
 from ai_studio.studio.render.jobs import Queue
 from ai_studio.studio.creative_transfer import reconcile_creative
@@ -175,6 +175,14 @@ class NativeB8(NativeB6):
         for old in (primary,recovery,crypto_key):
             for recover in (False,True):
                 with self.assertRaises(StudioError):retained_check(fourth,old,recover=recover)
+        # Le cycle précédent ne vérifiait que les deux KEK de la version
+        # immédiatement antérieure ; les secrets de v1/v2 restaient réutilisables.
+        fresh=AESGCM.generate_key(bit_length=256)
+        for historical in (crypto_key,primary,recovery):
+            with self.assertRaises(StudioError):rotate(fourth,next_primary,historical,fresh)
+            with self.assertRaises(StudioError):rotate(fourth,next_primary,fresh,historical)
+        with self.assertRaises(StudioError):
+            put(4,retention_key=next_primary,recovery_key=next_recovery,retain_until=now+3500)
         raw=self.db.conn.execute("SELECT v FROM kv WHERE k=?",(key,)).fetchone()[0]
         chain=json.loads(raw)["entries"]
         self.assertEqual([x["retention"]["retain_until"] for x in chain[1:]],[now+1800]*3)
@@ -186,6 +194,16 @@ class NativeB8(NativeB6):
         self.db.conn.close()
         self.db=DB(self.cfg.db_path)
         self.assertTrue(retained_check(fourth,next_recovery,recover=True)["technical_evidence_verified"])
+        def restrict(receipt,action,previous=None,confirmed=True):
+            return retention_restriction(self.cfg,self.db,self.pid,profile="draft",
+                 expected_version=receipt["version"],entry_sha256=receipt["entry_sha256"],
+                 expected_policy_sha256=previous,action=action,session=self.session,confirmed=confirmed)
+        with self.assertRaises((Conflict,StudioError)):restrict(fourth,"erase-requested")
+        with self.assertRaises((Conflict,StudioError)):restrict(fourth,"hold",confirmed=False)
+        # Le retrait demeure possible, mais un dossier encore actif ne peut
+        # jamais obtenir une demande d'effacement, même après l'échéance.
+        with patch("ai_studio.studio.creative_review_history.time.time",return_value=now+1900):
+            with self.assertRaises((Conflict,StudioError)):restrict(fourth,"erase-requested")
         revoke_source(self.cfg,self.db,ref,expected_version=1,session=self.session,confirmed=True)
         with self.assertRaises((Conflict,StudioError)):retained_check(fourth,next_primary)
         withdrawn=withdraw(self.cfg,self.db,self.pid,profile="draft",expected_version=4,
@@ -193,7 +211,35 @@ class NativeB8(NativeB6):
         self.assertEqual((withdrawn["version"],withdrawn["state"]),(5,"withdrawn"))
         self.assertFalse(withdrawn["render_allowed"])
         witness.check(self.cfg.db_path,self.db.conn)
+        with self.assertRaises((Conflict,StudioError)):restrict(withdrawn,"erase-requested")
+        before_policy=self.db.conn.execute("SELECT v FROM kv WHERE k=?",(key,)).fetchone()[0]
+        all_cipher={p.name:p.read_bytes() for p in cipher_path.parent.iterdir()}
+        with patch("ai_studio.studio.creative_review_history.time.time",return_value=now+1900):
+            requested=restrict(withdrawn,"erase-requested")
+            self.assertFalse(requested["erasure_authorized"])
+            self.assertFalse(requested["keys_destroyed"])
+            self.assertFalse(requested["copies_erased"])
+            with self.assertRaises((Conflict,StudioError)):restrict(withdrawn,"hold")
+            held=restrict(withdrawn,"hold",requested["policy_sha256"])
+            self.assertFalse(held["erasure_authorized"])
+            with self.assertRaises((Conflict,StudioError)):
+                restrict(withdrawn,"erase-requested",held["policy_sha256"])
+        self.assertEqual(all_cipher,{p.name:p.read_bytes() for p in cipher_path.parent.iterdir()})
         restricted_raw=self.db.conn.execute("SELECT v FROM kv WHERE k=?",(key,)).fetchone()[0]
+        self.assertEqual([x["action"] for x in json.loads(restricted_raw)["retention_policy"]],
+                         ["erase-requested","hold"])
+        # Un rejeu du seul état de politique, sans toucher au dossier, échoue P2.
+        self.db.conn.execute("UPDATE kv SET v=? WHERE k=?",(before_policy,key))
+        self.db.conn.commit()
+        try:
+            with self.assertRaises(witness.WitnessError):
+                restrict(withdrawn,"hold")
+        finally:
+            self.db.conn.execute("UPDATE kv SET v=? WHERE k=?",(restricted_raw,key))
+            self.db.conn.commit()
+        witness.check(self.cfg.db_path,self.db.conn)
+        with self.assertRaises((Conflict,StudioError)):
+            put(5,retention_key=next_primary,recovery_key=next_recovery,retain_until=now+3500)
         # Une restauration de la chaîne pré-retrait ne rétablit pas le droit.
         self.db.conn.execute("UPDATE kv SET v=? WHERE k=?",(raw,key))
         self.db.conn.commit()

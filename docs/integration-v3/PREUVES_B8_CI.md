@@ -121,3 +121,32 @@ FFmpeg/FFprobe réels x9, P4 Chromium et Setup compte standard réussis. Six ins
 |15477363654|803ccfa97963647f3926864334fcad4fbc919e012afab0ed043dd86c5b2e5c0c|29|
 
 Contrôle indépendant en Python des sept ZIP : SHA égaux aux métadonnées, CRC, noms uniques, chemins ZIP et absence symlinks. 201 fichiers externes ; 59+100 empaquetés, manifestes tailles/SHA et file: SBOM concordants, 459+486 composants, 49+62 relations résolues, 3+10 notices non vides. Manifestes Windows/Linux 2ee34e0d73b10b13bb9a522c2df31159d1a80378965cac11e352c1ec32b6522e / f179c628c2e9cb1d9b86925d0561b56cadaddfc10ff3f09b8e6ba2de8822670c ; SBOM 2252fe27ef2f2e4fb9704f3f4f6d585106d135e1276c848765959f44c2f4d9e1 / 83d9e4d444bc6faecb9bc1699e253b62f89c31fa726a9083262b14db2a77f3f5. Payload b19c67fece120d2a5808389a8e2fbb17d83d57e5ea8df0dfe8f26ae411ecb60e : 61 fichiers identiques au paquet Windows. Setup 11605827 octets, SHA b23ae53555ea532ba31eb8a6f4749b6ba89f261675e10848a73125e4697e64ec, rapport 39ececad37b8e543539231293f18f149bea573907561ca5779995e8e8a175797, huit contrôles et trois empreintes avant/après égales. Deux ICO reconstruites manuellement RT_GROUP_ICON/RT_ICON, six images, 370070 octets chacune, SHA 8f1d0fb4e02c6792675e773e157fc922f492b8f335e93e63182bb17d2dfef68c. Deux compositions identiques sémantiquement, host exact, pin D 6af61d2a29a8a6649d5dba1e06d808fa3b84d5a0, commercial_release=false ; les 27 références path/blob/sha256 correspondent au lot précédent et les 27 couples path/blob à l'arbre D non tronqué ; pas de nouveau téléchargement individuel de tous les blobs. 20 PNG décodés, médianes de cinq répétitions recalculées : objectifs 1097.981/5.695, insights7 85.47/6.002, insights30 367.176/7.951, agents 226.202/24.328, missions 594.466/59.515, commande 591.618/74.834 ms, six égalités de réponses rapportées. B8 JSON : audio/image décodés, plages, annulation et fermeture après révocation vrais, document inchangé, aucun appel générique, render_allowed=false, rights_granted=false. Pas de redémarrage local des binaires ni réinstallation indépendante Windows. Coffre chiffré qualifié sur fixtures de cette référence, pas de cycle de clés ou crypto empaquetée qualifiés. B ouverte.
+
+
+## Qualification enveloppes et paquet natif — CI 46633197604 (01/12/2026)
+Commit f1353f23647d4905339ebc8d3b4062397f9b0a92, PR #9 brouillon. Neuf journaux, neuf jobs success, 4151/4151, zéro skip, zéro erreur/échec unittest.
+| Job | ID | Tests |
+|---|---:|---:|
+| Linux 3.10 |142592974277|679|
+| Linux 3.11 |142592974238|679|
+| Linux 3.13 |142592974204|679|
+| Windows 3.10 |142592974466|680|
+| Windows 3.11 |142592974230|680|
+| Windows 3.13 |142592974428|680|
+| P4 Linux |142592974549|35|
+| P4 Windows |142592973482|39|
+| UX Chromium |142592974122|B2-B8 OK|
+
+FFmpeg/FFprobe réels x9, Chromium B2-B8 et P4, Setup standard. Six recettes B8 avec cryptography 50.0.2 (install hashée) : CHQCR1 et CHQCR2, AES-KW/GCM, récupération, rotation versionnée sans prolongation, refus de clés anciennes sur nouveau reçu et ACL négatives réelles (chmod Linux, icacls Windows). Deux auto-tests par vrai exécutable P4 : creative_crypto 50.0.2, creative_openssl OpenSSL 4.0.3 29 Sep 2026. Aucune preuve de destruction des clés.
+
+| Archive | SHA-256 recalculé | Fichiers |
+|---|---|---:|
+|15479717279|a81569bb8c082e1c8080e5a5c3f5e13e8f84804803f21ebc29cbb42abb11e98d|80|
+|15480576439|54d4243d6ce9933f9bebdfab783135d6a36d1ec9364b5d15a8231cc99d0747da|123|
+|15480067083|440dbe9bae415f3452c81a7432a2b0e6eb73bdc5edc811056a04f727c06a5ad2|5|
+|15480356545|fb0a40db2caab0dd487c61507b3bba5d995b0407c3d0e36f9b1d38ccca2e2420|2|
+|15479892162|7c47de9874f2b4bfccc9617c1ea78fddfc8450f7957409442a8c55b88a421b0c|1|
+|15480966448|e49ce3a8b4c9ce94ad6afdac6409ded21d4ecdb6ce94a0d5422fb66bcc8a9f6c|1|
+|15479722151|6e8f61c38376a87c1b7175423932da73e49e9819ee0d970c8d50bd9f0ffc0af8|29|
+
+Python indépendant : 241 fichiers externes, 7 SHA/CRC, noms et liens ZIP, 78+121 fichiers empaquetés tailles/SHA et file: SBOM concordants ; 531+558 composants, 55+66 entrées de relations résolues, 8+16 notices déclarées et empreintes exactes. OpenSSL notice blob 49cc83d2ee29d13453188217f0e4edd70c7f842f et SBOM amont OpenSSL 4.0.3 sur les deux plateformes. Manifestes Windows/Linux 4adcc95b83f53f7931f49da5610571bc9a6c9a33ba1d376d81a07f974b1715b1 / 6db78210dfabdd093c8d134e19b93d3a205d6c2b9d1239ceed10a1575ff757fc ; SBOM b5882edcba9409835cbf515be6b431e13ba1494233a705587f4660bd4996853a / 1cc5441ad392b5fa1f7b5f3eb1c8c069e6f84d6c73d60118251e0e66b545e855. Payload 407ef7e78bce710683308ec97c770e07650292c4144f7bd2fb12245d139fcdac : 80 fichiers identiques au paquet Windows. Setup 14193204 octets SHA 3626dea195ab0e96ed66911cf045d113968ec2988363a4207bf8b415cb4a70d5, rapport ca72030613de0c73d19dfdf8d2b10700195b965c651d7e82df8f77398c3963ef, 78 installés vérifiés, huit contrôles et trois empreintes avant/après égales. Deux ICO reconstruites RT_GROUP_ICON/RT_ICON, six images, 370070 octets, SHA 8f1d0fb4e02c6792675e773e157fc922f492b8f335e93e63182bb17d2dfef68c. Compositions v2 identiques : 27 références de base égales au lot précédent et path/blob à arbre Git D ; limite outil sur tentative de retéléchargement individuel des 27. Deux adoptions exactes et verrou retrouvés sur source F et hôte avec SHA recalculés (eb49de96288d272907f1b2d6641e771f07a5f5559b44eec364f58d193d3a34bc, 7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a, b2b184e7ba7d755c5329dc35b86d3e4b24db4ff86a720f19b3584eab9587e330). Deux dérivations recalculées depuis les préimages et substitutions exactes, SHA 648f2d7df402f5a34386561e27240eeeb2ddca9e459a4e78e3fb95756fc28245 et 07d67d092cbdf02f82b5761d0f6b70ebb506920c1784f021f70aedc4540fde28. 20 PNG décodés, médianes SQL recalculées 2323.524/9.427, 191.422/12.142, 824.216/15.36, 488.376/40.829, 1191.749/87.778, 1171.972/104.33 ms. B8 JSON sans droit ni rendu, aucun appel générique. Pas de redémarrage local ni réinstallation indépendante Windows. Référence technique qualifiée avec limites ci-dessous, B ouverte.

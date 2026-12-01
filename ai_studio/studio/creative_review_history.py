@@ -78,7 +78,9 @@ def _decode(raw,pid,profile):
     try:
         value=json.loads(raw)
         require(_json(value)==raw,"Historique non canonique")
-        fields(value,("contract_version","entries"))
+        fields(value,("contract_version","entries","retention_policy")
+               if isinstance(value,dict) and "retention_policy" in value else
+               ("contract_version","entries"))
         require(type(value["contract_version"]) is int and value["contract_version"]==1
                 and type(value["entries"]) is list and 1<=len(value["entries"])<=MAX_VERSIONS,
                 "Version de dossier incompatible")
@@ -106,9 +108,47 @@ def _decode(raw,pid,profile):
                         and value["entries"][n-2]["state"]=="reviewed","Retrait invalide")
             previous=_digest(e)
             last_stamp=stamp
+        if "retention_policy" in value:
+            _policy_validate(value["retention_policy"],value["entries"])
         return value
     except (ValueError,TypeError,KeyError,OverflowError,RecursionError) as exc:
         raise Conflict("Historique technique de pièces incohérent") from exc
+
+
+def _policy_validate(events,entries):
+    """Journal restrictif, borné, scellé dans le même KV P2 ; jamais un droit."""
+    require(type(events) is list and 1<=len(events)<=2,"Politique de conservation invalide")
+    require(any("retention" in e for e in entries),"Politique sans conservation")
+    previous=None
+    last_stamp=0
+    for n,event in enumerate(events,1):
+        fields(event,("sequence","previous_sha256","receipt_version","receipt_sha256","at","action"))
+        require(type(event["sequence"]) is int and event["sequence"]==n
+                and event["previous_sha256"]==previous,"Chaîne de politique divergente")
+        version=integer(event["receipt_version"],1,len(entries))
+        receipt=entries[version-1]
+        stamp=integer(event["at"],receipt["checked_at"],2**63-2)
+        require(stamp>=last_stamp and _digest(receipt)==event["receipt_sha256"],
+                "Politique hors dossier")
+        require(event["action"] in ("hold","erase-requested"),"Action de conservation inconnue")
+        if n==2:
+            require(events[0]["action"]=="erase-requested" and event["action"]=="hold"
+                    and version>=events[0]["receipt_version"],"Transition de conservation interdite")
+        if event["action"]=="erase-requested":
+            require(receipt["state"]=="withdrawn" and all(e["retention"]["retain_until"]<=stamp
+                    for e in entries[:version] if "retention" in e),"Effacement prématuré")
+        require(all(e["state"]=="withdrawn" for e in entries[version:]),
+                "Nouvelle conservation après restriction")
+        previous=_digest(event)
+        last_stamp=stamp
+
+
+def _policy(raw):
+    return json.loads(raw).get("retention_policy",[]) if raw is not None else []
+
+
+def _unrestricted(raw):
+    require(not _policy(raw),"Conservation gelée ou effacement demandé")
 
 
 def _read(conn,pid,profile):
@@ -126,7 +166,11 @@ def _append(conn,key,raw,entries,expected,state,dossier,*,db_path,retention=None
            "state":state,"checked_at":int(time.time()),"dossier":deepcopy(dossier)}
     if retention is not None:
         entry["retention"]=deepcopy(retention)
-    value=_json({"contract_version":1,"entries":[*entries,entry]})
+    payload={"contract_version":1,"entries":[*entries,entry]}
+    if _policy(raw):
+        require(state=="withdrawn","Conservation gelée ou effacement demandé")
+        payload["retention_policy"]=_policy(raw)
+    value=_json(payload)
     pid,profile=key[len(PREFIX):].split(":")
     _decode(value,pid,profile)
     if raw is None:
@@ -179,6 +223,11 @@ def remember(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
         key,raw,entries=_read(common,pid,profile)
         if type(expected_version) is not int or expected_version!=len(entries):
             raise Conflict("Version de dossier obsolète")
+        _unrestricted(raw)
+        # Après première conservation, aucun nouvel enregistrement ne peut
+        # contourner les clés historiques ni renouveler implicitement le délai.
+        require(not any("retention" in e for e in entries),
+                "Conservation existante : rotation vérifiée uniquement")
         result=_review_locked(cfg,store,repo,pid,expected_revision,profile,session,confirmed,
                               dossier,evidence,common,local,binding)
         require(result["technical_evidence_verified"] is True,"Pièces distinctes requises")
@@ -212,7 +261,8 @@ def recheck(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
     _owner(cfg,session,confirmed)
     integer(expected_revision,1,2**63-2)
     with document_reservation(cfg,store,db,repo,pid,session=session,confirmed=confirmed) as (common,local,binding):
-        _,_,entries=_read(common,pid,profile)
+        _,raw,entries=_read(common,pid,profile)
+        _unrestricted(raw)
         require(bool(entries) and type(expected_version) is int and expected_version==len(entries)
                 and entries[-1]["state"]=="reviewed" and _digest(entries[-1])==entry_sha256,
                 "Dossier absent, retiré ou obsolète")
@@ -244,6 +294,7 @@ def rotate_retention(cfg,store,db,repo,pid,*,expected_revision,profile,expected_
     require(type(use_recovery) is bool,"Choix de récupération invalide")
     with document_reservation(cfg,store,db,repo,pid,session=session,confirmed=confirmed) as (common,local,binding):
         key,raw,entries=_read(common,pid,profile)
+        _unrestricted(raw)
         require(bool(entries) and type(expected_version) is int and expected_version==len(entries)
                 and entries[-1]["state"]=="reviewed" and _digest(entries[-1])==entry_sha256
                 and "retention" in entries[-1],"Dossier de rotation absent, retiré ou obsolète")
@@ -255,7 +306,7 @@ def rotate_retention(cfg,store,db,repo,pid,*,expected_revision,profile,expected_
         expected=verify_live_vault(cfg,common)
         evidence=vault.load(cfg,latest["dossier"],latest["version"],record,key=old_key,
                             session=session,use_recovery=use_recovery)
-        vault.require_fresh_keys(cfg,record,old_key=old_key,new_key=new_key,
+        vault.require_fresh_keys(cfg,entries,old_key=old_key,new_key=new_key,
                                  new_recovery_key=new_recovery_key,session=session)
         result=_review_locked(cfg,store,repo,pid,expected_revision,profile,session,confirmed,
                               latest["dossier"],evidence,common,local,binding)
@@ -279,6 +330,41 @@ def withdraw(cfg,db,pid,*,profile,expected_version,entry_sha256,session,confirme
                 "Dossier absent ou retiré")
         _owner(cfg,session,confirmed)
         return _append(common,key,raw,entries,expected_version,"withdrawn",None,db_path=cfg.db_path)
+
+
+def retention_restriction(cfg,db,pid,*,profile,expected_version,entry_sha256,
+                          expected_policy_sha256,action,session,confirmed):
+    """Gel conservatoire ou demande d'effacement, sans aucun effet destructif.
+    Même réservation commune que withdraw. Aucun accès aux originaux ni clés.
+    Le gel ne peut pas être levé par ce port ni par un avis d'agent.
+    """
+    _owner(cfg,session,confirmed)
+    require(type(action) is str and action in ("hold","erase-requested"),
+            "Action de conservation inconnue")
+    with _host(cfg,db) as contracts,_transaction(cfg,db,contracts) as common:
+        key,raw,entries=_read(common,pid,profile)
+        require(bool(entries) and type(expected_version) is int and expected_version==len(entries)
+                and _digest(entries[-1])==entry_sha256 and any("retention" in e for e in entries),
+                "Dossier de conservation absent ou obsolète")
+        policy=_policy(raw)
+        previous=_digest(policy[-1]) if policy else None
+        require(expected_policy_sha256==previous,"Politique de conservation obsolète")
+        require(not policy or (policy[-1]["action"]=="erase-requested" and action=="hold"),
+                "Politique de conservation déjà restrictive")
+        event={"sequence":len(policy)+1,"previous_sha256":previous,
+               "receipt_version":expected_version,"receipt_sha256":entry_sha256,
+               "at":int(time.time()),"action":action}
+        candidate=json.loads(raw)
+        candidate["retention_policy"]=[*policy,event]
+        value=_json(candidate)
+        _decode(value,pid,profile)
+        _owner(cfg,session,confirmed)
+        if common.execute("UPDATE kv SET v=? WHERE k=? AND v=?",(value,key,raw)).rowcount!=1:
+            raise Conflict("Politique de conservation concurrente")
+        module_witness.seal(cfg.db_path,common)
+        return {"policy_sha256":_digest(event),"action":action,
+                "erasure_authorized":False,"keys_destroyed":False,"copies_erased":False,
+                "legal_rights_verified":False,"rights_granted":False,"render_allowed":False}
 
 
 def verify_archived(common,manifest):
