@@ -46,7 +46,7 @@ def _crypto_overlay(pending, records):
         data=git(ROOT,"cat-file","blob","HEAD:"+path)
         if _blob(data)!=blob:
             raise RuntimeError("Crypto notice source differs")
-        add(rel,data,{"kind":"exact-adoption","source_commit":CRYPTO_SOURCE,"source_path":path,"source_git_blob":blob})
+        add(rel,data,{"kind":"exact-adoption","source_commit":CRYPTO_SOURCE,"source_path":rel,"host_adoption_path":path,"source_git_blob":blob})
     rel="distribution/packaging/entry.py"
     data=files[rel][1]
     data=_exact_replace(data,b"    raise SystemExit(main())",b"""    code = main()
@@ -75,7 +75,7 @@ def _crypto_overlay(pending, records):
     lock=git(ROOT,"cat-file","blob","HEAD:"+CRYPTO_LOCK)
     if _blob(lock)!="3711507089427091d310feccf4ad180b0e21a7e0":
         raise RuntimeError("Crypto lock differs")
-    return list(files.values()),overlays,{"path":CRYPTO_LOCK,"git_blob":_blob(lock),"sha256":hashlib.sha256(lock).hexdigest(),"source_commit":CRYPTO_SOURCE}
+    return list(files.values()),overlays,{"path":CRYPTO_LOCK,"git_blob":_blob(lock),"sha256":hashlib.sha256(lock).hexdigest(),"source_commit":CRYPTO_SOURCE,"source_path":"distribution/packaging/requirements-license.txt"}
 
 
 def git(root, *args):
