@@ -543,6 +543,7 @@ def _verify(cfg, root, expected_digest):
         if _common_hash(saved) != manifest["common"]:
             _fail("Preuve commune divergente.")
         _billing_check(saved)
+        studio_manifest = None
         for key in manifest["stores"]:
             target = root / key
             if key == "studio-arrangement":
@@ -554,6 +555,14 @@ def _verify(cfg, root, expected_digest):
                 _automation_check(target)
             else:
                 _cloud_check(target, saved)
+        from .studio.creative_review_history import PREFIX, verify_archived
+        if saved.execute("SELECT 1 FROM kv WHERE k GLOB ? LIMIT 1",(PREFIX+"*",)).fetchone():
+            if not {"studio-arrangement","multimedia"} <= set(manifest["stores"]):
+                _fail("Dossier Creative sans stores du même bundle.")
+            try:
+                verify_archived(saved,studio_manifest)
+            except (ValueError,RuntimeError,sqlite3.Error,KeyError,TypeError) as exc:
+                raise CoordinationError("Dossier technique Creative archivé divergent.") from exc
     return manifest
 
 

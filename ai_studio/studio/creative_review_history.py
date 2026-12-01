@@ -1,0 +1,198 @@
+"""Historique technique B8 dans le KV commun ; jamais une autorité de rendu.
+
+Seules les empreintes, références et portées déclarées sont conservées.
+Les pièces originales doivent être représentées à chaque recontrôle.
+Aucun octet justificatif, identifiant de titulaire ou secret n'est stocké.
+La file et le worker de rendu n'utilisent PAS ces reçus comme autorisation.
+"""
+from copy import deepcopy
+import json
+import re
+import time
+
+from .models import fields,require,ident,integer,Conflict,StudioError
+from .creative_draft import document_reservation,exact_sources
+from .creative_render_review import _review_locked,_sha
+from .render.planner import plan
+from .render.profiles import PROFILES
+from ..multimedia.source_authorization import _owner,_host,_transaction,_binding_shape,_json
+
+PREFIX="creative:render-review:v1:"
+MAX_VERSIONS=16
+MAX_RECORDS=1024
+MAX_BYTES=256*1024
+HEX=re.compile(r"[0-9a-f]{64}\Z")
+
+
+def _digest(obj):
+    return _sha(_json(obj).encode("utf-8"))
+
+
+def _key(pid,profile):
+    require(type(profile) is str and profile in PROFILES,"Profil inconnu")
+    return PREFIX+ident(pid)+":"+profile
+
+
+def _dossier(d,pid,profile,stamp):
+    fields(d,("reference","claims"))
+    r=d["reference"]
+    fields(r,("version","project_id","revision","profile","binding","plan_sha256","document_sha256","sources"))
+    require(type(r["version"]) is int and r["version"]==1 and r["project_id"]==pid
+            and r["profile"]==profile and _binding_shape(r["binding"]),"Référence historique invalide")
+    integer(r["revision"],1,2**63-2)
+    require(all(type(r[k]) is str and HEX.fullmatch(r[k]) for k in ("plan_sha256","document_sha256")),
+            "Empreinte historique invalide")
+    sources=exact_sources(r["sources"])
+    require(len(sources)<=24 and type(d["claims"]) is list and len(d["claims"])==len(sources),
+            "Pièces historiques invalides")
+    seen=set()
+    for c in d["claims"]:
+        fields(c,("source","scope","evidence_sha256","valid_from","valid_until"))
+        found=exact_sources([c["source"]])
+        aid=next(iter(found))
+        require(aid not in seen and sources.get(aid)==found[aid] and c["scope"]=="local-render-review"
+                and type(c["evidence_sha256"]) is str and HEX.fullmatch(c["evidence_sha256"]),
+                "Pièce historique divergente")
+        seen.add(aid)
+        lo=integer(c["valid_from"],0,2**63-2)
+        hi=integer(c["valid_until"],0,2**63-2)
+        require(lo<=stamp<hi,"Période de vérification historique incohérente")
+    require(seen==set(sources),"Inventaire des pièces divergent")
+
+
+def _decode(raw,pid,profile):
+    require(type(raw) is str and len(raw)<=MAX_BYTES,"Historique de pièces hors limites")
+    try:
+        value=json.loads(raw)
+        require(_json(value)==raw,"Historique non canonique")
+        fields(value,("contract_version","entries"))
+        require(type(value["contract_version"]) is int and value["contract_version"]==1
+                and type(value["entries"]) is list and 1<=len(value["entries"])<=MAX_VERSIONS,
+                "Version de dossier incompatible")
+        previous=None
+        last_stamp=0
+        for n,e in enumerate(value["entries"],1):
+            fields(e,("version","previous_sha256","state","checked_at","dossier"))
+            require(type(e["version"]) is int and e["version"]==n and e["previous_sha256"]==previous,
+                    "Chaîne de dossier divergente")
+            stamp=integer(e["checked_at"],0,2**63-2)
+            require(stamp>=last_stamp,"Chronologie de dossier divergente")
+            if e["state"]=="reviewed":
+                _dossier(e["dossier"],pid,profile,stamp)
+            else:
+                require(e["state"]=="withdrawn" and n>1 and e["dossier"] is None
+                        and value["entries"][n-2]["state"]=="reviewed","Retrait invalide")
+            previous=_digest(e)
+            last_stamp=stamp
+        return value
+    except (ValueError,TypeError,KeyError,OverflowError,RecursionError) as exc:
+        raise Conflict("Historique technique de pièces incohérent") from exc
+
+
+def _read(conn,pid,profile):
+    key=_key(pid,profile)
+    row=conn.execute("SELECT v FROM kv WHERE k=?",(key,)).fetchone()
+    return (key,None,[]) if row is None else (key,row[0],_decode(row[0],pid,profile)["entries"])
+
+
+def _append(conn,key,raw,entries,expected,state,dossier):
+    if type(expected) is not int or expected!=len(entries):
+        raise Conflict("Version de dossier obsolète")
+    require(len(entries)<MAX_VERSIONS,"Limite de versions atteinte")
+    entry={"version":len(entries)+1,"previous_sha256":_digest(entries[-1]) if entries else None,
+           "state":state,"checked_at":int(time.time()),"dossier":deepcopy(dossier)}
+    value=_json({"contract_version":1,"entries":[*entries,entry]})
+    pid,profile=key[len(PREFIX):].split(":")
+    _decode(value,pid,profile)
+    if raw is None:
+        require(conn.execute("SELECT COUNT(*) FROM kv WHERE k GLOB ?",(PREFIX+"*",)).fetchone()[0]<MAX_RECORDS,
+                "Quota de dossiers atteint")
+        conn.execute("INSERT INTO kv(k,v) VALUES(?,?)",(key,value))
+    elif conn.execute("UPDATE kv SET v=? WHERE k=? AND v=?",(value,key,raw)).rowcount!=1:
+        raise Conflict("Version de dossier concurrente")
+    return {"version":entry["version"],"entry_sha256":_digest(entry),"state":state,
+            "legal_rights_verified":False,"rights_granted":False,"render_allowed":False}
+
+
+def remember(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
+             dossier,evidence,session,confirmed):
+    """Enregistrer les métadonnées exactes sous la réservation B2 existante."""
+    _owner(cfg,session,confirmed)
+    integer(expected_revision,1,2**63-2)
+    with document_reservation(cfg,store,db,repo,pid,session=session,confirmed=confirmed) as (common,local,binding):
+        key,raw,entries=_read(common,pid,profile)
+        if type(expected_version) is not int or expected_version!=len(entries):
+            raise Conflict("Version de dossier obsolète")
+        result=_review_locked(cfg,store,repo,pid,expected_revision,profile,session,confirmed,
+                              dossier,evidence,common,local,binding)
+        require(result["technical_evidence_verified"] is True,"Pièces distinctes requises")
+        return _append(common,key,raw,entries,expected_version,"reviewed",dossier)
+
+
+def recheck(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
+            entry_sha256,evidence,session,confirmed):
+    """Revalider les originaux, le plan, la mission, les octets et le dernier reçu.
+
+    Ce port n'est pas une permission : aucun effet E1 ne peut le consommer
+    seul. Réutilisable ultérieurement sous la réservation de chaque effet.
+    """
+    _owner(cfg,session,confirmed)
+    integer(expected_revision,1,2**63-2)
+    with document_reservation(cfg,store,db,repo,pid,session=session,confirmed=confirmed) as (common,local,binding):
+        _,_,entries=_read(common,pid,profile)
+        require(bool(entries) and type(expected_version) is int and expected_version==len(entries)
+                and entries[-1]["state"]=="reviewed" and _digest(entries[-1])==entry_sha256,
+                "Dossier absent, retiré ou obsolète")
+        result=_review_locked(cfg,store,repo,pid,expected_revision,profile,session,confirmed,
+                              entries[-1]["dossier"],evidence,common,local,binding)
+        require(result["technical_evidence_verified"] is True,"Pièces distinctes requises")
+        return {**result,"version":expected_version,"entry_sha256":entry_sha256}
+
+
+def withdraw(cfg,db,pid,*,profile,expected_version,entry_sha256,session,confirmed):
+    """Retrait restrictif possible même si les stores dédiés sont indisponibles."""
+    _owner(cfg,session,confirmed)
+    with _host(cfg,db) as contracts,_transaction(cfg,db,contracts) as common:
+        key,raw,entries=_read(common,pid,profile)
+        require(bool(entries) and entries[-1]["state"]=="reviewed" and _digest(entries[-1])==entry_sha256,
+                "Dossier absent ou retiré")
+        _owner(cfg,session,confirmed)
+        return _append(common,key,raw,entries,expected_version,"withdrawn",None)
+
+
+def verify_archived(common,manifest):
+    """Contrôler le reçu historique contre le Studio du MÊME bundle.
+
+    Le coordinateur a déjà contrôlé les octets, la provenance et le Cloud.
+    Une preuve historique expirée ou retirée ne confère jamais de droit.
+    """
+    rows=common.execute("SELECT k,v FROM kv WHERE k GLOB ? ORDER BY k",(PREFIX+"*",)).fetchall()
+    if not rows:return
+    require(manifest is not None and len(rows)<=MAX_RECORDS,"Store Studio du dossier absent")
+    projects={p["id"]:p for p in manifest["projects"]}
+    assets={a["id"]:a for a in manifest["assets"]}
+    origins={r["asset_id"]:r["source"] for r in manifest.get("media_provenance",[])
+             if r["source"].get("kind")=="creative_authorized_media"}
+    for key,raw in rows:
+        parts=key[len(PREFIX):].split(":")
+        require(len(parts)==2 and _key(*parts)==key,"Clé de dossier invalide")
+        pid,profile=parts
+        require(pid in projects,"Projet du dossier absent")
+        revisions={r["revision"]:r for r in projects[pid]["revisions"]}
+        for entry in _decode(raw,pid,profile)["entries"]:
+            if entry["state"]=="withdrawn":continue
+            ref=entry["dossier"]["reference"]
+            require(ref["revision"] in revisions,"Révision du dossier absente")
+            doc=json.loads(revisions[ref["revision"]]["document"])
+            require(_digest(doc)==ref["document_sha256"] and _digest(plan(doc,assets,profile))==ref["plan_sha256"],
+                    "Plan historique du dossier divergent")
+            binding=common.execute("SELECT v FROM kv WHERE k=?",("studio:mission:v1:"+pid,)).fetchone()
+            require(binding is not None and json.loads(binding[0])==ref["binding"],"Mission du dossier divergente")
+            expected=[]
+            for aid in sorted(doc["asset_ids"]):
+                if aid not in origins:continue
+                source=origins[aid]
+                require(source["authorization"]["project_id"]==pid and
+                        source["authorization"]["binding"]==ref["binding"],"Source du dossier hors projet")
+                expected.append({"asset_id":aid,"version":1,"sha256":source["sha256"]})
+            require(_json(expected)==_json(ref["sources"]),"Sources historiques du dossier divergentes")

@@ -1,10 +1,10 @@
 """B8 : vrai moniteur natif, PNG et WAV fictifs, contexte et révocation."""
-from copy import deepcopy
 import json
 from pathlib import Path
 import threading
 from playwright.sync_api import sync_playwright,expect
-from ..recette_integration_b import NativeB,WAV
+from ..recette_integration_b import NativeB
+from ..recette_integration_b4 import LONG_WAV
 from ..recette_integration_b2 import draft_body
 from ai_studio import auth
 from ai_studio.server import make_server
@@ -21,14 +21,15 @@ def main():
         ref=case.done("browser-b8-image")
         case.consent(ref)
         image=case.transfer(ref)["asset"]
-        audio_ref=case.done("browser-b8-audio",WAV)
+        audio_ref=case.done("browser-b8-audio",LONG_WAV)
         case.consent(audio_ref)
         audio=case.transfer(audio_ref)["asset"]
         body=draft_body(case.project,image)
+        body["document"]["tracks"][0]["clips"][0]["duration"]=2400000
         body["document"]["asset_ids"].append(audio["id"])
         body["document"]["tracks"].append({"id":uid(),"type":"audio","name":"Audio B8",
             "locked":False,"muted":False,"hidden":False,"clips":[{"id":uid(),"asset_id":audio["id"],
-            "start":0,"source_in":0,"duration":120000}]})
+            "start":0,"source_in":0,"duration":2400000}]})
         body["sources"].append({"asset_id":audio["id"],"sha256":audio["sha256"],"version":1})
         saved=save_creative_draft(case.cfg,case.store,case.db,case.repo,session=case.session,**body)
         srv=make_server(case.cfg,0)
@@ -60,6 +61,8 @@ def main():
             assert page.locator("#monitor audio").get_attribute("src").startswith("blob:")
             assert not any("/api/studio-edit/" in u for u in seen)
             assert any(u.endswith("/preview-range") for u in seen)
+            page.locator("#play").click()
+            expect(page.locator("#play")).to_have_text("Pause")
             revoke_source(case.cfg,case.db,audio_ref,expected_version=1,session=case.session,confirmed=True)
             expect(page.locator("#play")).to_be_disabled(timeout=15000)
             expect(page.locator("#monitor img, #monitor audio")).to_have_count(0)
