@@ -84,6 +84,22 @@ def _crypto_overlay(pending, records):
         print(result.stdout.strip())""")
     data=_exact_replace(data,b'for name in ("openssl", "zlib", "expat"):',b'for name in ("openssl", "zlib", "expat", "creative_crypto", "creative_openssl"):')
     add(rel,data,{"kind":"host-derivation","patch":"outils/tableau/compose_distribution_p4.py"})
+    # Le port P4 conserve sa propre session native et son allowlist read-only.
+    # Pour le cockpit partagé, ne pas écraser le hash CSP déjà vérifié.
+    rel="ai_studio/distribution_runtime.py"
+    data=files[rel][1]
+    data=_exact_replace(data,b'            if keyword.lower() == "content-security-policy":',
+        b'''            if keyword.lower() == "content-security-policy" and "'sha256-" in value:
+                value = value.replace("form-action 'self'", "form-action 'none'")
+            elif keyword.lower() == "content-security-policy":''')
+    data=_exact_replace(data,b'                raise RuntimeError("Missing or nonlocal dashboard")',
+        b'''                raise RuntimeError("Missing or nonlocal dashboard")
+            policy = response.headers["Content-Security-Policy"]
+            scripts = next((x for x in policy.split(";") if x.strip().startswith("script-src ")), "")
+            if ("'sha256-" not in scripts or "'unsafe-inline'" in scripts
+                    or "'unsafe-eval'" in scripts or "form-action 'none'" not in policy):
+                raise RuntimeError("Dashboard CSP divergence")''')
+    add(rel,data,{"kind":"host-derivation","patch":"outils/tableau/compose_distribution_p4.py"})
     lock=git(ROOT,"cat-file","blob","HEAD:"+CRYPTO_LOCK)
     if _blob(lock)!="3711507089427091d310feccf4ad180b0e21a7e0":
         raise RuntimeError("Crypto lock differs")

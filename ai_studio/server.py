@@ -919,6 +919,12 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                 self.wfile.write(data)
                 return
             if method == "GET" and not path.startswith("/api"):
+                # Contrôle de session à la frontière du serveur commun.
+                # Le runtime P4 appelle _static après SON contrôle natif.
+                # Refuser aussi les alias du fichier cockpit (segments . / ..).
+                target = (WEB_DIR / (path.lstrip("/") or "index.html")).resolve()
+                if target == WEB_DIR.resolve() / "index.html" and not session_ok:
+                    return self._send(401, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
                 return self._static(path)
             if not session_ok:                                            # audit SEC-04 : clé secrète obligatoire
                 return self._send(401, {"error": "Session absente ou expirée : rouvre le tableau de bord avec ton lien "
@@ -1219,7 +1225,18 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                 self.close_connection = True
                 return
             except Exception as e:  # ne jamais faire tomber le serveur
-                incident = _incident(e, "dispatch")
+                # N'utiliser que des familles connues ; ni ID, ni paramètres,
+                # ni segments arbitraires issus d'une URL dans les journaux.
+                family = parts[0] if parts and parts[0] in {
+                    "status", "agents", "tasks", "events", "approvals", "studio",
+                    "studio-edit", "studio-creative", "creative", "creative-demo",
+                    "local-ai", "objectives", "chat", "business", "files",
+                    "download", "file", "module-finance", "video", "map",
+                    "sales", "missions", "library", "insights", "report",
+                    "costs", "inbox", "integrations", "maintenance", "prospects",
+                    "activities", "agent-rules", "queue"
+                } else "autre"
+                incident = _incident(e, "dispatch:" + family)
                 return self._send(500, {"error": "Erreur interne du serveur.", "incident": incident})
             finally:
                 db.conn.close()
@@ -1235,10 +1252,6 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
             data = p.read_bytes()
             csp = None
             if p == WEB_DIR.resolve() / "index.html":
-                from . import auth
-                if not auth.browser_valid(cfg, auth.cookie_value(self.headers, self.server.server_port),
-                                          self.server.server_port):
-                    return self._send(401, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
                 try:
                     csp = _dashboard_csp(data)
                 except ApiError as e:

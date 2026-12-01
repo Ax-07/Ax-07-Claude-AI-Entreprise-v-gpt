@@ -111,6 +111,7 @@ class ServerTest(ServerBase):
         logged = " ".join(captured.output)
         self.assertIn(body["incident"], logged)
         self.assertIn("RuntimeError", logged)
+        self.assertIn("dispatch:status", logged)
         self.assertNotIn("SECRET-", logged + str(body))
         self.assertNotIn(str(self.dir), logged)
         self.assertEqual(self.req("GET", "/api/status")[0], 200)
@@ -149,6 +150,26 @@ class ServerTest(ServerBase):
                 aid = self.db.add_approval("systeme", None, action, payload, "Test")
                 result = preview(self.cfg, self.db, aid)
                 self.assertEqual(result[0] if isinstance(result, tuple) else result, data)
+                # Refus réel d'un répertoire traversant la frontière : lien
+                # symbolique POSIX ou jonction NTFS, pas de skip Windows.
+                alias = inside.parent / "outside-link"
+                if os.name == "nt":
+                    import subprocess
+                    subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(alias), str(outside.parent)],
+                                   check=True, capture_output=True, timeout=10)
+                else:
+                    alias.symlink_to(outside.parent, target_is_directory=True)
+                try:
+                    payload["file"] = str(alias / outside.name)
+                    aid = self.db.add_approval("systeme", None, action, payload, "Test")
+                    with self.assertRaises(ApiError) as linked:
+                        preview(self.cfg, self.db, aid)
+                    self.assertEqual(linked.exception.status, 404)
+                finally:
+                    if os.name == "nt":
+                        alias.rmdir()
+                    else:
+                        alias.unlink()
 
     def test_html_preview_disallows_external_assets(self):
         aid = self.db.add_approval("atelier", None, "publish_page",
@@ -600,6 +621,7 @@ class AccessTest(ServerBase):
         self.assertEqual(self.req("GET", target, session=False)[0], 403)
         self.assertEqual(self.req("GET", "/api/status", headers={"Cookie": f"{auth.cookie_name(self.port)}=devine"}, session=False)[0], 401)
         self.assertEqual(self.req("GET", "/index.html", session=False)[0], 401)
+        self.assertEqual(self.req("GET", "/studio/../index.html", session=False)[0], 401)
 
     def test_owner_session_rotation_expiry_and_revoke(self):
         from ai_studio import auth
