@@ -794,6 +794,19 @@ def make_handler(cfg):
                 if not session_ok:
                     return self._send(401, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
                 return self._static("/module-finance.html")
+            if method == "GET" and path in ("/studio-creative","/studio-creative.html"):
+                if not session_ok:
+                    return self._send(401,auth.LOGIN_PAGE.encode(),"text/html; charset=utf-8")
+                data=(WEB_DIR/"studio-creative.html").read_bytes()
+                self.send_response(200)
+                for k,v in (("Content-Type","text/html; charset=utf-8"),("Content-Length",str(len(data))),
+                    ("Cache-Control","no-store"),("X-Content-Type-Options","nosniff"),
+                    ("X-Frame-Options","DENY"),("Referrer-Policy","no-referrer"),
+                    ("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; img-src blob:; media-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")):
+                    self.send_header(k,v)
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if method == "GET" and not path.startswith("/api"):
                 return self._static(path)
             if not session_ok:                                            # audit SEC-04 : clé secrète obligatoire
@@ -923,6 +936,10 @@ def make_handler(cfg):
                     if path == "/api/studio-creative/draft":
                         from .studio.creative_api import save
                         return save(self,cfg,db)
+                    if len(parts)==2 and parts[0]=="studio-creative" and parts[1] in (
+                            "inspect","authorize","transfer","revoke","reconcile","preview"):
+                        from .studio.creative_api import owner
+                        return owner(self,cfg,db,parts[1])
                     body = self._body()
                     if len(parts) == 2 and parts[0] == "module-finance" and parts[1].isdigit():
                         from .module_authorization import decide_owner

@@ -9,7 +9,10 @@ loader=unittest.TestLoader()
 base=ROOT/"qualification"/"integration-v3"
 cases=(("cloud","test_multimedia_studio_source.py",12),
        ("cloud","contracts_finance_r05.py",17),
-       ("studio","test_studio_projects.py",11))
+       ("studio","test_studio_projects.py",11),
+       ("cloud","contracts_finance_backup.py",11),
+       ("studio","test_studio_archive.py",11),
+       ("studio","test_studio_effects.py",5))
 ok=True
 for module,pattern,expected in cases:
     folder=base/module/"tests"

@@ -9,3 +9,5 @@ A clôturée dans le périmètre de préparation documenté sur `982ad5a2acc74eb
 01/12/2026 — B1 engagée après vérification de l'identité runtime A. Adoption native progressive, port hôte Creative réservé, provenance et vérification multibase additives. PHASE_B.md et SOURCES_B1.tsv. Tests six B1 par environnement ajoutés, résultats non encore constatés. Aucun écrasement des hôtes, aucun usage éditorial Creative ni activation, C non engagée.
 
 01/12/2026 — B1 qualifiée 46601344889, 9/9 jobs et journaux, 3374 exécutions, sept ZIP contrôlés indépendamment, voir PREUVES_B1_CI.md. B2 : port brouillon scoped et route propriétaire exacte, revalidation à l'effet, six recettes, 40 historiques et Chromium à qualifier ; aucune activation. Phase B ouverte, A préservée.
+
+01/12/2026 — B2 qualifiée 46603415185 : neuf journaux, 3650 exécutions, sept ZIP contrôlés, PREUVES_B2_CI.md. B3 : aperçu réservé et panneau propriétaire, ports natifs, six nouvelles recettes et 27 historiques supplémentaires, Chromium à qualifier. A et B1 préservées, B ouverte, C non engagée.

@@ -18,3 +18,5 @@ A clôturée dans le périmètre de préparation documenté sur `982ad5a2acc74eb
 Voir PHASE_B.md et SOURCES_B1.tsv. Adoption de sources, adaptations ciblées, tests à qualifier. A clôturée sur référence antérieure ; aucune preuve de sortie B anticipée. Les usages Creative restent bloqués hors import réservé ; aucune route ou moteur ajouté.
 
 B1 qualifiée sur f0a56dd / 46601344889, preuves PREUVES_B1_CI.md. B2 : développement progressif, pas de résultat anticipé. Restriction des templates et autres usages hors brouillon explicitement maintenue. Les résultats d'archive ne valent pas exécution client ni autorisation de vente.
+
+B2 qualifiée sur 83a8a52 / 46603415185 ; PREUVES_B2_CI.md. B3 en développement : aperçu local borné du seul projet, aucune preuve anticipée ni droit positif. La rétention d'octets déjà reçus ne peut être annulée par révocation. Pas de test local complet du candidat avant CI.

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Studio / Creative — Command HQ</title><link rel="stylesheet" href="/studio-creative.css"><script defer src="/studio-creative.js"></script></head>
+<body><main><a href="/">Retour au tableau de bord</a><h1>Studio / Creative</h1>
+<p>Espace propriétaire de développement. Projet et média existants. Aucun achat, génération, rendu, export ni droit de publication.</p>
+<section><h2>1. Références</h2><label>Identifiant du projet Studio <input id="project" maxlength="32" autocomplete="off"></label>
+<label>Identifiant du média Creative vérifié (job) <input id="job" maxlength="32" autocomplete="off"></label>
+<button id="inspect">Charger les références</button><pre id="details" aria-live="polite"></pre></section>
+<section><h2>2. Consentement et transfert</h2><p>Chaque action requiert une confirmation distincte.</p>
+<label><input id="confirm" type="checkbox"> Je confirme l'action exacte et le projet affiché.</label>
+<div class="actions"><button id="authorize" disabled>Autoriser le transfert</button><button id="transfer" disabled>Importer</button>
+<button id="draft" disabled>Associer au brouillon</button><button id="revoke" disabled>Révoquer</button><button id="reconcile" disabled>Réconcilier la révocation</button></div></section>
+<section><h2>3. Aperçu local</h2><p>Uniquement dans le brouillon courant autorisé, jusqu'à 16 Mio. Les octets déjà transmis au navigateur ne peuvent pas être rappelés par une révocation.</p>
+<button id="preview" disabled>Afficher l'aperçu</button><button id="clear">Fermer l'aperçu</button><div id="media"></div></section>
+<p id="status" role="status"></p></main></body></html>

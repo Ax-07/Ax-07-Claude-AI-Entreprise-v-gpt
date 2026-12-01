@@ -1,0 +1,61 @@
+"""Ports propriétaire B3, sans création de job, activation ou droits."""
+from .models import fields, require, ident
+from .provenance import history, is_creative
+from .creative_transfer import transfer_creative,reconcile_creative
+from ..multimedia.source_authorization import (_owner,_host,_transaction,_scope,_read,_repo,
+                                             authorize_source,revoke_source)
+from ..multimedia.studio_source import verified_media_reference
+
+
+def inspect(cfg,store,db,repo,pid,jid,session):
+    _owner(cfg,session,True)
+    _repo(cfg,repo)
+    pid,jid=ident(pid),ident(jid)
+    with _host(cfg,db) as contracts,store.access(),_transaction(cfg,db,contracts) as common:
+        binding=_scope(cfg,store,db,pid)
+        consent=_read(common,jid)
+        require(consent is None or (consent["project_id"]==pid and consent["binding"]==binding),
+                "Source réservée à un autre projet")
+        ref=verified_media_reference(repo,jid)
+        require(consent is None or consent["reference"]==ref,"Source modifiée")
+        with store.transaction() as local:
+            project=store.current(local,pid)
+            require(not project["document"]["archived"],"Montage archivé")
+            sources=[]
+            imported=None
+            for aid in store.assets(local):
+                record=history(local,aid)
+                if record is None or not is_creative(record["source"]):
+                    continue
+                source=record["source"]
+                if source["authorization"]["project_id"]!=pid:
+                    continue
+                if aid in project["document"]["asset_ids"]:
+                    sources.append({"asset_id":aid,"version":1,"sha256":source["sha256"]})
+                if source["id"]==jid:
+                    imported={"asset_id":aid,"sha256":source["sha256"],
+                              "license_version":record["versions"][-1]["version"]}
+            return {"project":project,"reference":ref,"consent":consent,"imported":imported,
+                    "sources":sources,"rights_granted":False,"render_allowed":False}
+
+
+def execute(cfg,store,db,repo,action,data,session):
+    if action=="inspect":
+        fields(data,("project_id","job_id"))
+        return inspect(cfg,store,db,repo,data["project_id"],data["job_id"],session)
+    if action=="reconcile":
+        fields(data,("asset_id","expected_version","confirmed"))
+        return reconcile_creative(cfg,store,db,data["asset_id"],expected_version=data["expected_version"],
+                                  session=session,confirmed=data["confirmed"])
+    if action=="revoke":
+        fields(data,("reference","expected_version","confirmed"))
+        return revoke_source(cfg,db,data["reference"],expected_version=data["expected_version"],
+                             session=session,confirmed=data["confirmed"])
+    fields(data,("project_id","reference","expected_version","confirmed"))
+    _owner(cfg,session,data["confirmed"])
+    if action=="authorize":
+        return authorize_source(cfg,store,db,repo,data["project_id"],data["reference"],
+                                expected_version=data["expected_version"],session=session,confirmed=True)
+    require(action=="transfer","Action inconnue")
+    return transfer_creative(cfg,store,db,repo,data["project_id"],data["reference"],
+                             expected_version=data["expected_version"],session=session)
