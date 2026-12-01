@@ -28,3 +28,7 @@ Nouvelle porte candidat B3 correctif + B4 initial : six matrices 535+9+6+6+6+3+6
 Candidat B5 : conserver 535+9+6+6+6+3+2 et 83 historiques Linux/84 Windows, soit 650/651 par environnement, 74 P4 et Chromium B2/B3/B4/B5, 3977 exécutions attendues, sept artefacts indépendants. Aucun skip. Rendu Creative et clôture B non acquis.
 
 Porte B3 correctif/B4 initial franchie sur 46608005924 (PREUVES_B4_CI.md). Porte B5 distincte et exigences résiduelles de B non satisfaites ; aucun C.
+
+Porte B6 : 535+9+6+6+6+3+2+3 et 100 historiques Linux/101 Windows =670/671, 4097 exécutions avec 74 P4 ; neuf journaux, sept ZIP, Chromium B2/B3/B4/B5/B6. Aucun skip. Ne pas clôturer B sur la seule réussite du précontrôle technique de pièces.
+
+Porte B5 franchie sur 46610148498, PREUVES_B5_CI.md. B6 4097 exécutions attendues, qualification et droits de rendu restent ouverts.

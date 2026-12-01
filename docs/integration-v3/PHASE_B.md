@@ -29,3 +29,9 @@ Voir CONTRAT_B5.md. Correctif atomique session adopté de la branche Creative é
 
 ## Décision B3 et B4 initial
 CI 46608005924 intégralement verte, 3866 exécutions, neuf journaux et sept archives indépendantes. Les 22 adaptations réussissent x6, Chromium B2/B3/B4 et P4 complets. PREUVES_B4_CI.md. B3 et premier B4 qualifiés sur 61b3e043 ; B5 nouvelle porte distincte, aucune clôture B.
+
+## B6 — historique natif et précontrôle des pièces de rendu
+Voir CONTRAT_B6.md. Cible exacte undo/redo sous le même garde B2 et vérification par descripteur Studio, aucun affaiblissement des ports génériques. Dossier technique de plan/justificatifs distincts local, sans licence ni autorité de rendu, sans conservation de pièces. Trois recettes et Chromium, 17 historiques originaux media/runway_queue supplémentaires. Nouvelle qualification obligatoire, B ouverte.
+
+## Décision B5
+CI 46610148498 intégralement verte, 3977/3977, neuf journaux, sept archives indépendantes, 30 tests de session et 69 E1, rapport Chromium B5 exact. PREUVES_B5_CI.md. B5 qualifiée sur 9d32f853 ; B6 nouvelle porte distincte, B ouverte.

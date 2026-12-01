@@ -20,7 +20,9 @@
 <button id="place" disabled>Placer le clip</button><button id="trim" disabled>Appliquer position et rognage</button>
 <label>Position de scission (secondes) <input id="split-at" type="number" min="0" max="21600" step="any" value="0.5"></label>
 <button id="split" disabled>Scinder le clip</button>
-<p id="timeline-summary" aria-live="polite"></p></section>
+<p id="timeline-summary" aria-live="polite"></p>
+<p>Historique natif : la confirmation porte sur la cible exacte affichée dans les références.</p>
+<button id="undo" disabled>Annuler la révision</button><button id="redo" disabled>Rétablir la révision</button></section>
 <section><h2>4. Aperçu local</h2><p>Uniquement dans le brouillon courant autorisé, dans la limite Creative actuelle de 4 Mio. Les médias dépassant 128 Kio sont assemblés localement par plages vérifiées ; aucun lecteur public ni diffusion externe. Les octets déjà transmis au navigateur ne peuvent pas être rappelés par une révocation.</p>
 <button id="preview" disabled>Afficher l'aperçu</button><button id="clear">Fermer l'aperçu</button><div id="media"></div></section>
 <p id="status" role="status"></p></main></body></html>

@@ -15,7 +15,9 @@ cases=(("cloud","test_multimedia_studio_source.py",12),
        ("adapted","test_cloud_backup_p2.py",11),
        ("adapted","test_studio_archive_p0.py",11),
        ("studio","test_studio_effects.py",5),
-       ("cloud","test_multimedia_auth_race.py",5))
+       ("cloud","test_multimedia_auth_race.py",5),
+       ("cloud","test_multimedia_media.py",8),
+       ("cloud","test_multimedia_runway_queue.py",9))
 ok=True
 for module,pattern,expected in cases:
     folder=base/module/"tests"

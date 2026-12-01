@@ -2,7 +2,7 @@
 import {addTrack,insert,updateClip,splitClip,findClip,compatible,ticks,snap,seconds} from "/studio/commands.js";
 const $=id=>document.getElementById(id);
 let state=null,recovered=null,busy=false,objectUrl=null,previewController=null;
-const operations=["authorize","transfer","draft","place","trim","split","revoke","reconcile","preview"];
+const operations=["authorize","transfer","draft","place","trim","split","undo","redo","revoke","reconcile","preview"];
 const CHUNK=128*1024,MAX_CREATIVE=4*1024*1024;
 function clearPreview(){
   if(previewController){previewController.abort();previewController=null;}
@@ -28,6 +28,7 @@ function render(){
   $("transfer").disabled=!(ready&&c?.state==="authorized");
   $("draft").disabled=!(ready&&c?.state==="authorized"&&i&&!s.project.document.asset_ids.includes(i.asset_id));
   $("place").disabled=!(ready&&c?.state==="authorized"&&i);
+  for(const name of ["undo","redo"])$(name).disabled=!(ready&&s.history_targets?.[name]);
   for(const id of ["clip-start","clip-in","clip-duration"])$(id).disabled=busy||!s;
   $("timeline-summary").textContent=s?s.project.document.tracks.length+" piste(s), "+
     s.project.document.tracks.reduce((n,t)=>n+t.clips.length,0)+" clip(s), révision "+s.project.revision:"";
@@ -36,7 +37,8 @@ function render(){
   $("reconcile").disabled=!(ready&&c?.state==="revoked"&&i&&i.license_version===1);
   $("details").textContent=s?JSON.stringify({projet:s.project.id,revision:s.project.revision,reference:s.reference.id,
     type:s.reference.mime,sha256:s.reference.sha256,consentement:c?.state||"absent",media:i?.asset_id||"non importé",
-    associe:!!(i&&s.project.document.asset_ids.includes(i.asset_id)),droits:"non accordés"},null,2):
+    associe:!!(i&&s.project.document.asset_ids.includes(i.asset_id)),
+    historique:s.history_targets,droits:"non accordés"},null,2):
     recovered?JSON.stringify({historique_seulement:true,projet:recovered.consent.project_id,
       reference:recovered.consent.reference.id,sha256:recovered.consent.reference.sha256,
       consentement:recovered.consent.state,droits:"non accordés"},null,2):"";
@@ -150,6 +152,12 @@ async function action(name){
         [...s.sources,{asset_id:i.asset_id,version:1,sha256:i.sha256}];
       await request("draft",{project_id:s.project.id,expected_revision:s.project.revision,
         document:doc,sources,confirmed:true});
+    }else if(name==="undo"||name==="redo"){
+      const target=s.history_targets?.[name];
+      if(!target)throw Error("Cible historique indisponible");
+      await request("history",{project_id:s.project.id,expected_revision:s.project.revision,action:name,
+        target_revision:target.target_revision,document_sha256:target.document_sha256,
+        sources:target.sources,confirmed:true});
     }else if(name==="preview"){
       const blob=await previewBlob(s,i);
       if(!["image/png","video/mp4","audio/wav"].includes(blob.type))throw Error("Type refusé");

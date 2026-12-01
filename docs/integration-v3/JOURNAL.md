@@ -19,3 +19,7 @@ A clôturée dans le périmètre de préparation documenté sur `982ad5a2acc74eb
 01/12/2026 — B5 : récupération historique restrictive, montage par commandes natives (rognage, déplacement, scission), lecture WAV par plages et hash navigateur ; adoption du correctif session atomique source Creative après reproduction fictive. CONTRAT_B5.md ; tests à qualifier. A/B1/B2 non réouverts sans régression de leurs références.
 
 01/12/2026 — Qualification 46608005924 : neuf jobs/journaux, 3866/3866, 132/132 adaptations, sept ZIP vérifiés, PREUVES_B4_CI.md. B3 et B4 initial qualifiés sur la référence ; B5 candidat, B ouverte, C non engagée.
+
+01/12/2026 — B6 candidat : undo/redo natifs, précontrôle de dossier distinct sans permission, revalidation commune et descripteur, 17 historiques Creative de reprise et concurrence. CONTRAT_B6.md. Aucun résultat anticipé.
+
+01/12/2026 — B5 qualifiée 46610148498, neuf jobs/journaux, 3977/3977, sept ZIP contrôlés, PREUVES_B5_CI.md. B6 candidat trois recettes, historique natif, dossier technique sans autorité et 17 historiques supplémentaires.

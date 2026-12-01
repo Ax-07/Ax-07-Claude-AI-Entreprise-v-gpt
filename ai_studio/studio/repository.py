@@ -179,8 +179,11 @@ class Store:
         else:
             raise StudioError("Opération inconnue")
         if action != "save":
-            from .provenance import require_no_creative_use
-            require_no_creative_use(conn,json.loads(raw)["asset_ids"])
+            if _creative_guard is None:
+                from .provenance import require_no_creative_use
+                require_no_creative_use(conn,json.loads(raw)["asset_ids"])
+            else:
+                _creative_guard(conn,json.loads(raw))
         now = stamp()
         conn.execute("INSERT INTO studio_revisions VALUES(?,?,?,?,?,?,?)",
                      (pid, head, parent, action, cursor, raw, now))

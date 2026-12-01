@@ -28,3 +28,7 @@ B4 candidat limité : port plage propriétaire et clip natif, contrat de droit d
 B5 : défaut de session préexistant reproduit (six clés concurrentes, clé fictive endommagée remplacée), correction native épinglée et cinq historiques ; aucune clé réelle modifiée. Panneau B5, restauration historique du seul consentement (pas de données), 11/12 E1, sans droits positifs. Nouvelle qualification nécessaire, B ouverte.
 
 Référence B3/B4 initial 61b3e043 qualifiée : PREUVES_B4_CI.md. Défaut historique de publication de clé découvert hors cette couverture, corrigé sur candidat B5 avec source exacte Creative et tests historiques. Pas de déclaration de non-régression B5 avant nouvelle CI.
+
+B6 : périmètre volontairement restrictif, preuve technique distincte du droit, aucun registre parallèle ni rendu Creative, historique natif exact. Les autres étapes de droits et qualification restent ouvertes. C non engagée.
+
+B5 qualifiée sur 9d32f853 / 46610148498. B6 : contrats finance HTTP et maintenance/CLI historiques encore non adoptés sur serveur/coordinateur commun ; ne pas assimiler les 17 nouvelles recettes média/Runway à leur qualification. Aucune pièce juridique réelle collectée, aucune réexécution locale des binaires B5. B6 n'a pas encore passé la CI.

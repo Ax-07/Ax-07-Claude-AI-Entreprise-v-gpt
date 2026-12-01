@@ -937,7 +937,7 @@ def make_handler(cfg):
                         from .studio.creative_api import save
                         return save(self,cfg,db)
                     if len(parts)==2 and parts[0]=="studio-creative" and parts[1] in (
-                            "inspect","authorize","transfer","revoke","reconcile","preview","preview-range","recover-consent"):
+                            "inspect","authorize","transfer","revoke","reconcile","preview","preview-range","recover-consent","history"):
                         from .studio.creative_api import owner
                         return owner(self,cfg,db,parts[1])
                     body = self._body()
