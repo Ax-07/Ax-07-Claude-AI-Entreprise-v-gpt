@@ -225,6 +225,9 @@ jobs:
       - name: Install hash-locked build wheels
         run: |
           python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r distribution/packaging/${{ matrix.build-lock }}
+      - name: Install same hash-locked Creative cryptography for the native package
+        run: |
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r qualification/integration-v3/requirements-crypto.txt
       - name: Build one-folder
         run: python -m PyInstaller --noconfirm --clean distribution/packaging/commandhq.spec
       - name: Smoke executable and inventory

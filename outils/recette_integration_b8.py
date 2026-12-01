@@ -2,6 +2,8 @@
 import hashlib
 import json
 import os
+from pathlib import Path
+import subprocess
 import time
 import unittest
 from unittest.mock import patch
@@ -12,7 +14,7 @@ from ai_studio import backup, module_native_backup as native, module_witness as 
 from ai_studio.db import DB
 from ai_studio.module_coordination import _open
 from ai_studio.studio.creative_render_review import review
-from ai_studio.studio.creative_review_history import remember,recheck,withdraw,PREFIX,verify_archived,verify_vault_inventory
+from ai_studio.studio.creative_review_history import remember,recheck,rotate_retention,withdraw,PREFIX,verify_archived,verify_vault_inventory
 from ai_studio.studio.models import StudioError
 from ai_studio.studio.render.jobs import Queue
 from ai_studio.studio.creative_transfer import reconcile_creative
@@ -71,6 +73,24 @@ class NativeB8(NativeB6):
         self.assertEqual(hashlib.sha256(cipher).hexdigest(),retained["sha256"])
         self.assertNotIn(evidence[aid],cipher)
         self.assertNotIn(crypto_key,cipher)
+        # Contrôle négatif réel de permissions sur la fixture uniquement.
+        if os.name=="nt":
+            tool=Path(os.environ["SystemRoot"])/"System32"/"icacls.exe"
+            subprocess.run([str(tool),str(cipher_path),"/grant","*S-1-5-32-545:(R)"],
+                           capture_output=True,timeout=15,check=True)
+            try:
+                with self.assertRaises((StudioError,ValueError)):check(second)
+            finally:
+                subprocess.run([str(tool),str(cipher_path),"/remove:g","*S-1-5-32-545"],
+                               capture_output=True,timeout=15,check=True)
+        else:
+            mode=cipher_path.stat().st_mode & 0o777
+            cipher_path.chmod(0o644)
+            try:
+                with self.assertRaises(StudioError):check(second)
+            finally:
+                cipher_path.chmod(mode)
+        self.assertEqual(cipher_path.read_bytes(),cipher)
         for invalid in (None,AESGCM.generate_key(bit_length=256)):
             with self.assertRaises(StudioError):check(second,retention_key=invalid)
         with self.assertRaises(StudioError):check(second,evidence=evidence)
@@ -127,11 +147,50 @@ class NativeB8(NativeB6):
         finally:
             self.db=DB(self.cfg.db_path)
         self.assertTrue(check(second)["technical_evidence_verified"])
+        primary,recovery,next_primary,next_recovery=(AESGCM.generate_key(bit_length=256) for _ in range(4))
+        def rotate(receipt,old,new,alternate,*,recover=False):
+            return rotate_retention(self.cfg,self.store,self.db,self.repo,self.pid,
+                  expected_version=receipt["version"],entry_sha256=receipt["entry_sha256"],
+                  old_key=old,new_key=new,new_recovery_key=alternate,use_recovery=recover,**args)
+        def retained_check(receipt,key,*,recover=False):
+            return recheck(self.cfg,self.store,self.db,self.repo,self.pid,
+                  expected_version=receipt["version"],entry_sha256=receipt["entry_sha256"],
+                  retention_key=key,use_recovery=recover,**args)
+        with self.assertRaises(StudioError):rotate(second,crypto_key,primary,primary)
+        with self.assertRaises(StudioError):rotate(second,crypto_key,crypto_key,recovery)
+        with self.assertRaises(StudioError):rotate(second,next_primary,primary,recovery)
+        third=rotate(second,crypto_key,primary,recovery)
+        self.assertEqual(third["version"],3)
+        self.assertTrue(retained_check(third,primary)["technical_evidence_verified"])
+        self.assertFalse(retained_check(third,recovery,recover=True)["rights_granted"])
+        with self.assertRaises(StudioError):retained_check(third,recovery)
+        with self.assertRaises(StudioError):retained_check(third,crypto_key)
+        with self.assertRaises(StudioError):retained_check(second,crypto_key)
+        with self.assertRaises(StudioError):put(3,retention_key=primary,retain_until=now+1800)
+        with self.assertRaises(StudioError):rotate(third,recovery,primary,next_recovery,recover=True)
+        fourth=rotate(third,recovery,next_primary,next_recovery,recover=True)
+        self.assertEqual(fourth["version"],4)
+        self.assertTrue(retained_check(fourth,next_primary)["technical_evidence_verified"])
+        self.assertTrue(retained_check(fourth,next_recovery,recover=True)["technical_evidence_verified"])
+        for old in (primary,recovery,crypto_key):
+            for recover in (False,True):
+                with self.assertRaises(StudioError):retained_check(fourth,old,recover=recover)
+        raw=self.db.conn.execute("SELECT v FROM kv WHERE k=?",(key,)).fetchone()[0]
+        chain=json.loads(raw)["entries"]
+        self.assertEqual([x["retention"]["retain_until"] for x in chain[1:]],[now+1800]*3)
+        self.assertEqual([x["retention"]["format"] for x in chain[1:]],["aes256gcm-v1","aes256gcm-kw-v2","aes256gcm-kw-v2"])
+        for entry in chain[1:]:
+            b=(cipher_path.parent/(entry["retention"]["id"]+".enc")).read_bytes()
+            for secret in (crypto_key,primary,recovery,next_primary,next_recovery,evidence[aid]):
+                self.assertNotIn(secret,b)
+        self.db.conn.close()
+        self.db=DB(self.cfg.db_path)
+        self.assertTrue(retained_check(fourth,next_recovery,recover=True)["technical_evidence_verified"])
         revoke_source(self.cfg,self.db,ref,expected_version=1,session=self.session,confirmed=True)
-        with self.assertRaises((Conflict,StudioError)):check(second)
-        withdrawn=withdraw(self.cfg,self.db,self.pid,profile="draft",expected_version=2,
-                            entry_sha256=second["entry_sha256"],session=self.session,confirmed=True)
-        self.assertEqual((withdrawn["version"],withdrawn["state"]),(3,"withdrawn"))
+        with self.assertRaises((Conflict,StudioError)):retained_check(fourth,next_primary)
+        withdrawn=withdraw(self.cfg,self.db,self.pid,profile="draft",expected_version=4,
+                            entry_sha256=fourth["entry_sha256"],session=self.session,confirmed=True)
+        self.assertEqual((withdrawn["version"],withdrawn["state"]),(5,"withdrawn"))
         self.assertFalse(withdrawn["render_allowed"])
         witness.check(self.cfg.db_path,self.db.conn)
         restricted_raw=self.db.conn.execute("SELECT v FROM kv WHERE k=?",(key,)).fetchone()[0]
@@ -139,7 +198,7 @@ class NativeB8(NativeB6):
         self.db.conn.execute("UPDATE kv SET v=? WHERE k=?",(raw,key))
         self.db.conn.commit()
         try:
-            with self.assertRaises(witness.WitnessError):check(second)
+            with self.assertRaises(witness.WitnessError):retained_check(fourth,next_primary)
         finally:
             self.db.conn.execute("UPDATE kv SET v=? WHERE k=?",(restricted_raw,key))
             self.db.conn.commit()

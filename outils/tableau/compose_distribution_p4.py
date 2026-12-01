@@ -7,6 +7,75 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PIN = "6af61d2a29a8a6649d5dba1e06d808fa3b84d5a0"
 NATIVE = ROOT / ".p4-distribution"
+CRYPTO_SOURCE = "b6f1ce19a0cf5430aeca8cfd004669819b310cca"
+CRYPTO_FILES = {
+    "distribution/packaging/notices.py": ("qualification/integration-v3/distribution-crypto/notices.py", "4c10e11430cdd0c5a6592459e10d340f08f559fb"),
+    "distribution/packaging/third_party/OpenSSL-4.0.3-LICENSE.txt": ("qualification/integration-v3/distribution-crypto/OpenSSL-4.0.3-LICENSE.txt", "49cc83d2ee29d13453188217f0e4edd70c7f842f"),
+}
+CRYPTO_LOCK = "qualification/integration-v3/requirements-crypto.txt"
+
+
+def _blob(data):
+    return hashlib.sha1(("blob %d\0" % len(data)).encode("ascii") + data).hexdigest()
+
+
+def _exact_replace(data, before, after):
+    if data.count(before) != 1:
+        raise RuntimeError("Unexpected native crypto patch preimage")
+    return data.replace(before, after)
+
+
+def _crypto_overlay(pending, records):
+    """Compose explicit additions/derivations in memory, no source checkout edits."""
+    base = {r["path"]:r for r in records}
+    files = {path.relative_to(ROOT).as_posix():(path,data) for path,data in pending}
+    overlays=[]
+    def add(rel,data,origin):
+        if rel in files:
+            dest,old=files[rel]
+            if rel not in base or hashlib.sha256(old).hexdigest()!=base[rel]["sha256"]:
+                raise RuntimeError("Unexpected native overlay source")
+        else:
+            dest=ROOT/rel
+            if dest.exists() or dest.is_symlink() or any(q.is_symlink() for q in dest.parents):
+                raise RuntimeError("Crypto overlay would overwrite host content")
+        files[rel]=(dest,data)
+        overlays.append({"path":rel,"base_git_blob":base.get(rel,{}).get("git_blob"),
+                         "effective_git_blob":_blob(data),"sha256":hashlib.sha256(data).hexdigest(),**origin})
+    for rel,(path,blob) in CRYPTO_FILES.items():
+        data=git(ROOT,"cat-file","blob","HEAD:"+path)
+        if _blob(data)!=blob:
+            raise RuntimeError("Crypto notice source differs")
+        add(rel,data,{"kind":"exact-adoption","source_commit":CRYPTO_SOURCE,"source_path":path,"source_git_blob":blob})
+    rel="distribution/packaging/entry.py"
+    data=files[rel][1]
+    data=_exact_replace(data,b"    raise SystemExit(main())",b"""    code = main()
+    if code == 0:
+        import sys
+        if "--self-test" in sys.argv[1:]:
+            import json
+            from ai_studio.studio.creative_evidence import packaged_crypto_self_test
+            print("COMMANDHQ PACKAGED CREATIVE CRYPTO " + json.dumps(packaged_crypto_self_test(), sort_keys=True))
+    raise SystemExit(code)""")
+    add(rel,data,{"kind":"host-derivation","patch":"outils/tableau/compose_distribution_p4.py"})
+    rel="distribution/packaging/smoke_build.py"
+    data=files[rel][1]
+    data=_exact_replace(data,b"        print(result.stdout.strip())",b"""        if flag == "--self-test":
+            prefix = "COMMANDHQ PACKAGED CREATIVE CRYPTO "
+            lines = [line[len(prefix):] for line in result.stdout.splitlines() if line.startswith(prefix)]
+            from cryptography.hazmat.backends.openssl.backend import backend
+            expected_crypto = {"creative_crypto": md.version("cryptography"),
+                               "creative_openssl": backend.openssl_version_text()}
+            if len(lines) != 1 or json.loads(lines[0]) != expected_crypto:
+                raise SystemExit("Packaged Creative crypto evidence missing or divergent")
+            runtime_versions.update(expected_crypto)
+        print(result.stdout.strip())""")
+    data=_exact_replace(data,b'for name in ("openssl", "zlib", "expat"):',b'for name in ("openssl", "zlib", "expat", "creative_crypto", "creative_openssl"):')
+    add(rel,data,{"kind":"host-derivation","patch":"outils/tableau/compose_distribution_p4.py"})
+    lock=git(ROOT,"cat-file","blob","HEAD:"+CRYPTO_LOCK)
+    if _blob(lock)!="3711507089427091d310feccf4ad180b0e21a7e0":
+        raise RuntimeError("Crypto lock differs")
+    return list(files.values()),overlays,{"path":CRYPTO_LOCK,"git_blob":_blob(lock),"sha256":hashlib.sha256(lock).hexdigest(),"source_commit":CRYPTO_SOURCE}
 
 
 def git(root, *args):
@@ -54,6 +123,7 @@ def main():
                 "distribution/packaging/notices.py", "distribution/packaging/verify_inventory.py"}
     if not required <= {r["path"] for r in records}:
         raise RuntimeError("Incomplete native distribution")
+    pending,crypto_overrides,crypto_lock = _crypto_overlay(pending,records)
     report = ROOT / "p4-composition.json"
     if report.exists() or report.is_symlink():
         raise RuntimeError("Existing composition")
@@ -62,8 +132,9 @@ def main():
         with dest.open("xb") as f:
             f.write(data)
     with report.open("x", encoding="utf-8") as f:
-        json.dump({"version": 1, "host": host, "distribution": PIN,
-                   "commercial_release": False, "files": records}, f, indent=2)
+        json.dump({"version": 2, "host": host, "distribution": PIN,
+                   "commercial_release": False, "files": records,
+                   "crypto_overrides":crypto_overrides,"crypto_lock":crypto_lock}, f, indent=2)
     print("P4 exact native composition:", len(records), "files", host, PIN)
 
 

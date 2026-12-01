@@ -65,9 +65,9 @@ def _dossier(d,pid,profile,stamp):
 
 def _retention(record,dossier,stamp):
     fields(record,("format","id","retain_until","size","sha256"))
-    require(record["format"]=="aes256gcm-v1","Chiffrement inconnu")
+    require(record["format"] in ("aes256gcm-v1","aes256gcm-kw-v2"),"Chiffrement inconnu")
     ident(record["id"])
-    integer(record["size"],34,vault.MAX_CIPHER)
+    integer(record["size"],114 if record["format"]=="aes256gcm-kw-v2" else 34,vault.MAX_CIPHER)
     require(type(record["sha256"]) is str and HEX.fullmatch(record["sha256"]),
             "Empreinte de conservation invalide")
     integer(record["retain_until"],stamp+1,min(c["valid_until"] for c in dossier["claims"]))
@@ -98,6 +98,8 @@ def _decode(raw,pid,profile):
                     _retention(e["retention"],e["dossier"],stamp)
                 require("retention" in e or not any("retention" in old for old in value["entries"][:n-1]),
                         "Retour à un dossier sans conservation interdit")
+                if any(old.get("retention",{}).get("format")=="aes256gcm-kw-v2" for old in value["entries"][:n-1]):
+                    require(e["retention"]["format"]=="aes256gcm-kw-v2","Retour au chiffrement sans récupération interdit")
             else:
                 require("retention" not in e,"Retrait avec pièce inattendue")
                 require(e["state"]=="withdrawn" and n>1 and e["dossier"] is None
@@ -169,7 +171,7 @@ def verify_live_vault(cfg,common):
 
 
 def remember(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
-             dossier,evidence,session,confirmed,retention_key=None,retain_until=None):
+             dossier,evidence,session,confirmed,retention_key=None,retain_until=None,recovery_key=None):
     """Métadonnées exactes ; conservation chiffrée candidate, locale et explicite."""
     _owner(cfg,session,confirmed)
     integer(expected_revision,1,2**63-2)
@@ -186,11 +188,14 @@ def remember(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
             require(common.execute("SELECT COUNT(*) FROM kv WHERE k GLOB ?",(PREFIX+"*",)).fetchone()[0]<MAX_RECORDS,
                     "Quota de dossiers atteint")
         retention=None
-        if retention_key is not None or retain_until is not None:
+        if retention_key is not None or retain_until is not None or recovery_key is not None:
+            require(recovery_key is not None or not any(e.get("retention",{}).get("format")=="aes256gcm-kw-v2" for e in entries),
+                    "Retour au chiffrement sans récupération interdit")
             integer(retain_until,int(time.time())+1,min(c["valid_until"] for c in dossier["claims"]))
             _owner(cfg,session,confirmed)
             retention=vault.publish(cfg,dossier,len(entries)+1,evidence,key=retention_key,session=session,
-                                    retain_until=retain_until,used_bytes=sum(x["size"] for x in expected.values()))
+                                    retain_until=retain_until,used_bytes=sum(x["size"] for x in expected.values()),
+                                    recovery_key=recovery_key)
             _owner(cfg,session,confirmed)
         else:
             require(not any("retention" in e for e in entries),"Retour à un dossier sans conservation interdit")
@@ -198,7 +203,7 @@ def remember(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
 
 
 def recheck(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
-            entry_sha256,evidence=None,session,confirmed,retention_key=None):
+            entry_sha256,evidence=None,session,confirmed,retention_key=None,use_recovery=False):
     """Revalider les originaux, le plan, la mission, les octets et le dernier reçu.
 
     Ce port n'est pas une permission : aucun effet E1 ne peut le consommer
@@ -211,21 +216,58 @@ def recheck(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
         require(bool(entries) and type(expected_version) is int and expected_version==len(entries)
                 and entries[-1]["state"]=="reviewed" and _digest(entries[-1])==entry_sha256,
                 "Dossier absent, retiré ou obsolète")
+        require(type(use_recovery) is bool,"Choix de récupération invalide")
         verify_live_vault(cfg,common)
         latest=entries[-1]
         if "retention" in latest:
             require(evidence is None and int(time.time())<latest["retention"]["retain_until"],
                     "Pièce conservée expirée ou remplacement interdit")
             evidence=vault.load(cfg,latest["dossier"],latest["version"],latest["retention"],
-                                key=retention_key,session=session)
+                                key=retention_key,session=session,use_recovery=use_recovery)
         else:
-            require(retention_key is None,"Dossier sans pièce conservée")
+            require(retention_key is None and not use_recovery,"Dossier sans pièce conservée")
         result=_review_locked(cfg,store,repo,pid,expected_revision,profile,session,confirmed,
                               latest["dossier"],evidence,common,local,binding)
         require(result["technical_evidence_verified"] is True,"Pièces distinctes requises")
         if "retention" in latest:
             require(int(time.time())<latest["retention"]["retain_until"],"Conservation expirée")
         return {**result,"version":expected_version,"entry_sha256":entry_sha256}
+
+
+def rotate_retention(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
+                     entry_sha256,old_key,new_key,new_recovery_key,session,confirmed,use_recovery=False):
+    """Nouvelle version chiffrée sous le CAS B8 ; aucune destruction ni prolongation.
+    Les anciennes enveloppes et sauvegardes demeurent des preuves historiques.
+    """
+    _owner(cfg,session,confirmed)
+    integer(expected_revision,1,2**63-2)
+    require(type(use_recovery) is bool,"Choix de récupération invalide")
+    with document_reservation(cfg,store,db,repo,pid,session=session,confirmed=confirmed) as (common,local,binding):
+        key,raw,entries=_read(common,pid,profile)
+        require(bool(entries) and type(expected_version) is int and expected_version==len(entries)
+                and entries[-1]["state"]=="reviewed" and _digest(entries[-1])==entry_sha256
+                and "retention" in entries[-1],"Dossier de rotation absent, retiré ou obsolète")
+        require(len(entries)<MAX_VERSIONS-1,"Limite de versions atteinte")
+        latest=entries[-1]
+        record=latest["retention"]
+        deadline=record["retain_until"]
+        require(int(time.time())<deadline,"Conservation expirée")
+        expected=verify_live_vault(cfg,common)
+        evidence=vault.load(cfg,latest["dossier"],latest["version"],record,key=old_key,
+                            session=session,use_recovery=use_recovery)
+        vault.require_fresh_keys(cfg,record,old_key=old_key,new_key=new_key,
+                                 new_recovery_key=new_recovery_key,session=session)
+        result=_review_locked(cfg,store,repo,pid,expected_revision,profile,session,confirmed,
+                              latest["dossier"],evidence,common,local,binding)
+        require(result["technical_evidence_verified"] is True and int(time.time())<deadline,
+                "Dossier de rotation non vérifié ou expiré")
+        _owner(cfg,session,confirmed)
+        retention=vault.publish(cfg,latest["dossier"],len(entries)+1,evidence,key=new_key,
+                                session=session,retain_until=deadline,
+                                used_bytes=sum(x["size"] for x in expected.values()),recovery_key=new_recovery_key)
+        _owner(cfg,session,confirmed)
+        return _append(common,key,raw,entries,expected_version,"reviewed",latest["dossier"],
+                       db_path=cfg.db_path,retention=retention)
 
 
 def withdraw(cfg,db,pid,*,profile,expected_version,entry_sha256,session,confirmed):

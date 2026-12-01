@@ -92,3 +92,32 @@ FFmpeg/FFprobe réels x9, P4 Chromium et Setup compte standard réussis. 54 P2, 
 
 ## Correctif du premier candidat chiffré — 01/12/2026
 CI 46629754226 / a2b8a7c0932dc9a0fa99eede9a0fa72c520142c3 : failure à la création du workflow, zéro job (événement push, nom .github/workflows/tests.yml). Reproduction indépendante avec parseur YAML : le scalaire simple contenant --only-binary=:all: suivi d'une espace produit ScannerError mapping values are not allowed here. Correction minimale : même commande sous scalaire bloc run: |, analyse du fragment réussie, mêmes arguments, même verrou hashé, mêmes tests, aucun changement runtime ou de pin. Aucun test de cette CI n'est qualifié. Nouvelle CI intégrale PR obligatoire : 4151, neuf journaux, sept archives, zéro skip, FFmpeg/FFprobe, Chromium. B ouverte ; rendu interdit ; C non engagée.
+
+
+## Qualification du coffre chiffré — CI 46630111942, 01/12/2026
+Commit d8d539cda2eda33962c9d6523ba1987efe90d3d6, PR #9 brouillon. Neuf journaux, neuf jobs success, 4151/4151, zéro skip, zéro erreur/échec unittest.
+| Job | ID | Tests |
+|---|---:|---:|
+| Linux 3.10 |142582092498|679|
+| Linux 3.11 |142582092439|679|
+| Linux 3.13 |142582092506|679|
+| Windows 3.10 |142582092459|680|
+| Windows 3.11 |142582092569|680|
+| Windows 3.13 |142582092411|680|
+| P4 Linux |142582092612|35|
+| P4 Windows |142582092420|39|
+| UX Chromium |142582092003|B2-B8 OK|
+
+FFmpeg/FFprobe réels x9, P4 Chromium et Setup compte standard réussis. Six installations hashées cryptography 50.0.2 (cffi 2.0.0, pycparser 2.23, typing-extensions 4.15.0 pour Python 3.10) et six B8 réelles : écriture ciphertext, clé séparée, refus mauvaise/absente, échéance, substitution, modification, orphelin et inventaire du bundle. ACL native Windows et permissions POSIX effectivement appelées ; contrôle négatif ACL direct du coffre à renforcer. P2 54/54 et maintenance 24/24. Aucun droit de rendu.
+
+| Archive | SHA-256 recalculé | Fichiers |
+|---|---|---:|
+|15479607527|81bba23127c8cea7500734993eebd970dc62e1771df3a0e495fbc0713cfd4bec|102|
+|15478876959|6fc80de816bdbdbe7351e70fb362f52c4c3e6907662744eadbcd114743c8ec02|61|
+|15478407194|3b5f888704a13e67948a93d2b800cfb2fb4df9f98188c8aa5a113f4c4d48b54a|1|
+|15478372914|87f81e068d16a8950504d631fd5f0c48905bfc9e156eb33e43196abf13aaf689|1|
+|15478337225|6634f8b4b49db82bda2f91d5021fb970d840215ff321a25edfdfd3af9b45a8d5|2|
+|15478228083|eceda04153dd380c78b200a3dc3384ae318c5b6dca37911d42fc323768f885d9|5|
+|15477363654|803ccfa97963647f3926864334fcad4fbc919e012afab0ed043dd86c5b2e5c0c|29|
+
+Contrôle indépendant en Python des sept ZIP : SHA égaux aux métadonnées, CRC, noms uniques, chemins ZIP et absence symlinks. 201 fichiers externes ; 59+100 empaquetés, manifestes tailles/SHA et file: SBOM concordants, 459+486 composants, 49+62 relations résolues, 3+10 notices non vides. Manifestes Windows/Linux 2ee34e0d73b10b13bb9a522c2df31159d1a80378965cac11e352c1ec32b6522e / f179c628c2e9cb1d9b86925d0561b56cadaddfc10ff3f09b8e6ba2de8822670c ; SBOM 2252fe27ef2f2e4fb9704f3f4f6d585106d135e1276c848765959f44c2f4d9e1 / 83d9e4d444bc6faecb9bc1699e253b62f89c31fa726a9083262b14db2a77f3f5. Payload b19c67fece120d2a5808389a8e2fbb17d83d57e5ea8df0dfe8f26ae411ecb60e : 61 fichiers identiques au paquet Windows. Setup 11605827 octets, SHA b23ae53555ea532ba31eb8a6f4749b6ba89f261675e10848a73125e4697e64ec, rapport 39ececad37b8e543539231293f18f149bea573907561ca5779995e8e8a175797, huit contrôles et trois empreintes avant/après égales. Deux ICO reconstruites manuellement RT_GROUP_ICON/RT_ICON, six images, 370070 octets chacune, SHA 8f1d0fb4e02c6792675e773e157fc922f492b8f335e93e63182bb17d2dfef68c. Deux compositions identiques sémantiquement, host exact, pin D 6af61d2a29a8a6649d5dba1e06d808fa3b84d5a0, commercial_release=false ; les 27 références path/blob/sha256 correspondent au lot précédent et les 27 couples path/blob à l'arbre D non tronqué ; pas de nouveau téléchargement individuel de tous les blobs. 20 PNG décodés, médianes de cinq répétitions recalculées : objectifs 1097.981/5.695, insights7 85.47/6.002, insights30 367.176/7.951, agents 226.202/24.328, missions 594.466/59.515, commande 591.618/74.834 ms, six égalités de réponses rapportées. B8 JSON : audio/image décodés, plages, annulation et fermeture après révocation vrais, document inchangé, aucun appel générique, render_allowed=false, rights_granted=false. Pas de redémarrage local des binaires ni réinstallation indépendante Windows. Coffre chiffré qualifié sur fixtures de cette référence, pas de cycle de clés ou crypto empaquetée qualifiés. B ouverte.

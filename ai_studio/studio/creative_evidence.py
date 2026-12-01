@@ -20,6 +20,8 @@ from ..multimedia.source_authorization import _json
 
 DIRECTORY = "creative-review-v1"
 MAGIC = b"CHQCR1"
+WRAPPED_MAGIC = b"CHQCR2"
+WRAP_BYTES = 40
 MAX_CIPHER = 100000
 MAX_TOTAL = 64 * 1024 * 1024
 
@@ -101,7 +103,8 @@ def _read(path):
                     "Pièce chiffrée modifiée")
             verify_path(path, identity)
         _private(path)
-        require(data.startswith(MAGIC) and len(data) >= len(MAGIC) + 12 + 16,
+        require((data.startswith(MAGIC) and len(data) >= len(MAGIC) + 12 + 16)
+                or (data.startswith(WRAPPED_MAGIC) and len(data) >= len(WRAPPED_MAGIC) + 2*WRAP_BYTES + 12 + 16),
                 "Enveloppe chiffrée invalide")
         return data
     except (OSError, ImportError, ValueError) as exc:
@@ -123,16 +126,79 @@ def _aes(key):
         raise StudioError("Chiffrement authentifié indisponible") from None
 
 
-def publish(cfg, dossier, version, evidence, *, key, session, retain_until, used_bytes):
+def _keywrap():
+    try:
+        from cryptography.hazmat.primitives.keywrap import aes_key_wrap, aes_key_unwrap, InvalidUnwrap
+        return aes_key_wrap, aes_key_unwrap, InvalidUnwrap
+    except (ImportError, OSError):
+        raise StudioError("Protection de clé indisponible") from None
+
+
+def _header(record):
+    return MAGIC if record["format"] == "aes256gcm-v1" else WRAPPED_MAGIC
+
+
+def _cipher_matches(raw, record):
+    return (raw.startswith(_header(record)) and len(raw) == record["size"]
+            and hashlib.sha256(raw).hexdigest() == record["sha256"])
+
+
+def _record_bytes(cfg, record):
+    root = _root(cfg)
+    require(root is not None, "Coffre de conservation absent")
+    raw = _read(root / (record["id"] + ".enc"))
+    require(_cipher_matches(raw, record), "Empreinte de pièce chiffrée divergente")
+    return raw
+
+
+def _unwrap(raw, key, *, use_recovery):
+    _, unwrap, invalid = _keywrap()
+    start = len(WRAPPED_MAGIC) + (WRAP_BYTES if use_recovery else 0)
+    try:
+        return unwrap(key, raw[start:start+WRAP_BYTES])
+    except (invalid, ValueError):
+        raise StudioError("Clé de protection divergente") from None
+
+
+def require_fresh_keys(cfg, record, *, old_key, new_key, new_recovery_key, session):
+    """Rotation versionnée : refuser aussi la réutilisation de l'autre ancien KEK."""
+    old_key = _key(old_key, session)
+    new_key = _key(new_key, session)
+    new_recovery_key = _key(new_recovery_key, session)
+    require(len({old_key, new_key, new_recovery_key}) == 3, "Clés de rotation non distinctes")
+    raw = _record_bytes(cfg, record)
+    if record["format"] == "aes256gcm-kw-v2":
+        _, unwrap, invalid = _keywrap()
+        for candidate in (new_key, new_recovery_key):
+            for start in (len(WRAPPED_MAGIC), len(WRAPPED_MAGIC)+WRAP_BYTES):
+                try:
+                    unwrap(candidate, raw[start:start+WRAP_BYTES])
+                except invalid:
+                    continue
+                raise StudioError("Ancienne clé de protection réutilisée")
+
+
+def publish(cfg, dossier, version, evidence, *, key, session, retain_until, used_bytes, recovery_key=None):
     """Appel interne sous réservation B8 ; publication sans écrasement."""
     key = _key(key, session)
     # Les originaux ont déjà passé _review_locked (limites, hash, identité).
-    record = {"format": "aes256gcm-v1", "id": uuid.uuid4().hex,
-              "retain_until": retain_until}
+    record = {"format": "aes256gcm-v1" if recovery_key is None else "aes256gcm-kw-v2",
+              "id": uuid.uuid4().hex, "retain_until": retain_until}
+    header = MAGIC
+    data_key = key
+    aad = _aad(dossier, version, record)
+    if recovery_key is not None:
+        recovery_key = _key(recovery_key, session)
+        require(key != recovery_key, "Clés principale et de récupération distinctes requises")
+        wrap, _, _ = _keywrap()
+        # Une DEK indépendante par enveloppe, deux encapsulations AES-KW.
+        data_key = os.urandom(32)
+        header = WRAPPED_MAGIC + wrap(key, data_key) + wrap(recovery_key, data_key)
+        aad += header
     clear = _json({aid: base64.b64encode(data).decode("ascii")
                    for aid, data in evidence.items()}).encode("ascii")
     nonce = os.urandom(12)
-    cipher = MAGIC + nonce + _aes(key).encrypt(nonce, clear, _aad(dossier, version, record))
+    cipher = header + nonce + _aes(data_key).encrypt(nonce, clear, aad)
     require(len(cipher) <= MAX_CIPHER and used_bytes + len(cipher) <= MAX_TOTAL,
             "Quota de conservation atteint")
     record.update(size=len(cipher), sha256=hashlib.sha256(cipher).hexdigest())
@@ -160,20 +226,24 @@ def publish(cfg, dossier, version, evidence, *, key, session, retain_until, used
         raise StudioError("Conservation chiffrée refusée") from None
 
 
-def load(cfg, dossier, version, record, *, key, session):
+def load(cfg, dossier, version, record, *, key, session, use_recovery=False):
     key = _key(key, session)
-    root = _root(cfg)
-    require(root is not None, "Coffre de conservation absent")
-    raw = _read(root / (record["id"] + ".enc"))
-    require(len(raw) == record["size"] and hashlib.sha256(raw).hexdigest() == record["sha256"],
-            "Empreinte de pièce chiffrée divergente")
+    require(type(use_recovery) is bool, "Choix de récupération invalide")
+    raw = _record_bytes(cfg, record)
+    aad = _aad(dossier, version, record)
+    start = len(MAGIC)
+    if record["format"] == "aes256gcm-kw-v2":
+        key = _unwrap(raw, key, use_recovery=use_recovery)
+        start = len(WRAPPED_MAGIC) + 2*WRAP_BYTES
+        aad += raw[:start]
+    else:
+        require(not use_recovery, "Cette enveloppe historique n'a pas de clé de récupération")
     try:
         from cryptography.exceptions import InvalidTag
     except (ImportError, OSError):
         raise StudioError("Chiffrement authentifié indisponible") from None
     try:
-        start = len(MAGIC)
-        clear = _aes(key).decrypt(raw[start:start+12], raw[start+12:], _aad(dossier, version, record))
+        clear = _aes(key).decrypt(raw[start:start+12], raw[start+12:], aad)
         obj = json.loads(clear.decode("ascii"))
         require(type(obj) is dict and _json(obj).encode("ascii") == clear,
                 "Enveloppe de pièces invalide")
@@ -194,8 +264,7 @@ def verify_live(cfg, expected):
                 "Pièce chiffrée manquante ou orpheline")
         for name, record in expected.items():
             raw = _read(root / name.split("/", 1)[1])
-            require(len(raw) == record["size"] and hashlib.sha256(raw).hexdigest() == record["sha256"],
-                    "Pièce chiffrée divergente")
+            require(_cipher_matches(raw, record), "Pièce chiffrée divergente")
     except (OSError, ImportError):
         raise StudioError("Coffre chiffré indisponible") from None
 
@@ -206,3 +275,26 @@ def verify_inventory(inventory, expected):
               if name == DIRECTORY or name.startswith(DIRECTORY + "/")}
     require(actual == {name: record["sha256"] for name, record in expected.items()},
             "Coffre chiffré du bundle divergent")
+
+
+def packaged_crypto_self_test():
+    """Pure recette de l'exécutable existant, aucun store, secret ou effet."""
+    import cryptography
+    from cryptography.hazmat.backends.openssl.backend import backend
+    wrap, unwrap, invalid = _keywrap()
+    primary, recovery, dek = (os.urandom(32) for _ in range(3))
+    header = WRAPPED_MAGIC + wrap(primary, dek) + wrap(recovery, dek)
+    nonce = os.urandom(12)
+    clear = b"CommandHQ fictional crypto smoke"
+    cipher = _aes(dek).encrypt(nonce, clear, header)
+    for key, start in ((primary, len(WRAPPED_MAGIC)), (recovery, len(WRAPPED_MAGIC)+WRAP_BYTES)):
+        require(_aes(unwrap(key, header[start:start+WRAP_BYTES])).decrypt(nonce, cipher, header) == clear,
+                "Recette crypto empaquetée divergente")
+    try:
+        unwrap(primary, header[-WRAP_BYTES:])
+    except invalid:
+        pass
+    else:
+        raise StudioError("Clé de récupération non distincte")
+    return {"creative_crypto": cryptography.__version__,
+            "creative_openssl": backend.openssl_version_text()}
