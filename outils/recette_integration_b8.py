@@ -3,6 +3,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import io
+import struct
 import shutil
 import subprocess
 import time
@@ -15,7 +17,7 @@ from ai_studio import backup, module_native_backup as native, module_witness as 
 from ai_studio.db import DB
 from ai_studio.module_coordination import _open
 from ai_studio.studio.creative_render_review import review
-from ai_studio.studio.creative_review_history import remember,recheck,rotate_retention,recovery_diagnostic,withdraw,retention_restriction,known_copy_inventory,PREFIX,verify_archived,verify_vault_inventory
+from ai_studio.studio.creative_review_history import remember,recheck,rotate_retention,recovery_diagnostic,withdraw,retention_restriction,known_copy_inventory,_inventory_zip,PREFIX,verify_archived,verify_vault_inventory
 from ai_studio.studio.models import StudioError
 from ai_studio.studio.render.jobs import Queue
 from ai_studio.studio.creative_transfer import reconcile_creative
@@ -202,14 +204,22 @@ class NativeB8(NativeB6):
             native.verify(self.cfg,"b8-recovery",recovery_digest)
         finally:
             self.db=DB(self.cfg.db_path)
-        def diagnostic(secret,receipt=fourth,manifest=recovery_digest,name="b8-recovery"):
+        def diagnostic(secret,receipt=fourth,manifest=recovery_digest,name="b8-recovery",external=False):
             return recovery_diagnostic(self.cfg,self.store,self.db,self.repo,self.pid,
                   expected_version=receipt["version"],entry_sha256=receipt["entry_sha256"],
-                  bundle_name=name,bundle_sha256=manifest,recovery_key=secret,**args)
+                  bundle_name=name,bundle_sha256=manifest,recovery_key=secret,external=external,**args)
         with self.assertRaises((Conflict,StudioError)):diagnostic(next_primary)
         with self.assertRaises((Conflict,StudioError)):diagnostic(next_recovery,manifest="0"*64)
         with self.assertRaises((Conflict,StudioError)):diagnostic(next_recovery,receipt=third)
         with self.assertRaises((Conflict,StudioError)):diagnostic(next_recovery,name="b8-proof",manifest=digest)
+        # Copie du véritable bundle complet sur destination externe configurée
+        # simulée. La copie standard du seul common ne suffit pas au diagnostic.
+        configured_mount=Path(self.cfg.data_dir)/"b8-copy-fixtures"/"configured-mount"
+        external_bundle=configured_mount/"AI-Enterprise-Studio"/"b8-recovery"
+        external_bundle.parent.mkdir(parents=True)
+        shutil.copytree(recovery_root,external_bundle)
+        shutil.copytree(recovery_root/"common",external_bundle.parent/"common-only")
+        external_before=backup._file_inventory(external_bundle)
         latest_file=cipher_path.parent/(chain[-1]["retention"]["id"]+".enc")
         moved=latest_file.with_name("fixture-moved.enc")
         latest_file.rename(moved)
@@ -219,6 +229,27 @@ class NativeB8(NativeB6):
             self.assertTrue(diagnostic_result["archived_recovery_verified"])
             for field in ("restored","technical_evidence_verified","legal_rights_verified","rights_granted","render_allowed"):
                 self.assertFalse(diagnostic_result[field])
+            self.assertFalse(latest_file.exists())
+            old_external=self.cfg.data["backup"]["external_dir"]
+            try:
+                self.cfg.data["backup"]["external_dir"]=str(configured_mount)
+                remote=diagnostic(next_recovery,external=True)
+                self.assertTrue(remote["archived_recovery_verified"])
+                self.assertEqual(remote["archive_scope"],"external-configured")
+                self.assertFalse(remote["independent_custody_verified"])
+                for flag in ("restored","technical_evidence_verified","legal_rights_verified","rights_granted","render_allowed"):
+                    self.assertFalse(remote[flag])
+                for secret in (next_primary,crypto_key):
+                    with self.assertRaises((Conflict,StudioError)):diagnostic(secret,external=True)
+                with self.assertRaises((Conflict,StudioError)):diagnostic(next_recovery,manifest="0"*64,external=True)
+                with self.assertRaises((Conflict,StudioError)):diagnostic(next_recovery,name="common-only",external=True)
+                with self.assertRaises((Conflict,StudioError)):diagnostic(next_recovery,name="../b8-recovery",external=True)
+                self.cfg.data["backup"]["external_dir"]=str(configured_mount/"unavailable")
+                with self.assertRaises((Conflict,StudioError)):diagnostic(next_recovery,external=True)
+                self.assertFalse((configured_mount/"unavailable").exists())
+            finally:
+                self.cfg.data["backup"]["external_dir"]=old_external
+            self.assertEqual(external_before,backup._file_inventory(external_bundle))
             self.assertFalse(latest_file.exists())
         finally:
             moved.rename(latest_file)
@@ -351,8 +382,34 @@ class NativeB8(NativeB6):
             shutil.copytree(partial,known_partial)
             external_mount=copies/"configured-mount"
             external_root=external_mount/"AI-Enterprise-Studio"
-            external_root.mkdir(parents=True)
+            external_root.mkdir(parents=True,exist_ok=True)
             shutil.copytree(ext,external_root/"known-external")
+            # Les limites doivent être appliquées avant l'allocation de
+            # ZipFile, et une archive à faux en-tête ne doit pas compter
+            # comme un ciphertext observé.
+            many=backup.backup_dir(self.cfg)/"many.en-cours"
+            many.mkdir()
+            with zipfile.ZipFile(many/"pieces_validees.zip","w") as archive:
+                for n in range(8193):
+                    archive.writestr(str(n),b"")
+            with (many/"pieces_validees.zip").open("rb") as stream:
+                with patch("zipfile.ZipFile",side_effect=AssertionError("Allocation ZIP prématurée")):
+                    with self.assertRaises(StudioError):_inventory_zip(stream,8192)
+            forged=io.BytesIO()
+            with zipfile.ZipFile(forged,"w") as archive:
+                archive.writestr("a",b"fixture")
+            damaged_directory=bytearray(forged.getvalue())
+            end=damaged_directory.rfind(b"PK\\x05\\x06")
+            self.assertGreaterEqual(end,0)
+            struct.pack_into("<I",damaged_directory,end+12,8*1024**2+1)
+            with patch("zipfile.ZipFile",side_effect=AssertionError("Allocation ZIP prématurée")):
+                with self.assertRaises(StudioError):_inventory_zip(io.BytesIO(damaged_directory),8192)
+            invalid=backup.backup_dir(self.cfg)/"invalid.en-cours"
+            invalid.mkdir()
+            with zipfile.ZipFile(invalid/"pieces_validees.zip","w") as archive:
+                archive.writestr("creative-review-v1/"+cipher_path.name,b"fictional-not-a-ciphertext")
+            invalid_before=backup._file_inventory(invalid)
+            many_before=backup._file_inventory(many)
             raw_archive=Path(self.cfg.data_dir)/"archives"/"fictional-copy"/"pieces_validees.restauration"/"creative-review-v1"
             raw_archive.mkdir(parents=True)
             raw_copy=raw_archive/cipher_path.name
@@ -370,12 +427,23 @@ class NativeB8(NativeB6):
                 for scope in ("live","native","local","external"):
                     self.assertTrue(any(x["scope"]==scope and x["status"]=="receipt-matched"
                         and any(c["sha256"]==retained["sha256"] for c in x["ciphertexts"]) for x in inv["locations"]))
-                self.assertTrue(any(x["scope"]=="local" and x["status"]=="indeterminate" for x in inv["locations"]))
+                local_indeterminate=[x for x in inv["locations"] if x["scope"]=="local" and x["status"]=="indeterminate"]
+                self.assertGreaterEqual(len(local_indeterminate),3)
+                self.assertTrue(any(x["scope"]=="external" and x["status"]=="receipt-matched"
+                    and len(x["ciphertexts"])==3 for x in inv["locations"]))
+                self.assertFalse(any(c["sha256"]==hashlib.sha256(b"fictional-not-a-ciphertext").hexdigest()
+                    for x in inv["locations"] for c in x["ciphertexts"]))
+                self.assertEqual(many_before,backup._file_inventory(many))
+                self.assertEqual(invalid_before,backup._file_inventory(invalid))
+                self.assertEqual(external_before,backup._file_inventory(external_bundle))
                 for flag in ("inventory_complete","external_keys_verified","keys_destroyed","copies_erased",
                              "erasure_authorized","legal_rights_verified","rights_granted","render_allowed"):
                     self.assertFalse(inv[flag])
                 self.assertNotIn(str(external_mount),json.dumps(inv))
                 self.assertNotIn("known-external",json.dumps(inv))
+                self.assertNotIn(evidence[aid].decode("ascii"),json.dumps(inv))
+                for secret in (crypto_key,primary,recovery,next_primary,next_recovery):
+                    self.assertNotIn(secret.hex(),json.dumps(inv))
                 self.assertEqual(before,backup._file_inventory(known_local))
                 self.assertEqual(raw_copy.read_bytes(),cipher_path.read_bytes())
                 with self.assertRaises((Conflict,StudioError)):

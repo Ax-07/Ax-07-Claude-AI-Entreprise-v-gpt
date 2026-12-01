@@ -92,6 +92,15 @@ def _relative(record):
     return DIRECTORY + "/" + record["id"] + ".enc"
 
 
+def _envelope_format(raw):
+    """Identification structurelle, jamais preuve d'authenticité ou de licence."""
+    if raw.startswith(MAGIC) and len(raw)>=len(MAGIC)+12+16:
+        return "aes256gcm-v1"
+    if raw.startswith(WRAPPED_MAGIC) and len(raw)>=len(WRAPPED_MAGIC)+2*WRAP_BYTES+12+16:
+        return "aes256gcm-kw-v2"
+    raise StudioError("Enveloppe chiffrée invalide")
+
+
 def _read(path):
     try:
         path = _private(path)
@@ -103,9 +112,7 @@ def _read(path):
                     "Pièce chiffrée modifiée")
             verify_path(path, identity)
         _private(path)
-        require((data.startswith(MAGIC) and len(data) >= len(MAGIC) + 12 + 16)
-                or (data.startswith(WRAPPED_MAGIC) and len(data) >= len(WRAPPED_MAGIC) + 2*WRAP_BYTES + 12 + 16),
-                "Enveloppe chiffrée invalide")
+        _envelope_format(data)
         return data
     except (OSError, ImportError, ValueError) as exc:
         raise StudioError("Pièce chiffrée indisponible ou divergente") from None

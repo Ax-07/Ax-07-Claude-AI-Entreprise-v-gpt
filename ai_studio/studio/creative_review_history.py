@@ -284,8 +284,67 @@ def recheck(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
         return {**result,"version":expected_version,"entry_sha256":entry_sha256}
 
 
+def _checked_copy_path(path,kind):
+    """Périmètre existant, sans résolution préalable d'un lien."""
+    import os
+    from pathlib import Path
+    from .security import checked
+    path=Path(os.path.abspath(path))
+    for parent in reversed(path.parents):
+        checked(parent,"dir")
+    return checked(path,kind)
+
+
+def _external_copy_root(cfg):
+    import os
+    from pathlib import Path
+    ext=cfg.get("backup","external_dir",default="")
+    require(type(ext) is str and bool(ext),"Destination externe non configurée")
+    return Path(os.path.expandvars(os.path.expanduser(ext)))/"AI-Enterprise-Studio"
+
+
+def _inventory_zip(stream,max_members,*,max_central=8*1024**2):
+    """Borner les allocations avant ZipFile, même si le ZIP ment sur son nombre.
+    _EndRecData est le lecteur EOCD/ZIP64 de CPython testé par les matrices ;
+    toute indisponibilité ou divergence est un refus, pas un fallback illimité.
+    Le proxy borne aussi les lectures si le fichier change entre les contrôles.
+    """
+    import zipfile
+    class BoundedReader:
+        def __init__(self,source):
+            self.source=source
+        def __getattr__(self,name):
+            return getattr(self.source,name)
+        def read(self,size=-1):
+            if size<0:
+                data=self.source.read(max_central+1)
+                require(len(data)<=max_central,"Lecture ZIP hors limites")
+                return data
+            require(size<=max_central,"Lecture ZIP hors limites")
+            return self.source.read(size)
+    limited=BoundedReader(stream)
+    try:
+        end=zipfile._EndRecData(limited)
+        require(end is not None and end[zipfile._ECD_DISK_NUMBER]==end[zipfile._ECD_DISK_START]==0
+                and end[zipfile._ECD_ENTRIES_THIS_DISK]==end[zipfile._ECD_ENTRIES_TOTAL]
+                and 0<=end[zipfile._ECD_ENTRIES_TOTAL]<=max_members
+                and 0<=end[zipfile._ECD_SIZE]<=max_central,
+                "Répertoire ZIP hors limites ou invalide")
+        declared=end[zipfile._ECD_ENTRIES_TOTAL]
+    except (AttributeError,IndexError,TypeError) as exc:
+        raise StudioError("Précontrôle ZIP indisponible") from exc
+    archive=zipfile.ZipFile(limited)
+    try:
+        require(len(archive.infolist())==declared,"Nombre de membres ZIP divergent")
+        return archive
+    except BaseException:
+        archive.close()
+        raise
+
+
 def recovery_diagnostic(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
-                        entry_sha256,bundle_name,bundle_sha256,recovery_key,session,confirmed):
+                        entry_sha256,bundle_name,bundle_sha256,recovery_key,session,confirmed,
+                        external=False):
     """Exercice local sans restauration : déchiffrer le même reçu depuis P2.
 
     L'empreinte du bundle doit être fournie indépendamment. Aucun original,
@@ -297,6 +356,7 @@ def recovery_diagnostic(cfg,store,db,repo,pid,*,expected_revision,profile,expect
     from pathlib import Path
     from .. import module_native_backup as native, module_coordination as mc
     _owner(cfg,session,confirmed)
+    require(type(external) is bool,"Périmètre de récupération invalide")
     integer(expected_revision,1,2**63-2)
     with document_reservation(cfg,store,db,repo,pid,session=session,confirmed=confirmed) as (common,local,binding):
         key,raw,entries=_read(common,pid,profile)
@@ -310,8 +370,10 @@ def recovery_diagnostic(cfg,store,db,repo,pid,*,expected_revision,profile,expect
         require(int(time.time())<record["retain_until"],"Conservation expirée")
         # Ne pas créer un répertoire pour un bundle manquant ; utiliser le
         # nom borné et le vérificateur natif complet existants.
-        root=Path(cfg.data_dir)/native.ROOT/native._name(bundle_name)
+        base=_external_copy_root(cfg) if external else Path(cfg.data_dir)/native.ROOT
+        root=base/native._name(bundle_name)
         try:
+            _checked_copy_path(root,"dir")
             mc._regular(root.parent,directory=True)
             native._verify(cfg,root,bundle_sha256)
             with closing(mc._open(root/"common"/"studio.db")) as saved:
@@ -336,6 +398,8 @@ def recovery_diagnostic(cfg,store,db,repo,pid,*,expected_revision,profile,expect
         _owner(cfg,session,confirmed)
         return {"archived_recovery_verified":True,"version":expected_version,
                 "entry_sha256":entry_sha256,"bundle_sha256":bundle_sha256,
+                "archive_scope":"external-configured" if external else "local-native",
+                "independent_custody_verified":False,
                 "technical_evidence_verified":False,"legal_rights_verified":False,
                 "rights_granted":False,"render_allowed":False,"restored":False}
 
@@ -432,12 +496,12 @@ def known_copy_inventory(cfg, *, session, confirmed):
     d'octets ne constitue pas une qualification du bundle ou du dépositaire.
     """
     import os
+    import stat
     import zipfile
     from contextlib import closing
     from itertools import islice
     from pathlib import Path
     from .. import backup, module_coordination as mc, module_native_backup as native
-    from .security import checked
     from .file_identity import OPEN_FLAGS, descriptor_identity, verify_path
 
     _owner(cfg,session,confirmed)
@@ -448,12 +512,7 @@ def known_copy_inventory(cfg, *, session, confirmed):
     scopes={}
     reserved=vault.DIRECTORY+"/"
 
-    def safe_path(path,kind):
-        # Vérifier les ancêtres aussi : ne pas résoudre un lien puis le suivre.
-        path=Path(os.path.abspath(path))
-        for parent in reversed(path.parents):
-            checked(parent,"dir")
-        return checked(path,kind)
+    safe_path=_checked_copy_path
 
     def exists(path):
         try:
@@ -469,7 +528,16 @@ def known_copy_inventory(cfg, *, session, confirmed):
     def ciphertext(name,raw):
         require(re.fullmatch(r"[0-9a-f]{32}\.enc",name) is not None,
                 "Nom de pièce chiffrée invalide")
-        return {"id":name[:-4],"size":len(raw),"sha256":_sha(raw)}
+        return {"id":name[:-4],"size":len(raw),"format":vault._envelope_format(raw),
+                "sha256":_sha(raw)}
+
+    def match_receipts(common,item):
+        expected=_expected_vault(common)
+        actual={reserved+row["id"]+".enc":row for row in item["ciphertexts"]}
+        require(set(actual)==set(expected) and len(actual)==len(item["ciphertexts"])
+                and all(all(actual[name][field]==record[field] for field in ("format","size","sha256"))
+                        for name,record in expected.items()),"Coffre chiffré du bundle divergent")
+        item["status"]="receipt-matched"
 
     def budget(size):
         nonlocal remaining
@@ -486,8 +554,10 @@ def known_copy_inventory(cfg, *, session, confirmed):
         require(len(files)<=MAX_RECORDS*MAX_VERSIONS,"Inventaire de coffre trop grand")
         for entry in sorted(files,key=lambda e:e.name):
             path=safe_path(Path(entry.path),"file")
-            budget(path.lstat().st_size)
+            size=path.lstat().st_size
+            budget(size)
             raw=vault._read(path)
+            require(len(raw)==size,"Pièce modifiée pendant inventaire")
             item["ciphertexts"].append(ciphertext(entry.name,raw))
         item["status"]="observed"
 
@@ -504,9 +574,8 @@ def known_copy_inventory(cfg, *, session, confirmed):
             # Borne de lecture du répertoire central ; grands ZIP à examiner
             # séparément. Ne pas ouvrir les autres pièces ou livrables.
             require(identity[2]<=2*1024**3,"Archive trop grande pour diagnostic")
-            with zipfile.ZipFile(stream) as z:
+            with _inventory_zip(stream,max_members) as z:
                 members=z.infolist()
-                require(len(members)<=max_members,"Inventaire ZIP trop grand")
                 seen=set()
                 for member in members:
                     name=member.filename
@@ -515,7 +584,9 @@ def known_copy_inventory(cfg, *, session, confirmed):
                     if member.is_dir() and name==reserved:
                         continue
                     require(name.startswith(reserved) and name not in seen
-                            and not member.is_dir(),"Entrée Creative ambiguë")
+                            and not member.is_dir()
+                            and stat.S_IFMT(member.external_attr>>16) in (0,stat.S_IFREG)
+                            and not member.external_attr&0x400,"Entrée Creative ambiguë")
                     seen.add(name)
                     budget(member.file_size)
                     with z.open(member) as cipher:
@@ -530,9 +601,7 @@ def known_copy_inventory(cfg, *, session, confirmed):
         try:
             safe_path(folder/"studio.db","file")
             with closing(mc._open(folder/"studio.db")) as saved:
-                actual={reserved+row["id"]+".enc":row["sha256"] for row in item["ciphertexts"]}
-                verify_vault_inventory(saved,actual)
-            item["status"]="receipt-matched"
+                match_receipts(saved,item)
         except (OSError,ValueError,RuntimeError,KeyError,TypeError):
             item["status"]="indeterminate"
 
@@ -576,10 +645,17 @@ def known_copy_inventory(cfg, *, session, confirmed):
                         if exists(directory):
                             inspect(scope,entry.name+suffix,lambda item,d=directory:raw_inventory(d,item))
                 else:
-                    def check_copy(item,child=child):
+                    def check_copy(item,child=child,target=None):
                         safe_path(child,"dir")
-                        archive_inventory(child/"common" if kind=="native" else child,item)
-                    inspect(scope,entry.name,check_copy)
+                        archive_inventory(child if target is None else target,item)
+                    if kind=="native":
+                        inspect(scope,entry.name,lambda item:check_copy(item,target=child/"common"))
+                    elif kind=="external" and exists(child/"common"):
+                        inspect(scope,entry.name+"/common",lambda item:check_copy(item,target=child/"common"))
+                        if exists(child/"studio.db") or exists(child/"pieces_validees.zip"):
+                            inspect(scope,entry.name,check_copy)
+                    else:
+                        inspect(scope,entry.name,check_copy)
         except (OSError,ValueError,RuntimeError,KeyError,TypeError):
             scopes[scope]="indeterminate"
 
@@ -590,16 +666,14 @@ def known_copy_inventory(cfg, *, session, confirmed):
             if item["status"]=="absent":
                 require(not expected,"Coffre actuel manquant")
             else:
-                actual={reserved+row["id"]+".enc":row["sha256"] for row in item["ciphertexts"]}
-                vault.verify_inventory(actual,expected)
-                item["status"]="receipt-matched"
+                match_receipts(common,item)
         inspect("live","active",live)
         scan("local",backup.backup_dir(cfg),"backup")
         scan("native",Path(cfg.data_dir)/native.ROOT,"native")
         scan("restore",Path(cfg.data_dir)/"archives","restore")
         ext=cfg.get("backup","external_dir",default="")
         if ext:
-            scan("external",Path(os.path.expandvars(os.path.expanduser(ext)))/"AI-Enterprise-Studio","backup")
+            scan("external",_external_copy_root(cfg),"external")
         else:
             scopes["external"]="not-configured"
         _owner(cfg,session,confirmed)
