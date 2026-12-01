@@ -96,6 +96,45 @@ class OutgoingTest(Base):
         self.assertIn("mode test", out)
         self.assertEqual(self.db.pending_approvals(), [])
 
+    def test_native_opposition_blocks_original_alias_and_late_stop(self):
+        from ai_studio import prospects
+        from ai_studio.business import suppression
+        import sqlite3
+        stopped, recipient = "stop@example.invalid", "recipient@example.invalid"
+        prospects.save(self.db, stopped, "https://example.invalid")
+        prospects.set_status(self.db, stopped, "stop", next_action_at=None)
+        body = {"to":recipient,"subject":"Fixture","body":"Fictif","prospect":stopped}
+        # Historical R09: the original prospect cannot be bypassed by edits.
+        with self.assertRaisesRegex(ValueError,"Opposition"):
+            approvals.send_email(self.cfg, body)
+        self.assertEqual(FakeSMTP.sent, [])
+        # Native B3, only on the disposable test DB: durable unknown STOP and alias.
+        self.db.conn.execute("BEGIN IMMEDIATE")
+        suppression.install(self.db.conn)
+        self.db.conn.commit()
+        alias = "alias@example.invalid"
+        self.db.run("INSERT INTO crm_aliases VALUES (?,?)",(alias,stopped))
+        self.assertTrue(suppression.host_blocked(self.db.conn,alias))
+        self.assertEqual(prospects.on_reply(self.db,"unknown@example.invalid","STOP"),"stop")
+        self.assertTrue(suppression.host_blocked(self.db.conn,"unknown@example.invalid"))
+        with self.assertRaisesRegex(ValueError,"Opposition"):
+            approvals.send_email(self.cfg,dict(body,to=alias,prospect=None))
+        # STOP committed after the first check, before final DATA, blocks the transport.
+        prospects.save(self.db,recipient,"https://example.invalid")
+        with unittest.mock.patch.object(FakeSMTP,"login",side_effect=lambda *a:
+                prospects.set_status(self.db,recipient,"stop",next_action_at=None)):
+            with self.assertRaisesRegex(ValueError,"Opposition"):
+                approvals.send_email(self.cfg,dict(body,prospect=None))
+        self.assertEqual(FakeSMTP.sent,[])
+        # A partial registry may not silently fall back to the historical branch.
+        conn=sqlite3.connect(":memory:")
+        try:
+            conn.execute("CREATE TABLE crm_guard_version(version INTEGER)")
+            with self.assertRaisesRegex(ValueError,"incomplet"):
+                suppression.host_blocked(conn,recipient)
+        finally:
+            conn.close()
+
     # ------------------------------------------------------------ SEC-06 : pièce jointe figée
     def test_attachment_modified_after_submission_is_not_sent(self):
         n, rel = self.order_with_report()

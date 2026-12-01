@@ -95,6 +95,19 @@ def billing_evidence(conn):
     return cols, Counter(tuple(row) for row in conn.execute("SELECT * FROM sales WHERE id GLOB 'hq-demo-payment-*'"))
 
 
+def require_legacy_stop_preserved(live, saved):
+    """Refuse loss of historical STOP even when no CRM feature is installed."""
+    def stops(conn):
+        if "prospects" not in _tables(conn):
+            return set()
+        return set(conn.execute("SELECT lower(trim(email)) FROM prospects WHERE status='stop'"))
+    known = stops(saved)
+    if "crm_suppressions" in _tables(saved):
+        known.update((row[0],) for row in saved.execute("SELECT * FROM crm_suppressions"))
+    if not stops(live).issubset(known):
+        raise CoordinationError("Opposition CRM historique absente.")
+
+
 def guard_shared_restore(cfg, archived_db):
     """Sous verrou P0 exclusif : veto pour Cloud, égalité stricte pour CRM.
     Plus conservateur que le garde CRM natif (aucune divergence acceptée).
@@ -115,6 +128,7 @@ def guard_shared_restore(cfg, archived_db):
                 raise CoordinationError("Reçus de facturation CRM divergents.")
             current = {t for t in _tables(live) if t.lower().startswith("crm_")}
             archived = {t for t in _tables(saved) if t.lower().startswith("crm_")}
+            require_legacy_stop_preserved(live, saved)
             if not current and not archived:
                 return
             if _crm_state(live, current) != _crm_state(saved, archived):
@@ -130,12 +144,6 @@ def guard_shared_restore(cfg, archived_db):
                     b = saved.execute(f"SELECT * FROM {target} WHERE id=?", (ident,)).fetchone()
                     if a is None or a != b:
                         raise CoordinationError("Référence CRM divergente : restauration refusée.")
-            stop = lambda c: set(c.execute("SELECT lower(trim(email)) FROM prospects WHERE status='stop'"))
-            known = stop(saved)
-            if "crm_suppressions" in archived:
-                known.update((row[0],) for row in saved.execute("SELECT * FROM crm_suppressions"))
-            if not stop(live).issubset(known):
-                raise CoordinationError("Opposition CRM historique absente.")
     except (sqlite3.Error, OSError) as exc:
         raise CoordinationError("Historique métier illisible : restauration refusée.") from exc
 

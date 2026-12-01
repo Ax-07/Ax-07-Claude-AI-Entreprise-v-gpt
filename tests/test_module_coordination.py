@@ -73,6 +73,20 @@ class WitnessRecoveryTest(AuthMixin, Base):
 
 
 class CoordinationTest(Base):
+    def test_legacy_stop_without_crm_tables_survives_restore_veto(self):
+        from ai_studio import prospects
+        email="stop@example.invalid"
+        prospects.save(self.db,email,"https://example.invalid")
+        backup.make_backup(self.cfg,self.db,"before-stop")
+        prospects.set_status(self.db,email,"stop",next_action_at=None)
+        self.db.conn.close()
+        try:
+            with self.assertRaisesRegex(backup.BackupError,"Opposition"):
+                backup.restore(self.cfg,"before-stop",force=True)
+        finally:
+            self.db=DB(self.cfg.db_path)
+        self.assertEqual(prospects.get(self.db,email)["status"],"stop")
+
     def test_crm_evidence_and_common_reference_restore_veto(self):
         self.db.run("CREATE TABLE crm_evidence(id INTEGER PRIMARY KEY, evidence TEXT)")
         self.db.run("INSERT INTO crm_evidence VALUES (1,'fictif')")

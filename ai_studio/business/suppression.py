@@ -109,19 +109,59 @@ def recipient_key(email):
     return email.strip().lower()
 
 
-def check_path(path, email):
+def host_guard_present(conn):
+    """Distinguish a historical R09 profile from an adopted native B3 guard.
+
+    No installation or schema writes here. A partial CRM registry is never
+    treated as an empty historical database.
+    """
+    objects = dict(conn.execute("SELECT lower(name),type FROM sqlite_master WHERE lower(name) GLOB 'crm_*'"))
+    if not objects:
+        return False
+    required = {"crm_suppressions":"table", "crm_aliases":"table",
+                "crm_identity_edges":"table", "crm_guard_version":"table",
+                "crm_blocked_emails":"view",
+                "crm_stop_insert":"trigger", "crm_stop_update":"trigger",
+                "crm_stop_propagate":"trigger", "crm_stop_keep":"trigger",
+                "crm_stop_immutable":"trigger", "crm_stop_no_replace":"trigger",
+                "crm_edges_no_delete":"trigger", "crm_edges_no_update":"trigger",
+                "crm_alias_no_delete":"trigger", "crm_alias_edge_insert":"trigger",
+                "crm_alias_edge_update":"trigger", "crm_edges_no_replace":"trigger",
+                "crm_alias_no_replace":"trigger", "crm_alias_key_immutable":"trigger",
+                "crm_edge_propagate":"trigger"}
+    if any(objects.get(k)!=v for k,v in required.items()) or [
+            tuple(row) for row in conn.execute("SELECT version FROM crm_guard_version")] != [(3,)]:
+        raise ValueError("Registre d'opposition CRM incomplet : intervention propriétaire requise")
+    return True
+
+
+def host_blocked(conn, email):
+    """Same native B3 check when installed; historical STOP otherwise.
+
+    The historical branch has no alias graph or durable unknown STOP table.
+    Never claim that it has migrated. The native CRM blocked() stays strict.
+    """
+    email = recipient_key(email)
+    if host_guard_present(conn):
+        return blocked(conn,email)
+    return bool(conn.execute("SELECT 1 FROM prospects WHERE lower(trim(email))=? AND status='stop' LIMIT 1",
+                             (email,)).fetchone())
+
+
+def check_path(path, email, *, host_legacy=False):
     email = recipient_key(email)
     # Read-only: never create an empty DB to bypass the gate.
     with_connection = sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro", uri=True, timeout=30)
     try:
-        if blocked(with_connection, email):
+        check = host_blocked if host_legacy else blocked
+        if check(with_connection, email):
             raise ValueError("Opposition commerciale : envoi bloqué")
     finally:
         with_connection.close()
 
 
 @contextmanager
-def send_gate(path, email, prospect=None):
+def send_gate(path, email, prospect=None, *, host_legacy=False):
     """Serialize final DATA admission with committed STOP and merge writes.
     No retry of an uncertain transport; the caller owns existing reconciliation.
     """
@@ -130,7 +170,8 @@ def send_gate(path, email, prospect=None):
     conn = sqlite3.connect(Path(path).resolve().as_uri()+"?mode=rw", uri=True, timeout=30)
     try:
         conn.execute("BEGIN IMMEDIATE")
-        if blocked(conn,email) or (original is not None and blocked(conn,original)):
+        check = host_blocked if host_legacy else blocked
+        if check(conn,email) or (original is not None and check(conn,original)):
             raise ValueError("Opposition commerciale : envoi bloqué")
         yield
     finally:

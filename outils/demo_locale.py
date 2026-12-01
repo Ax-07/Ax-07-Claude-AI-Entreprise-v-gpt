@@ -19,6 +19,20 @@ def refuse_network(event,args):
     if event in ("socket.connect","socket.getaddrinfo","socket.gethostbyname","socket.gethostbyname_ex","socket.gethostbyaddr","socket.sendto"):
         raise PermissionError("Réseau sortant interdit dans la recette locale")
 
+def new_profile_root():
+    """Fresh private profile; use the qualified Distribution ACL on Windows."""
+    if os.name != "nt":
+        return Path(tempfile.mkdtemp(prefix="command-hq-v3-recette-"))
+    import uuid
+    from ai_studio.distribution_acl import create_private_root, current_sid, verify_private
+    parent = Path(tempfile.gettempdir()).resolve(strict=True)
+    root = parent / ("command-hq-v3-recette-" + uuid.uuid4().hex)
+    # Native creation refuses an existing path; never rewrite its ACL.
+    create_private_root(root)
+    verify_private(root, current_sid(), root=True)
+    return root
+
+
 def prepare():
     from ai_studio import auth, video, prospects
     from ai_studio.config import load_config
@@ -36,7 +50,7 @@ def prepare():
     from ai_studio.multimedia.studio_source import verified_media_reference
     from ai_studio.multimedia.source_authorization import authorize_source
 
-    root=Path(tempfile.mkdtemp(prefix="command-hq-v3-recette-"))
+    root=new_profile_root()
     # Même modèle de config que le socle, mais jamais de secrets ni d'adresse réelle.
     config={"company":{"name":"Command HQ V3 — RECETTE FICTIVE","owner_name":"Propriétaire démo",
                        "test_mode":{"enabled":True,"recipients":["demo@example.invalid"]}},
@@ -66,12 +80,24 @@ def prepare():
                ("demo-order",stamp,120,"EUR","client@example.invalid",0,stamp,"a_livrer"))
         db.run("INSERT INTO inbox(from_addr,subject,body,recorded_at) VALUES (?,?,?,?)",
                ("client@example.invalid","Demande fictive","Message de démonstration",stamp))
+        # Registre B3 dans le profil neuf uniquement ; aucune migration de
+        # la base R09 d'une installation, ni rapprochement avec le CRM isolé.
+        from ai_studio.business.suppression import install, host_blocked
+        db.conn.execute("BEGIN IMMEDIATE")
+        try:
+            install(db.conn)
+            db.conn.commit()
+        except BaseException:
+            db.conn.rollback()
+            raise
         # Deux prospects du socle, sans rapprochement implicite avec le CRM.
         prospects.save(db,"prospect@example.invalid","https://example.invalid",
                        name="Prospect fictif",company="Entreprise fictive",offer="Montage vidéo démo")
         prospects.save(db,"stop@example.invalid","https://example.invalid",
                        name="Opposition fictive",company="Entreprise fictive")
         prospects.set_status(db,"stop@example.invalid","stop",next_action_at=None)
+        if not host_blocked(db.conn,"stop@example.invalid"):
+            raise RuntimeError("Opposition fictive non enregistrée")
         auto=AutoRepository(cfg.data_dir/"automation.db")
         auto.create(candidate("research",None),author="owner")
         store=Store(cfg)

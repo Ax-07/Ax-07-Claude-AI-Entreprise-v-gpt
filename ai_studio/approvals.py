@@ -6,6 +6,7 @@ import hmac
 import json
 import os
 import smtplib
+import sqlite3
 import urllib.error
 import uuid
 from email.message import EmailMessage
@@ -30,6 +31,10 @@ MAX_RECONCILE = 5
 def send_email(cfg, payload: dict) -> str:
     from .outgoing import check_recipient, frozen_path
     check_recipient(cfg, payload.get("to"))              # mode test : contrôle final, quel que soit le chemin suivi
+    from .business.suppression import check_path, send_gate
+    check_path(cfg.db_path, payload.get("to"), host_legacy=True)
+    if payload.get("prospect"):
+        check_path(cfg.db_path, payload["prospect"], host_legacy=True)
     attached = frozen_path(cfg, payload) if payload.get("attachment") else None   # empreinte vérifiée AVANT toute connexion
     host = os.environ.get("SMTP_HOST"); user = os.environ.get("SMTP_USER"); pwd = os.environ.get("SMTP_PASSWORD")
     if not (host and user and pwd):
@@ -60,8 +65,17 @@ def send_email(cfg, payload: dict) -> str:
         if port != 465:
             s.starttls()
         s.login(user, pwd)
+        accepted = False
         try:
-            s.send_message(msg)
+            # Native B3 gate holds the same SQLite write transaction against
+            # STOP/alias changes during final SMTP DATA. No new transport.
+            with send_gate(cfg.db_path, payload["to"], payload.get("prospect"), host_legacy=True):
+                s.send_message(msg)
+                accepted = True
+        except sqlite3.Error as e:
+            if accepted:
+                raise Uncertain("Contrôle local interrompu après acceptation SMTP.") from e
+            raise
         except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused, smtplib.SMTPDataError,
                 smtplib.SMTPNotSupportedError, smtplib.SMTPHeloError):
             raise                                        # refus explicite du serveur : pas envoyé
@@ -273,6 +287,11 @@ def _execute(cfg, db, approval_id: int, action: str, payload: dict) -> tuple[str
         raise AuthorizationDenied("Autorisation déjà prise ou modifiée.")
     run = dict(payload, _exec_key=key)
     try:
+        if action == "send_email":
+            from .business.suppression import host_blocked
+            if (host_blocked(db.conn, run.get("to")) or
+                    (run.get("prospect") and host_blocked(db.conn, run["prospect"]))):
+                raise ValueError("Opposition commerciale : envoi bloqué")
         res = EXECUTORS[action](cfg, run)
     except Uncertain as e:
         db.set_approval(approval_id, status="uncertain", result=str(e))

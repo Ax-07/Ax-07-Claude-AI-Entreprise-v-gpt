@@ -93,6 +93,12 @@ def send_email(ctx: ToolContext, to: str, reason: str, subject: str = "", body: 
                attachment: str = "", template: str = "", fields: dict | None = None) -> str:
     if not EMAIL_RE.match(to.strip()):
         return "Adresse email invalide."
+    from ..business.suppression import host_blocked
+    try:
+        if host_blocked(ctx.db.conn, to):
+            return "Refusé : ce prospect ne doit plus être contacté (opposition commerciale)."
+    except ValueError:
+        return "Refusé : destinataire ou registre d'opposition invalide."
     dup = duplicate_contact(ctx.cfg, ctx.db, to)
     if dup:
         return f"Refusé : {dup}"

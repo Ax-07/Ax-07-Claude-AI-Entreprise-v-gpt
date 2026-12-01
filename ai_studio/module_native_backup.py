@@ -309,6 +309,7 @@ def _crm_check(current, saved):
     with closing(mc._open(current)) as live, closing(mc._open(saved)) as old:
         if mc.billing_evidence(live)!=mc.billing_evidence(old):
             _fail("Reçus de facturation CRM divergents.")
+        mc.require_legacy_stop_preserved(live, old)
         tables = {t for t in mc._tables(live) | mc._tables(old) if t.startswith("crm_")}
         if not tables:
             return

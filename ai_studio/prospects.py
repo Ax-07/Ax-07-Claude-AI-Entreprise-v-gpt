@@ -67,6 +67,9 @@ def set_status(db, email: str, status: str, note: str = "", **dates) -> bool:
 
 def check_send(db, email: str, template: str) -> str | None:
     """Raison de refuser un email de prospection vers cette adresse, ou None."""
+    from .business.suppression import host_blocked
+    if host_blocked(db.conn, email):
+        return "ce prospect ne doit plus être contacté (opposition)"
     p = get(db, email)
     if not p:
         return ("prospect non enregistré : appelle d'abord save_prospect (adresse, source publique où tu l'as trouvée, "
@@ -119,10 +122,23 @@ def own_text(body: str) -> str:
 def on_reply(db, email: str, body: str) -> str | None:
     """Email reçu d'un prospect. → nouveau statut (stop, refus, repondu) ou None si ce n'est pas un prospect."""
     p = get(db, email)
-    if not p or p["status"] in ("stop", "client"):
-        return None
     text = own_text(body)
     first = "\n".join(text.splitlines()[:6])
+    if STOP_RE.search(first):
+        from .business.suppression import host_guard_present, recipient_key
+        if host_guard_present(db.conn):
+            try:
+                key = recipient_key(email)
+            except ValueError:
+                return None
+            if p and p["status"] != "stop":
+                set_status(db, email, "stop", "a demandé à ne plus être contacté",
+                           replied_at=iso(), next_action_at=None)
+            else:
+                db.run("INSERT OR IGNORE INTO crm_suppressions VALUES (?,?)", (key, iso()))
+            return "stop"
+    if not p or p["status"] in ("stop", "client"):
+        return None
     status = "stop" if STOP_RE.search(first) else "refus" if REFUS_RE.search(first) else "repondu"
     if status == "repondu" and p["status"] in ("interesse",):
         status = "interesse"

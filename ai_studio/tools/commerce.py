@@ -361,10 +361,15 @@ def deliver_order(ctx: ToolContext, order: int, attachment: str, subject: str, b
     if not s["customer_email"]:
         return "Email du client inconnu : impossible de livrer par email. Signale-le dans le résultat de ta tâche."
     from ..outgoing import OutgoingError, check_recipient, freeze, sha256_file
+    from ..business.suppression import host_blocked
     try:
         check_recipient(ctx.cfg, s["customer_email"])
+        if host_blocked(ctx.db.conn, s["customer_email"]):
+            return "Livraison refusée : opposition commerciale ; intervention humaine requise."
     except OutgoingError as e:
         return f"Livraison refusée : {e} Indique-le dans ton résultat."
+    except ValueError:
+        return "Livraison refusée : destinataire ou registre d'opposition invalide."
     p = _safe_path(ctx, attachment)
     if not p.is_file():
         return f"Livrable introuvable : {attachment}. Il faut d'abord le produire."
