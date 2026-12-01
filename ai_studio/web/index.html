@@ -87,7 +87,7 @@ tr.click{cursor:pointer}tr.click:hover td{background:rgba(255,255,255,.03)}
 .systemalert{padding:10px 14px;border:1px solid #a67736;background:#332817;border-radius:10px;color:#fde68a;white-space:pre-line}
 .workspace{padding:22px;min-width:0;overflow-wrap:anywhere}.workhead{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px}.workhead h2{font-size:23px;margin:0}.workspace table{min-width:0}.workspace .missiontable table{min-width:880px}.missiontable th{white-space:nowrap;overflow-wrap:normal}.missiontable{overflow-x:auto;max-width:100%;border-radius:8px}.missiontable:focus-visible{outline:2px solid #A5B4FC;outline-offset:2px}.mission-scroll-hint{display:none}@media(max-width:1020px){.mission-scroll-hint{display:block}}.workspace .pre{max-height:60vh}
 .kpi{flex:1 1 190px;min-width:0;box-shadow:none}.kpi .ic{box-shadow:none!important}.hd .t{font-size:15px;letter-spacing:0;text-transform:none;color:#e0e7ff;font-weight:600}.lab{letter-spacing:.06em}
-#mapwrap{min-width:0}#mapwrap.zoomed{overflow:auto;max-height:70vh}#mapwrap.zoomed #map,#mapwrap.zoomed #labels{min-width:1000px}#mapwrap.zoomed #labels{position:absolute;inset:0;pointer-events:none}#mapwrap.zoomed #labels button{pointer-events:auto}
+#mapwrap{min-width:0}#mapstage{position:relative;width:100%}#labels{position:absolute;inset:0;pointer-events:none}#labels button{pointer-events:auto}#mapwrap.zoomed{overflow:auto;max-height:70vh}#mapwrap.zoomed #mapstage{width:max(150%,1000px)}
 .maplegend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);padding:8px 4px 0}.maplegend b{color:var(--text)}.maptools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
 .decisiongrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}.decisiongrid .appr{margin:0}.decisiongrid .pre{max-height:120px}.decisiongrid .btn{min-height:32px}
 .muted{color:var(--muted)}.small{font-size:13px}.pre{font-size:13px;line-height:1.6}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:2px solid #a5b4fc;outline-offset:3px}
@@ -188,7 +188,7 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px"><span class="small muted">Clique sur un bâtiment pour l’ouvrir</span>
             <div class="seg" role="group" aria-label="Type de vue"><button data-view="ville">Vue ville</button><button data-view="bureaux">Vue bureaux</button></div></div>
         </div>
-        <div class="maptools"><button class="btn" id="mapzoom" aria-pressed="false">Agrandir la carte</button><label class="small muted">Mode <select id="mapmode" aria-label="Mode de supervision"><option value="city">Immersion</option><option value="activity">Activité</option><option value="supervision">Supervision</option></select></label><label class="small muted">Pôle <select id="polepick" aria-label="Sélectionner un pôle"></select></label></div><div style="position:relative" id="mapwrap"><div id="map"><div class="empty" style="padding:40px;text-align:center">Chargement de la carte…</div></div><div id="labels"></div></div><div id="mapsummary" class="small muted" role="status"></div><div class="maplegend"><span><b>●</b> Disponible</span><span style="color:#6ee7b7">● En cours</span><span style="color:#fbbf24">● En attente</span><span style="color:#fca5a5">● Tâches bloquées</span></div>
+        <div class="maptools"><button class="btn" id="mapzoom" aria-pressed="false" aria-controls="mapwrap">Agrandir la carte</button><label class="small muted">Mode <select id="mapmode" aria-label="Mode de supervision"><option value="city">Immersion</option><option value="activity">Activité</option><option value="supervision">Supervision</option></select></label><label class="small muted">Pôle <select id="polepick" aria-label="Sélectionner un pôle"></select></label></div><div id="mapwrap" role="region" aria-label="Carte interactive de l’entreprise"><div id="mapstage"><div id="map"><div class="empty" style="padding:40px;text-align:center">Chargement de la carte…</div></div><div id="labels"></div></div></div><div id="mapsummary" class="small muted" role="status"></div><div class="maplegend"><span><b>●</b> Disponible</span><span style="color:#6ee7b7">● En cours</span><span style="color:#fbbf24">● En attente</span><span style="color:#fca5a5">● Tâches bloquées</span></div>
       </div>
       <div class="pn" id="detail" style="padding:18px 20px;display:flex;flex-wrap:wrap;gap:20px;align-items:center"></div>
     </main>
@@ -401,7 +401,13 @@ async function loadMap(){
     g.addEventListener("click", () => { SEL = g.dataset.pole; renderLabels(); renderDetail(); }); });
   put($("#polepick"), META.poles.map(p=>h("option",{value:p.id},p.name)));$("#polepick").value=SEL;
   $("#polepick").onchange=()=>{SEL=$("#polepick").value;renderLabels();renderDetail();};
-  $("#mapzoom").onclick=()=>{const on=$("#mapwrap").classList.toggle("zoomed");$("#mapzoom").setAttribute("aria-pressed",on);$("#mapzoom").textContent=on?"Réduire la carte":"Agrandir la carte";};
+  $("#mapzoom").onclick=()=>{
+    const wrap=$("#mapwrap"), on=wrap.classList.toggle("zoomed");
+    $("#mapzoom").setAttribute("aria-pressed",String(on));
+    $("#mapzoom").textContent=on?"Réduire la carte":"Agrandir la carte";
+    if(on){wrap.tabIndex=0;wrap.scrollLeft=(wrap.scrollWidth-wrap.clientWidth)/2;wrap.scrollTop=0;}
+    else{wrap.scrollLeft=0;wrap.scrollTop=0;wrap.removeAttribute("tabindex");}
+  };
   applyMap(); renderLabels(); renderDetail();
 }
 const variantOf = pole => MAP.variants[pole] || (META ? META.default_variants[pole] : "A");

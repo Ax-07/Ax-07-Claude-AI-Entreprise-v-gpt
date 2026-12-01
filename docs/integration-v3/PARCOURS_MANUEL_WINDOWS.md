@@ -94,3 +94,6 @@ Les ports autonomes Distribution (première configuration, licence fixture, upda
 
 ## Décision de sortie
 Aucune ligne n'est précochée. Les anomalies bloquantes sont corrigées avant nouvelle qualification, et les fonctions indisponibles sont distinguées des refus intentionnels. Ce parcours ne clôture pas le chantier ; il sert à valider l'ergonomie et la cohérence sur le PC du propriétaire avant tout installateur définitif.
+
+### Anomalies constatées pendant la recette utilisateur
+- UX-001 (A01) : « Agrandir la carte » sans effet attendu, dix autres sous-contrôles de la vue d'ensemble déclarés réussis. Correctif candidat : zoom proportionnel et calque des étiquettes commun. Contre-essai requis après qualification ; A01 non clôturé.

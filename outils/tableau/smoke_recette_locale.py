@@ -68,6 +68,32 @@ def main():
                                if route.request.url.startswith(base+"/") else route.abort())
                     page.goto(url, wait_until="domcontentloaded")
                     expect(page.locator("#map svg")).to_be_visible(timeout=20000)
+                    # User-reported regression: a fixed 1000px floor does not
+                    # enlarge a map already wider than 1000px.
+                    for width in (1920, 1440, 390):
+                        page.set_viewport_size({"width":width,"height":1000})
+                        svg = page.locator("#map svg")
+                        zoom = page.locator("#mapzoom")
+                        wrap = page.locator("#mapwrap")
+                        before = svg.bounding_box()["width"]
+                        outer_before = page.locator("body").evaluate("(el)=>el.scrollWidth")
+                        zoom.click()
+                        expect(zoom).to_have_attribute("aria-pressed","true")
+                        expect(zoom).to_have_text("Réduire la carte")
+                        after = svg.bounding_box()["width"]
+                        assert after >= before*1.49, (width,before,after)
+                        assert wrap.evaluate("(el)=>el.scrollWidth>el.clientWidth")
+                        assert page.locator("body").evaluate("(el)=>el.scrollWidth") <= outer_before+1
+                        if width>760:
+                            stage = page.locator("#mapstage").bounding_box()
+                            labels = page.locator("#labels").bounding_box()
+                            assert all(abs(stage[k]-labels[k])<=1 for k in ("x","y","width","height"))
+                        zoom.click()
+                        expect(zoom).to_have_attribute("aria-pressed","false")
+                        expect(zoom).to_have_text("Agrandir la carte")
+                        assert abs(svg.bounding_box()["width"]-before)<=1
+                        assert wrap.evaluate("(el)=>el.scrollLeft===0 && el.scrollTop===0")
+                    page.set_viewport_size({"width":1440,"height":1000})
                     page.locator('[data-page="prospects"]').click()
                     expect(page.locator("#workbody")).to_contain_text("prospect@example.invalid",timeout=20000)
                     # STOP is deliberately excluded from the default active view.
