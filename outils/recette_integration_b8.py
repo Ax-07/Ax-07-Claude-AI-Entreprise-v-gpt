@@ -295,6 +295,40 @@ class NativeB8(NativeB6):
         shutil.copytree(recovery_root/"common",new)
         self.assertEqual(backup.verify_dir(old),[])
         self.assertEqual(backup.verify_dir(new),[])
+        # La rétention historique sait lire le common, mais ne doit pas
+        # effacer un bundle complet qui l'englobe (ni son temporaire).
+        guarded=copies/"guarded-bundles"
+        guarded.mkdir()
+        complete=guarded/"a-bundle"
+        last=guarded/"z-ordinary"
+        shutil.copytree(external_bundle,complete)
+        shutil.copytree(new,last)
+        complete_before=backup._file_inventory(complete)
+        self.assertTrue(backup._creative_copy_protected(complete))
+        self.assertEqual(backup._prune_verified(guarded,1,published=last),[])
+        self.assertEqual(complete_before,backup._file_inventory(complete))
+        source_dir=copies/"guarded-source"
+        source_dir.mkdir()
+        replacement=source_dir/"a-bundle"
+        shutil.copytree(new,replacement)
+        replacement_before=backup._file_inventory(replacement)
+        with self.assertRaises(backup.BackupError):backup._copy_external(self.cfg,replacement,guarded)
+        with self.assertRaises(backup.BackupError):backup._publish_verified(replacement,complete)
+        self.assertEqual(complete_before,backup._file_inventory(complete))
+        self.assertEqual(replacement_before,backup._file_inventory(replacement))
+        partial_bundle=guarded/"stage.en-cours"
+        (partial_bundle/"common").mkdir(parents=True)
+        shutil.copy2(new/"pieces_validees.zip",partial_bundle/"common"/"pieces_validees.zip")
+        stage_before=backup._file_inventory(partial_bundle)
+        stage_source=source_dir/"stage"
+        shutil.copytree(new,stage_source)
+        with self.assertRaises(backup.BackupError):backup._copy_external(self.cfg,stage_source,guarded)
+        self.assertEqual(stage_before,backup._file_inventory(partial_bundle))
+        self.assertFalse((guarded/"stage").exists())
+        manifest_only=guarded/"manifest-only.en-cours"
+        manifest_only.mkdir()
+        shutil.copy2(external_bundle/"manifest.json",manifest_only/"manifest.json")
+        self.assertTrue(backup._creative_copy_protected(manifest_only))
         old_inventory=backup._file_inventory(old)
         # Reprise d'une copie temporaire : distinguer une base saine
         # ordinaire d'une base portant le reçu, même sans ZIP.
@@ -409,6 +443,11 @@ class NativeB8(NativeB6):
             # aucun effacement, déplacement ou réinjection par le diagnostic.
             known_local=backup.backup_dir(self.cfg)/"known-local"
             shutil.copytree(old,known_local)
+            local_bundle=backup.backup_dir(self.cfg)/"known-local-bundle"
+            shutil.copytree(external_bundle,local_bundle)
+            local_bundle_before=backup._file_inventory(local_bundle)
+            local_bundle_partial=backup.backup_dir(self.cfg)/"known-local-bundle.en-cours"
+            shutil.copytree(manifest_only,local_bundle_partial)
             known_partial=backup.backup_dir(self.cfg)/"known-partial.en-cours"
             shutil.copytree(partial,known_partial)
             external_mount=copies/"configured-mount"
@@ -426,6 +465,9 @@ class NativeB8(NativeB6):
             with (many/"pieces_validees.zip").open("rb") as stream:
                 with patch("zipfile.ZipFile",side_effect=AssertionError("Allocation ZIP prématurée")):
                     with self.assertRaises(StudioError):_inventory_zip(stream,8192)
+            with patch("zipfile.ZipFile",side_effect=AssertionError("Allocation ZIP prématurée")):
+                self.assertTrue(backup._creative_copy_protected(many))
+                with self.assertRaises(backup.BackupError):backup._refuse_protected_copy(many)
             forged=io.BytesIO()
             with zipfile.ZipFile(forged,"w") as archive:
                 archive.writestr("a",b"fixture")
@@ -464,8 +506,14 @@ class NativeB8(NativeB6):
                     self.assertTrue(any(x["scope"]==scope and x["status"]=="receipt-matched"
                         and any(c["sha256"]==retained["sha256"] for c in x["ciphertexts"]) for x in inv["locations"]))
                 local_indeterminate=[x for x in inv["locations"] if x["scope"]=="local" and x["status"]=="indeterminate"]
-                self.assertGreaterEqual(len(local_indeterminate),4)
+                self.assertGreaterEqual(len(local_indeterminate),5)
                 self.assertEqual(broken_before,backup._file_inventory(broken))
+                self.assertEqual(local_bundle_before,backup._file_inventory(local_bundle))
+                expected_bundle_id=hashlib.sha256(("local"+chr(0)+"known-local-bundle/common").encode("utf-8")).hexdigest()
+                self.assertTrue(any(x["copy_id"]==expected_bundle_id and x["status"]=="receipt-matched"
+                    and len(x["ciphertexts"])==3 for x in inv["locations"]))
+                self.assertEqual(complete_before,backup._file_inventory(complete))
+                self.assertEqual(stage_before,backup._file_inventory(partial_bundle))
                 self.assertTrue(any(x["scope"]=="external" and x["status"]=="receipt-matched"
                     and len(x["ciphertexts"])==3 for x in inv["locations"]))
                 self.assertFalse(any(c["sha256"]==hashlib.sha256(b"fictional-not-a-ciphertext").hexdigest()

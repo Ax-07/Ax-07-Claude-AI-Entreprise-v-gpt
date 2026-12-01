@@ -206,6 +206,46 @@ def _creative_database_protected(folder: Path) -> bool:
         return True
 
 
+def _bounded_copy_zip(stream,max_members,*,max_central=8*1024**2):
+    """Borner les allocations avant ZipFile, même si le ZIP ment sur son nombre.
+    _EndRecData est le lecteur EOCD/ZIP64 de CPython testé par les matrices ;
+    toute indisponibilité ou divergence est un refus, pas un fallback illimité.
+    Le proxy borne aussi les lectures si le fichier change entre les contrôles.
+    """
+    def require(ok,message):
+        if not ok:
+            raise BackupError(message)
+    class BoundedReader:
+        def __init__(self,source):
+            self.source=source
+        def __getattr__(self,name):
+            return getattr(self.source,name)
+        def read(self,size=-1):
+            if size<0:
+                data=self.source.read(max_central+1)
+                require(len(data)<=max_central,"Lecture ZIP hors limites")
+                return data
+            require(size<=max_central,"Lecture ZIP hors limites")
+            return self.source.read(size)
+    limited=BoundedReader(stream)
+    try:
+        end=zipfile._EndRecData(limited)
+        require(end is not None and end[zipfile._ECD_DISK_NUMBER]==end[zipfile._ECD_DISK_START]==0
+                and end[zipfile._ECD_ENTRIES_THIS_DISK]==end[zipfile._ECD_ENTRIES_TOTAL]
+                and 0<=end[zipfile._ECD_ENTRIES_TOTAL]<=max_members
+                and 0<=end[zipfile._ECD_SIZE]<=max_central,
+                "Répertoire ZIP hors limites ou invalide")
+        declared=end[zipfile._ECD_ENTRIES_TOTAL]
+    except (AttributeError,IndexError,TypeError) as exc:
+        raise BackupError("Précontrôle ZIP indisponible") from exc
+    archive=zipfile.ZipFile(limited)
+    try:
+        require(len(archive.infolist())==declared,"Nombre de membres ZIP divergent")
+        return archive
+    except BaseException:
+        archive.close()
+        raise
+
 def _creative_copy_protected(folder: Path) -> bool:
     """Ne pas traiter les ciphertexts Creative comme des copies ordinaires.
 
@@ -222,6 +262,19 @@ def _creative_copy_protected(folder: Path) -> bool:
         return True
     if not stat.S_ISDIR(info.st_mode) or getattr(info,"st_file_attributes",0) & 0x400:
         return True
+    # Une sauvegarde coordonnée P2 complète ou interrompue n'est PAS
+    # une sauvegarde commune ordinaire : le coffre et le SQLite se trouvent
+    # sous common/. La rétention historique ne doit jamais la remplacer ou
+    # la purger, même si sa préparation est incomplète ou illisible.
+    # Les marqueurs sont distincts du manifeste historique "manifeste.json".
+    for marker in ("common","manifest.json"):
+        try:
+            (folder/marker).lstat()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return True
+        return True
     archive = folder / "pieces_validees.zip"
     try:
         info = archive.lstat()
@@ -234,7 +287,12 @@ def _creative_copy_protected(folder: Path) -> bool:
     if not stat.S_ISREG(info.st_mode) or getattr(info,"st_file_attributes",0) & 0x400:
         return True
     try:
-        with zipfile.ZipFile(archive) as z:
+        # Même lecteur borné que l'inventaire B8, sans importer Studio
+        # (les branches historiques P2 ne contiennent pas ce module).
+        # Une grande archive non classifiable reste conservée.
+        if info.st_nlink!=1 or info.st_size>2*1024**3:
+            return True
+        with archive.open("rb") as stream, _bounded_copy_zip(stream,8192) as z:
             for entry in z.infolist():
                 name = entry.filename.replace("\\","/").casefold()
                 if "creative-review-v1" in name.split("/"):

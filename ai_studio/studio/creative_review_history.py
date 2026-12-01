@@ -313,42 +313,12 @@ def _external_copy_root(cfg):
 
 
 def _inventory_zip(stream,max_members,*,max_central=8*1024**2):
-    """Borner les allocations avant ZipFile, même si le ZIP ment sur son nombre.
-    _EndRecData est le lecteur EOCD/ZIP64 de CPython testé par les matrices ;
-    toute indisponibilité ou divergence est un refus, pas un fallback illimité.
-    Le proxy borne aussi les lectures si le fichier change entre les contrôles.
-    """
-    import zipfile
-    class BoundedReader:
-        def __init__(self,source):
-            self.source=source
-        def __getattr__(self,name):
-            return getattr(self.source,name)
-        def read(self,size=-1):
-            if size<0:
-                data=self.source.read(max_central+1)
-                require(len(data)<=max_central,"Lecture ZIP hors limites")
-                return data
-            require(size<=max_central,"Lecture ZIP hors limites")
-            return self.source.read(size)
-    limited=BoundedReader(stream)
+    """Adaptateur de refus Studio du lecteur borné commun aux sauvegardes."""
+    from .. import backup
     try:
-        end=zipfile._EndRecData(limited)
-        require(end is not None and end[zipfile._ECD_DISK_NUMBER]==end[zipfile._ECD_DISK_START]==0
-                and end[zipfile._ECD_ENTRIES_THIS_DISK]==end[zipfile._ECD_ENTRIES_TOTAL]
-                and 0<=end[zipfile._ECD_ENTRIES_TOTAL]<=max_members
-                and 0<=end[zipfile._ECD_SIZE]<=max_central,
-                "Répertoire ZIP hors limites ou invalide")
-        declared=end[zipfile._ECD_ENTRIES_TOTAL]
-    except (AttributeError,IndexError,TypeError) as exc:
-        raise StudioError("Précontrôle ZIP indisponible") from exc
-    archive=zipfile.ZipFile(limited)
-    try:
-        require(len(archive.infolist())==declared,"Nombre de membres ZIP divergent")
-        return archive
-    except BaseException:
-        archive.close()
-        raise
+        return backup._bounded_copy_zip(stream,max_members,max_central=max_central)
+    except backup.BackupError as exc:
+        raise StudioError("Archive hors limites ou invalide") from exc
 
 
 def recovery_diagnostic(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
@@ -666,7 +636,10 @@ def known_copy_inventory(cfg, *, session, confirmed):
                         archive_inventory(child if target is None else target,item)
                     if kind=="native":
                         inspect(scope,entry.name,lambda item:check_copy(item,target=child/"common"))
-                    elif kind=="external" and exists(child/"common"):
+                    elif kind in ("backup","external") and (exists(child/"common") or exists(child/"manifest.json")):
+                        # Le bundle complet peut aussi être conservé dans la
+                        # racine locale historique. Un marqueur seul reste
+                        # indéterminé, jamais une preuve d'absence.
                         inspect(scope,entry.name+"/common",lambda item:check_copy(item,target=child/"common"))
                         if exists(child/"studio.db") or exists(child/"pieces_validees.zip"):
                             inspect(scope,entry.name,check_copy)
