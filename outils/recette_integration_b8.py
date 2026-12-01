@@ -237,6 +237,35 @@ class NativeB8(NativeB6):
         self.assertEqual(backup.verify_dir(old),[])
         self.assertEqual(backup.verify_dir(new),[])
         old_inventory=backup._file_inventory(old)
+        # Reprise d'une copie temporaire : distinguer une base saine
+        # ordinaire d'une base portant le reçu, même sans ZIP.
+        import sqlite3
+        partial=copies/"partial.en-cours"
+        partial.mkdir()
+        shutil.copy2(recovery_root/"common"/"studio.db",partial/"studio.db")
+        partial_inventory=backup._file_inventory(partial)
+        self.assertTrue(backup._creative_copy_protected(partial))
+        with self.assertRaises(backup.BackupError):backup._refuse_protected_copy(partial)
+        self.assertEqual(backup._file_inventory(partial),partial_inventory)
+        with zipfile.ZipFile(partial/"pieces_validees.zip","w"):
+            pass
+        self.assertTrue(backup._creative_copy_protected(partial))
+        ordinary=copies/"ordinary.en-cours"
+        ordinary.mkdir()
+        with closing(sqlite3.connect(ordinary/"studio.db")) as ordinary_db:
+            ordinary_db.execute("CREATE TABLE kv(k TEXT PRIMARY KEY,v TEXT)")
+            ordinary_db.commit()
+        self.assertFalse(backup._creative_copy_protected(ordinary))
+        backup._refuse_protected_copy(ordinary)
+        marker=ordinary/"studio.db-wal"
+        marker.write_bytes(b"fictional unresolved sidecar")
+        self.assertTrue(backup._creative_copy_protected(ordinary))
+        with self.assertRaises(backup.BackupError):backup._refuse_protected_copy(ordinary)
+        self.assertEqual(marker.read_bytes(),b"fictional unresolved sidecar")
+        damaged=copies/"damaged.en-cours"
+        damaged.mkdir()
+        (damaged/"studio.db").write_bytes(b"fictional unreadable database")
+        self.assertTrue(backup._creative_copy_protected(damaged))
         self.assertEqual(backup._prune_verified(local_copies,1,published=new),[])
         self.assertEqual(backup._file_inventory(old),old_inventory)
         with self.assertRaises(backup.BackupError):backup._publish_verified(new,old)

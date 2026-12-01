@@ -172,6 +172,40 @@ def _recover_previous(dest: Path):
         os.replace(previous, dest)
 
 
+def _creative_database_protected(folder: Path) -> bool:
+    """Lire uniquement la base copiée, jamais ouvrir/rejouer ses sidecars.
+
+    Une interruption ordinaire avant création du ZIP peut avoir déjà écrit
+    studio.db. Ce seul fait ne prouve pas une conservation Creative.
+    En cas de doute, garder la copie ; aucun secret ni reçu n'est retourné.
+    """
+    path = folder / "studio.db"
+    try:
+        # Un journal non résolu pourrait contenir un dossier absent de la
+        # base principale : ne pas l'ignorer et ne jamais le supprimer.
+        for suffix in ("-wal", "-shm", "-journal"):
+            try:
+                path.with_name(path.name + suffix).lstat()
+            except FileNotFoundError:
+                continue
+            return True
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return False
+        if not stat.S_ISREG(info.st_mode) or getattr(info,"st_file_attributes",0) & 0x400:
+            return True
+        from contextlib import closing
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as con:
+            if con.execute("PRAGMA quick_check").fetchone() != ("ok",):
+                return True
+            if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='kv'").fetchone():
+                return True
+            return con.execute("SELECT 1 FROM kv WHERE k GLOB 'creative:render-review:v1:*' LIMIT 1").fetchone() is not None
+    except (OSError,ValueError,RuntimeError,sqlite3.Error):
+        return True
+
+
 def _creative_copy_protected(folder: Path) -> bool:
     """Ne pas traiter les ciphertexts Creative comme des copies ordinaires.
 
@@ -192,8 +226,9 @@ def _creative_copy_protected(folder: Path) -> bool:
     try:
         info = archive.lstat()
     except FileNotFoundError:
-        # Une copie partielle avec base mais sans coffre reste à examiner.
-        return (folder/"studio.db").exists() or (folder/"studio.db").is_symlink()
+        # Le ZIP peut ne pas avoir encore été créé lors d'un refus de
+        # sauvegarde historique. Une base saine sans dossier peut être reprise.
+        return _creative_database_protected(folder)
     except OSError:
         return True
     if not stat.S_ISREG(info.st_mode) or getattr(info,"st_file_attributes",0) & 0x400:
@@ -204,7 +239,8 @@ def _creative_copy_protected(folder: Path) -> bool:
                 name = entry.filename.replace("\\","/").casefold()
                 if "creative-review-v1" in name.split("/"):
                     return True
-        return False
+        # Un ZIP vide/substitué ne doit pas masquer un reçu Creative.
+        return _creative_database_protected(folder)
     except (OSError,ValueError,RuntimeError,zipfile.BadZipFile):
         return True
 
