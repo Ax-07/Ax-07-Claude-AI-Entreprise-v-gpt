@@ -16,3 +16,5 @@ Chaque porte a état ouvert tant qu'une preuve obligatoire manque. Aucune clôtu
 A : **clôturée dans le périmètre de préparation documenté**, référence 982ad5a2acc74eb931f70012202da3b4bc6e9485, CI 46532943393. Les neuf jobs, neuf journaux et sept artefacts ont satisfait les critères ci-dessus, voir CLOTURE_A.md. L'exhaustivité des cahiers originaux reste non démontrée et séparée des preuves disponibles. B : non engagée, exige prochaine intervention autorisée ; toutes les autres portes inchangées, aucune autorisation dérivée. Les états ouverts historiques ci-dessus sont remplacés pour A uniquement par cette décision.
 
 B engagée (B1). Aucun passage C. Le transfert réservé et le contrôle de bundle doivent être qualifiés, puis l'adoption hôte et les usages sûrs ainsi que les critères résiduels de PHASE_B.md. La porte A historique reste acquise sauf régression démontrée.
+
+B1 qualifiée dans son périmètre d'import réservé. B2 doit démontrer les nouveaux tests, le port brouillon et les refus, la restauration de fixtures et la qualification historique sélectionnée, puis poursuivre les raccordements et usages restants. A maintenue, B ouverte, C non engagée.

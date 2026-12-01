@@ -213,6 +213,9 @@ def validate_manifest(m):
         audit.validate_audit(m["arrangement_audit"],m["projects"])
     if version==4:
         provenance.validate_records(m["media_provenance"],assets)
+        require(not (used & {r["asset_id"] for r in m["media_provenance"]
+                             if provenance.is_creative(r["source"])}),
+                "Template avec provenance Creative non qualifiée")
     return assets
 
 
@@ -331,6 +334,7 @@ def import_template(cfg,store,path):
             for key in ("kind","duration_ticks","width","height","codec","size","sha256"):
                 require(result[key]==a[key],"Métadonnées techniques incompatibles")
             aid=result["id"]
+            provenance.require_no_creative_use(conn,[aid])
             mapping[old]=aid
             local=asset_license(conn,aid)
             if local!=a["license"] or local["status"] not in ALLOWED_LICENSES:

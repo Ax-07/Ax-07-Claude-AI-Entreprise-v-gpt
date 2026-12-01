@@ -98,6 +98,8 @@ class Catalog:
         row=self.store.row(conn,pid)
         self.store._expect(row,expected)
         doc=self.store.current(conn,pid)["document"]
+        from ..provenance import require_no_creative_use
+        require_no_creative_use(conn,doc["asset_ids"])
         return freeze(doc,self.store.assets(conn))
 
     @store_operation

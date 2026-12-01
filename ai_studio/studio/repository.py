@@ -142,7 +142,7 @@ class Store:
         with self.transaction(True) as conn:
             return self._change(conn,pid,expected,action,document)
 
-    def _change(self,conn,pid,expected,action,document=None):
+    def _change(self,conn,pid,expected,action,document=None,*,_creative_guard=None):
         """Même mutation, sous transaction détenue par l'appelant Studio."""
         p = self.row(conn, pid)
         self._expect(p, expected)
@@ -150,6 +150,12 @@ class Store:
         parent = None
         if action == "save":
             raw = validate(document, self.assets(conn))
+            # Même validation, y compris pour un rejeu sans modification.
+            from .provenance import require_no_creative_use
+            if _creative_guard is None:
+                require_no_creative_use(conn,json.loads(raw)["asset_ids"])
+            else:
+                _creative_guard(conn,json.loads(raw))
             if raw == self.revision(conn, pid, p["head"])["document"]:
                 return self.current(conn, pid)
             parent, cursor, redo = cursor, head, []
@@ -172,8 +178,9 @@ class Store:
             parent, cursor, redo = cursor, head, []
         else:
             raise StudioError("Opération inconnue")
-        from .provenance import require_no_creative_use
-        require_no_creative_use(conn,json.loads(raw)["asset_ids"])
+        if action != "save":
+            from .provenance import require_no_creative_use
+            require_no_creative_use(conn,json.loads(raw)["asset_ids"])
         now = stamp()
         conn.execute("INSERT INTO studio_revisions VALUES(?,?,?,?,?,?,?)",
                      (pid, head, parent, action, cursor, raw, now))

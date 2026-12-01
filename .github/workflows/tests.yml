@@ -87,6 +87,10 @@ jobs:
         run: python -m outils.recette_native_p2
       - name: Recettes B1 natives sur les sources adoptées (six sans exclusion)
         run: python -m outils.recette_integration_b
+      - name: Recettes B2 natives (six sans exclusion)
+        run: python -m outils.recette_integration_b2
+      - name: Suites historiques B sur les sources adoptées (40 sans exclusion)
+        run: python -m outils.recette_integration_historique_b
 
   browser:
     name: UX · Chromium (données fictives)
@@ -111,6 +115,13 @@ jobs:
         run: python -m outils.tableau.perf_socle
       - name: Parcours UX
         run: python -m outils.tableau.smoke_browser
+      - name: FFmpeg et FFprobe réels pour Chromium B2
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          ffmpeg -version
+          ffprobe -version
+      - name: Parcours propriétaire Creative B2
+        run: python -m outils.tableau.smoke_creative_draft
       - name: Captures de démonstration
         if: always()
         uses: actions/upload-artifact@v4

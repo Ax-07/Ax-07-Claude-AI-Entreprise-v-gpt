@@ -97,10 +97,13 @@ def verify_archived_source(common,cloud_root,manifest,record):
         if latest["state"]=="revoked":
             require(any(v["status"]=="restricted" and v["reference"]==REVOKED_REFERENCE for v in versions),
                     "Réconciliation restrictive Creative requise")
-        # B1 ne permet pas de publier des projets contenant un média réservé.
-        require(not any(record["asset_id"] in json.loads(r["document"])["asset_ids"]
+        # Un brouillon peut conserver une preuve historique, même révoquée.
+        # Aucun autre projet ne peut recevoir cette source ; aucune reprise de
+        # droit actif n'est déduite de l'archive.
+        require(not any(project["id"]!=pid and
+                        record["asset_id"] in json.loads(r["document"])["asset_ids"]
                         for project in manifest["projects"] for r in project["revisions"]),
-                "Usage éditorial Creative non qualifié")
+                "Provenance Creative hors projet autorisé")
     except (StudioError,CloudConflict,InvalidRequest,MediaError,sqlite3.Error,OSError,
             subprocess.SubprocessError,ValueError,TypeError,KeyError,OverflowError) as exc:
         raise CoordinationError("Preuve Studio/Creative du même bundle refusée.") from exc

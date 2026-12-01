@@ -920,6 +920,9 @@ def make_handler(cfg):
                     if len(parts) == 1 and parts[0] in routes:
                         return self._send(200, routes[parts[0]]())
                 elif method == "POST":
+                    if path == "/api/studio-creative/draft":
+                        from .studio.creative_api import save
+                        return save(self,cfg,db)
                     body = self._body()
                     if len(parts) == 2 and parts[0] == "module-finance" and parts[1].isdigit():
                         from .module_authorization import decide_owner
