@@ -1200,6 +1200,22 @@ def make_server(cfg, port: int = 8765, *, demo_mode=False) -> ThreadingHTTPServe
             from tempfile import TemporaryDirectory
             temporary = TemporaryDirectory(prefix="command-hq-sales-demo-")
         demo_path = Path(temporary.name)/"demo.sqlite" if temporary is not None else None
+        if demo_path is not None:
+            # La branche Business installe le registre d'opposition lors de
+            # DB.__init__. Ici, R09/P2 restent inchangés sur la base commune :
+            # appliquer la même installation native uniquement au store neuf
+            # et temporaire du serveur de démonstration.
+            from .business.suppression import install
+            demo_db = DB(demo_path)
+            try:
+                demo_db.conn.execute("BEGIN IMMEDIATE")
+                install(demo_db.conn)
+                demo_db.conn.commit()
+            except BaseException:
+                demo_db.conn.rollback()
+                raise
+            finally:
+                demo_db.conn.close()
         srv = _GuardedServer(("127.0.0.1", port), make_handler(cfg, demo_path))
     except BaseException:
         handle.close()
