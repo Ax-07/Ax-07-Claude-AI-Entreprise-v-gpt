@@ -23,8 +23,8 @@ def main():
         with sync_playwright() as pw:
             browser=pw.chromium.launch()
             context=browser.new_context()
-            context.add_cookies([{"name":auth.COOKIE,"value":case.session,"url":base}])
             page=context.new_page()
+            assert page.goto(auth.login_url(case.cfg,base)).status==200
             assert page.goto(base+"/studio-creative").status==200
             page.locator("#project").fill(case.pid)
             page.locator("#job").fill(ref["id"])

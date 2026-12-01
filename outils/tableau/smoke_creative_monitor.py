@@ -40,8 +40,8 @@ def main():
         with sync_playwright() as pw:
             browser=pw.chromium.launch()
             ctx=browser.new_context()
-            ctx.add_cookies([{"name":auth.COOKIE,"value":case.session,"url":base}])
             page=ctx.new_page()
+            assert page.goto(auth.login_url(case.cfg,base)).status==200
             seen=[]
             page.on("request",lambda req:seen.append(req.url) if "/api/" in req.url else None)
             response = page.goto(url)

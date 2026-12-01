@@ -189,7 +189,7 @@ class OwnerB3(ServerBase):
         c=http.client.HTTPConnection("127.0.0.1",self.port,timeout=30)
         try:
             c.request("POST","/api/studio-creative/preview",json.dumps(body),headers={
-                **header,"Content-Type":"application/json","Cookie":f"{auth.COOKIE}={self.session}"})
+                **header,"Content-Type":"application/json","Cookie":self.owner_cookie()})
             r=c.getresponse()
             self.assertEqual(r.status,200)
             self.assertEqual(r.getheader("Content-Type"),"image/png")

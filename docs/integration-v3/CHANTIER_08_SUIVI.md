@@ -4,7 +4,7 @@ La définition complète de chaque exigence reste dans le cahier directeur V1.0,
 
 | ID | État |
 |---|---|
-| UX-001 | candidat à requalifier |
+| UX-001 | smokes 390/1440/1920 réussis — contre-essai propriétaire requis |
 | UX-002 | à traiter dans la phase prévue |
 | UX-003 | à traiter dans la phase prévue |
 | UX-004 | à traiter dans la phase prévue |
@@ -53,13 +53,13 @@ La définition complète de chaque exigence reste dans le cahier directeur V1.0,
 | UX-047 | à traiter dans la phase prévue |
 | UX-048 | à traiter dans la phase prévue |
 | UX-049 | à traiter dans la phase prévue |
-| S1 | correctif candidat |
-| S2 | correctif candidat |
-| S3 | confirmé — arbitrage |
-| S4 | correctif candidat |
-| S5 | partiel — CSP principale ouverte |
-| S6 | correctif candidat |
-| S7 | correctif candidat |
+| S1 | qualifié sur d93625a — à requalifier |
+| S2 | qualifié sur d93625a — à requalifier |
+| S3 | candidat implémenté — nouvelle CI requise |
+| S4 | qualifié sur d93625a — à requalifier |
+| S5 | candidat cockpit/aperçus — nouvelle CI requise |
+| S6 | timeout inactivité qualifié — à requalifier |
+| S7 | confinement testé — à requalifier |
 | A1 | à traiter dans la phase prévue |
 | A2 | à traiter dans la phase prévue |
 | A3 | à traiter dans la phase prévue |
@@ -71,4 +71,4 @@ La définition complète de chaque exigence reste dans le cahier directeur V1.0,
 | C1 | à traiter dans la phase prévue |
 | C2 | à traiter dans la phase prévue |
 | C3 | à traiter dans la phase prévue |
-| C4 | ouvert — CI échouée |
+| C4 | B8 et P4 réussis sur d93625a tentative 2 — nouveau SHA à qualifier |

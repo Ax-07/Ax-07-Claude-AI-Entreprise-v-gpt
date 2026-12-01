@@ -30,7 +30,7 @@ def main():
                   return {status:r.status,result:await r.json()}}"""
             denied=page.evaluate(request,payload)
             assert denied["status"]==401
-            context.add_cookies([{"name":auth.COOKIE,"value":case.session,"url":base}])
+            assert page.goto(auth.login_url(case.cfg,base)).status==200
             page.goto(base+"/")
             accepted=page.evaluate(request,payload)
             assert accepted["status"]==200 and accepted["result"]["project"]["revision"]==2

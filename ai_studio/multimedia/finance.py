@@ -227,8 +227,12 @@ class FinanceAdapter:
                 raise Conflict("operation_already_used")
             if self._snapshot(job_id,quote.task_id) != quote:
                 raise Conflict("stale_quote")
+            self._owner(session)  # expiration ou rotation pendant l'attente du verrou
+            from ai_studio import auth
             record["stage"] = "authorized"
-            record["owner_proof"] = self._proof(session,quote.fingerprint)
+            # La preuve R05 reste stable et vérifiable après reconnexion/arrêt.
+            # L'ancien contrat utilisait déjà cette clé lorsque cookie == clé.
+            record["owner_proof"] = self._proof(auth.get_key(self.cfg),quote.fingerprint)
             conn.execute("UPDATE kv SET v=? WHERE k=?", (_canonical(record),quote.operation_key))
         return quote
 
@@ -240,6 +244,7 @@ class FinanceAdapter:
             record,quote = self._check(conn,job_id,fingerprint)
             if record["stage"] not in ("prepared","authorized") or self._used(conn,quote.operation_key):
                 raise Conflict("operation_already_used")
+            self._owner(session)
             record["stage"] = "revoked"
             record.pop("owner_proof",None)
             conn.execute("UPDATE kv SET v=? WHERE k=?", (_canonical(record),quote.operation_key))

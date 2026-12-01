@@ -31,7 +31,7 @@ def main():
             context=browser.new_context()
             page=context.new_page()
             assert page.goto(url).status==401
-            context.add_cookies([{"name":auth.COOKIE,"value":case.session,"url":base}])
+            assert page.goto(auth.login_url(case.cfg,base)).status==200
             seen=[]
             page.on("request",lambda req:seen.append(req.url) if "/api/" in req.url else None)
             assert page.goto(url).status==200

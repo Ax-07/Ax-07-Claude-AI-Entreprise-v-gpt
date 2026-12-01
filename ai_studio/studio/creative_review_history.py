@@ -365,7 +365,7 @@ def recovery_diagnostic(cfg,store,db,repo,pid,*,expected_revision,profile,expect
                 with pieces.open(entry) as stream:
                     cipher=stream.read(vault.MAX_CIPHER+1)
             evidence=vault._decrypt_verified(cipher,latest["dossier"],latest["version"],record,
-                         key=recovery_key,session=session,use_recovery=True)
+                         key=recovery_key,session=session,use_recovery=True,cfg=cfg)
             # Une seconde vérification native lie les octets lus au même
             # bundle et détecte une modification pendant le diagnostic.
             _checked_copy_path(root,"dir")

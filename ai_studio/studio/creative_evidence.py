@@ -26,13 +26,16 @@ MAX_CIPHER = 100000
 MAX_TOTAL = 64 * 1024 * 1024
 
 
-def _key(key, session):
+def _key(key, session, cfg=None):
     require(type(key) is bytes and len(key) == 32, "Clé distincte de conservation requise")
     try:
         session_bytes = base64.urlsafe_b64decode(session + "=" * (-len(session) % 4))
     except (ValueError, TypeError):
         raise StudioError("Session de conservation invalide") from None
     require(key != session_bytes, "Réutilisation de la session interdite")
+    if cfg is not None:
+        from ..auth import credential_bytes
+        require(not credential_bytes(cfg, key), "Réutilisation d'une preuve propriétaire interdite")
     return key
 
 
@@ -169,9 +172,9 @@ def _unwrap(raw, key, *, use_recovery):
 
 def require_fresh_keys(cfg, entries, *, old_key, new_key, new_recovery_key, session):
     """Refuser les anciennes clés, y compris dans les autres dossiers."""
-    old_key = _key(old_key, session)
-    new_key = _key(new_key, session)
-    new_recovery_key = _key(new_recovery_key, session)
+    old_key = _key(old_key, session, cfg)
+    new_key = _key(new_key, session, cfg)
+    new_recovery_key = _key(new_recovery_key, session, cfg)
     require(len({old_key, new_key, new_recovery_key}) == 3, "Clés de rotation non distinctes")
     require_unused_keys(cfg,entries,keys=(new_key,new_recovery_key),session=session)
 
@@ -182,7 +185,7 @@ def require_unused_keys(cfg,entries,*,keys,session):
     inconnues ou détenues sur un autre dispositif.
     """
     require(type(keys) is tuple and 1<=len(keys)<=2,"Clés de conservation invalides")
-    keys=tuple(_key(key,session) for key in keys)
+    keys=tuple(_key(key,session,cfg) for key in keys)
     require(len(set(keys))==len(keys),"Clés principale et de récupération distinctes requises")
     from cryptography.exceptions import InvalidTag
     _, unwrap, invalid = _keywrap()
@@ -213,7 +216,7 @@ def require_unused_keys(cfg,entries,*,keys,session):
 
 def publish(cfg, dossier, version, evidence, *, key, session, retain_until, used_bytes, recovery_key=None):
     """Appel interne sous réservation B8 ; publication sans écrasement."""
-    key = _key(key, session)
+    key = _key(key, session, cfg)
     # Les originaux ont déjà passé _review_locked (limites, hash, identité).
     record = {"format": "aes256gcm-v1" if recovery_key is None else "aes256gcm-kw-v2",
               "id": uuid.uuid4().hex, "retain_until": retain_until}
@@ -221,7 +224,7 @@ def publish(cfg, dossier, version, evidence, *, key, session, retain_until, used
     data_key = key
     aad = _aad(dossier, version, record)
     if recovery_key is not None:
-        recovery_key = _key(recovery_key, session)
+        recovery_key = _key(recovery_key, session, cfg)
         require(key != recovery_key, "Clés principale et de récupération distinctes requises")
         wrap, _, _ = _keywrap()
         # Une DEK indépendante par enveloppe, deux encapsulations AES-KW.
@@ -261,12 +264,12 @@ def publish(cfg, dossier, version, evidence, *, key, session, retain_until, used
 
 def load(cfg, dossier, version, record, *, key, session, use_recovery=False):
     raw = _record_bytes(cfg, record)
-    return _decrypt_verified(raw,dossier,version,record,key=key,session=session,use_recovery=use_recovery)
+    return _decrypt_verified(raw,dossier,version,record,key=key,session=session,use_recovery=use_recovery,cfg=cfg)
 
 
-def _decrypt_verified(raw,dossier,version,record,*,key,session,use_recovery=False):
+def _decrypt_verified(raw,dossier,version,record,*,key,session,use_recovery=False,cfg=None):
     """Primitives identiques pour le coffre et le diagnostic d'un bundle vérifié."""
-    key = _key(key, session)
+    key = _key(key, session, cfg)
     require(type(use_recovery) is bool, "Choix de récupération invalide")
     require(_cipher_matches(raw,record),"Empreinte de pièce chiffrée divergente")
     aad = _aad(dossier, version, record)

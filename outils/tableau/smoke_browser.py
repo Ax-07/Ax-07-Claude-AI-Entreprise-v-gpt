@@ -105,8 +105,26 @@ def main():
                 errors = []
                 page.on("pageerror", lambda err: errors.append(str(err)))
                 # Aucune ressource ni requête réseau externe (y compris les polices).
-                page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base + "/") else route.abort())
-                page.goto(login_url(cfg, base), wait_until="domcontentloaded")
+                external = []
+                def local_only(route):
+                    if route.request.url.startswith(base + "/"):
+                        route.continue_()
+                    else:
+                        external.append(True)
+                        route.abort()
+                page.route("**/*", local_only)
+                response = page.goto(login_url(cfg, base), wait_until="domcontentloaded")
+                csp = response.headers["content-security-policy"]
+                script = next(x for x in csp.split(";") if x.strip().startswith("script-src "))
+                assert "'sha256-" in script and "'unsafe-inline'" not in script and "'unsafe-eval'" not in script
+                assert "https:" not in csp
+                # Le navigateur doit refuser le script arbitraire ajouté au DOM.
+                page.evaluate("""() => {
+                    const el = document.createElement('script');
+                    el.textContent = 'window.__commandhq_csp_probe = true';
+                    document.head.appendChild(el);
+                }""")
+                assert not page.evaluate("() => Boolean(window.__commandhq_csp_probe)")
                 expect(page.locator("#urgenttext")).to_contain_text("1 à décider", timeout=20000)
                 expect(page.locator("#map svg")).to_be_visible(timeout=20000)
                 page.locator("#mapmode").select_option("supervision")
@@ -216,6 +234,7 @@ def main():
                     assert db.one("SELECT COUNT(*) FROM budget_operations")[0] == 0
                 finally:
                     db.conn.close()
+                assert not external, "Requête navigateur tierce non autorisée"
                 assert not errors, f"Exceptions JavaScript : {errors}"
                 browser.close()
         finally:

@@ -60,6 +60,18 @@ def _crypto_overlay(pending, records):
     add(rel,data,{"kind":"host-derivation","patch":"outils/tableau/compose_distribution_p4.py"})
     rel="distribution/packaging/smoke_build.py"
     data=files[rel][1]
+    # Même recette et mêmes deux auto-tests ; seulement un diagnostic borné.
+    # Ne jamais imprimer stderr brut, chemins, variables, payloads ou jetons.
+    data=_exact_replace(data,b'for flag in ("--diagnostic", "--self-test", "--self-test"):',
+        b'for attempt, flag in enumerate(("--diagnostic", "--self-test", "--self-test"), 1):')
+    data=_exact_replace(data,b'            raise SystemExit("Packaged smoke failed: " + flag)',
+        b'''            markers = {"fixture_refused": "data directory, fixture or instance unavailable" in result.stderr,
+                       "instance_busy": "instance already active" in result.stderr,
+                       "native_smoke_ok": "COMMANDHQ DEVELOPMENT SMOKE OK" in result.stdout,
+                       "creative_crypto_present": "COMMANDHQ PACKAGED CREATIVE CRYPTO " in result.stdout,
+                       "traceback_present": "Traceback (most recent call last)" in result.stderr}
+            raise SystemExit("Packaged smoke failed: " + flag + " attempt=" + str(attempt)
+                             + " exit=" + str(result.returncode) + " " + json.dumps(markers, sort_keys=True))''')
     data=_exact_replace(data,b"        print(result.stdout.strip())",b"""        if flag == "--self-test":
             prefix = "COMMANDHQ PACKAGED CREATIVE CRYPTO "
             lines = [line[len(prefix):] for line in result.stdout.splitlines() if line.startswith(prefix)]

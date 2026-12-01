@@ -12,6 +12,7 @@ Sécurité :
 from __future__ import annotations
 
 import hashlib
+import base64
 import json
 import re
 import sys
@@ -75,6 +76,24 @@ def _preview_file(cfg, value, directory: str) -> Path:
         return path
     except (OSError, RuntimeError, ValueError):
         raise ApiError(404, "Média introuvable") from None
+
+
+def _dashboard_csp(data: bytes) -> str:
+    """Empreinte générée à la construction du cockpit, LF canonique."""
+    scripts = re.findall(rb"<script>(.*?)</script>", data.replace(b"\r\n", b"\n"), re.S)
+    if len(scripts) != 1:
+        raise ApiError(503, "Cockpit non qualifié : script divergent")
+    digest = base64.b64encode(hashlib.sha256(scripts[0]).digest()).decode("ascii")
+    try:
+        expected = (WEB_DIR / "dashboard-csp.sha256").read_text(encoding="ascii").strip()
+    except OSError:
+        raise ApiError(503, "Empreinte du cockpit indisponible") from None
+    if digest != expected:
+        raise ApiError(503, "Cockpit non qualifié : empreinte divergente")
+    return ("default-src 'self'; script-src 'self' 'sha256-" + digest + "'; "
+            "script-src-attr 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
+            "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
+            "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
 
 def _row(r) -> dict:
@@ -749,10 +768,11 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
 
         # -- utilitaires
         def _host_ok(self) -> bool:
-            host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
-            return host in ALLOWED_HOSTS
+            hosts = self.headers.get_all("Host") or []
+            return (len(hosts) == 1 and hosts[0].lower() in
+                    {f"{name}:{self.server.server_port}" for name in ALLOWED_HOSTS})
 
-        def _send(self, status: int, data, ctype="application/json; charset=utf-8", gzipped: bool = False, etag: str = ""):
+        def _send(self, status: int, data, ctype="application/json; charset=utf-8", gzipped: bool = False, etag: str = "", csp=None):
             auto_rejection = (status in (401, 403) and self.command == "POST"
                               and (urlparse(self.path).path.rstrip("/") == "/api/automation"
                                    or urlparse(self.path).path.startswith("/api/automation/")))
@@ -777,9 +797,9 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Content-Security-Policy",
-                             "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-                             "font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'")
+            self.send_header("Content-Security-Policy", csp or
+                             "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+                             "font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(body)
 
@@ -832,20 +852,53 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
             path, qs = url.path.rstrip("/") or "/", parse_qs(url.query)
             q = lambda k, d="": (qs.get(k) or [d])[0]
             from . import auth
-            session_ok = auth.valid(cfg, auth.cookie_value(self.headers))
-            if method == "GET" and path == "/" and "cle" in qs:          # lien d'accès : cookie posé, clé retirée de l'adresse
-                if not auth.valid(cfg, q("cle")):
+            owner_session = self.server.owner_session
+            port = self.server.server_port
+            candidate = auth.cookie_value(self.headers, port)
+            session_ok = auth.browser_valid(cfg, candidate, port)
+            if path in ("/session/challenge", "/session/bootstrap"):
+                # CLI d'un autre processus : challenge HMAC, jamais le maître.
+                # Aucune autorisation CORS, aucun cookie ou contexte navigateur.
+                if (url.query or not owner_session.master_matches(cfg)
+                        or self.headers.get("Origin") is not None
+                        or self.headers.get("Sec-Fetch-Site") is not None
+                        or self.headers.get("Cookie") is not None):
+                    return self._send(403, {"error": "Lien propriétaire refusé"})
+                try:
+                    if self._content_length() != 0:
+                        raise ApiError(400, "Corps de connexion interdit")
+                except ApiError as e:
+                    return self._send(e.status, {"error": str(e)})
+                if method == "GET" and path == "/session/challenge":
+                    return self._send(200, {"challenge": owner_session.new_challenge()})
+                authorization = self.headers.get_all("Authorization") or []
+                match = (re.fullmatch(r"CommandHQ ([A-Za-z0-9_-]{43})\.([0-9a-f]{64})", authorization[0])
+                         if len(authorization) == 1 else None)
+                token = None
+                if method == "POST" and path == "/session/bootstrap" and match:
+                    try:
+                        token = owner_session.issue_with_proof(cfg, *match.groups())
+                    except (OSError, ValueError):
+                        token = None
+                if token is None:
+                    return self._send(403, {"error": "Lien propriétaire refusé"})
+                return self._send(200, {"token": token})
+            if method == "GET" and path == "/" and "cle" in qs:
+                # Bootstrap à usage unique ; la clé maîtresse n'est jamais acceptée ici.
+                token = (owner_session.exchange_token(q("cle"))
+                         if len(qs["cle"]) == 1 and owner_session.master_matches(cfg) else None)
+                if token is None:
                     return self._send(403, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
                 self.send_response(303)
                 vue = q("vue")                                             # vue à ouvrir (captures automatiques)
                 self.send_header("Location", "/?vue=" + vue if vue in ("missions", "analyses", "prospects", "agents", "reglages-video") else "/")
-                self.send_header("Set-Cookie", auth.set_cookie_header(cfg))
+                self.send_header("Set-Cookie", auth.set_cookie_header(port, token))
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Referrer-Policy", "no-referrer")
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            if method == "GET" and path == "/" and not session_ok:
+            if method == "GET" and path in ("/", "/index.html") and not session_ok:
                 return self._send(401, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
             if method == "GET" and path in ("/module-finance", "/module-finance.html"):
                 if not session_ok:
@@ -883,6 +936,20 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                 except ApiError as e:
                     self.close_connection = True
                     return self._send(e.status, {"error": str(e)})
+            if method == "POST" and path == "/session/revoke":
+                if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                    return self._send(403, {"error": "Origine explicite requise"})
+                if url.query or self._content_length() != 0:
+                    return self._send(400, {"error": "Révocation sans corps requise"})
+                if not owner_session.revoke(candidate):
+                    return self._send(401, {"error": "Session expirée"})
+                self.send_response(204)
+                self.send_header("Set-Cookie", auth.set_cookie_header(port, "", expired=True))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             from .module_witness import WitnessError
             from .multimedia.recovery_guard import assert_before_db_open
             from .multimedia.contracts import Conflict as CreativeConflict
@@ -1166,18 +1233,31 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
             if ctype.startswith("text/") or ctype in ("application/javascript", "image/svg+xml", "application/json"):
                 ctype += "; charset=utf-8"
             data = p.read_bytes()
-            etag = '"%s"' % hashlib.sha1(data).hexdigest()[:20]
+            csp = None
+            if p == WEB_DIR.resolve() / "index.html":
+                from . import auth
+                if not auth.browser_valid(cfg, auth.cookie_value(self.headers, self.server.server_port),
+                                          self.server.server_port):
+                    return self._send(401, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
+                try:
+                    csp = _dashboard_csp(data)
+                except ApiError as e:
+                    return self._send(e.status, {"error": str(e)})
+            # Revalidation de la politique même lors d'une réponse 304.
+            etag = '"%s"' % hashlib.sha1(data + (csp or "").encode("ascii")).hexdigest()[:20]
             if etag in (self.headers.get("If-None-Match") or ""):
                 self.send_response(304)
                 self.send_header("ETag", etag)
                 self.send_header("Cache-Control", "no-cache")
+                if csp:
+                    self.send_header("Content-Security-Policy", csp)
                 self.end_headers()
                 return
             if len(data) > 20_000 and "gzip" in (self.headers.get("Accept-Encoding") or ""):
                 data, gz = _gzip_cached(p, data), True       # la carte (≈ 740 Ko) tombe à ≈ 120 Ko
             else:
                 gz = False
-            return self._send(200, data, ctype, gzipped=gz, etag=etag)
+            return self._send(200, data, ctype, gzipped=gz, etag=etag, csp=csp)
 
         def do_GET(self):
             self._dispatch("GET")
@@ -1241,9 +1321,15 @@ class _GuardedServer(ThreadingHTTPServer):
 
     _maintenance_handle = None
     _business_demo = None
+    owner_session = None
+    owner_cfg = None
 
     def server_close(self):
         try:
+            if self.owner_session is not None:
+                from .auth import stop_session
+                stop_session(self.owner_cfg, self.owner_session)
+                self.owner_session = None
             super().server_close()
         finally:
             try:
@@ -1292,6 +1378,13 @@ def make_server(cfg, port: int = 8765, *, demo_mode=False, creative_demo=False) 
                 seed_local_legacy_pipeline(demo_path)
                 seed_local_marketing(demo_path)
         srv = _GuardedServer(("127.0.0.1", port), make_handler(cfg, demo_path, creative_demo=creative_demo))
+        try:
+            from .auth import start_session
+            srv.owner_cfg = cfg
+            srv.owner_session = start_session(cfg, srv.server_port)
+        except BaseException:
+            srv.server_close()
+            raise
     except BaseException:
         handle.close()
         if temporary is not None:

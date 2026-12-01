@@ -98,7 +98,7 @@ class OwnerB4(ServerBase):
                 headers={"Content-Type":"application/json","X-AI-Studio":"1",
                          "Origin":f"http://127.0.0.1:{self.port}"}
                 if session:
-                    headers["Cookie"]=f"{auth.COOKIE}={self.session}"
+                    headers["Cookie"]=self.owner_cookie()
                 if range_value is not None:
                     headers["Range"]=range_value
                 c.request("POST","/api/studio-creative/preview-range",json.dumps(body),headers=headers)

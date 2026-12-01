@@ -63,3 +63,13 @@ La CI 46673137011 (81fef07) est entièrement réussie : 4332 unittest, neuf jobs
 
 ## Lot 6 — candidat
 La CI 46675124315 de bc169c0 est entièrement réussie : 4332 unittest, neuf jobs, zéro skip, sept ZIP contrôlés, projection CRM et G4 réussies. Le nouveau candidat crée un véritable export MP4 du clip ordinaire synthétique avant toute création de média Creative ; un seul run natif puis aucun worker permanent. Le terminal indique le fichier exact, sans exposer de route média générique. Vérifier Exports FFmpeg locaux, puis file/annulation sur ce seul montage. Ne jamais utiliser un chemin data générique, ni lancer un worker sur une installation existante. Le veto Creative demeure intact. Le même parcours Chromium est ajouté à Windows Python 3.11 dans la matrice existante, sans augmenter les 4332 unittest. Nouvelle CI requise. Le [parcours manuel détaillé](PARCOURS_MANUEL_WINDOWS.md) couvre les menus et sous-fonctions accessibles, et sépare explicitement les refus et les prérequis opérationnels. Les preuves de l'ancien lot ne qualifient pas les changements du lot 6.
+
+### Sessions du candidat 08.00 (à qualifier avant mise à jour)
+
+Le lien imprimé par le lanceur est désormais à usage unique et valable 120 secondes. La session expire après huit heures côté serveur, sans prolongation silencieuse ; ouvrir un nouveau lien révoque la précédente, et arrêter le serveur invalide tous les jetons. Ne pas copier le secret de bootstrap ou le cookie dans un rapport. Pour renouveler sans perdre le store fictif, ouvrir un **second** terminal dans le même dépôt, avec le profil temporaire exact et le port affichés (le premier terminal reste actif) :
+
+```powershell
+.\.venv\Scripts\python.exe -c "from pathlib import Path; from types import SimpleNamespace; from ai_studio.auth import login_url; import sys; print(login_url(SimpleNamespace(data_dir=Path(sys.argv[1])/'data'),sys.argv[2]))" "<chemin exact du profil fictif>" "http://127.0.0.1:<port>"
+```
+
+Remplacer les deux valeurs entre chevrons, ne jamais viser l'installation réelle. Le CLI utilise un challenge HMAC local sans transmettre la clé maîtresse, sans ouvrir de DB et sans effet externe. Sur un serveur commun ordinaire démarré, la commande native `python -m ai_studio lien` fournit le même type de lien. Aucun changement de clé maîtresse ni migration réelle effectué.

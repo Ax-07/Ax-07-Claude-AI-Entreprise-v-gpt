@@ -14,6 +14,26 @@ from ai_studio.db import DB
 from ai_studio.server import make_server
 
 
+def login_test_cookie(cfg, port):
+    """Fixture via le vrai bootstrap HTTP, jamais injection d'une clé maîtresse."""
+    from ai_studio.auth import login_url, cookie_name
+    from urllib.parse import urlsplit
+    link = urlsplit(login_url(cfg, f"http://127.0.0.1:{port}"))
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        conn.request("GET", link.path + "?" + link.query)
+        response = conn.getresponse()
+        response.read()
+        if response.status != 303:
+            raise AssertionError("Bootstrap de recette refusé")
+        cookie = response.getheader("Set-Cookie").split(";", 1)[0]
+        if not cookie.startswith(cookie_name(port) + "="):
+            raise AssertionError("Cookie de recette divergent")
+        return cookie
+    finally:
+        conn.close()
+
+
 class ServerBase(unittest.TestCase):
     """Serveur réel et fonctions d'appel (sans test : les classes de tests en héritent sans dupliquer)."""
     def setUp(self):
@@ -34,12 +54,16 @@ class ServerBase(unittest.TestCase):
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)
 
+    def owner_cookie(self):
+        if not getattr(self, "_owner_cookie", None):
+            self._owner_cookie = login_test_cookie(self.cfg, self.port)
+        return self._owner_cookie
+
     def req(self, method, path, body=None, headers=None, host=None, session=True):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         h = {"Host": host or f"127.0.0.1:{self.port}"}
-        if session:                                   # cookie posé par le lien d'accès (audit SEC-04)
-            from ai_studio.auth import COOKIE, get_key
-            h["Cookie"] = f"{COOKIE}={get_key(self.cfg)}"
+        if session:
+            h["Cookie"] = self.owner_cookie()
         if body is not None:
             h["Content-Type"] = "application/json"
         h.update(headers or {})
@@ -224,6 +248,22 @@ class ServerTest(ServerBase):
         self.assertEqual([i["kind"] for i in lib["items"]], ["page"])
         st, item, _ = self.req("GET", "/api/library?id=%d" % lib["items"][0]["id"])
         self.assertEqual(item["content"], "Pain au levain")
+
+    def test_dashboard_csp_hash_and_cache_revalidation(self):
+        from ai_studio import server
+        st, html, response = self.req("GET", "/")
+        self.assertEqual(st, 200)
+        csp = response.getheader("Content-Security-Policy")
+        script = next(x for x in csp.split(";") if x.strip().startswith("script-src "))
+        self.assertIn("'sha256-", script)
+        self.assertNotIn("'unsafe-inline'", script)
+        self.assertNotIn("'unsafe-eval'", script)
+        self.assertNotIn("https:", csp)
+        self.assertNotIn("fonts.googleapis.com", html)
+        self.assertEqual(self.req("GET", "/", headers={"If-None-Match": response.getheader("ETag")})[2].getheader("Content-Security-Policy"), csp)
+        with self.assertRaises(server.ApiError) as refused:
+            server._dashboard_csp(html.replace("<script>", "<script>/* modifié */", 1).encode("utf-8"))
+        self.assertEqual(refused.exception.status, 503)
 
     def test_dashboard_page_is_served_with_security_headers(self):
         st, html, r = self.req("GET", "/")
@@ -535,19 +575,117 @@ class AccessTest(ServerBase):
         self.assertEqual(st, 200); self.assertIn("renderApprovals", body)
 
     def test_access_link_sets_cookie_and_hides_key(self):
-        from ai_studio.auth import COOKIE, get_key
-        st, _, r = self.req("GET", "/?cle=mauvaise-cle", session=False)
+        from ai_studio import auth
+        from urllib.parse import urlsplit
+        master = auth.get_key(self.cfg)
+        st, _, _ = self.req("GET", "/?cle=mauvaise-cle", session=False)
         self.assertEqual(st, 403)
-        st, _, r = self.req("GET", f"/?cle={get_key(self.cfg)}", session=False)
-        self.assertEqual((st, r.getheader("Location")), (303, "/"))           # la clé quitte la barre d'adresse
-        cookie = r.getheader("Set-Cookie")
-        for flag in ("HttpOnly", "SameSite=Strict", "Path=/"):
+        self.assertEqual(self.req("GET", f"/?cle={master}", session=False)[0], 403)
+        # Ni l'ancien cookie, ni un maître placé dans le nouveau cookie.
+        for name in (auth.COOKIE, auth.cookie_name(self.port)):
+            self.assertEqual(self.req("GET", "/api/status", session=False,
+                             headers={"Cookie": f"{name}={master}"})[0], 401)
+        link = urlsplit(auth.login_url(self.cfg, f"http://127.0.0.1:{self.port}"))
+        self.assertNotIn(master, link.query)
+        target = link.path + "?" + link.query
+        st, _, response = self.req("GET", target, session=False)
+        self.assertEqual((st, response.getheader("Location")), (303, "/"))
+        cookie = response.getheader("Set-Cookie")
+        for flag in ("HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=28800"):
             self.assertIn(flag, cookie)
         value = cookie.split(";")[0]
-        st, _, _ = self.req("GET", "/api/status", headers={"Cookie": value}, session=False)
+        self.assertTrue(value.startswith(auth.cookie_name(self.port) + "="))
+        self.assertNotIn(master, cookie)
+        self.assertEqual(self.req("GET", "/api/status", headers={"Cookie": value}, session=False)[0], 200)
+        self.assertEqual(self.req("GET", target, session=False)[0], 403)
+        self.assertEqual(self.req("GET", "/api/status", headers={"Cookie": f"{auth.cookie_name(self.port)}=devine"}, session=False)[0], 401)
+        self.assertEqual(self.req("GET", "/index.html", session=False)[0], 401)
+
+    def test_owner_session_rotation_expiry_and_revoke(self):
+        from ai_studio import auth
+        from urllib.parse import urlsplit
+        session = self.srv.owner_session
+        base = f"http://127.0.0.1:{self.port}"
+        old = self.owner_cookie()
+        old_token = old.split("=", 1)[1]
+        new_link = urlsplit(auth.login_url(self.cfg, base))
+        self.assertTrue(session.valid(old_token))  # émettre n'est pas encore connecter
+        st, _, response = self.req("GET", new_link.path + "?" + new_link.query, session=False)
+        self.assertEqual(st, 303)
+        new = response.getheader("Set-Cookie").split(";")[0]
+        token = new.split("=", 1)[1]
+        self.assertNotEqual(new, old)
+        self.assertFalse(auth.valid(self.cfg, old_token))
+        self.assertEqual(self.req("GET", "/api/status", session=False, headers={"Cookie": old})[0], 401)
+        wrong = f"{auth.cookie_name(self.port + 1)}={token}"
+        self.assertEqual(self.req("GET", "/api/status", session=False, headers={"Cookie": wrong})[0], 401)
+        self.assertFalse(auth.browser_valid(self.cfg, token, self.port + 1))
+        self.assertEqual(self.req("POST", "/session/revoke", session=False,
+                         headers={"Cookie": new, "X-AI-Studio": "1"})[0], 403)
+        self.assertEqual(self.req("POST", "/session/revoke", session=False,
+                         headers={"Cookie": new, "X-AI-Studio": "1", "Origin": base})[0], 204)
+        self.assertFalse(auth.valid(self.cfg, token))
+        fresh = login_test_cookie(self.cfg, self.port)
+        with unittest.mock.patch("ai_studio.auth.time.monotonic", return_value=session.expiry):
+            self.assertEqual(self.req("GET", "/api/status", session=False,
+                             headers={"Cookie": fresh})[0], 401)
+        pending = urlsplit(auth.login_url(self.cfg, base))
+        with unittest.mock.patch("ai_studio.auth.time.monotonic", return_value=session.bootstrap_until):
+            self.assertEqual(self.req("GET", pending.path + "?" + pending.query, session=False)[0], 403)
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.assertFalse(auth.valid(self.cfg, fresh.split("=", 1)[1]))
+        self.assertTrue(auth.local_valid(self.cfg, auth.get_key(self.cfg)))
+
+    def test_owner_cli_challenge_one_use_and_origin(self):
+        from ai_studio import auth
+        from urllib.parse import urlsplit
+        import subprocess
+        import sys
+        base = f"http://127.0.0.1:{self.port}"
+        master = auth.get_key(self.cfg)
+        st, data, _ = self.req("GET", "/session/challenge", session=False)
         self.assertEqual(st, 200)
-        st, _, _ = self.req("GET", "/api/status", headers={"Cookie": f"{COOKIE}=devine"}, session=False)
-        self.assertEqual(st, 401)
+        nonce = data["challenge"]
+        proof = auth.bootstrap_proof(self.cfg, self.port, nonce)
+        headers = {"Authorization": f"CommandHQ {nonce}.{proof}"}
+        self.assertEqual(self.req("POST", "/session/bootstrap", session=False,
+                         headers={**headers, "Origin": base})[0], 403)
+        self.assertEqual(self.req("POST", "/session/bootstrap", session=False,
+                         headers={"Authorization": "Bearer " + master})[0], 403)
+        self.assertEqual(self.req("POST", "/session/bootstrap", session=False,
+                         headers=headers)[0], 200)
+        self.assertEqual(self.req("POST", "/session/bootstrap", session=False,
+                         headers=headers)[0], 403)
+        # Le CLI externe ne partage pas le registre en mémoire du serveur.
+        result = subprocess.run([sys.executable, "-c",
+            "from pathlib import Path; from ai_studio.config import load_config; "
+            "from ai_studio.auth import login_url; import sys; "
+            "print(login_url(load_config(Path(sys.argv[1])),sys.argv[2]))",
+            str(self.cfg.root), base], capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, "CLI propriétaire refusé")
+        self.assertNotIn(master, result.stdout + result.stderr)
+        link = urlsplit(result.stdout.strip())
+        self.assertEqual(link.netloc, urlsplit(base).netloc)
+        self.assertEqual(self.req("GET", link.path + "?" + link.query, session=False)[0], 303)
+        self.assertEqual(master, auth.get_key(self.cfg))
+
+    def test_creative_keys_cannot_reuse_master_or_browser_credentials(self):
+        import base64
+        from ai_studio import auth
+        from ai_studio.studio.creative_evidence import _key
+        from ai_studio.studio.models import StudioError
+        master = auth.get_key(self.cfg)
+        token = self.owner_cookie().split("=", 1)[1]
+        self.assertNotEqual(master, token)
+        def decode(value):
+            return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+        for key in (decode(master), decode(token)):
+            with self.assertRaises(StudioError):
+                _key(key, token, self.cfg)
+        with self.assertRaises(StudioError):
+            _key(decode(token), master, self.cfg)
+        self.assertEqual(_key(b"x"*32, token, self.cfg), b"x"*32)
 
     def test_cross_site_post_refused_even_with_cookie(self):
         aid = self.db.add_approval("ventes", None, "decision", {"question": "On y va ?"}, "r")

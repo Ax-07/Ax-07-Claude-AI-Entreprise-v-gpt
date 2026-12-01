@@ -36,6 +36,7 @@ from ai_studio.automation.workflows import NotFound
 from ai_studio.process_lock import acquire, MaintenanceBusy
 from ai_studio.db import DB
 from test_core import Base
+from test_server import login_test_cookie
 from test_module_authorization import AuthMixin
 
 class ComposedTest(AuthMixin,Base):
@@ -62,6 +63,7 @@ class ComposedTest(AuthMixin,Base):
     def start_server(self):
         self.srv=server.serve_in_thread(self.cfg,0)
         self.port=self.srv.server_address[1]
+        self.browser_cookie=login_test_cookie(self.cfg,self.port)
 
     def stop_server(self):
         if self.srv is not None:
@@ -72,7 +74,7 @@ class ComposedTest(AuthMixin,Base):
     def request(self,method,path,body=None,*,session=True,origin=True,extra=None):
         headers={}
         if session:
-            headers["Cookie"]=auth.COOKIE+"="+auth.get_key(self.cfg)
+            headers["Cookie"]=self.browser_cookie
         if method=="POST":
             headers.update({"Content-Type":"application/json","X-AI-Studio":"1"})
             if origin:
