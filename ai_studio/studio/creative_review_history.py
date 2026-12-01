@@ -1,8 +1,9 @@
 """Historique technique B8 dans le KV commun ; jamais une autorité de rendu.
 
-Seules les empreintes, références et portées déclarées sont conservées.
-Les pièces originales doivent être représentées à chaque recontrôle.
-Aucun octet justificatif, identifiant de titulaire ou secret n'est stocké.
+Seules les empreintes, références et portées déclarées sont conservées en KV.
+Les anciens dossiers exigent les originaux représentés. Le candidat optionnel
+conserve les ciphertexts dans le coffre commun, avec clé distincte en mémoire.
+Aucun octet justificatif en clair, identifiant de titulaire ou secret en KV.
 La file et le worker de rendu n'utilisent PAS ces reçus comme autorisation.
 """
 from copy import deepcopy
@@ -17,6 +18,7 @@ from .render.planner import plan
 from .render.profiles import PROFILES
 from ..multimedia.source_authorization import _owner,_host,_transaction,_binding_shape,_json
 from .. import module_witness
+from . import creative_evidence as vault
 
 PREFIX="creative:render-review:v1:"
 MAX_VERSIONS=16
@@ -61,6 +63,16 @@ def _dossier(d,pid,profile,stamp):
     require(seen==set(sources),"Inventaire des pièces divergent")
 
 
+def _retention(record,dossier,stamp):
+    fields(record,("format","id","retain_until","size","sha256"))
+    require(record["format"]=="aes256gcm-v1","Chiffrement inconnu")
+    ident(record["id"])
+    integer(record["size"],34,vault.MAX_CIPHER)
+    require(type(record["sha256"]) is str and HEX.fullmatch(record["sha256"]),
+            "Empreinte de conservation invalide")
+    integer(record["retain_until"],stamp+1,min(c["valid_until"] for c in dossier["claims"]))
+
+
 def _decode(raw,pid,profile):
     require(type(raw) is str and len(raw)<=MAX_BYTES,"Historique de pièces hors limites")
     try:
@@ -73,14 +85,21 @@ def _decode(raw,pid,profile):
         previous=None
         last_stamp=0
         for n,e in enumerate(value["entries"],1):
-            fields(e,("version","previous_sha256","state","checked_at","dossier"))
+            fields(e,("version","previous_sha256","state","checked_at","dossier","retention")
+                   if isinstance(e,dict) and "retention" in e else
+                   ("version","previous_sha256","state","checked_at","dossier"))
             require(type(e["version"]) is int and e["version"]==n and e["previous_sha256"]==previous,
                     "Chaîne de dossier divergente")
             stamp=integer(e["checked_at"],0,2**63-2)
             require(stamp>=last_stamp,"Chronologie de dossier divergente")
             if e["state"]=="reviewed":
                 _dossier(e["dossier"],pid,profile,stamp)
+                if "retention" in e:
+                    _retention(e["retention"],e["dossier"],stamp)
+                require("retention" in e or not any("retention" in old for old in value["entries"][:n-1]),
+                        "Retour à un dossier sans conservation interdit")
             else:
+                require("retention" not in e,"Retrait avec pièce inattendue")
                 require(e["state"]=="withdrawn" and n>1 and e["dossier"] is None
                         and value["entries"][n-2]["state"]=="reviewed","Retrait invalide")
             previous=_digest(e)
@@ -96,13 +115,15 @@ def _read(conn,pid,profile):
     return (key,None,[]) if row is None else (key,row[0],_decode(row[0],pid,profile)["entries"])
 
 
-def _append(conn,key,raw,entries,expected,state,dossier,*,db_path):
+def _append(conn,key,raw,entries,expected,state,dossier,*,db_path,retention=None):
     if type(expected) is not int or expected!=len(entries):
         raise Conflict("Version de dossier obsolète")
     # Réserver toujours la dernière version pour un retrait restrictif.
     require(len(entries)<MAX_VERSIONS-(1 if state=="reviewed" else 0),"Limite de versions atteinte")
     entry={"version":len(entries)+1,"previous_sha256":_digest(entries[-1]) if entries else None,
            "state":state,"checked_at":int(time.time()),"dossier":deepcopy(dossier)}
+    if retention is not None:
+        entry["retention"]=deepcopy(retention)
     value=_json({"contract_version":1,"entries":[*entries,entry]})
     pid,profile=key[len(PREFIX):].split(":")
     _decode(value,pid,profile)
@@ -120,9 +141,36 @@ def _append(conn,key,raw,entries,expected,state,dossier,*,db_path):
             "legal_rights_verified":False,"rights_granted":False,"render_allowed":False}
 
 
+def _expected_vault(common):
+    rows=common.execute("SELECT k,v FROM kv WHERE k GLOB ? ORDER BY k",(PREFIX+"*",)).fetchall()
+    require(len(rows)<=MAX_RECORDS,"Quota de dossiers dépassé")
+    expected={}
+    for key,raw in rows:
+        parts=key[len(PREFIX):].split(":")
+        require(len(parts)==2 and _key(*parts)==key,"Clé de dossier invalide")
+        for entry in _decode(raw,*parts)["entries"]:
+            if "retention" not in entry:continue
+            record=entry["retention"]
+            name=vault._relative(record)
+            require(name not in expected,"Collision de pièces chiffrées")
+            expected[name]=record
+    require(sum(record["size"] for record in expected.values())<=vault.MAX_TOTAL,"Quota de conservation dépassé")
+    return expected
+
+
+def verify_vault_inventory(common,inventory):
+    vault.verify_inventory(inventory,_expected_vault(common))
+
+
+def verify_live_vault(cfg,common):
+    expected=_expected_vault(common)
+    vault.verify_live(cfg,expected)
+    return expected
+
+
 def remember(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
-             dossier,evidence,session,confirmed):
-    """Enregistrer les métadonnées exactes sous la réservation B2 existante."""
+             dossier,evidence,session,confirmed,retention_key=None,retain_until=None):
+    """Métadonnées exactes ; conservation chiffrée candidate, locale et explicite."""
     _owner(cfg,session,confirmed)
     integer(expected_revision,1,2**63-2)
     with document_reservation(cfg,store,db,repo,pid,session=session,confirmed=confirmed) as (common,local,binding):
@@ -132,11 +180,25 @@ def remember(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
         result=_review_locked(cfg,store,repo,pid,expected_revision,profile,session,confirmed,
                               dossier,evidence,common,local,binding)
         require(result["technical_evidence_verified"] is True,"Pièces distinctes requises")
-        return _append(common,key,raw,entries,expected_version,"reviewed",dossier,db_path=cfg.db_path)
+        expected=verify_live_vault(cfg,common)
+        require(len(entries)<MAX_VERSIONS-1,"Limite de versions atteinte")
+        if raw is None:
+            require(common.execute("SELECT COUNT(*) FROM kv WHERE k GLOB ?",(PREFIX+"*",)).fetchone()[0]<MAX_RECORDS,
+                    "Quota de dossiers atteint")
+        retention=None
+        if retention_key is not None or retain_until is not None:
+            integer(retain_until,int(time.time())+1,min(c["valid_until"] for c in dossier["claims"]))
+            _owner(cfg,session,confirmed)
+            retention=vault.publish(cfg,dossier,len(entries)+1,evidence,key=retention_key,session=session,
+                                    retain_until=retain_until,used_bytes=sum(x["size"] for x in expected.values()))
+            _owner(cfg,session,confirmed)
+        else:
+            require(not any("retention" in e for e in entries),"Retour à un dossier sans conservation interdit")
+        return _append(common,key,raw,entries,expected_version,"reviewed",dossier,db_path=cfg.db_path,retention=retention)
 
 
 def recheck(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
-            entry_sha256,evidence,session,confirmed):
+            entry_sha256,evidence=None,session,confirmed,retention_key=None):
     """Revalider les originaux, le plan, la mission, les octets et le dernier reçu.
 
     Ce port n'est pas une permission : aucun effet E1 ne peut le consommer
@@ -149,9 +211,20 @@ def recheck(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
         require(bool(entries) and type(expected_version) is int and expected_version==len(entries)
                 and entries[-1]["state"]=="reviewed" and _digest(entries[-1])==entry_sha256,
                 "Dossier absent, retiré ou obsolète")
+        verify_live_vault(cfg,common)
+        latest=entries[-1]
+        if "retention" in latest:
+            require(evidence is None and int(time.time())<latest["retention"]["retain_until"],
+                    "Pièce conservée expirée ou remplacement interdit")
+            evidence=vault.load(cfg,latest["dossier"],latest["version"],latest["retention"],
+                                key=retention_key,session=session)
+        else:
+            require(retention_key is None,"Dossier sans pièce conservée")
         result=_review_locked(cfg,store,repo,pid,expected_revision,profile,session,confirmed,
-                              entries[-1]["dossier"],evidence,common,local,binding)
+                              latest["dossier"],evidence,common,local,binding)
         require(result["technical_evidence_verified"] is True,"Pièces distinctes requises")
+        if "retention" in latest:
+            require(int(time.time())<latest["retention"]["retain_until"],"Conservation expirée")
         return {**result,"version":expected_version,"entry_sha256":entry_sha256}
 
 

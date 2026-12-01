@@ -1,15 +1,18 @@
 """B8 : conservation technique versionnée, recontrôle multibase, aucun droit."""
 import hashlib
+import json
+import os
 import time
 import unittest
+from unittest.mock import patch
 from contextlib import closing
 
 from .recette_integration_b6 import NativeB6
-from ai_studio import module_native_backup as native, module_witness as witness
+from ai_studio import backup, module_native_backup as native, module_witness as witness
 from ai_studio.db import DB
 from ai_studio.module_coordination import _open
 from ai_studio.studio.creative_render_review import review
-from ai_studio.studio.creative_review_history import remember,recheck,withdraw,PREFIX,verify_archived
+from ai_studio.studio.creative_review_history import remember,recheck,withdraw,PREFIX,verify_archived,verify_vault_inventory
 from ai_studio.studio.models import StudioError
 from ai_studio.studio.render.jobs import Queue
 from ai_studio.studio.creative_transfer import reconcile_creative
@@ -29,13 +32,20 @@ class NativeB8(NativeB6):
         dossier={"reference":reference,"claims":[{"source":reference["sources"][0],
                    "scope":"local-render-review","evidence_sha256":hashlib.sha256(evidence[aid]).hexdigest(),
                    "valid_from":now-60,"valid_until":now+3600}]}
-        def put(v):
+        # Clé aléatoire de fixture, jamais stockée dans le profil ou le ZIP.
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        crypto_key=AESGCM.generate_key(bit_length=256)
+        def put(v,**kw):
             return remember(self.cfg,self.store,self.db,self.repo,self.pid,expected_version=v,
-                            dossier=dossier,evidence=evidence,**args)
-        def check(receipt,pieces=evidence):
+                            dossier=dossier,evidence=evidence,**args,**kw)
+        def check(receipt,pieces=evidence,**kw):
+            if receipt["version"]==2:
+                return recheck(self.cfg,self.store,self.db,self.repo,self.pid,
+                               expected_version=receipt["version"],entry_sha256=receipt["entry_sha256"],
+                               **args,**dict({"retention_key":crypto_key},**kw))
             return recheck(self.cfg,self.store,self.db,self.repo,self.pid,
                            expected_version=receipt["version"],entry_sha256=receipt["entry_sha256"],
-                           evidence=pieces,**args)
+                           evidence=pieces,**args,**kw)
         first=put(0)
         self.assertEqual(first["version"],1)
         key,first_raw=self.db.conn.execute("SELECT k,v FROM kv WHERE k GLOB ?",(PREFIX+"*",)).fetchone()
@@ -46,13 +56,39 @@ class NativeB8(NativeB6):
         self.assertFalse(check(first)["render_allowed"])
         with self.assertRaises((Conflict,StudioError)):put(0)
         with self.assertRaises(StudioError):check(first,{aid:b"changed"})
-        second=put(1)
+        with self.assertRaises(StudioError):put(1,retention_key=crypto_key,retain_until=now-1)
+        with self.assertRaises(StudioError):put(1,retention_key=b"short",retain_until=now+1800)
+        second=put(1,retention_key=crypto_key,retain_until=now+1800)
         self.assertEqual(second["version"],2)
         self.assertNotEqual(first["entry_sha256"],second["entry_sha256"])
         with self.assertRaises(StudioError):check(first)
         self.assertFalse(check(second)["rights_granted"])
         raw=self.db.conn.execute("SELECT v FROM kv WHERE k GLOB ?",(PREFIX+"*",)).fetchone()[0]
         self.assertNotIn(evidence[aid].decode(),raw)
+        retained=json.loads(raw)["entries"][-1]["retention"]
+        cipher_path=backup._vault(self.cfg)/"creative-review-v1"/(retained["id"]+".enc")
+        cipher=cipher_path.read_bytes()
+        self.assertEqual(hashlib.sha256(cipher).hexdigest(),retained["sha256"])
+        self.assertNotIn(evidence[aid],cipher)
+        self.assertNotIn(crypto_key,cipher)
+        for invalid in (None,AESGCM.generate_key(bit_length=256)):
+            with self.assertRaises(StudioError):check(second,retention_key=invalid)
+        with self.assertRaises(StudioError):check(second,evidence=evidence)
+        with self.assertRaises(StudioError):put(2)
+        with patch("ai_studio.studio.creative_review_history.time.time",return_value=now+1800):
+            with self.assertRaises(StudioError):check(second)
+        cipher_path.write_bytes(cipher[:-1]+bytes([cipher[-1]^1]))
+        try:
+            with self.assertRaises(StudioError):check(second)
+        finally:
+            cipher_path.write_bytes(cipher)
+        orphan=cipher_path.with_name("orphan.enc")
+        cipher_path.rename(orphan)
+        try:
+            with self.assertRaises(StudioError):check(second)
+        finally:
+            orphan.rename(cipher_path)
+        self.assertTrue(check(second)["technical_evidence_verified"])
         self.assertNotEqual(first_seal,witness._read(witness.location(self.cfg.db_path)))
         witness.check(self.cfg.db_path,self.db.conn)
         # Altérations uniquement sur la base de fixture. Une ancienne chaîne
@@ -80,6 +116,13 @@ class NativeB8(NativeB6):
             self.assertIn("multimedia",manifest["stores"])
             with closing(_open(root/"common"/"studio.db")) as conn:
                 self.assertEqual(conn.execute("SELECT v FROM kv WHERE k GLOB ?",(PREFIX+"*",)).fetchone()[0],raw)
+                inventory=backup._zip_inventory(root/"common"/"pieces_validees.zip")
+                verify_vault_inventory(conn,inventory)
+                self.assertEqual(inventory["creative-review-v1/"+cipher_path.name],retained["sha256"])
+                with self.assertRaises(StudioError):verify_vault_inventory(conn,{})
+                import zipfile
+                with zipfile.ZipFile(root/"common"/"pieces_validees.zip") as z:
+                    self.assertEqual(z.read("creative-review-v1/"+cipher_path.name),cipher)
                 with self.assertRaises(StudioError):verify_archived(conn,None)
         finally:
             self.db=DB(self.cfg.db_path)

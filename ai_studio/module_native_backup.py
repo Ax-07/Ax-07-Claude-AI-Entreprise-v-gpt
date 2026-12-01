@@ -583,6 +583,15 @@ def restore_missing(cfg, name, expected_digest, *, confirmed=False):
         if _common_hash(common) != manifest["common"]:
             _fail("Historique commun divergent : restauration refusée.")
         _crm_check(Path(cfg.db_path), root/"common"/"studio.db")
+        # Ce port ne restaure que les stores dédiés, jamais le coffre commun.
+        # Refuser une restauration partielle si le coffre live est divergent.
+        vault = backup._vault(cfg)/"creative-review-v1"
+        if mc._exists(vault) or common.execute("SELECT 1 FROM kv WHERE k GLOB 'creative:render-review:v1:*' LIMIT 1").fetchone():
+            try:
+                from .studio.creative_review_history import verify_live_vault
+                verify_live_vault(cfg,common)
+            except (ImportError,ValueError,RuntimeError,KeyError,TypeError,OSError,sqlite3.Error) as exc:
+                raise CoordinationError("Coffre Creative actuel divergent.") from exc
         data = Path(cfg.data_dir)
         stores = manifest["stores"]
         coverage=set(stores)

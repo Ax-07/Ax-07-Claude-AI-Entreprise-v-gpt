@@ -381,6 +381,20 @@ def verify_dir(d: Path) -> list[str]:
         schema.check_version(con, schema.STUDIO_MIGRATIONS)
         if con.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             problems.append("base SQLite corrompue")
+        # Le coffre Creative doit correspondre aux reçus du MÊME SQLite.
+        # Les pins P2 anciens n'ont pas le module : ne l'importer que si
+        # un dossier ou un ciphertext réservé existe ; absence = refus.
+        try:
+            has_review = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='kv'").fetchone() and con.execute(
+                "SELECT 1 FROM kv WHERE k GLOB 'creative:render-review:v1:*' LIMIT 1").fetchone()
+            with zipfile.ZipFile(d / "pieces_validees.zip") as pieces:
+                has_cipher = any(n == "creative-review-v1" or n.startswith("creative-review-v1/") and not n.endswith("/")
+                                 for n in pieces.namelist())
+            if has_review or has_cipher:
+                from .studio.creative_review_history import verify_vault_inventory
+                verify_vault_inventory(con,_zip_inventory(d / "pieces_validees.zip"))
+        except (ImportError, ValueError, RuntimeError, KeyError, TypeError, OSError, sqlite3.Error, zipfile.BadZipFile):
+            problems.append("coffre chiffré Creative du bundle incohérent")
     except (sqlite3.Error, OSError):
         problems.append("base SQLite illisible")
     finally:

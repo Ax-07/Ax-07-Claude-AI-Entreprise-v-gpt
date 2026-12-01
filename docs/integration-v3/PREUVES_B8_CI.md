@@ -59,3 +59,32 @@ CI [46623465788](https://github.com/Ax-07/Ax-07-Claude-AI-Entreprise-v-gpt/actio
 7 ZIP : 201 fichiers, SHA égaux aux métadonnées GitHub, CRC, noms uniques, chemins sûrs, absence de symlinks. Manifestes Windows/Linux 66f61d731a1b3d104d6bb469e48fb6712ee6d762de38c52cf61a7e228cf65d11 / d2fb8a0ec2c85da3ca11030267a15fb5af99fb5079f72a46a0d250d9cee2b651. 59+100 fichiers empaquetés, tailles et SHA exacts, composants file: SBOM concordants ; 458+485 composants et 49+62 relations référentielles ; 3+10 notices non vides. SBOM 49a5b22fc7219a0cb119c81d76af9f6bbfb9d1505da1c7de3931e8364bd8af3c / 5cefd3799df874d4b3ef34b7eabcae7abac8d22f9df2896f246ba172c754ba96. Payload intérieur acf767b07eb92aeb856cabfd22324cb2b762bb2be3a50efe39331ad5ee3e3141, 61 fichiers identiques au paquet Windows (9 répertoires ZIP exclus). Setup 11595956 octets SHA 11a1a21bcae13efe12b7778b59a06a64432ffd713dbdcd4e1b487b3e67967423 ; rapport e1ef0abdc0718362e92845a17cfb4a1b0151f248bdc23fa483bdee3195a320f5, huit contrôles et trois empreintes avant/après égales. Deux ICO reconstruites directement depuis ressources PE RT_GROUP_ICON et RT_ICON, six images chacune, SHA 8f1d0fb4e02c6792675e773e157fc922f492b8f335e93e63182bb17d2dfef68c. Deux compositions sémantiquement identiques (LF/CRLF), host exact, pin D 6af61d2a29a8a6649d5dba1e06d808fa3b84d5a0, commercial_release=false. 27 couples path/blob comparés à l'arbre Git D non tronqué ; les 27 fichiers individuellement récupérés en base64, SHA-256 recalculés et concordants. 20 PNG décodés. Les binaires ne sont pas redémarrés localement, pas de réinstallation indépendante Windows ; les preuves des actions réalisées restent celles de la CI.
 
 Décision : correctifs P2 et maintenance B7 qualifiés, B7/B8 techniques qualifiés dans le périmètre de la référence. Rendu Creative toujours interdit, aucun droit positif. Conservation durable des pièces originales et autorité distincte encore ouvertes. Aucune clôture B.
+
+
+## Qualification du témoin B8 — CI 46626367459, 01/12/2026
+Commit 382b4600d1ec18e063dac5a8c1bb98f95d730a0d, PR #9 brouillon. Neuf journaux : neuf jobs success, 4151/4151, zéro skip, zéro erreur/échec unittest. 
+| Job | ID | Tests |
+|---|---:|---:|
+| Linux 3.10 |142569051733|679|
+| Linux 3.11 |142569051608|679|
+| Linux 3.13 |142569051666|679|
+| Windows 3.10 |142569051451|680|
+| Windows 3.11 |142569051772|680|
+| Windows 3.13 |142569051632|680|
+| P4 Linux |142569051495|35|
+| P4 Windows |142569051338|39|
+| UX Chromium |142569050913|B2-B8 OK|
+
+FFmpeg/FFprobe réels x9, P4 Chromium et Setup compte standard réussis. 54 P2, 24 maintenance et 6 B8 renforcées réussies : rejeu chaîne antérieure, suppression et retour après retrait refusés, pas de régression des historiques sans dossier. Le témoin P2 ne protège pas contre la suppression simultanée base/témoin par le même compte OS.
+
+| Archive | SHA-256 recalculé | Fichiers |
+|---|---|---:|
+|15476880342|4355eeb5b2f8862ef5e13cf094f7948b053624df8f6ccc7723a3a0aaba55b179|61|
+|15476745150|de6975ec44ea7cb4f8e13411da79f604514935592c2757a802ca4dc0b776ef1a|102|
+|15476325037|05d8a83a0d51a05ca73e3b611979d8a7575c126b7fd912e83cc84d9f5bca2fc6|1|
+|15475901713|717309c13876b429390d996731c14f04b0f30ba3079bd9f0c7cd7b327cf52d1a|2|
+|15474863889|bde0c93863b00d9dcc1d17b879e219b037c9ea5fcbcd886c0331d5080622c764|5|
+|15474679151|a2058b177d260444c9c3556c0f5eecbd54ef2a0718ef8e1cd23a2f63d3ec93d7|29|
+|15474079215|c368de0e97479193e95876df9af243caa5100c27760a482e4b156165cb7ab9f2|1|
+
+7 SHA égaux à GitHub, CRC, noms uniques, chemins ZIP et absence symlinks. 201 fichiers externes ; 59+100 empaquetés, manifestes tailles/SHA et file: SBOM concordants, 458+485 composants, 49+62 relations résolues, 3+10 notices non vides. Manifestes Windows/Linux 172569f9067489a8127e4e6ced3d0710f156814c7d15f34b9199382daf6605ba / f545f68619ba610faec3d44055b45d6990c5c4cafc656974988eca69f170a0c8 ; SBOM d81c1c8aca89042414cc3a7ca093ae171e4c0c40c6072c299a7ba97038473927 / e0eefbd687c0d5591e5b2beeeec3ecfc3d8b860719b638a7d2e5e0cc64315923. Payload interne 03f4beec0091218ea5442244d97e4e54155ab77edf6f2872258d9644c0d348d4 : 61 fichiers identiques au paquet Windows. Setup 11592798 octets, SHA f7caf89dfaa23f42b02fdbefb9505434fc5aef5c7cd25a8c791a6767cf63161c, rapport a84022a94402729bd87f9bd3ff3aaf49482f3b18b7edf2b5d9b7cfce3297011f, 8 contrôles vrais et 3 empreintes avant/après égales. Deux ICO reconstruites RT_GROUP_ICON/RT_ICON, 370070 octets chacune, 6 images, SHA 8f1d0fb4e02c6792675e773e157fc922f492b8f335e93e63182bb17d2dfef68c. Deux compositions identiques sémantiquement, host exact, pin D 6af61d2a29a8a6649d5dba1e06d808fa3b84d5a0, commercial_release=false ; les 27 références path/blob/sha256 correspondent au lot précédent et les 27 couples path/blob à l'arbre D non tronqué. Pas de nouveau téléchargement individuel de tous les blobs. 20 PNG décodés, médianes de cinq répétitions recalculées : objectifs 1096.933/5.6, insights7 85.845/5.997, insights30 366.694/7.795, agents 224.583/23.622, missions 596.075/55.826, commande 591.82/67.366 ms, six égalités de réponses rapportées. B8 JSON : audio/image décodés, plages, annulation et fermeture après révocation vrais, document inchangé, aucun appel générique, render_allowed=false, rights_granted=false. Pas de redémarrage local des binaires ni réinstallation indépendante Windows. Ancrage qualifié sur cette référence ; phase B ouverte.

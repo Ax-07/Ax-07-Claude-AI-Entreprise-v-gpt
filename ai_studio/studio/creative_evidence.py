@@ -1,0 +1,208 @@
+"""Candidat local de conservation Creative, dans le coffre commun existant.
+
+Pas de port HTTP/CLI, pas de clé persistée, pas de droit. Recettes fictives
+uniquement avant validation du cycle de clés, de rétention et des effets.
+Les ciphertexts orphelins sont conservés et bloquent, jamais effacés d'office.
+"""
+import base64
+import hashlib
+import json
+import os
+import stat
+import tempfile
+import uuid
+from pathlib import Path
+
+from .models import require, StudioError
+from .security import checked, sync_dir
+from .file_identity import OPEN_FLAGS, descriptor_identity, verify_path
+from ..multimedia.source_authorization import _json
+
+DIRECTORY = "creative-review-v1"
+MAGIC = b"CHQCR1"
+MAX_CIPHER = 100000
+MAX_TOTAL = 64 * 1024 * 1024
+
+
+def _key(key, session):
+    require(type(key) is bytes and len(key) == 32, "Clé distincte de conservation requise")
+    try:
+        session_bytes = base64.urlsafe_b64decode(session + "=" * (-len(session) % 4))
+    except (ValueError, TypeError):
+        raise StudioError("Session de conservation invalide") from None
+    require(key != session_bytes, "Réutilisation de la session interdite")
+    return key
+
+
+def _private(path, *, directory=False, create=False):
+    path = checked(path, "dir" if directory else "file")
+    if create and not path.exists():
+        if os.name == "nt":
+            from ..distribution_acl import create_private_root
+            create_private_root(path)
+        else:
+            path.mkdir(mode=0o700)
+    checked(path, "dir" if directory else "file")
+    info = path.lstat()
+    if os.name == "nt":
+        from ..distribution_acl import current_sid, verify_private
+        verify_private(path, current_sid(), root=directory)
+    else:
+        require(info.st_uid == os.getuid() and not info.st_mode & 0o077,
+                "Permissions privées de conservation requises")
+    return path
+
+
+def _root(cfg, *, create=False):
+    from ..backup import _vault
+    vault = _vault(cfg)
+    root = vault / DIRECTORY
+    if not create and not (root.exists() or root.is_symlink()):
+        return None
+    # Aucune chaîne de chemins fournie par le propriétaire ou une pièce.
+    for p in (Path(cfg.root), Path(cfg.data_dir)):
+        checked(p, "dir")
+        st = p.lstat()
+        if os.name != "nt":
+            require(st.st_uid == os.getuid() and not st.st_mode & 0o022,
+                    "Parent de conservation non privé en écriture")
+    checked(vault, "dir")
+    if create and not vault.exists():
+        _private(vault, directory=True, create=True)
+        sync_dir(vault.parent)
+    require(vault.is_dir(), "Coffre commun absent")
+    if os.name == "nt":
+        from ..distribution_acl import current_sid, verify_private
+        # Aucun changement d'ACL d'un coffre historique : s'il est ouvert,
+        # refuser la nouvelle conservation plutôt que modifier les pièces.
+        verify_private(vault, current_sid())
+    else:
+        st = vault.lstat()
+        require(st.st_uid == os.getuid() and not st.st_mode & 0o022,
+                "Coffre commun non privé en écriture")
+    root = _private(root, directory=True, create=create)
+    if create:
+        sync_dir(vault)
+    return root
+
+
+def _relative(record):
+    return DIRECTORY + "/" + record["id"] + ".enc"
+
+
+def _read(path):
+    try:
+        path = _private(path)
+        with os.fdopen(os.open(path, OPEN_FLAGS), "rb") as stream:
+            identity = descriptor_identity(stream.fileno())
+            data = stream.read(MAX_CIPHER + 1)
+            require(len(data) <= MAX_CIPHER and len(data) == identity[2]
+                    and descriptor_identity(stream.fileno()) == identity,
+                    "Pièce chiffrée modifiée")
+            verify_path(path, identity)
+        _private(path)
+        require(data.startswith(MAGIC) and len(data) >= len(MAGIC) + 12 + 16,
+                "Enveloppe chiffrée invalide")
+        return data
+    except (OSError, ImportError, ValueError) as exc:
+        raise StudioError("Pièce chiffrée indisponible ou divergente") from None
+
+
+def _aad(dossier, version, record):
+    return b"CommandHQ:creative-evidence:v1\0" + _json({
+        "dossier": dossier, "version": version, "id": record["id"],
+        "retain_until": record["retain_until"], "format": record["format"]
+    }).encode("utf-8")
+
+
+def _aes(key):
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        return AESGCM(key)
+    except (ImportError, OSError, ValueError) as exc:
+        raise StudioError("Chiffrement authentifié indisponible") from None
+
+
+def publish(cfg, dossier, version, evidence, *, key, session, retain_until, used_bytes):
+    """Appel interne sous réservation B8 ; publication sans écrasement."""
+    key = _key(key, session)
+    # Les originaux ont déjà passé _review_locked (limites, hash, identité).
+    record = {"format": "aes256gcm-v1", "id": uuid.uuid4().hex,
+              "retain_until": retain_until}
+    clear = _json({aid: base64.b64encode(data).decode("ascii")
+                   for aid, data in evidence.items()}).encode("ascii")
+    nonce = os.urandom(12)
+    cipher = MAGIC + nonce + _aes(key).encrypt(nonce, clear, _aad(dossier, version, record))
+    require(len(cipher) <= MAX_CIPHER and used_bytes + len(cipher) <= MAX_TOTAL,
+            "Quota de conservation atteint")
+    record.update(size=len(cipher), sha256=hashlib.sha256(cipher).hexdigest())
+    try:
+        root = _root(cfg, create=True)
+        dest = root / (record["id"] + ".enc")
+        fd, temp = tempfile.mkstemp(prefix=".creative-evidence-", dir=root)
+        staged = Path(temp)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(cipher)
+                stream.flush()
+                os.fsync(stream.fileno())
+            _private(staged)
+            # Même publication sans remplacement que R07 et copie du témoin.
+            os.link(staged, dest)
+        finally:
+            staged.unlink(missing_ok=True)
+        sync_dir(root)
+        require(_read(dest) == cipher, "Publication chiffrée divergente")
+        return record
+    except (OSError, ImportError, ValueError):
+        # Un ciphertext déjà publié reste une preuve orpheline ; ne pas
+        # l'effacer silencieusement et ne pas inscrire de reçu de succès.
+        raise StudioError("Conservation chiffrée refusée") from None
+
+
+def load(cfg, dossier, version, record, *, key, session):
+    key = _key(key, session)
+    root = _root(cfg)
+    require(root is not None, "Coffre de conservation absent")
+    raw = _read(root / (record["id"] + ".enc"))
+    require(len(raw) == record["size"] and hashlib.sha256(raw).hexdigest() == record["sha256"],
+            "Empreinte de pièce chiffrée divergente")
+    try:
+        from cryptography.exceptions import InvalidTag
+    except (ImportError, OSError):
+        raise StudioError("Chiffrement authentifié indisponible") from None
+    try:
+        start = len(MAGIC)
+        clear = _aes(key).decrypt(raw[start:start+12], raw[start+12:], _aad(dossier, version, record))
+        obj = json.loads(clear.decode("ascii"))
+        require(type(obj) is dict and _json(obj).encode("ascii") == clear,
+                "Enveloppe de pièces invalide")
+        return {aid: base64.b64decode(value, validate=True) for aid, value in obj.items()}
+    except (InvalidTag, ValueError, TypeError, UnicodeError, OSError):
+        raise StudioError("Clé ou pièce chiffrée divergente") from None
+
+
+def verify_live(cfg, expected):
+    """Vérification structurelle et octets, sans déchiffrement ni autorité."""
+    try:
+        root = _root(cfg)
+        if root is None:
+            require(not expected, "Pièces chiffrées manquantes")
+            return
+        names = {p.name for p in root.iterdir()}
+        require(names == {name.split("/", 1)[1] for name in expected},
+                "Pièce chiffrée manquante ou orpheline")
+        for name, record in expected.items():
+            raw = _read(root / name.split("/", 1)[1])
+            require(len(raw) == record["size"] and hashlib.sha256(raw).hexdigest() == record["sha256"],
+                    "Pièce chiffrée divergente")
+    except (OSError, ImportError):
+        raise StudioError("Coffre chiffré indisponible") from None
+
+
+def verify_inventory(inventory, expected):
+    """Contrôle des ciphertexts du ZIP commun, pas des clés ni des licences."""
+    actual = {name: digest for name, digest in inventory.items()
+              if name == DIRECTORY or name.startswith(DIRECTORY + "/")}
+    require(actual == {name: record["sha256"] for name, record in expected.items()},
+            "Coffre chiffré du bundle divergent")

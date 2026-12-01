@@ -36,10 +36,18 @@ def main():
         if mode not in ("100644", "100755") or kind != "blob":
             raise RuntimeError("Unsupported native entry")
         dest = ROOT / rel
-        if dest.exists() or dest.is_symlink() or any(q.is_symlink() for q in dest.parents):
+        if dest.is_symlink() or any(q.is_symlink() for q in dest.parents):
             raise RuntimeError("Composition would overwrite host content")
         data = git(NATIVE, "cat-file", "blob", blob)
-        pending.append((dest, data))
+        if dest.exists():
+            # Une seule adoption hôte, strictement identique au blob D épinglé.
+            # Ne jamais écraser ou accepter une variante locale de l'ACL.
+            if (rel != "ai_studio/distribution_acl.py" or not dest.is_file()
+                    or git(ROOT, "cat-file", "blob", "HEAD:"+rel) != data
+                    or dest.read_bytes() != data):
+                raise RuntimeError("Composition would overwrite host content")
+        else:
+            pending.append((dest, data))
         records.append({"path": rel, "git_blob": blob, "sha256": hashlib.sha256(data).hexdigest()})
     required = {"ai_studio/distribution_runtime.py", "ai_studio/distribution_db.py",
                 "distribution/packaging/entry.py", "distribution/packaging/commandhq.spec",
