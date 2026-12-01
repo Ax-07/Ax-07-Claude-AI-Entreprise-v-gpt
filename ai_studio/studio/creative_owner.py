@@ -3,6 +3,7 @@ from .models import fields, require, ident, integer
 from .provenance import history, is_creative
 from .creative_transfer import transfer_creative,reconcile_creative
 from .creative_history import history_targets,change_history
+from .creative_editor import editor_context
 from ..multimedia.source_authorization import (_owner,_host,_transaction,_scope,_read,_repo,
                                              authorize_source,revoke_source)
 from ..multimedia.studio_source import verified_media_reference
@@ -59,6 +60,9 @@ def inspect(cfg,store,db,repo,pid,jid,session):
 
 
 def execute(cfg,store,db,repo,action,data,session):
+    if action=="editor-context":
+        fields(data,("project_id","job_id"))
+        return editor_context(cfg,store,db,repo,data["project_id"],data["job_id"],session=session)
     if action=="history":
         fields(data,("project_id","expected_revision","action","target_revision","document_sha256","sources","confirmed"))
         args=dict(data)

@@ -34,3 +34,9 @@ Porte B6 : 535+9+6+6+6+3+2+3 et 100 historiques Linux/101 Windows =670/671, 4097
 Porte B5 franchie sur 46610148498, PREUVES_B5_CI.md. B6 4097 exécutions attendues, qualification et droits de rendu restent ouverts.
 
 Porte B7 : 677 Linux/678 Windows, 4139 exécutions dont P4 74, neuf journaux, sept ZIP, Chromium B2-B6, trois historiques finance HTTP et quatre maintenance adaptés, aucune exclusion nouvelle. B ouverte.
+
+Porte B7 finale de ce candidat : 535+9+6+6+6+3+2+3+1 et 107/108 historiques, 678/679 par environnement, 4145 avec P4 74. Chromium B2/B3/B4/B5/B6/B7, sept ZIP, zéro skip. Le montage composé et les droits distincts restent ouverts.
+
+
+## Décision B6 (01/12/2026)
+CI 46612436389, fe35938eba8859865465cc0fa8de1b05cd3389ad : neuf jobs/journaux, 4097/4097, zéro skip, 102/102 historiques supplémentaires, 18/18 B6 et sept archives indépendantes. Voir PREUVES_B6_CI.md. B6 qualifiée dans son périmètre. B7 reste candidat (4145 attendues). Le montage composé avec aperçu, la conservation versionnée distincte des justificatifs, leur validation juridique et la revalidation multibase du cycle de rendu restent ouverts. Le veto rendu reste inchangé. B ouverte, C non engagée.

@@ -25,3 +25,9 @@ A clôturée dans le périmètre de préparation documenté sur `982ad5a2acc74eb
 01/12/2026 — B5 qualifiée 46610148498, neuf jobs/journaux, 3977/3977, sept ZIP contrôlés, PREUVES_B5_CI.md. B6 candidat trois recettes, historique natif, dossier technique sans autorité et 17 historiques supplémentaires.
 
 01/12/2026 — B7 candidat : finance HTTP propriétaire et CLI P2 avec empreinte indépendante, 7 cas historiques supplémentaires, pas d'appel payant ni nouvelle restauration legacy. CONTRAT_B7.md. Aucun résultat anticipé.
+
+01/12/2026 — B7 extension : composition du véritable éditeur Studio (pas de nouvelle timeline), port editor-context et état scoped B2/B6, confirmation document exact, aperçu automatique et exports verrouillés. Qualification candidate 4145, aucun résultat anticipé.
+
+
+## Décision B6 (01/12/2026)
+CI 46612436389, fe35938eba8859865465cc0fa8de1b05cd3389ad : neuf jobs/journaux, 4097/4097, zéro skip, 102/102 historiques supplémentaires, 18/18 B6 et sept archives indépendantes. Voir PREUVES_B6_CI.md. B6 qualifiée dans son périmètre. B7 reste candidat (4145 attendues). Le montage composé avec aperçu, la conservation versionnée distincte des justificatifs, leur validation juridique et la revalidation multibase du cycle de rendu restent ouverts. Le veto rendu reste inchangé. B ouverte, C non engagée.

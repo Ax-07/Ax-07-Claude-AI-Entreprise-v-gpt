@@ -38,3 +38,9 @@ CI 46610148498 intégralement verte, 3977/3977, neuf journaux, sept archives ind
 
 ## B7 — raccordements financiers et maintenance
 CONTRAT_B7.md : ports propriétaire finance R05 et CLI multibase P2 ; trois historiques HTTP originaux, quatre historiques maintenance adaptés, sans augmentation artificielle. Veto rendu inchangé, montage complet et conservation versionnée des droits encore ouverts.
+
+B7 extension : véritable montage.html/editor.js en mode scoped, bibliothèque bornée, timeline, inspecteur, titres et historique via Store natif, confirmation exacte à chaque effet. Moniteur Creative composé non raccordé ; pas de rendu, import ni arrangement dans ce mode. Une recette HTTP et Chromium de qualification nécessaires. CONTRAT_B7.md.
+
+
+## Décision B6 (01/12/2026)
+CI 46612436389, fe35938eba8859865465cc0fa8de1b05cd3389ad : neuf jobs/journaux, 4097/4097, zéro skip, 102/102 historiques supplémentaires, 18/18 B6 et sept archives indépendantes. Voir PREUVES_B6_CI.md. B6 qualifiée dans son périmètre. B7 reste candidat (4145 attendues). Le montage composé avec aperçu, la conservation versionnée distincte des justificatifs, leur validation juridique et la revalidation multibase du cycle de rendu restent ouverts. Le veto rendu reste inchangé. B ouverte, C non engagée.

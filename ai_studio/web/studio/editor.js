@@ -1,4 +1,5 @@
 import {EditorState} from "./state.js";
+import {CreativeEditorState} from "./creative-state.js";
 import {addTrack,toggleTrack,insert,insertText,updateClip,splitClip,findClip,snap,seconds,ticks} from "./commands.js";
 import {renderLibrary} from "./library.js";
 import {Timeline} from "./timeline.js";
@@ -9,9 +10,21 @@ import {ArrangementPanel} from "./arrangement.js";
 import {renderInspector,readInspector} from "./inspector.js";
 import {textTrack} from "./effects.js";
 const el=id=>document.getElementById(id);
-const id=new URLSearchParams(location.search).get("project");
+const params=new URLSearchParams(location.search),id=params.get("project"),scoped=params.get("creative")==="1";
 let selected=null;
-const state=new EditorState(id,render);
+function confirmExact(proposal){
+  const dialog=el("scoped-confirm-dialog");
+  el("scoped-proposal").textContent=JSON.stringify(proposal,null,2);
+  dialog.returnValue="refused";
+  return new Promise(resolve=>{
+    dialog.addEventListener("close",()=>{const accepted=dialog.returnValue==="accepted";
+      el("scoped-proposal").textContent="";resolve(accepted);},{once:true});
+    dialog.showModal();
+  });
+}
+el("scoped-accept").onclick=()=>el("scoped-confirm-dialog").close("accepted");
+el("scoped-reject").onclick=()=>el("scoped-confirm-dialog").close("refused");
+const state=scoped?new CreativeEditorState(id,params.get("job"),render,confirmExact):new EditorState(id,render);
 const select=id=>{selected=id;render();};
 const edit=(fn,choose=true)=>state.edit(fn,choose?id=>{selected=id;}:null);
 const timeline=new Timeline(el("timeline-grid"),{
@@ -20,17 +33,27 @@ const timeline=new Timeline(el("timeline-grid"),{
   drop:(data,tid,start)=>edit((doc,assets)=>data.kind==="asset"?insert(doc,assets,data.id,tid,start):updateClip(doc,assets,data.id,tid,{start}))
 });
 const head=new Playhead(()=>{if(state.document){head.render(el);timeline.head(head.value);preview.sync();}});
-const preview=new Preview(el("monitor"),el("preview-status"),el("play"),head,()=>state);
-const exportsPanel=new ExportPanel(el,()=>state);
-const arrangementPanel=new ArrangementPanel(el,()=>state);
+// L'éditeur Creative réutilise la timeline/inspection native mais ne
+// doit jamais appeler le stream générique (même automatiquement).
+const preview=scoped?{pause(){},clear(){},sync(){},toggle(){}}:
+  new Preview(el("monitor"),el("preview-status"),el("play"),head,()=>state);
+const exportsPanel=scoped?null:new ExportPanel(el,()=>state);
+const arrangementPanel=scoped?null:new ArrangementPanel(el,()=>state);
+if(scoped){
+  el("editor-home").href="/studio-creative";el("editor-home").textContent="← Studio / Creative";
+  el("scoped-editor-note").hidden=false;
+  el("upload").hidden=el("export-panel").hidden=el("arrangement-panel").hidden=true;
+  el("monitor").textContent="Aperçu réservé : utiliser le panneau Studio / Creative.";
+  el("preview-status").textContent="Lecture automatique non autorisée dans cet éditeur.";
+}
 function renderLibraryOnly(){if(state.document)renderLibrary(el("media-list"),state,el("search").value,el("filter").value,(aid,tid)=>edit((doc,assets)=>insert(doc,assets,aid,tid,snap(doc,head.value))));}
 function render(){
   el("status").textContent=state.message;el("reload").disabled=state.busy;
-  if(state.busy)preview.pause();el("play").disabled=state.busy;exportsPanel.controls();arrangementPanel.controls();
-  if(!state.project)return;
+  if(state.busy)preview.pause();el("play").disabled=scoped||state.busy;exportsPanel?.controls();arrangementPanel?.controls();
+  if(!state.project){el("workspace").hidden=true;return;}
   el("workspace").hidden=false;el("project-name").textContent=state.document.name+(state.document.archived?" · Archivé":"");
-  for(const key of ["add-track","track-type","file"])el(key).disabled=!state.editable;
-  el("upload").querySelector("button").disabled=!state.editable;
+  for(const key of ["add-track","track-type"])el(key).disabled=!state.editable;
+  el("file").disabled=el("upload").querySelector("button").disabled=scoped||!state.editable;
   el("undo").disabled=!state.editable||!state.project.can_undo;el("redo").disabled=!state.editable||!state.project.can_redo;
   if(!findClip(state.document,selected))selected=null;
   const target=el("caption-track"),old=target.value;target.replaceChildren();
@@ -57,4 +80,4 @@ el("backward").onclick=()=>{preview.pause();head.step(state.document,-1);};el("f
 window.addEventListener("pagehide",()=>preview.clear());
 document.addEventListener("visibilitychange",()=>{if(document.hidden)preview.pause();});
 window.addEventListener("beforeunload",e=>{if(state.busy){e.preventDefault();e.returnValue="";}});
-if(id&&/^[0-9a-f]{32}$/.test(id))state.load();else{el("status").textContent="Identifiant de projet invalide. Retourner aux projets.";el("reload").disabled=true;}
+if(id&&/^[0-9a-f]{32}$/.test(id)&&(!scoped||/^[0-9a-f]{32}$/.test(params.get("job")||"")))state.load();else{el("status").textContent="Identifiant de projet invalide. Retourner aux projets.";el("reload").disabled=true;}

@@ -794,10 +794,11 @@ def make_handler(cfg):
                 if not session_ok:
                     return self._send(401, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
                 return self._static("/module-finance.html")
-            if method == "GET" and path in ("/studio-creative","/studio-creative.html"):
+            scoped_editor=path=="/studio/montage.html" and q("creative")=="1"
+            if method == "GET" and (path in ("/studio-creative","/studio-creative.html") or scoped_editor):
                 if not session_ok:
                     return self._send(401,auth.LOGIN_PAGE.encode(),"text/html; charset=utf-8")
-                data=(WEB_DIR/"studio-creative.html").read_bytes()
+                data=(WEB_DIR/("studio/montage.html" if scoped_editor else "studio-creative.html")).read_bytes()
                 self.send_response(200)
                 for k,v in (("Content-Type","text/html; charset=utf-8"),("Content-Length",str(len(data))),
                     ("Cache-Control","no-store"),("X-Content-Type-Options","nosniff"),
@@ -945,7 +946,7 @@ def make_handler(cfg):
                         from .studio.creative_api import save
                         return save(self,cfg,db)
                     if len(parts)==2 and parts[0]=="studio-creative" and parts[1] in (
-                            "inspect","authorize","transfer","revoke","reconcile","preview","preview-range","recover-consent","history"):
+                            "inspect","authorize","transfer","revoke","reconcile","preview","preview-range","recover-consent","history","editor-context"):
                         from .studio.creative_api import owner
                         return owner(self,cfg,db,parts[1])
                     body = self._body()

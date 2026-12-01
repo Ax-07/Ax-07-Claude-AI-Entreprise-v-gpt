@@ -34,3 +34,9 @@ B6 : périmètre volontairement restrictif, preuve technique distincte du droit,
 B5 qualifiée sur 9d32f853 / 46610148498. B6 : contrats finance HTTP et maintenance/CLI historiques encore non adoptés sur serveur/coordinateur commun ; ne pas assimiler les 17 nouvelles recettes média/Runway à leur qualification. Aucune pièce juridique réelle collectée, aucune réexécution locale des binaires B5. B6 n'a pas encore passé la CI.
 
 B7 : absence du raccordement finance_owner et de la CLI commune constatée sur le candidat B6 ; reprise des contrats natifs, garde Creative avant ouverture DB, P0/P2 préservés. Autorité de droits et montage complet restent incomplets ; ne pas déclarer la qualification B7 avant CI.
+
+B7 extension : édition native scoped raccordée au serveur, refus après révocation et blocage de l'API générique ; moniteur multipiste, import/arrangement et droits distincts restent ouverts. Aucune persistance de pièce réelle ni autorité nouvelle. Qualification indépendante encore nécessaire.
+
+
+## Décision B6 (01/12/2026)
+CI 46612436389, fe35938eba8859865465cc0fa8de1b05cd3389ad : neuf jobs/journaux, 4097/4097, zéro skip, 102/102 historiques supplémentaires, 18/18 B6 et sept archives indépendantes. Voir PREUVES_B6_CI.md. B6 qualifiée dans son périmètre. B7 reste candidat (4145 attendues). Le montage composé avec aperçu, la conservation versionnée distincte des justificatifs, leur validation juridique et la revalidation multibase du cycle de rendu restent ouverts. Le veto rendu reste inchangé. B ouverte, C non engagée.

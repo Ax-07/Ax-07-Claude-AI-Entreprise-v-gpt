@@ -58,3 +58,9 @@ B6 candidat : ST-B/C historique natif undo/redo exact, ST-D/E/F/G précontrôle 
 B5 qualifiée : montage rognage/scission, lecture par 3 plages WAV et récupération restrictive, session atomique et E1, 3977/3977. B6 trois recettes et 17 historiques supplémentaires candidats ; autres contrats finance HTTP et CLI/maintenance non adoptés, aucun contournement P0.
 
 B7 candidat : CR-A/G finance HTTP R05 et CLI maintenance P2 raccordées, 7 historiques à qualifier. ST-B/C montage complet et ST-D/E autorité de droits distincte et conservation versionnée encore ouvertes. Aucune activation ni droits implicites.
+
+ST-B/C B7 : vraie timeline, bibliothèque bornée, inspecteur, titres et undo/redo raccordés en mode Creative, qualification candidate. Moniteur composé sécurisé, autres ports Studio/Creative et droits de rendu restent ouverts ; aucune autorité de licence ni conservation de pièces réelles dans cette intervention.
+
+
+## Décision B6 (01/12/2026)
+CI 46612436389, fe35938eba8859865465cc0fa8de1b05cd3389ad : neuf jobs/journaux, 4097/4097, zéro skip, 102/102 historiques supplémentaires, 18/18 B6 et sept archives indépendantes. Voir PREUVES_B6_CI.md. B6 qualifiée dans son périmètre. B7 reste candidat (4145 attendues). Le montage composé avec aperçu, la conservation versionnée distincte des justificatifs, leur validation juridique et la revalidation multibase du cycle de rendu restent ouverts. Le veto rendu reste inchangé. B ouverte, C non engagée.

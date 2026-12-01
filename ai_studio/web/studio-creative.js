@@ -33,6 +33,10 @@ function render(){
   $("timeline-summary").textContent=s?s.project.document.tracks.length+" piste(s), "+
     s.project.document.tracks.reduce((n,t)=>n+t.clips.length,0)+" clip(s), révision "+s.project.revision:"";
   $("preview").disabled=!(ready&&c?.state==="authorized"&&i&&s.project.document.asset_ids.includes(i.asset_id));
+  const editor=$("native-editor");
+  editor.hidden=!(s&&!busy&&c?.state==="authorized"&&i&&s.project.document.asset_ids.includes(i.asset_id));
+  if(!editor.hidden)editor.href="/studio/montage.html?"+new URLSearchParams({creative:"1",project:s.project.id,job:s.reference.id});
+  else editor.removeAttribute("href");
   $("revoke").disabled=!(!busy&&$("confirm").checked&&(c?.state==="authorized"||recovered?.consent.state==="authorized"));
   $("reconcile").disabled=!(ready&&c?.state==="revoked"&&i&&i.license_version===1);
   $("details").textContent=s?JSON.stringify({projet:s.project.id,revision:s.project.revision,reference:s.reference.id,
