@@ -17,6 +17,8 @@ import re
 import sys
 import mimetypes
 import threading
+import logging
+import uuid
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -37,6 +39,42 @@ class ApiError(Exception):
     def __init__(self, status: int, message: str):
         super().__init__(message)
         self.status = status
+
+
+def _incident(exc: Exception, stage: str) -> str:
+    """Diagnostic borné : ni message d'exception, ni données HTTP, ni chemins."""
+    incident = uuid.uuid4().hex
+    frames = []
+    tb = exc.__traceback__
+    while tb is not None:
+        frames.append(f"{tb.tb_frame.f_code.co_name}:{tb.tb_lineno}")
+        tb = tb.tb_next
+    logging.getLogger(__name__).error(
+        "Incident HTTP %s étape=%s type=%s frames=%s",
+        incident, stage, type(exc).__name__, ">".join(frames[-12:]))
+    return incident
+
+
+def _query_int(value, default: int) -> int:
+    try:
+        # Borne compatible SQLite, sans conversion flottante ni valeur brute dans l'erreur.
+        n = int(value or default)
+        if not -(2**63) <= n < 2**63:
+            raise ValueError
+        return n
+    except (ValueError, TypeError):
+        raise ApiError(400, "Paramètre numérique invalide") from None
+
+
+def _preview_file(cfg, value, directory: str) -> Path:
+    base = Path(cfg.data_dir).resolve() / directory
+    try:
+        path = Path(value or "").resolve()
+        if base.resolve() != base or base not in path.parents or not path.is_file():
+            raise ApiError(404, "Média hors du répertoire autorisé ou introuvable")
+        return path
+    except (OSError, RuntimeError, ValueError):
+        raise ApiError(404, "Média introuvable") from None
 
 
 def _row(r) -> dict:
@@ -218,9 +256,7 @@ def video_preview(cfg, db, approval_id: int) -> bytes:
     if not a or a["action"] != "youtube_upload":
         raise ApiError(404, "Aucune vidéo à regarder")
     p = json.loads(a["payload"])
-    f = Path(p.get("file") or "")
-    if not f.is_file():
-        raise ApiError(404, "Fichier vidéo introuvable")
+    f = _preview_file(cfg, p.get("file"), "videos")
     data = f.read_bytes()
     if hashlib.sha256(data).hexdigest() != p.get("sha256"):
         raise ApiError(409, "La vidéo a été modifiée depuis sa proposition : elle ne sera pas publiée.")
@@ -234,9 +270,7 @@ def media_preview(cfg, db, approval_id: int) -> tuple[bytes, str]:
     if not a or a["action"] != "media":
         raise ApiError(404, "Aucune image à regarder")
     p = json.loads(a["payload"])
-    f = Path(p.get("file") or "")
-    if not f.is_file():
-        raise ApiError(404, "Image introuvable")
+    f = _preview_file(cfg, p.get("file"), "medias")
     data = f.read_bytes()
     if hashlib.sha256(data).hexdigest() != p.get("sha256"):
         raise ApiError(409, "L'image a été modifiée depuis son dépôt.")
@@ -708,6 +742,7 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
     demo_lock = threading.Lock()
     class Handler(BaseHTTPRequestHandler):
         server_version = "AIStudio/0.2"
+        timeout = 30  # délai d’inactivité par opération socket, pas une échéance globale
 
         def log_message(self, fmt, *args):  # silencieux
             pass
@@ -758,22 +793,33 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
             if ctype in ("application/pdf", "video/mp4", "image/png", "image/jpeg", "audio/mpeg"):   # visionneuses : pas de « sandbox »
                 self.send_header("Content-Disposition", "inline")
             else:
-                self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-                                 "img-src 'self' https: data:; font-src 'self' https: data:; sandbox")
+                self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; "
+                                 "img-src 'self' data:; font-src 'self' data:; sandbox")
             self.end_headers()
             self.wfile.write(body)
 
         def _db(self):
             return DB(cfg.db_path)
 
+        def _content_length(self) -> int:
+            values = self.headers.get_all("Content-Length") or []
+            if self.headers.get("Transfer-Encoding") is not None or len(values) > 1:
+                raise ApiError(400, "Encadrement HTTP invalide")
+            if not values:
+                return 0
+            raw = values[0].strip()
+            if not re.fullmatch(r"[0-9]{1,19}", raw):
+                raise ApiError(400, "Content-Length invalide")
+            return int(raw)
+
         def _body(self) -> dict:
-            n = int(self.headers.get("Content-Length") or 0)
+            n = self._content_length()
             if n > 100_000:
                 raise ApiError(413, "Requête trop grande")
             raw = self.rfile.read(n) if n else b"{}"
             try:
                 data = json.loads(raw.decode("utf-8") or "{}")
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, UnicodeDecodeError):
                 raise ApiError(400, "JSON invalide")
             if not isinstance(data, dict):
                 raise ApiError(400, "Objet JSON attendu")
@@ -832,6 +878,11 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                     return self._send(403, {"error": "Origine refusée"})
                 if (self.headers.get("Sec-Fetch-Site") or "same-origin") not in ("same-origin", "none"):
                     return self._send(403, {"error": "Requête d'un autre site refusée"})
+                try:
+                    self._content_length()  # avant les ports natifs, sans imposer leur limite de taille
+                except ApiError as e:
+                    self.close_connection = True
+                    return self._send(e.status, {"error": str(e)})
             from .module_witness import WitnessError
             from .multimedia.recovery_guard import assert_before_db_open
             from .multimedia.contracts import Conflict as CreativeConflict
@@ -865,8 +916,9 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                         return self._send(e.status, {"error":str(e)})
                     except (ValueError,TypeError):
                         return self._send(400, {"error":"Paramètres de démonstration refusés"})
-                    except Exception:
-                        return self._send(500, {"error":"Échec de la démonstration"})
+                    except Exception as e:
+                        incident = _incident(e, "business-demo")
+                        return self._send(500, {"error":"Échec de la démonstration", "incident":incident})
                 if parts[:1] == ["creative-demo"]:
                     if demo_path is None or creative_demo is not True:
                         return self._send(403, {"error":"Creative simulation réservée au lanceur local isolé"})
@@ -927,7 +979,7 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                     if parts == ["queue"]:
                         return self._send(200, queue(cfg, db))
                     if parts == ["tasks"]:
-                        return self._send(200, tasks(cfg, db, q("status"), q("agent"), int(q("limit", "50") or 50)))
+                        return self._send(200, tasks(cfg, db, q("status"), q("agent"), _query_int(q("limit"), 50)))
                     if len(parts) == 2 and parts[0] == "tasks" and parts[1].isdigit():
                         return self._send(200, task_detail(cfg, db, int(parts[1])))
                     if len(parts) >= 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "livrable":
@@ -939,7 +991,7 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                     if len(parts) == 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "preview":
                         return self._preview(page_preview(cfg, db, int(parts[1])))
                     if parts == ["chat"]:
-                        return self._send(200, _chat_history(db, int(q("thread", "0") or 0)))
+                        return self._send(200, _chat_history(db, _query_int(q("thread"), 0)))
                     if parts == ["chat", "threads"]:
                         return self._send(200, _chat_threads(db))
                     if parts == ["report"]:
@@ -976,11 +1028,11 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                         except KeyError as e:
                             raise ApiError(404, str(e))
                     if parts == ["library"]:
-                        return self._send(200, library(db, q("q"), int(q("id", "0") or 0)))
+                        return self._send(200, library(db, q("q"), _query_int(q("id"), 0)))
                     if parts == ["insights"]:
-                        return self._send(200, insights(cfg, db, int(q("days", "7") or 7)))
+                        return self._send(200, insights(cfg, db, _query_int(q("days"), 7)))
                     if parts == ["events"]:
-                        return self._send(200, events(cfg, db, int(q("since", "0") or 0), int(q("limit", "40") or 40)))
+                        return self._send(200, events(cfg, db, _query_int(q("since"), 0), _query_int(q("limit"), 40)))
                     if parts == ["download"]:
                         from urllib.parse import quote
                         data, name = file_download(cfg, q("path"))
@@ -1096,8 +1148,12 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                 return self._send(404, {"error": "Route inconnue"})
             except ApiError as e:
                 return self._send(e.status, {"error": str(e)})
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                self.close_connection = True
+                return
             except Exception as e:  # ne jamais faire tomber le serveur
-                return self._send(500, {"error": "Erreur interne du serveur."})
+                incident = _incident(e, "dispatch")
+                return self._send(500, {"error": "Erreur interne du serveur.", "incident": incident})
             finally:
                 db.conn.close()
 
@@ -1178,6 +1234,11 @@ def _chat_send(cfg, db, body: dict) -> dict:
 
 
 class _GuardedServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, Exception):
+            _incident(exc, "connexion")
+
     _maintenance_handle = None
     _business_demo = None
 

@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import threading
+import time
 from playwright.sync_api import sync_playwright,expect
 from ..recette_integration_b import NativeB
 from ..recette_integration_b4 import LONG_WAV
@@ -43,7 +44,11 @@ def main():
             page=ctx.new_page()
             seen=[]
             page.on("request",lambda req:seen.append(req.url) if "/api/" in req.url else None)
-            assert page.goto(url).status==200
+            response = page.goto(url)
+            assert response.status == 200
+            csp = response.headers["content-security-policy"]
+            assert "script-src 'self'" in csp
+            assert "'unsafe-eval'" not in csp
             expect(page.locator("#workspace")).to_be_visible()
             expect(page.locator("#play")).to_be_disabled()
             page.locator("#scoped-preview-open").click()
@@ -56,7 +61,18 @@ def main():
             expect(page.locator("#play")).to_be_enabled(timeout=25000)
             expect(page.locator("#monitor img")).to_have_count(1)
             expect(page.locator("#monitor audio")).to_have_count(1)
-            page.wait_for_function("document.querySelector('#monitor img')?.naturalWidth>0 && document.querySelector('#monitor audio')?.readyState>=2")
+            # Évaluations DOM directes : pas d'évaluation différée d'une chaîne
+            # JavaScript dans la page, interdite par la CSP stricte.
+            img = page.locator("#monitor img")
+            snd = page.locator("#monitor audio")
+            deadline = time.monotonic() + 25
+            while True:
+                width = img.evaluate("(el) => el.naturalWidth")
+                ready = snd.evaluate("(el) => el.readyState")
+                if width > 0 and ready >= 2:
+                    break
+                assert time.monotonic() < deadline, (width, ready)
+                page.wait_for_timeout(50)
             assert page.locator("#monitor img").get_attribute("src").startswith("blob:")
             assert page.locator("#monitor audio").get_attribute("src").startswith("blob:")
             assert not any("/api/studio-edit/" in u for u in seen)

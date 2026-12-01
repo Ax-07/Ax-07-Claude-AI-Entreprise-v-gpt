@@ -59,3 +59,6 @@ Les 513 lignes de l'inventaire ont été recalculées depuis les arbres Git. Cor
 ## Recette utilisateur — anomalie UX-001 (carte)
 
 Le propriétaire a démarré e600996 sous Windows et constaté 10/11 sous-contrôles de la vue d'ensemble réussis ; « Agrandir la carte » ne produit pas l'effet attendu. Le code impose une largeur minimale fixe de 1000px, insuffisante lorsque la carte dépasse déjà cette taille. Correction ciblée : scène relative commune SVG/étiquettes, largeur max(150%,1000px) en zoom, défilement borné à la carte, retour à l'échelle normale et état aria-pressed. Les modes, bâtiments et APIs restent inchangés. Le parcours Chromium existant vérifie la géométrie à 1920, 1440 et 390 px, l'alignement visible, l'absence d'élargissement de la page, et le retour à l'échelle normale. Aucune nouvelle suite unittest. Qualification de la correction et contre-essai propriétaire requis ; e600996 reste la référence qualifiée tant que la nouvelle CI n'est pas vérifiée. A01 reste partiel ; aucun secret ou chemin personnel conservé dans le dépôt.
+
+## Chantier 08 — stabilisation
+Voir CHANTIER_08_CAHIER_DES_CHARGES.md, CHANTIER_08_SUIVI.md et STABILISATION_08_00.md. Référence utilisateur e600996 inchangée jusqu'à nouvelle qualification.

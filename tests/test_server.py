@@ -56,6 +56,87 @@ class ServerBase(unittest.TestCase):
 
 class ServerTest(ServerBase):
 
+    def test_http_invalid_lengths_are_rejected_before_body_read(self):
+        for raw in ("-1", "abc", "+2", "1, 2"):
+            with self.subTest(length=raw):
+                st, _, _ = self.req("POST", "/api/objectives", {},
+                                    {"X-AI-Studio": "1", "Content-Length": raw})
+                self.assertEqual(st, 400)
+        self.assertEqual(self.req("POST", "/api/objectives", {},
+                         {"X-AI-Studio": "1", "Content-Length": "100001"})[0], 413)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM objectives")[0], 0)
+        self.assertEqual(self.req("GET", "/api/status")[0], 200)
+
+    def test_http_invalid_numeric_queries_are_400(self):
+        for path in ("/api/tasks?limit=abc", "/api/chat?thread=abc",
+                     "/api/library?id=abc", "/api/insights?days=abc",
+                     "/api/events?since=abc", "/api/events?limit=abc",
+                     "/api/events?since=999999999999999999999"):
+            with self.subTest(path=path):
+                self.assertEqual(self.req("GET", path)[0], 400)
+        self.assertEqual(self.req("GET", "/api/tasks?limit=1")[0], 200)
+
+    def test_http_internal_error_diagnostic_does_not_log_secrets(self):
+        with unittest.mock.patch("ai_studio.server.status",
+                                 side_effect=RuntimeError("SECRET-FIXTURE-DO-NOT-LOG")):
+            with self.assertLogs("ai_studio.server", level="ERROR") as captured:
+                st, body, _ = self.req("GET", "/api/status?private=SECRET-QUERY")
+        self.assertEqual(st, 500)
+        self.assertEqual(body["error"], "Erreur interne du serveur.")
+        self.assertRegex(body["incident"], r"^[0-9a-f]{32}$")
+        logged = " ".join(captured.output)
+        self.assertIn(body["incident"], logged)
+        self.assertIn("RuntimeError", logged)
+        self.assertNotIn("SECRET-", logged + str(body))
+        self.assertNotIn(str(self.dir), logged)
+        self.assertEqual(self.req("GET", "/api/status")[0], 200)
+
+    def test_http_idle_connection_times_out(self):
+        import socket
+        cls = self.srv.RequestHandlerClass
+        self.assertEqual(cls.timeout, 30)
+        with unittest.mock.patch.object(cls, "timeout", 0.2):
+            with socket.create_connection(("127.0.0.1", self.port), timeout=5) as conn:
+                conn.sendall(b"GET /api/status HTTP/1.1\r\nHost:")
+                self.assertEqual(conn.recv(1), b"")
+        self.assertEqual(self.req("GET", "/api/status")[0], 200)
+
+    def test_approval_media_previews_confined_even_with_matching_hash(self):
+        from hashlib import sha256
+        from ai_studio.server import ApiError, media_preview, video_preview
+        data = b"fixture-media"
+        outside = self.cfg.workspace / "outside.png"
+        outside.parent.mkdir(parents=True, exist_ok=True)
+        outside.write_bytes(data)
+        for action, folder, ext, preview in (
+            ("media", "medias", ".png", media_preview),
+            ("youtube_upload", "videos", ".mp4", video_preview),
+        ):
+            with self.subTest(action=action):
+                payload = {"file": str(outside), "sha256": sha256(data).hexdigest()}
+                aid = self.db.add_approval("systeme", None, action, payload, "Test")
+                with self.assertRaises(ApiError) as denied:
+                    preview(self.cfg, self.db, aid)
+                self.assertEqual(denied.exception.status, 404)
+                inside = Path(self.cfg.data_dir) / folder / ("fixture" + ext)
+                inside.parent.mkdir(parents=True, exist_ok=True)
+                inside.write_bytes(data)
+                payload["file"] = str(inside)
+                aid = self.db.add_approval("systeme", None, action, payload, "Test")
+                result = preview(self.cfg, self.db, aid)
+                self.assertEqual(result[0] if isinstance(result, tuple) else result, data)
+
+    def test_html_preview_disallows_external_assets(self):
+        aid = self.db.add_approval("atelier", None, "publish_page",
+                    {"html": '<img src="https://example.invalid/pixel.png">'}, "Test")
+        st, _, response = self.req("GET", f"/api/approvals/{aid}/preview")
+        self.assertEqual(st, 200)
+        csp = response.getheader("Content-Security-Policy")
+        self.assertIn("img-src 'self' data:", csp)
+        self.assertIn("font-src 'self' data:", csp)
+        self.assertIn("sandbox", csp)
+        self.assertNotIn("https:", csp)
+
     def test_v2_queue_keeps_old_priority_tasks(self):
         old = self.db.add_task("Priorité ancienne", "data", priority=1)
         for i in range(45):
