@@ -2,9 +2,9 @@
  * contrat propriétaire Creative. Pas d'URL générique ni d'autre moteur. */
 import {EditorState} from "./state.js";
 
-async function post(action,data){
+async function post(action,data,signal){
   const response=await fetch("/api/studio-creative/"+action,{method:"POST",
-    credentials:"same-origin",cache:"no-store",
+    credentials:"same-origin",cache:"no-store",signal,
     headers:{"Content-Type":"application/json","X-AI-Studio":"1"},body:JSON.stringify(data)});
   if(!response.ok){const error=Error("Opération Creative refusée (HTTP "+response.status+")");error.status=response.status;throw error;}
   const value=await response.json();
@@ -23,6 +23,8 @@ export class CreativeEditorState extends EditorState{
     this.conflict=false;
   }
   load(){return this.run(async()=>{await this.refresh();},{reload:true});}
+  // Relecture sans mutation de l'état éditorial ; aucune nouvelle autorité.
+  previewContext(signal){return post("editor-context",{project_id:this.id,job_id:this.job},signal);}
   async apply(action,proposal){
     if(!await this.confirm(proposal))throw Error("Modification non confirmée ; aucune écriture");
     const result=await post(action,{...proposal,confirmed:true});

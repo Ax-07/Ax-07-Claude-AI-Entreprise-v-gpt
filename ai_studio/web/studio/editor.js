@@ -5,6 +5,7 @@ import {renderLibrary} from "./library.js";
 import {Timeline} from "./timeline.js";
 import {Playhead} from "./playhead.js";
 import {Preview} from "./preview.js";
+import {ScopedMonitor} from "./creative-monitor.js";
 import {ExportPanel} from "./exports.js";
 import {ArrangementPanel} from "./arrangement.js";
 import {renderInspector,readInspector} from "./inspector.js";
@@ -35,7 +36,7 @@ const timeline=new Timeline(el("timeline-grid"),{
 const head=new Playhead(()=>{if(state.document){head.render(el);timeline.head(head.value);preview.sync();}});
 // L'éditeur Creative réutilise la timeline/inspection native mais ne
 // doit jamais appeler le stream générique (même automatiquement).
-const preview=scoped?{pause(){},clear(){},sync(){},toggle(){}}:
+const preview=scoped?new ScopedMonitor(el,head,()=>state,confirmExact):
   new Preview(el("monitor"),el("preview-status"),el("play"),head,()=>state);
 const exportsPanel=scoped?null:new ExportPanel(el,()=>state);
 const arrangementPanel=scoped?null:new ArrangementPanel(el,()=>state);
@@ -43,13 +44,16 @@ if(scoped){
   el("editor-home").href="/studio-creative";el("editor-home").textContent="← Studio / Creative";
   el("scoped-editor-note").hidden=false;
   el("upload").hidden=el("export-panel").hidden=el("arrangement-panel").hidden=true;
-  el("monitor").textContent="Aperçu réservé : utiliser le panneau Studio / Creative.";
-  el("preview-status").textContent="Lecture automatique non autorisée dans cet éditeur.";
+  el("scoped-preview-controls").hidden=false;
+  el("scoped-preview-open").onclick=()=>preview.open();
+  el("scoped-preview-close").onclick=()=>preview.clear();
 }
 function renderLibraryOnly(){if(state.document)renderLibrary(el("media-list"),state,el("search").value,el("filter").value,(aid,tid)=>edit((doc,assets)=>insert(doc,assets,aid,tid,snap(doc,head.value))));}
 function render(){
   el("status").textContent=state.message;el("reload").disabled=state.busy;
-  if(state.busy)preview.pause();el("play").disabled=scoped||state.busy;exportsPanel?.controls();arrangementPanel?.controls();
+  if(state.busy){if(scoped)preview.clear();else preview.pause();}
+  if(scoped)preview.controls();else el("play").disabled=state.busy;
+  exportsPanel?.controls();arrangementPanel?.controls();
   if(!state.project){el("workspace").hidden=true;return;}
   el("workspace").hidden=false;el("project-name").textContent=state.document.name+(state.document.archived?" · Archivé":"");
   for(const key of ["add-track","track-type"])el(key).disabled=!state.editable;
@@ -78,6 +82,6 @@ el("zoom").oninput=()=>{timeline.zoom=Number(el("zoom").value);el("zoom-value").
 el("time").onchange=()=>{try{preview.pause();head.fromSeconds(el("time").value);timeline.render(state,selected,head.value);}catch(e){error(e);}};
 el("backward").onclick=()=>{preview.pause();head.step(state.document,-1);};el("forward").onclick=()=>{preview.pause();head.step(state.document,1);};
 window.addEventListener("pagehide",()=>preview.clear());
-document.addEventListener("visibilitychange",()=>{if(document.hidden)preview.pause();});
+document.addEventListener("visibilitychange",()=>{if(document.hidden){if(scoped)preview.clear();else preview.pause();}});
 window.addEventListener("beforeunload",e=>{if(state.busy){e.preventDefault();e.returnValue="";}});
 if(id&&/^[0-9a-f]{32}$/.test(id)&&(!scoped||/^[0-9a-f]{32}$/.test(params.get("job")||"")))state.load();else{el("status").textContent="Identifiant de projet invalide. Retourner aux projets.";el("reload").disabled=true;}

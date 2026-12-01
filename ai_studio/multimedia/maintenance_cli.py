@@ -62,7 +62,9 @@ def dispatch(cfg,a,output=print):
     if cmd=="sauvegarder" and explicit:
         if not a.hors_ligne:
             raise Conflict("creative_offline_required")
-        assert_before_db_open(cfg)
+        # native.capture ouvre en immutable sous P0 exclusif et vérifie
+        # le témoin Cloud, P2 et les reçus. Une prélecture mode=ro du WAL
+        # créerait elle-même des sidecars avant ce contrôle.
         name=a.nom or datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         path,actual=native.capture(cfg,name)
         output("Bundle P2 vérifié : "+path.name+" ; SHA-256 manifeste : "+actual)
@@ -85,7 +87,8 @@ def dispatch(cfg,a,output=print):
     if cmd=="restaurer" and explicit:
         if not a.confirmer or a.forcer or not digest:
             raise Conflict("creative_restore_confirmation_required")
-        assert_before_db_open(cfg)
+        # Même garde sous P0 exclusif dans restore_missing ; pas de
+        # préouverture SQLite concurrente ni suppression des sidecars.
         stores=native.restore_missing(cfg,a.nom,digest,confirmed=True)
         output("Stores manquants restitués : "+", ".join(stores)+" ; base commune inchangée.")
         return True

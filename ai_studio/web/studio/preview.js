@@ -19,8 +19,8 @@ export function activeMedia(doc,assets,t){
 }
 export function endTime(doc){return Math.max(0,...doc.tracks.flatMap(t=>t.clips.map(c=>c.start+c.duration)));}
 export class Preview{
-  constructor(root,status,button,head,getState){
-    Object.assign(this,{root,status,button,head,getState});this.nodes=new Map();this.playing=false;this.last=null;this.raf=0;this.failed=new Set();this.bufferSince=null;
+  constructor(root,status,button,head,getState,urlFor=URL_FOR){
+    Object.assign(this,{root,status,button,head,getState,urlFor});this.nodes=new Map();this.playing=false;this.last=null;this.raf=0;this.failed=new Set();this.bufferSince=null;
     this.placeholder=document.createElement("span");this.placeholder.className="preview-placeholder";this.captions=document.createElement("div");this.captions.className="preview-captions";root.replaceChildren(this.placeholder,this.captions);
   }
   release(key){
@@ -52,7 +52,7 @@ export class Preview{
     else e.alt=asset.filename;
     e.addEventListener("error",()=>{if(this.nodes.get(key)===n)this.fail(key,"Média non lisible : "+asset.filename+" (codec, fichier ou accès).");});
     for(const event of ["loadedmetadata","seeked","canplay","load"]){e.addEventListener(event,()=>{if(this.nodes.get(key)===n)this.sync();});}
-    e.src=URL_FOR(asset.id);this.root.append(e);return n;
+    e.src=this.urlFor(asset.id);this.root.append(e);return n;
   }
   sync(){
     const state=this.getState();if(!state.document)return;
@@ -100,8 +100,9 @@ export class Preview{
   }
   tick(now){
     if(!this.playing)return;
-    const state=this.getState(),end=endTime(state.document);
-    if(state.busy){this.pause();this.sync();return;}
+    const state=this.getState();
+    if(!state.document||state.busy){this.pause();this.sync();return;}
+    const end=endTime(state.document);
     const waiting=this.sync();
     if(waiting){
       this.last=null;

@@ -46,7 +46,18 @@ class RealMaintenance(unittest.TestCase):
             return " ".join(str(c.args[0]) for c in output.call_args_list)
 
     def capture(self,name):
+        # La lecture préalable ne doit pas créer de WAL/SHM. Un véritable
+        # accès concurrent coopératif reste bloquant, sans suppression.
+        for suffix in ("-wal","-shm","-journal"):
+            self.assertFalse(Path(str(self.cfg.db_path)+suffix).exists())
+        held=DB(self.cfg.db_path)
+        try:
+            self.cli("sauvegarder","--hors-ligne","--creative","--nom",name,ok=False)
+        finally:
+            held.conn.close()
         output=self.cli("sauvegarder","--hors-ligne","--creative","--nom",name)
+        for suffix in ("-wal","-shm","-journal"):
+            self.assertFalse(Path(str(self.cfg.db_path)+suffix).exists())
         match=re.search(r"[0-9a-f]{64}",output)
         self.assertIsNotNone(match)
         return match.group()
