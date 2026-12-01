@@ -242,9 +242,15 @@ def publish(cfg, dossier, version, evidence, *, key, session, retain_until, used
 
 
 def load(cfg, dossier, version, record, *, key, session, use_recovery=False):
+    raw = _record_bytes(cfg, record)
+    return _decrypt_verified(raw,dossier,version,record,key=key,session=session,use_recovery=use_recovery)
+
+
+def _decrypt_verified(raw,dossier,version,record,*,key,session,use_recovery=False):
+    """Primitives identiques pour le coffre et le diagnostic d'un bundle vérifié."""
     key = _key(key, session)
     require(type(use_recovery) is bool, "Choix de récupération invalide")
-    raw = _record_bytes(cfg, record)
+    require(_cipher_matches(raw,record),"Empreinte de pièce chiffrée divergente")
     aad = _aad(dossier, version, record)
     start = len(MAGIC)
     if record["format"] == "aes256gcm-kw-v2":

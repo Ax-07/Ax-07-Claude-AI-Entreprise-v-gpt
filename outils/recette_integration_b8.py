@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import time
 import unittest
@@ -14,7 +15,7 @@ from ai_studio import backup, module_native_backup as native, module_witness as 
 from ai_studio.db import DB
 from ai_studio.module_coordination import _open
 from ai_studio.studio.creative_render_review import review
-from ai_studio.studio.creative_review_history import remember,recheck,rotate_retention,withdraw,retention_restriction,PREFIX,verify_archived,verify_vault_inventory
+from ai_studio.studio.creative_review_history import remember,recheck,rotate_retention,recovery_diagnostic,withdraw,retention_restriction,PREFIX,verify_archived,verify_vault_inventory
 from ai_studio.studio.models import StudioError
 from ai_studio.studio.render.jobs import Queue
 from ai_studio.studio.creative_transfer import reconcile_creative
@@ -194,6 +195,59 @@ class NativeB8(NativeB6):
         self.db.conn.close()
         self.db=DB(self.cfg.db_path)
         self.assertTrue(retained_check(fourth,next_recovery,recover=True)["technical_evidence_verified"])
+        # Bundle indépendant du coffre actif, sans restauration réelle.
+        self.db.conn.close()
+        try:
+            recovery_root,recovery_digest=native.capture(self.cfg,"b8-recovery")
+            native.verify(self.cfg,"b8-recovery",recovery_digest)
+        finally:
+            self.db=DB(self.cfg.db_path)
+        def diagnostic(secret,receipt=fourth,manifest=recovery_digest,name="b8-recovery"):
+            return recovery_diagnostic(self.cfg,self.store,self.db,self.repo,self.pid,
+                  expected_version=receipt["version"],entry_sha256=receipt["entry_sha256"],
+                  bundle_name=name,bundle_sha256=manifest,recovery_key=secret,**args)
+        with self.assertRaises((Conflict,StudioError)):diagnostic(next_primary)
+        with self.assertRaises((Conflict,StudioError)):diagnostic(next_recovery,manifest="0"*64)
+        with self.assertRaises((Conflict,StudioError)):diagnostic(next_recovery,receipt=third)
+        with self.assertRaises((Conflict,StudioError)):diagnostic(next_recovery,name="b8-proof",manifest=digest)
+        latest_file=cipher_path.parent/(chain[-1]["retention"]["id"]+".enc")
+        moved=latest_file.with_name("fixture-moved.enc")
+        latest_file.rename(moved)
+        try:
+            with self.assertRaises(StudioError):retained_check(fourth,next_recovery,recover=True)
+            diagnostic_result=diagnostic(next_recovery)
+            self.assertTrue(diagnostic_result["archived_recovery_verified"])
+            for field in ("restored","technical_evidence_verified","legal_rights_verified","rights_granted","render_allowed"):
+                self.assertFalse(diagnostic_result[field])
+            self.assertFalse(latest_file.exists())
+        finally:
+            moved.rename(latest_file)
+        self.assertEqual(self.db.conn.execute("SELECT v FROM kv WHERE k=?",(key,)).fetchone()[0],raw)
+        # Reproduire les ports de rétention historiques sur de vraies copies
+        # du coffre archivé, exclusivement dans le profil temporaire.
+        copies=Path(self.cfg.data_dir)/"b8-copy-fixtures"
+        local_copies=copies/"local"
+        external_copies=copies/"external"
+        local_copies.mkdir(parents=True)
+        external_copies.mkdir()
+        old=local_copies/"a"
+        new=local_copies/"z"
+        shutil.copytree(root/"common",old)
+        shutil.copytree(recovery_root/"common",new)
+        self.assertEqual(backup.verify_dir(old),[])
+        self.assertEqual(backup.verify_dir(new),[])
+        old_inventory=backup._file_inventory(old)
+        self.assertEqual(backup._prune_verified(local_copies,1,published=new),[])
+        self.assertEqual(backup._file_inventory(old),old_inventory)
+        with self.assertRaises(backup.BackupError):backup._publish_verified(new,old)
+        self.assertEqual(backup._file_inventory(old),old_inventory)
+        self.assertTrue(new.is_dir())
+        ext=backup._copy_external(self.cfg,old,external_copies)
+        external_inventory=backup._file_inventory(ext)
+        with self.assertRaises(backup.BackupError):backup._copy_external(self.cfg,old,external_copies)
+        newer=backup._copy_external(self.cfg,new,external_copies)
+        self.assertEqual(backup._prune_verified(external_copies,1,published=newer),[])
+        self.assertEqual(backup._file_inventory(ext),external_inventory)
         def restrict(receipt,action,previous=None,confirmed=True):
             return retention_restriction(self.cfg,self.db,self.pid,profile="draft",
                  expected_version=receipt["version"],entry_sha256=receipt["entry_sha256"],
@@ -250,6 +304,9 @@ class NativeB8(NativeB6):
             self.db.conn.commit()
         witness.check(self.cfg.db_path,self.db.conn)
         with self.assertRaises((Conflict,StudioError)):check(withdrawn)
+        with self.assertRaises((Conflict,StudioError)):diagnostic(next_recovery)
+        self.assertEqual(backup._file_inventory(old),old_inventory)
+        self.assertEqual(backup._file_inventory(ext),external_inventory)
         with self.assertRaises(StudioError):Queue(self.store).enqueue(self.pid,2,"draft")
         reconcile_creative(self.cfg,self.store,self.db,aid,expected_version=1,
                            session=self.session,confirmed=True)

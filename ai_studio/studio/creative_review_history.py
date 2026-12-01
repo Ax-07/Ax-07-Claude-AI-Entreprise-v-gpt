@@ -284,6 +284,62 @@ def recheck(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
         return {**result,"version":expected_version,"entry_sha256":entry_sha256}
 
 
+def recovery_diagnostic(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
+                        entry_sha256,bundle_name,bundle_sha256,recovery_key,session,confirmed):
+    """Exercice local sans restauration : déchiffrer le même reçu depuis P2.
+
+    L'empreinte du bundle doit être fournie indépendamment. Aucun original,
+    secret, fichier ou droit n'est retourné. Ce diagnostic ne remplace pas
+    recheck : il n'autorise aucun effet et ne répare pas le coffre actif.
+    """
+    import zipfile
+    from contextlib import closing
+    from pathlib import Path
+    from .. import module_native_backup as native, module_coordination as mc
+    _owner(cfg,session,confirmed)
+    integer(expected_revision,1,2**63-2)
+    with document_reservation(cfg,store,db,repo,pid,session=session,confirmed=confirmed) as (common,local,binding):
+        key,raw,entries=_read(common,pid,profile)
+        _unrestricted(raw)
+        require(bool(entries) and type(expected_version) is int and expected_version==len(entries)
+                and entries[-1]["state"]=="reviewed" and _digest(entries[-1])==entry_sha256
+                and entries[-1].get("retention",{}).get("format")=="aes256gcm-kw-v2",
+                "Dossier de récupération absent, retiré ou obsolète")
+        latest=entries[-1]
+        record=latest["retention"]
+        require(int(time.time())<record["retain_until"],"Conservation expirée")
+        # Ne pas créer un répertoire pour un bundle manquant ; utiliser le
+        # nom borné et le vérificateur natif complet existants.
+        root=Path(cfg.data_dir)/native.ROOT/native._name(bundle_name)
+        try:
+            mc._regular(root.parent,directory=True)
+            native._verify(cfg,root,bundle_sha256)
+            with closing(mc._open(root/"common"/"studio.db")) as saved:
+                row=saved.execute("SELECT v FROM kv WHERE k=?",(key,)).fetchone()
+                require(row is not None and row[0]==raw,"Reçu de récupération divergent")
+            with zipfile.ZipFile(root/"common"/"pieces_validees.zip") as pieces:
+                entry=pieces.getinfo(vault._relative(record))
+                require(entry.file_size==record["size"]<=vault.MAX_CIPHER,"Taille archivée divergente")
+                with pieces.open(entry) as stream:
+                    cipher=stream.read(vault.MAX_CIPHER+1)
+            evidence=vault._decrypt_verified(cipher,latest["dossier"],latest["version"],record,
+                         key=recovery_key,session=session,use_recovery=True)
+            # Une seconde vérification native lie les octets lus au même
+            # bundle et détecte une modification pendant le diagnostic.
+            native._verify(cfg,root,bundle_sha256)
+        except (OSError,KeyError,ValueError,RuntimeError,zipfile.BadZipFile) as exc:
+            raise StudioError("Diagnostic de récupération refusé") from exc
+        result=_review_locked(cfg,store,repo,pid,expected_revision,profile,session,confirmed,
+                              latest["dossier"],evidence,common,local,binding)
+        require(result["technical_evidence_verified"] is True and int(time.time())<record["retain_until"],
+                "Récupération non vérifiée ou expirée")
+        _owner(cfg,session,confirmed)
+        return {"archived_recovery_verified":True,"version":expected_version,
+                "entry_sha256":entry_sha256,"bundle_sha256":bundle_sha256,
+                "technical_evidence_verified":False,"legal_rights_verified":False,
+                "rights_granted":False,"render_allowed":False,"restored":False}
+
+
 def rotate_retention(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
                      entry_sha256,old_key,new_key,new_recovery_key,session,confirmed,use_recovery=False):
     """Nouvelle version chiffrée sous le CAS B8 ; aucune destruction ni prolongation.

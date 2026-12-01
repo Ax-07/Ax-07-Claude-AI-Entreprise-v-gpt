@@ -172,10 +172,53 @@ def _recover_previous(dest: Path):
         os.replace(previous, dest)
 
 
+def _creative_copy_protected(folder: Path) -> bool:
+    """Ne pas traiter les ciphertexts Creative comme des copies ordinaires.
+
+    Une copie antérieure au gel peut ne pas contenir le journal actuel.
+    Tant que la destruction indépendante n'est pas qualifiée, toute copie
+    contenant ce préfixe réservé est conservée, même après expiration.
+    Ce contrôle est sans déchiffrement et sans lecture du profil actif.
+    """
+    try:
+        info = folder.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    if not stat.S_ISDIR(info.st_mode) or getattr(info,"st_file_attributes",0) & 0x400:
+        return True
+    archive = folder / "pieces_validees.zip"
+    try:
+        info = archive.lstat()
+    except FileNotFoundError:
+        # Une copie partielle avec base mais sans coffre reste à examiner.
+        return (folder/"studio.db").exists() or (folder/"studio.db").is_symlink()
+    except OSError:
+        return True
+    if not stat.S_ISREG(info.st_mode) or getattr(info,"st_file_attributes",0) & 0x400:
+        return True
+    try:
+        with zipfile.ZipFile(archive) as z:
+            for entry in z.infolist():
+                name = entry.filename.replace("\\","/").casefold()
+                if "creative-review-v1" in name.split("/"):
+                    return True
+        return False
+    except (OSError,ValueError,RuntimeError,zipfile.BadZipFile):
+        return True
+
+
+def _refuse_protected_copy(folder: Path):
+    if _creative_copy_protected(folder):
+        raise BackupError("Copie Creative protégée ou indéterminée : conserver et vérifier séparément.")
+
+
 def _publish_verified(tmp: Path, dest: Path):
     """Ne supprime l'ancienne copie qu'après publication de la nouvelle."""
     previous = _previous(dest)
     _recover_previous(dest)
+    _refuse_protected_copy(dest)
     if dest.exists():
         os.replace(dest, previous)
     try:
@@ -185,6 +228,7 @@ def _publish_verified(tmp: Path, dest: Path):
             os.replace(previous, dest)
         raise
     if previous.exists():
+        _refuse_protected_copy(previous)
         shutil.rmtree(previous, onerror=_force)
 
 
@@ -247,7 +291,9 @@ def _make_backup(cfg, db, label: str, *, offline=False, native_coverage=(), nati
     changes = db.conn.total_changes
     dest = Path(native_destination) if native_destination is not None else backup_dir(cfg) / label
     _recover_previous(dest)
+    _refuse_protected_copy(dest)
     tmp = dest.with_name(dest.name + ".en-cours")
+    _refuse_protected_copy(tmp)
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
     sources = _backup_sources(cfg)
@@ -319,7 +365,8 @@ def _make_backup(cfg, db, label: str, *, offline=False, native_coverage=(), nati
     (tmp / "manifeste.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False), encoding="utf-8")
     problems = verify_dir(tmp)
     if problems:
-        shutil.rmtree(tmp, ignore_errors=True)
+        if not _creative_copy_protected(tmp):
+            shutil.rmtree(tmp, ignore_errors=True)
         raise BackupError("sauvegarde invalide : " + " ; ".join(problems))
     # Retester après la vérification, qui peut prendre du temps pour les vidéos.
     if (db.conn.in_transaction or db.conn.total_changes != changes or
@@ -462,6 +509,8 @@ def _prune_verified(root: Path, keep: int, *, published: Path | None = None) -> 
         info = d.lstat()
         if d.is_symlink() or getattr(info, "st_file_attributes", 0) & 0x400:
             continue
+        if _creative_copy_protected(d):
+            continue
         shutil.rmtree(d, onerror=_force)
         removed.append(d.name)
     return removed
@@ -488,12 +537,15 @@ def copy_external(cfg, dest: Path) -> Path | None:
 def _copy_external(cfg, dest: Path, root: Path) -> Path:
     target = root / _safe_name(dest.name)
     _recover_previous(target)
+    _refuse_protected_copy(target)
     tmp = target.with_name(target.name + ".en-cours")
+    _refuse_protected_copy(tmp)
     shutil.rmtree(tmp, ignore_errors=True)
     shutil.copytree(dest, tmp)
     problems = verify_dir(tmp)
     if problems:
-        shutil.rmtree(tmp, ignore_errors=True)
+        if not _creative_copy_protected(tmp):
+            shutil.rmtree(tmp, ignore_errors=True)
         raise BackupError("copie externe invalide : " + " ; ".join(problems))
     _publish_verified(tmp, target)
     _prune_verified(root, max(1, int(cfg.get("backup", "keep", default=14))), published=target)
