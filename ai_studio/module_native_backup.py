@@ -555,13 +555,16 @@ def _verify(cfg, root, expected_digest):
                 _automation_check(target)
             else:
                 _cloud_check(target, saved)
-        from .studio.creative_review_history import PREFIX, verify_archived
-        if saved.execute("SELECT 1 FROM kv WHERE k GLOB ? LIMIT 1",(PREFIX+"*",)).fetchone():
+        # Le Studio épinglé des recettes historiques P2 ne connaît pas B8.
+        # Détecter la preuve depuis la base commune AVANT d'importer son
+        # vérificateur : son absence est bloquante dès qu'un dossier existe.
+        if saved.execute("SELECT 1 FROM kv WHERE k GLOB 'creative:render-review:v1:*' LIMIT 1").fetchone():
             if not {"studio-arrangement","multimedia"} <= set(manifest["stores"]):
                 _fail("Dossier Creative sans stores du même bundle.")
             try:
+                from .studio.creative_review_history import verify_archived
                 verify_archived(saved,studio_manifest)
-            except (ValueError,RuntimeError,sqlite3.Error,KeyError,TypeError) as exc:
+            except (ImportError,ValueError,RuntimeError,sqlite3.Error,KeyError,TypeError) as exc:
                 raise CoordinationError("Dossier technique Creative archivé divergent.") from exc
     return manifest
 

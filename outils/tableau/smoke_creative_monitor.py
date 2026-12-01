@@ -8,7 +8,7 @@ from ..recette_integration_b4 import LONG_WAV
 from ..recette_integration_b2 import draft_body
 from ai_studio import auth
 from ai_studio.server import make_server
-from ai_studio.studio.models import uid
+from ai_studio.studio.repository import uid
 from ai_studio.studio.creative_draft import save_creative_draft
 from ai_studio.multimedia.source_authorization import revoke_source
 

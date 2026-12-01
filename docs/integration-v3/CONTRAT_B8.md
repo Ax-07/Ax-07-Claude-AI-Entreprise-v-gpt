@@ -12,3 +12,7 @@ Capture/vérification P2 : les métadonnées sont incluses dans l'empreinte logi
 
 ## Porte
 535+9+6+6+6+3+2+3+1+1 et 107/108 historiques, 679 Linux/680 Windows, 4151 exécutions dont 74 P4, zéro skip, neuf journaux, sept artefacts, Chromium B2-B8. Les historiques supplémentaires hors finance/maintenance ne sont pas déclarés adoptés. Aucun résultat anticipé. A/B1-B6 maintenues, B7 correctif et B8 candidats, phase B ouverte, C non engagée.
+
+
+## Audit du premier candidat B8 — 01/12/2026
+PREUVES_B8_CI.md : CI 46621930498, neuf journaux, 2/9 jobs réussis, 3338 exécutions comptabilisées / 4151 attendues, 3308 réussies, 30 erreurs P2, 813 non atteintes. Chromium B2-B7 et P4 réussis ; B8 erreur d'import uid, aucun rapport B8. Sept ZIP intègres contrôlés sur octets. Deux correctifs ciblés : import du vérificateur B8 uniquement en présence d'une preuve KV avec refus si absent, et uid importé depuis repository. Pas de changement des recettes historiques ou des compteurs. Maintenance B7 et B8 restent à qualifier. CONTRAT_DROITS_RESIDUELS.md : audit du coffre pieces_validees, relecture legal, témoin P2 et effets E1 ; politique candidate, aucune conservation d'originaux opérationnelle ni droit positif. A/B1-B6 restent références historiques ; régression P2 sur candidat, B ouverte, C non engagée. Nouvelle qualification intégrale 4151 obligatoire.
