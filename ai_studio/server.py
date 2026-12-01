@@ -703,7 +703,7 @@ def retry_task(cfg, db, task_id: int) -> dict:
 
 
 # ====================================================================== serveur HTTP
-def make_handler(cfg, demo_path=None):
+def make_handler(cfg, demo_path=None, *, creative_demo=False):
     # Opt-in explicite de la démonstration ; jamais la base commune.
     demo_lock = threading.Lock()
     class Handler(BaseHTTPRequestHandler):
@@ -867,6 +867,12 @@ def make_handler(cfg, demo_path=None):
                         return self._send(400, {"error":"Paramètres de démonstration refusés"})
                     except Exception:
                         return self._send(500, {"error":"Échec de la démonstration"})
+                if parts[:1] == ["creative-demo"]:
+                    if demo_path is None or creative_demo is not True:
+                        return self._send(403, {"error":"Creative simulation réservée au lanceur local isolé"})
+                    from .multimedia.demo_http import handle
+                    with demo_lock:
+                        return handle(self,cfg,db,method,parts[1:],qs)
                 if parts[:1] == ["studio-edit"]:
                     if demo_path is None:
                         return self._send(403, {"error":"Montage général réservé à la démonstration isolée dans ce candidat"})
@@ -1189,9 +1195,9 @@ class _GuardedServer(ThreadingHTTPServer):
                     self._business_demo = None
 
 
-def make_server(cfg, port: int = 8765, *, demo_mode=False) -> ThreadingHTTPServer:
+def make_server(cfg, port: int = 8765, *, demo_mode=False, creative_demo=False) -> ThreadingHTTPServer:
     from .process_lock import acquire
-    if type(demo_mode) is not bool:
+    if type(demo_mode) is not bool or type(creative_demo) is not bool or (creative_demo and not demo_mode):
         raise ValueError("Mode de démonstration explicite requis")
     handle = acquire(cfg.db_path)
     temporary = None
@@ -1216,7 +1222,7 @@ def make_server(cfg, port: int = 8765, *, demo_mode=False) -> ThreadingHTTPServe
                 raise
             finally:
                 demo_db.conn.close()
-        srv = _GuardedServer(("127.0.0.1", port), make_handler(cfg, demo_path))
+        srv = _GuardedServer(("127.0.0.1", port), make_handler(cfg, demo_path, creative_demo=creative_demo))
     except BaseException:
         handle.close()
         if temporary is not None:

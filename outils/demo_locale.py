@@ -127,7 +127,7 @@ def main(argv=None):
     cfg,ids=prepare()
     from ai_studio import auth
     from ai_studio.server import make_server
-    srv=make_server(cfg,args.port,demo_mode=True)
+    srv=make_server(cfg,args.port,demo_mode=True,creative_demo=True)
     try:
         base=f"http://127.0.0.1:{srv.server_address[1]}"
         print("RECETTE FICTIVE — aucun moteur, fournisseur ou publication.",flush=True)

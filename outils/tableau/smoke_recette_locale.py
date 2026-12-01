@@ -68,12 +68,43 @@ def main():
                         expect(page.locator(f'[data-page="{key}"]')).to_have_attribute("aria-current","page")
                         expect(page.locator("#workbody")).to_contain_text("Données fictives uniquement", timeout=20000)
                         page.screenshot(path=str(out/f"consolidation-{key}.png"))
+                    page.locator('[data-page="studio"]').click()
+                    page.locator("#creative-demo-open").click()
+                    expect(page.locator("#creative-provider")).to_be_visible(timeout=20000)
+                    page.locator("#creative-provider").select_option("demo")
+                    page.locator("#creative-prompt").fill("Recette Creative native fictive")
+                    page.get_by_role("button",name="Vérifier le devis",exact=True).click()
+                    expect(page.locator("#creative-quote")).to_contain_text("Devis vérifié")
+                    page.locator("#creative-create").click()
+                    card = page.locator("[data-creative-job]").filter(has_text="Recette Creative native fictive")
+                    expect(card).to_contain_text("À valider",timeout=20000)
+                    jid = card.get_attribute("data-creative-job")
+                    assert jid
+                    card.get_by_role("checkbox").check()
+                    card.get_by_role("button",name="Valider la simulation",exact=True).click()
+                    expect(card).to_contain_text("Prêt")
+                    card.get_by_role("button",name="Soumettre la simulation",exact=True).click()
+                    expect(card).to_contain_text("Accepté")
+                    card.get_by_role("button",name="Suivre la génération",exact=True).click()
+                    expect(card).to_contain_text("En cours")
+                    card.get_by_role("button",name="Suivre la génération",exact=True).click()
+                    expect(card).to_contain_text("Terminé")
+                    card.get_by_role("button",name="Récupérer le média",exact=True).click()
+                    expect(card).to_contain_text("Média vérifié",timeout=30000)
+                    assert page.request.get(base+"/api/creative-demo/jobs/"+jid+"/preview").status == 404
+                    assert page.request.get(base+"/api/creative/jobs/"+jid+"/preview").status != 200
+                    response = page.request.get(base+"/api/creative-demo/jobs/"+jid+"/history")
+                    assert response.ok and "preview_url" not in json.dumps(response.json())
+                    refused = page.request.post(base+"/api/creative-demo/settings",
+                        headers={"X-AI-Studio":"1"},data={"preferred_provider":"demo"})
+                    assert refused.status == 403
+                    page.screenshot(path=str(out/"consolidation-creative.png"))
                     page.goto(base+"/studio/index.html",wait_until="domcontentloaded")
                     expect(page.locator("#projects")).to_contain_text("Montage fictif",timeout=20000)
                     expect(page.locator("#assets")).to_contain_text("studio-fixture.mp4",timeout=20000)
                     page.screenshot(path=str(out/"consolidation-studio.png"))
                     assert not errors, "Erreurs JavaScript dans les parcours consolidés"
-                    print("Recette locale : Automation, six écrans Business et Studio accessibles",flush=True)
+                    print("Recette locale : Automation, six écrans Business, Creative simulation native et Studio accessibles",flush=True)
                 finally:
                     browser.close()
         finally:
