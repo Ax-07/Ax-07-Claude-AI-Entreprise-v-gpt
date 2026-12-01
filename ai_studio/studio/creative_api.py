@@ -10,7 +10,7 @@ from .repository import Store
 from .security import checked
 from .creative_draft import save_creative_draft
 from .creative_preview import preview_creative,preview_creative_range,RangeRefused
-from .creative_owner import execute
+from .creative_owner import execute,recover_consent
 from .stream import SLOTS
 from ..multimedia.media import MediaError
 from ..multimedia.repository import Repository
@@ -103,7 +103,10 @@ def owner(handler,cfg,db,action):
                     handler.end_headers()
                     handler.wfile.write(octets)
             return
-        if action=="revoke":
+        if action=="recover-consent":
+            fields(data,("project_id","job_id"))
+            result=recover_consent(cfg,db,data["project_id"],data["job_id"],session)
+        elif action=="revoke":
             # Le refus d'accès ou la perte d'un store ne doit jamais empêcher
             # la révocation native d'une référence déjà connue.
             from ..multimedia.source_authorization import revoke_source

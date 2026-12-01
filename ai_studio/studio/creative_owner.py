@@ -1,10 +1,25 @@
 """Ports propriétaire B3, sans création de job, activation ou droits."""
-from .models import fields, require, ident
+from .models import fields, require, ident, integer
 from .provenance import history, is_creative
 from .creative_transfer import transfer_creative,reconcile_creative
 from ..multimedia.source_authorization import (_owner,_host,_transaction,_scope,_read,_repo,
                                              authorize_source,revoke_source)
 from ..multimedia.studio_source import verified_media_reference
+
+
+def recover_consent(cfg,db,pid,jid,session):
+    """Inspection restrictive d'une référence déjà connue, même sans les stores.
+
+    Ne requiert pas une mission encore active, pour permettre sa révocation.
+    Ne prouve ni disponibilité des octets ni autorité de réutilisation.
+    """
+    _owner(cfg,session,True)
+    pid,jid=ident(pid),ident(jid)
+    with _host(cfg,db) as contracts,_transaction(cfg,db,contracts) as common:
+        record=_read(common,jid)
+        require(record is not None and record['project_id']==pid,"Consentement historique introuvable")
+        return {'consent':record,'historical_only':True,'rights_granted':False,'render_allowed':False}
+
 
 
 def inspect(cfg,store,db,repo,pid,jid,session):

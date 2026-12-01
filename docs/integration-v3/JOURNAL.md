@@ -15,3 +15,7 @@ A clôturée dans le périmètre de préparation documenté sur `982ad5a2acc74eb
 01/12/2026 — CI B3 46605409250, 9 journaux, 3722/3848 réussites, 126 erreurs historiques et échec CSP du banc UX. Sept archives intègres, preuve B3 absente. Correctifs des bancs/adaptations documentés, original préservé ; B ouverte, C non engagée.
 
 01/12/2026 — B4 premier sous-lot : lecture 128 Kio et placement de clip par les commandes JS natives, sans lever le plafond Cloud de 4 Mio, sans licence ni rendu ; CONTRAT_B4.md. Trois recettes obligatoires et Chromium supplémentaires ; résultats non constatés.
+
+01/12/2026 — B5 : récupération historique restrictive, montage par commandes natives (rognage, déplacement, scission), lecture WAV par plages et hash navigateur ; adoption du correctif session atomique source Creative après reproduction fictive. CONTRAT_B5.md ; tests à qualifier. A/B1/B2 non réouverts sans régression de leurs références.
+
+01/12/2026 — Qualification 46608005924 : neuf jobs/journaux, 3866/3866, 132/132 adaptations, sept ZIP vérifiés, PREUVES_B4_CI.md. B3 et B4 initial qualifiés sur la référence ; B5 candidat, B ouverte, C non engagée.

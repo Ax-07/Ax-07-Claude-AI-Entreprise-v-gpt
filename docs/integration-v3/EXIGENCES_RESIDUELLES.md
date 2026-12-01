@@ -42,3 +42,13 @@ Le périmètre exact des cahiers originaux n'a pas été retrouvé par deux rech
 
 ## Décision A (01/12/2026)
 Qualification de référence acquise, voir CLOTURE_A.md. Aucun des critères métiers B-H ni des décisions externes n'est clôturé par cette décision. B non engagée.
+
+## Actualisation B3/B4 initial, 01/12/2026
+| Exigence | Preuve / état |
+|---|---|
+| CR-H, ST-H/I : import réservé, brouillon et aperçu par projet | B1/B2/B3 qualifiés sur références ; B4 initial, 3866/3866 et sept archives ; pas de droits positifs |
+| ST-B/C : placement natif et plages | B4 initial qualifié ; B5 rognage, scission, récupération et lecture navigateur candidate |
+| R07 : concurrence de création de clé | écart préexistant reproduit sur copie fictive ; adoption native Creative B5, cinq historiques à qualifier |
+| ST-D/E/F/G : rendu, droits distincts, UI complète, archive/propositions/templates | 67 historiques qualifiés sur B4 initial, 11/12 E1 supplémentaires candidats ; autres suites et intégration du rendu Creative ouvertes |
+| CR-A/G : historique HTTP/finance/maintenance | partie R05 et backup P2 qualifiée sur B4, reste à rapprocher ; aucune activation ni dépense |
+A/B1/B2 restent qualifiées sur références. B3 et premier B4 qualifiés, B5 non qualifiée, B ouverte, C non engagée. Voir PREUVES_B4_CI.md et CONTRAT_B5.md. Les exigences originales absentes et décisions externes restent ouvertes.

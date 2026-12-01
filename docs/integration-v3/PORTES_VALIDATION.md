@@ -24,3 +24,7 @@ B2 qualifiée sur son périmètre. B3 exige six matrices 535+9+6+6+6+67, P4 74, 
 B3 non clôturée : 46605409250 échec partiel. Exiger nouvelle qualification complète du correctif, même compteurs 3848, deux suites historiques adaptées sans contourner P0/P2 et preuve Chromium B3. PREUVES_B3_CI.md. B ouverte, C non engagée.
 
 Nouvelle porte candidat B3 correctif + B4 initial : six matrices 535+9+6+6+6+3+67=632 chacune, plus P4 74 =3866 ; Chromium B2/B3/B4 et sept archives. Le B4 montage complet/rendu sous droits distincts et les qualifications historiques restantes ne sont pas clôturés.
+
+Candidat B5 : conserver 535+9+6+6+6+3+2 et 83 historiques Linux/84 Windows, soit 650/651 par environnement, 74 P4 et Chromium B2/B3/B4/B5, 3977 exécutions attendues, sept artefacts indépendants. Aucun skip. Rendu Creative et clôture B non acquis.
+
+Porte B3 correctif/B4 initial franchie sur 46608005924 (PREUVES_B4_CI.md). Porte B5 distincte et exigences résiduelles de B non satisfaites ; aucun C.

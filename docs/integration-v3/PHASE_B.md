@@ -23,3 +23,9 @@ Revue avant publication B3 : le port revoke conserve le contrat natif sans dépe
 
 ## B4 premier sous-lot — plages et placement natif
 Voir CONTRAT_B4.md. Trois recettes et un parcours Chromium supplémentaires, aucun changement des pins ou des garde-fous de droit. Les corrections B3 et ce sous-lot sont deux commits distincts, qualification commune du nouveau candidat exigée (3866 exécutions attendues). Le rendu Creative et les usages non qualifiés restent refusés. B ouverte.
+
+## B5 — montage, plages navigateur et récupération de consentement
+Voir CONTRAT_B5.md. Correctif atomique session adopté de la branche Creative épinglée suite à reproduction locale de course/écrasement, cinq recettes historiques ; E1 natif 11/12 applicable OS. Deux nouvelles recettes et Chromium B5. Aucun droit positif/rendu Creative. Nouvelle CI obligatoire, phase B ouverte.
+
+## Décision B3 et B4 initial
+CI 46608005924 intégralement verte, 3866 exécutions, neuf journaux et sept archives indépendantes. Les 22 adaptations réussissent x6, Chromium B2/B3/B4 et P4 complets. PREUVES_B4_CI.md. B3 et premier B4 qualifiés sur 61b3e043 ; B5 nouvelle porte distincte, aucune clôture B.
