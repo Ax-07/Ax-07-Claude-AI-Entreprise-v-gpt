@@ -1,0 +1,45 @@
+# Recette utilisateur locale — Command HQ V3 (candidat)
+Ce guide concerne la branche d'intégration et un nouveau profil fictif, pas main ni un installateur final. Ne l'utiliser qu'après qualification de la CI de la tête. Les commandes ci-dessous ne font aucune fusion et ne réutilisent pas le profil existant. Ne pas importer de vrais documents, clés, adresses ou médias. Pas d'appel API, worker automatique, publication, achat, activation, restauration réelle ou rendu Creative.
+
+## Préparer Windows / VS Code
+Ouvrir PowerShell dans un dossier de travail distinct de l'application actuelle :
+```powershell
+git clone --branch integration-command-hq-v3 --single-branch https://github.com/Ax-07/Ax-07-Claude-AI-Entreprise-v-gpt.git CommandHQ-V3-Recette
+cd CommandHQ-V3-Recette
+git rev-parse HEAD
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-crypto.txt
+Get-Command ffmpeg,ffprobe
+ffmpeg -version
+ffprobe -version
+code .
+```
+Le téléchargement des dépendances Python et l'installation éventuelle de FFmpeg sont des opérations locales à faire explicitement. Aucun fournisseur IA n'est nécessaire. Si Git ou Python 3.11, FFmpeg/FFprobe ou VS Code manquent, installer depuis une source de confiance avant le test ; le lanceur ne les installe pas. Ne jamais copier .env ou config.json réel. Sélectionner .venv/Scripts/python.exe comme interpréteur VS Code. L'extension Python/Python Debugger est facultative ; le terminal intégré suffit.
+
+## Démarrer
+```powershell
+.\.venv\Scripts\python.exe -m outils.demo_locale
+```
+Copier le lien personnel local affiché dans le navigateur (ne pas le partager). Port libre, 127.0.0.1 uniquement. Le lanceur crée un profil neuf sous le dossier temporaire Windows, conserve son chemin après arrêt et n'ouvre jamais l'installation actuelle. Le CRM et ses données commerciales utilisent un store fictif temporaire appartenant au serveur (perdu à l'arrêt). Pas de reprise d'un ancien profil dans ce candidat. Ctrl+C pour arrêter. Ne pas lancer demarrer.bat, run, video-nouvelle, installer-ffmpeg, youtube-connexion ou une commande de restauration. Le réseau sortant du processus Python est refusé ; ce n'est pas un pare-feu système, ne pas naviguer vers des liens externes ni importer de fichiers réels.
+
+## Parcours manuel
+Pour chaque ligne, noter OK / échec / non disponible avec capture (sans URL contenant la clé de session), étapes et message. Les accès nouveaux sont des candidats tant que la CI et le test PC ne sont pas verts. Les opérations purement internes restent à qualifier par les recettes, pas par simulation visuelle.
+
+| Domaine | Essai manuel sur données fictives | Résultat attendu / limite |
+|---|---|---|
+| Socle | Carte, navigation, agents, objectifs, file, mission, décision fictive, fichiers | Affichage et mutations locales autorisées ; aucun agent lancé, aucune décision d'envoi ou paiement |
+| Finance socle | Analyses, budget, reçus | Historique fictif et zéro dépense réelle ; autorisations positives et rapprochements externes non ouverts |
+| Studio général | Studio vidéo > Montage natif · démo isolée ; projet fictif, média bleu, ajouter piste/clip, déplacement, découpe, undo/redo, historique, modèles | API native studio-edit sur ce serveur uniquement, médiathèque locale, aucun worker de rendu lancé ; ne pas demander de traitement de fichier réel |
+| Creative | Studio / Creative — espace propriétaire ; saisir identifiants projet et jobs affichés au terminal ; inspecter consentement/transfert, placement et aperçu autorisé, révisions et retrait | Trois médias fictifs natifs MP4/PNG/WAV ; pas de licence, pas de rendu Creative ; après retrait refus des lectures concernées |
+| Automation | Automation Center ; ouvrir le brouillon de démonstration, créer un workflow désactivé, connecter des blocs, enregistrer, simuler, avancer explicitement, lire historique et diagnostic | CAS natif, mode simulation uniquement, aucun scheduler ou worker permanent, aucun appel fournisseur |
+| CRM | Sales Center · CRM démo ; contact .invalid, organisation, recherche, édition, opposition, import/export fictifs | Store séparé, refus email réel, aucune modification des tables communes |
+| Pipeline / commerce | Pipeline commercial démo ; opportunité, catalogue, devis et commandes fictives | Versions et contrôles natifs, pas de paiement ni facturation réelle |
+| Facturation | Facturation démo ; plan, événements simulés, indicateurs, export | Données et documents clairement fictifs, aucune transaction Stripe |
+| Support | Support client démo ; ticket, transitions, livraison fictive | Pas de communication externe |
+| Marketing | Marketing Hub démo ; marque, campagne, calendrier, contenu, revue | Pas de publication ; raccordement natif intermodules Marketing encore à qualifier |
+| IA locales / intégrations | Lire l'état et vérifier l'absence de clés | Aucun lancement ComfyUI, TTS, réseau ou fournisseur ; actions refusées dans ce profil |
+| Sauvegardes / crypto | Lire maintenance et lancer les recettes P2/B8 depuis le dépôt | Aucun restore réel. L'inventaire des copies et la garde des clés opérationnelles ne sont pas qualifiés par ce test |
+| Distribution | Aucun installateur à utiliser | Qualification P4 historique conservée ; nouveaux modules non certifiés dans le paquet natif |
+
+## Recettes à partir du dépôt
+Les recettes historiques restent inchangées. Nouveau banc Automation : `python -m outils.recette_automation_hote` ; nouveau banc CRM : `python -m outils.recette_business_hote`. Le premier adapte uniquement le fixture documentaire et les imports pour utiliser les sources réellement adoptées ; le second rejoue les 18 tests HTTP source avec le mode démo explicite. CI attendue : 4151 anciennes exécutions + 28 x 6 = 4319, zéro skip. Ne pas confondre exécution de ces recettes avec validation utilisateur sur PC. Voir INVENTAIRE_CONSOLIDATION.tsv et CONSOLIDATION_FONCTIONNELLE.md pour le reste des raccordements. Aucune clôture B, C ou commercialisation.

@@ -686,6 +686,11 @@ def cmd_demarrage_auto(cfg, db, a):
 
 
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0]=="automation-native":
+        # Délégation avant toute lecture de la configuration courante ou DB.
+        from .automation.native_cli import main as automation_main
+        raise SystemExit(automation_main(argv[1:]))
     p = argparse.ArgumentParser(prog="ai_studio", description="AI Enterprise Studio — moteur multi-agents")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init")

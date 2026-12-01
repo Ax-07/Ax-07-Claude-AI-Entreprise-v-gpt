@@ -703,7 +703,9 @@ def retry_task(cfg, db, task_id: int) -> dict:
 
 
 # ====================================================================== serveur HTTP
-def make_handler(cfg):
+def make_handler(cfg, demo_path=None):
+    # Opt-in explicite de la démonstration ; jamais la base commune.
+    demo_lock = threading.Lock()
     class Handler(BaseHTTPRequestHandler):
         server_version = "AIStudio/0.2"
 
@@ -716,8 +718,17 @@ def make_handler(cfg):
             return host in ALLOWED_HOSTS
 
         def _send(self, status: int, data, ctype="application/json; charset=utf-8", gzipped: bool = False, etag: str = ""):
+            auto_rejection = (status in (401, 403) and self.command == "POST"
+                              and (urlparse(self.path).path.rstrip("/") == "/api/automation"
+                                   or urlparse(self.path).path.startswith("/api/automation/")))
+            if auto_rejection:
+                from .automation.http_api import discard_rejected_body
+                discard_rejected_body(self)
+                self.close_connection = True
             body = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
+            if auto_rejection:
+                self.send_header("Connection", "close")
             if etag:
                 self.send_header("ETag", etag)
             self.send_header("Content-Type", ctype)
@@ -826,6 +837,11 @@ def make_handler(cfg):
             from .multimedia.contracts import Conflict as CreativeConflict
             try:
                 assert_before_db_open(cfg)
+                if path == "/api/automation" or path.startswith("/api/automation/"):
+                    # Adoption du port natif, pas du serveur autonome Automation.
+                    from .automation.native_entry import http_hook
+                    code, payload = http_hook(cfg, self, method, path, qs)
+                    return self._send(code, payload)
                 db = self._db()
             except CreativeConflict:
                 return self._send(409, {"error":"creative_financial_recovery_required"})
@@ -833,6 +849,44 @@ def make_handler(cfg):
                 return self._send(503, {"error": "Historique P2 incohérent : intervention propriétaire requise."})
             try:
                 parts = path.split("/")[2:]          # /api/<a>/<b>
+                if path == "/api/business/demo":
+                    if demo_path is None:
+                        return self._send(503, {"error":"Démonstration indisponible : utiliser le lanceur local isolé."})
+                    from .business.demo_api import dispatch
+                    try:
+                        self.connection.settimeout(30)
+                        body = self._body() if method == "POST" else {}
+                        action = body.get("action")
+                        if isinstance(action,str) and action.startswith(("billing_","support_","marketing_")) and self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                            return self._send(403, {"error":"Origine exacte obligatoire pour les opérations commerciales sensibles fictives"})
+                        with demo_lock:
+                            return self._send(200, dispatch(demo_path,method,q("q"),body,cfg))
+                    except ApiError as e:
+                        return self._send(e.status, {"error":str(e)})
+                    except (ValueError,TypeError):
+                        return self._send(400, {"error":"Paramètres de démonstration refusés"})
+                    except Exception:
+                        return self._send(500, {"error":"Échec de la démonstration"})
+                if parts[:1] == ["studio-edit"]:
+                    if demo_path is None:
+                        return self._send(403, {"error":"Montage général réservé à la démonstration isolée dans ce candidat"})
+                    if method == "POST" and self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                        return self._send(403, {"error":"Origine exacte obligatoire"})
+                    from .studio.api import handle
+                    return handle(self,cfg,db,method,parts[1:],q)
+                # Dans le profil fictif, les routes historiques capables de
+                # contacter un fournisseur, lancer un moteur ou restaurer une
+                # base ne sont pas activées. Les ports Creative restent soumis
+                # à tous leurs contrôles et au veto de rendu.
+                if demo_path is not None and method == "POST":
+                    allowed = (parts in (["objectives"],["map"],["chat","threads"])
+                        or parts[:1] == ["studio-creative"]
+                        or (len(parts)==2 and parts[0] in ("objectives","approvals") and parts[1].isdigit())
+                        or (len(parts)==3 and parts[0]=="missions" and parts[1] in ("objectif","commande") and parts[2].isdigit()))
+                    if not allowed:
+                        return self._send(403, {"error":"Effet non disponible en démonstration isolée"})
+                if demo_path is not None and method=="GET" and parts==["video","voices"]:
+                    return self._send(403, {"error":"Consultation fournisseur désactivée en démonstration"})
                 if method == "GET":
                     if parts == ["module-finance"]:
                         from .module_authorization import receipt
@@ -975,6 +1029,10 @@ def make_handler(cfg):
                         except la.EngineError as e:
                             raise ApiError(400, str(e))
                     if len(parts) == 2 and parts[0] == "approvals" and parts[1].isdigit():
+                        if demo_path is not None:
+                            row=db.approval(int(parts[1]))
+                            if row is None or row["action"]!="decision":
+                                return self._send(403, {"error":"Seules les décisions fictives sans effet sont ouvertes"})
                         return self._send(200, decide_approval(cfg, db, int(parts[1]), body))
                     if len(parts) == 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "resolve":
                         return self._send(200, resolve_approval(cfg, db, int(parts[1]), body))
@@ -1115,28 +1173,46 @@ def _chat_send(cfg, db, body: dict) -> dict:
 
 class _GuardedServer(ThreadingHTTPServer):
     _maintenance_handle = None
+    _business_demo = None
 
     def server_close(self):
-        super().server_close()
-        if self._maintenance_handle is not None:
-            self._maintenance_handle.close()
-            self._maintenance_handle = None
+        try:
+            super().server_close()
+        finally:
+            try:
+                if self._maintenance_handle is not None:
+                    self._maintenance_handle.close()
+                    self._maintenance_handle = None
+            finally:
+                if self._business_demo is not None:
+                    self._business_demo.cleanup()
+                    self._business_demo = None
 
 
-def make_server(cfg, port: int = 8765) -> ThreadingHTTPServer:
+def make_server(cfg, port: int = 8765, *, demo_mode=False) -> ThreadingHTTPServer:
     from .process_lock import acquire
+    if type(demo_mode) is not bool:
+        raise ValueError("Mode de démonstration explicite requis")
     handle = acquire(cfg.db_path)
+    temporary = None
     try:
-        srv = _GuardedServer(("127.0.0.1", port), make_handler(cfg))
+        if demo_mode:
+            from tempfile import TemporaryDirectory
+            temporary = TemporaryDirectory(prefix="command-hq-sales-demo-")
+        demo_path = Path(temporary.name)/"demo.sqlite" if temporary is not None else None
+        srv = _GuardedServer(("127.0.0.1", port), make_handler(cfg, demo_path))
     except BaseException:
         handle.close()
+        if temporary is not None:
+            temporary.cleanup()
         raise
     srv._maintenance_handle = handle
+    srv._business_demo = temporary
     srv.daemon_threads = True
     return srv
 
 
-def serve_in_thread(cfg, port: int = 8765) -> ThreadingHTTPServer:
-    srv = make_server(cfg, port)
+def serve_in_thread(cfg, port: int = 8765, *, demo_mode=False) -> ThreadingHTTPServer:
+    srv = make_server(cfg, port, demo_mode=demo_mode)
     threading.Thread(target=srv.serve_forever, name="ai-studio-http", daemon=True).start()
     return srv

@@ -106,6 +106,10 @@ jobs:
         run: python -m outils.recette_integration_b8
       - name: Suites historiques B (107 Linux, 108 Windows, zéro skip)
         run: python -m outils.recette_integration_historique_b
+      - name: Automation native adoptée (10 recettes source composées)
+        run: python -m outils.recette_automation_hote
+      - name: CRM et commerce démo adoptés (18 recettes HTTP source)
+        run: python -m outils.recette_business_hote
 
   browser:
     name: UX · Chromium (données fictives)
