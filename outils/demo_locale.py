@@ -112,6 +112,21 @@ def prepare():
                         "clips":[{"id":uid(),"asset_id":asset["id"],"start":0,
                                   "source_in":0,"duration":asset["duration_ticks"]}]}]
         ordinary=store.change(ordinary["id"],ordinary["revision"],"save",doc)
+        # One explicit native export of the ordinary synthetic clip, BEFORE
+        # any Creative media or project exists. No persistent worker, no grant.
+        from ai_studio.studio.render.jobs import Queue
+        from ai_studio.studio.render.worker import run_one
+        queue=Queue(store)
+        queued=queue.enqueue(ordinary["id"],ordinary["revision"],"draft")
+        completed=run_one(cfg,queue)
+        if (completed is None or completed["id"]!=queued["id"]
+                or completed["status"]!="succeeded"):
+            raise RuntimeError("Export Studio fictif non validé")
+        result=queue.root/queued["id"]/"result.mp4"
+        from hashlib import sha256
+        if (not result.is_file() or result.is_symlink()
+                or sha256(result.read_bytes()).hexdigest()!=completed["result"]["sha256"]):
+            raise RuntimeError("Octets de l'export Studio fictif divergents")
         creative=store.create("Creative fictif — droits non accordés")
         bind_owner(cfg,store,db,creative["id"],objective,confirmed=True)
         cloud=CloudRepository(cfg.data_dir/"multimedia"/"jobs.sqlite3")
@@ -140,7 +155,7 @@ def prepare():
             if imported["rights_granted"]:
                 raise RuntimeError("Veto Creative perdu")
             refs.append(jid)
-        return cfg,{"studio":ordinary["id"],"creative":creative["id"],"jobs":refs}
+        return cfg,{"studio":ordinary["id"],"creative":creative["id"],"jobs":refs,"export":result}
     finally:
         db.conn.close()
 
@@ -167,6 +182,7 @@ def main(argv=None):
         base=f"http://127.0.0.1:{srv.server_address[1]}"
         print("RECETTE FICTIVE — aucun moteur, fournisseur ou publication.",flush=True)
         print("Profil créé (conservé après arrêt) :",cfg.root,flush=True)
+        print("Export Studio ordinaire fictif vérifié :",ids["export"],flush=True)
         print("Ouvrir uniquement sur ce PC :",auth.login_url(cfg,base),flush=True)
         print("Projet montage :",ids["studio"],flush=True)
         print("Projet Creative :",ids["creative"],flush=True)

@@ -30,12 +30,15 @@ def main():
         threading.Thread(target=read, daemon=True).start()
         try:
             url = None
+            export_path = None
             deadline = time.monotonic() + 120
             prefix = "Ouvrir uniquement sur ce PC : "
             while time.monotonic() < deadline:
                 line = lines.get(timeout=max(1, deadline-time.monotonic()))
                 if line is None:
                     raise RuntimeError("Le lanceur s'est arrêté avant la mise à disposition du serveur")
+                if line.startswith("Export Studio ordinaire fictif vérifié : "):
+                    export_path = Path(line.split(" : ",1)[1])
                 if line.startswith(prefix):
                     url = line[len(prefix):]
                     break
@@ -46,6 +49,15 @@ def main():
             base = f"http://127.0.0.1:{parsed.port}"
             out = Path("artifacts/ux-smoke")
             out.mkdir(parents=True, exist_ok=True)
+            assert export_path and export_path.resolve().is_relative_to(Path(tmp).resolve())
+            assert export_path.is_file() and export_path.name=="result.mp4"
+            import hashlib
+            probe = json.loads(subprocess.check_output(
+                ["ffprobe","-v","error","-show_streams","-show_format","-of","json",str(export_path)],timeout=30))
+            assert any(s["codec_type"]=="video" for s in probe["streams"])
+            assert 1.9<=float(probe["format"]["duration"])<=2.1
+            export_bytes=export_path.read_bytes()
+            (out/"consolidation-studio-export.mp4").write_bytes(export_bytes)
             with sync_playwright() as pw:
                 browser = pw.chromium.launch(headless=True)
                 try:
@@ -135,6 +147,18 @@ def main():
                     expect(page.locator("#details")).to_contain_text("Révision 2")
                     page.locator("#montage").click()
                     expect(page.locator("#timeline-grid [data-clip]")).to_have_count(1,timeout=20000)
+                    page.locator("#export-panel summary").click()
+                    expect(page.locator("#export-jobs")).to_contain_text("Export validé",timeout=20000)
+                    response=page.request.get(base+"/api/studio-edit/exports")
+                    assert response.ok
+                    jobs=response.json()
+                    assert len(jobs)==1 and jobs[0]["status"]=="succeeded"
+                    assert jobs[0]["result"]["sha256"]==hashlib.sha256(export_bytes).hexdigest()
+                    (out/"consolidation-studio-export.json").write_text(json.dumps({
+                        "job":jobs[0]["id"],"revision":jobs[0]["revision"],"sha256":jobs[0]["result"]["sha256"],
+                        "size":len(export_bytes),"duration":float(probe["format"]["duration"]),
+                        "ordinary_synthetic":True},sort_keys=True),encoding="utf-8")
+                    page.locator("#export-panel summary").click()
                     page.locator("#timeline-grid [data-clip]").click()
                     page.locator("#time").fill("1")
                     page.locator("#time").press("Tab")
@@ -146,7 +170,7 @@ def main():
                     expect(page.locator("#timeline-grid [data-clip]")).to_have_count(2,timeout=20000)
                     page.screenshot(path=str(out/"consolidation-studio-timeline.png"))
                     assert not errors, "Erreurs JavaScript dans les parcours consolidés"
-                    print("Recette locale : Prospects, Automation, six écrans Business, Creative et timeline Studio (scission/undo/redo) accessibles",flush=True)
+                    print("Recette locale : Prospects, Automation, six écrans Business, Creative et timeline Studio (export réel/scission/undo/redo) accessibles",flush=True)
                 finally:
                     browser.close()
         finally:

@@ -110,6 +110,16 @@ jobs:
         run: python -m outils.recette_automation_hote
       - name: CRM et commerce démo adoptés (18 recettes HTTP source)
         run: python -m outils.recette_business_hote
+      - name: Dépendances du vrai lanceur Windows (Python 3.11)
+        if: runner.os == 'Windows' && matrix.python == '3.11'
+        run: |
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-recette.txt
+          python -c "from zoneinfo import ZoneInfo; print(ZoneInfo('Europe/Paris'),ZoneInfo('America/New_York'))"
+          python -m pip install playwright
+          python -m playwright install chromium
+      - name: Véritable recette locale Windows (DACL, CRM, Studio et Creative)
+        if: runner.os == 'Windows' && matrix.python == '3.11'
+        run: python -m outils.tableau.smoke_recette_locale
 
   browser:
     name: UX · Chromium (données fictives)
