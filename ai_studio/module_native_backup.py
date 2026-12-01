@@ -387,7 +387,7 @@ def _studio_archive_check(store_path, zip_path):
         return manifest
 
 
-def _studio_sources(cfg,manifest,common,media_zip):
+def _studio_sources(cfg,manifest,common,media_zip,cloud_root=None):
     # Le transfert natif conserve une référence historique exacte. Si elle
     # est devenue divergente, refuser plutôt que réattribuer les droits.
     records = manifest.get("media_provenance",[])
@@ -397,6 +397,12 @@ def _studio_sources(cfg,manifest,common,media_zip):
     root = Path(cfg.data_dir)/"medias"
     for record in records:
         source = record["source"]
+        if source.get("kind")=="creative_authorized_media":
+            from .studio.creative_transfer import verify_archived_source
+            if cloud_root is None:
+                _fail("Provenance Creative sans store du même bundle.")
+            verify_archived_source(common,cloud_root,manifest,record)
+            continue
         row = common.execute("SELECT file,status,sha256,updated_at FROM medias WHERE id=?", (source["id"],)).fetchone()
         exact = row is not None and tuple(row[1:]) == ("approved",source["sha256"],source["updated_at"])
         if exact:
@@ -542,7 +548,8 @@ def _verify(cfg, root, expected_digest):
             if key == "studio-arrangement":
                 _studio_check(cfg,target)
                 studio_manifest = _studio_archive_check(target,root/"studio-native.zip")
-                _studio_sources(cfg,studio_manifest,saved,root/"common"/"medias.zip")
+                _studio_sources(cfg,studio_manifest,saved,root/"common"/"medias.zip",
+                                root/"multimedia" if "multimedia" in manifest["stores"] else None)
             elif key == "automation.db":
                 _automation_check(target)
             else:

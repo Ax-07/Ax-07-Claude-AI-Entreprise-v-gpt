@@ -85,6 +85,8 @@ jobs:
           persist-credentials: false
       - name: Recettes natives P2 obligatoires (quatre branches épinglées)
         run: python -m outils.recette_native_p2
+      - name: Recettes B1 natives sur les sources adoptées (six sans exclusion)
+        run: python -m outils.recette_integration_b
 
   browser:
     name: UX · Chromium (données fictives)

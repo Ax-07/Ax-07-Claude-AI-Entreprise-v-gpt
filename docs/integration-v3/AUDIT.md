@@ -13,3 +13,6 @@ La recherche dans les fichiers du projet (deux recherches) n'a pas retrouvé les
 
 ## 1er décembre 2026 — clôture A sur référence qualifiée
 A clôturée dans le périmètre de préparation documenté sur `982ad5a2acc74eb931f70012202da3b4bc6e9485` / CI 46532943393 : neuf jobs et neuf journaux, 3338 exécutions réussies, zéro skip unittest, FFmpeg/FFprobe réels, Chromium et deux P4, sept archives téléchargées et indépendamment contrôlées. 113 fichiers, 709 composants SBOM, 11 notices, 27 blobs et SHA-256 sources, deux ICO, payload 38 fichiers, Setup huit contrôles et trois empreintes, ELF Linux exécuté en profil fictif non privilégié et données inchangées entre autotests. Voir CLOTURE_A.md (détail, résultats, limites et décision). Aucun runtime, pin, test, workflow ou branche source changé lors de cette consignation. Cahiers originaux non retrouvés : exhaustivité métier non certifiée. B non engagée ; 06 J verrouillée. Nouvelle CI du commit documentaire distincte de la preuve ci-dessus.
+
+## B1 — intégration progressive (non qualifiée)
+Voir PHASE_B.md et SOURCES_B1.tsv. Adoption de sources, adaptations ciblées, tests à qualifier. A clôturée sur référence antérieure ; aucune preuve de sortie B anticipée. Les usages Creative restent bloqués hors import réservé ; aucune route ou moteur ajouté.

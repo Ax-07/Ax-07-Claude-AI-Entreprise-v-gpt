@@ -54,7 +54,7 @@ def _tables(conn):
 def _creative(conn):
     tables = _tables(conn)
     return bool(("kv" in tables and conn.execute(
-        "SELECT 1 FROM kv WHERE k=? OR k GLOB 'creative:r05:*' LIMIT 1", (CREATIVE_KEY,)).fetchone())
+        "SELECT 1 FROM kv WHERE k=? OR k GLOB 'creative:r05:*' OR k GLOB 'creative:source:v1:*' LIMIT 1", (CREATIVE_KEY,)).fetchone())
         or ("budget_operations" in tables and conn.execute(
             "SELECT 1 FROM budget_operations WHERE operation_key GLOB 'creative:r05:*' LIMIT 1").fetchone()))
 
