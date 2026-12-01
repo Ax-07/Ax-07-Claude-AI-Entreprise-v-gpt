@@ -187,19 +187,24 @@ def _append(conn,key,raw,entries,expected,state,dossier,*,db_path,retention=None
             "legal_rights_verified":False,"rights_granted":False,"render_allowed":False}
 
 
-def _expected_vault(common):
-    rows=common.execute("SELECT k,v FROM kv WHERE k GLOB ? ORDER BY k",(PREFIX+"*",)).fetchall()
+def _retained_entries(common):
+    rows=common.execute("SELECT k,v FROM kv WHERE k GLOB ? ORDER BY k LIMIT ?",(PREFIX+"*",MAX_RECORDS+1)).fetchall()
     require(len(rows)<=MAX_RECORDS,"Quota de dossiers dépassé")
-    expected={}
     for key,raw in rows:
         parts=key[len(PREFIX):].split(":")
         require(len(parts)==2 and _key(*parts)==key,"Clé de dossier invalide")
         for entry in _decode(raw,*parts)["entries"]:
-            if "retention" not in entry:continue
-            record=entry["retention"]
-            name=vault._relative(record)
-            require(name not in expected,"Collision de pièces chiffrées")
-            expected[name]=record
+            if "retention" in entry:
+                yield entry
+
+
+def _expected_vault(common):
+    expected={}
+    for entry in _retained_entries(common):
+        record=entry["retention"]
+        name=vault._relative(record)
+        require(name not in expected,"Collision de pièces chiffrées")
+        expected[name]=record
     require(sum(record["size"] for record in expected.values())<=vault.MAX_TOTAL,"Quota de conservation dépassé")
     return expected
 
@@ -241,6 +246,10 @@ def remember(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
             require(recovery_key is not None or not any(e.get("retention",{}).get("format")=="aes256gcm-kw-v2" for e in entries),
                     "Retour au chiffrement sans récupération interdit")
             integer(retain_until,int(time.time())+1,min(c["valid_until"] for c in dossier["claims"]))
+            # Des clés partagées entre deux dossiers rendraient impossible
+            # leur destruction cryptographique indépendante.
+            keys=(retention_key,) if recovery_key is None else (retention_key,recovery_key)
+            vault.require_unused_keys(cfg,_retained_entries(common),keys=keys,session=session)
             _owner(cfg,session,confirmed)
             retention=vault.publish(cfg,dossier,len(entries)+1,evidence,key=retention_key,session=session,
                                     retain_until=retain_until,used_bytes=sum(x["size"] for x in expected.values()),
@@ -351,6 +360,7 @@ def recovery_diagnostic(cfg,store,db,repo,pid,*,expected_revision,profile,expect
     secret, fichier ou droit n'est retourné. Ce diagnostic ne remplace pas
     recheck : il n'autorise aucun effet et ne répare pas le coffre actif.
     """
+    import sqlite3
     import zipfile
     from contextlib import closing
     from pathlib import Path
@@ -371,8 +381,8 @@ def recovery_diagnostic(cfg,store,db,repo,pid,*,expected_revision,profile,expect
         # Ne pas créer un répertoire pour un bundle manquant ; utiliser le
         # nom borné et le vérificateur natif complet existants.
         base=_external_copy_root(cfg) if external else Path(cfg.data_dir)/native.ROOT
-        root=base/native._name(bundle_name)
         try:
+            root=base/native._name(bundle_name)
             _checked_copy_path(root,"dir")
             mc._regular(root.parent,directory=True)
             native._verify(cfg,root,bundle_sha256)
@@ -388,8 +398,9 @@ def recovery_diagnostic(cfg,store,db,repo,pid,*,expected_revision,profile,expect
                          key=recovery_key,session=session,use_recovery=True)
             # Une seconde vérification native lie les octets lus au même
             # bundle et détecte une modification pendant le diagnostic.
+            _checked_copy_path(root,"dir")
             native._verify(cfg,root,bundle_sha256)
-        except (OSError,KeyError,ValueError,RuntimeError,zipfile.BadZipFile) as exc:
+        except (OSError,KeyError,ValueError,RuntimeError,sqlite3.Error,zipfile.BadZipFile) as exc:
             raise StudioError("Diagnostic de récupération refusé") from exc
         result=_review_locked(cfg,store,repo,pid,expected_revision,profile,session,confirmed,
                               latest["dossier"],evidence,common,local,binding)
@@ -426,7 +437,7 @@ def rotate_retention(cfg,store,db,repo,pid,*,expected_revision,profile,expected_
         expected=verify_live_vault(cfg,common)
         evidence=vault.load(cfg,latest["dossier"],latest["version"],record,key=old_key,
                             session=session,use_recovery=use_recovery)
-        vault.require_fresh_keys(cfg,entries,old_key=old_key,new_key=new_key,
+        vault.require_fresh_keys(cfg,_retained_entries(common),old_key=old_key,new_key=new_key,
                                  new_recovery_key=new_recovery_key,session=session)
         result=_review_locked(cfg,store,repo,pid,expected_revision,profile,session,confirmed,
                               latest["dossier"],evidence,common,local,binding)
@@ -496,6 +507,7 @@ def known_copy_inventory(cfg, *, session, confirmed):
     d'octets ne constitue pas une qualification du bundle ou du dépositaire.
     """
     import os
+    import sqlite3
     import stat
     import zipfile
     from contextlib import closing
@@ -563,10 +575,14 @@ def known_copy_inventory(cfg, *, session, confirmed):
 
     def archive_inventory(folder,item):
         safe_path(folder,"dir")
+        if not exists(folder):
+            return
         path=folder/"pieces_validees.zip"
         if not exists(path):
-            # Un reçu peut subsister dans une préparation sans archive.
-            item["status"]="indeterminate" if backup._creative_copy_protected(folder) else "no-ciphertext-observed"
+            # Une préparation sans base ni coffre est indéterminée ; une
+            # base ordinaire saine peut seule constater l'absence de reçu.
+            if exists(folder/"studio.db") and not backup._creative_copy_protected(folder):
+                item["status"]="no-ciphertext-observed"
             return
         safe_path(path,"file")
         with os.fdopen(os.open(path,OPEN_FLAGS),"rb") as stream:
@@ -602,7 +618,7 @@ def known_copy_inventory(cfg, *, session, confirmed):
             safe_path(folder/"studio.db","file")
             with closing(mc._open(folder/"studio.db")) as saved:
                 match_receipts(saved,item)
-        except (OSError,ValueError,RuntimeError,KeyError,TypeError):
+        except (OSError,ValueError,RuntimeError,KeyError,TypeError,sqlite3.Error):
             item["status"]="indeterminate"
 
     def inspect(scope,label,fn):
@@ -613,7 +629,7 @@ def known_copy_inventory(cfg, *, session, confirmed):
         locations.append(item)
         try:
             fn(item)
-        except (OSError,ValueError,RuntimeError,KeyError,TypeError,zipfile.BadZipFile):
+        except (OSError,ValueError,RuntimeError,KeyError,TypeError,sqlite3.Error,zipfile.BadZipFile):
             item["status"]="indeterminate"
         # Une empreinte observée mais différente reste visible, jamais un
         # emplacement réputé sain ou une preuve de disparition.

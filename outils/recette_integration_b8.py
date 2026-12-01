@@ -254,6 +254,34 @@ class NativeB8(NativeB6):
         finally:
             moved.rename(latest_file)
         self.assertEqual(self.db.conn.execute("SELECT v FROM kv WHERE k=?",(key,)).fetchone()[0],raw)
+        # Une autre portée du même projet est un autre dossier. Avant le
+        # correctif, remember n'examinait pas les secrets du dossier draft.
+        standard_args=dict(args,profile="standard")
+        standard_reference=review(self.cfg,self.store,self.db,self.repo,self.pid,**standard_args)["reference"]
+        standard_dossier={"reference":standard_reference,"claims":dossier["claims"]}
+        standard_primary,standard_recovery=(AESGCM.generate_key(bit_length=256) for _ in range(2))
+        def put_standard(first_key,second_key):
+            return remember(self.cfg,self.store,self.db,self.repo,self.pid,expected_version=0,
+                        dossier=standard_dossier,evidence=evidence,retention_key=first_key,
+                        recovery_key=second_key,retain_until=now+1800,**standard_args)
+        before_keys=backup._file_inventory(cipher_path.parent)
+        for historical in (crypto_key,primary,recovery,next_primary,next_recovery):
+            with self.assertRaisesRegex(StudioError,"Ancienne clé"):
+                put_standard(historical,standard_recovery)
+            with self.assertRaisesRegex(StudioError,"Ancienne clé"):
+                put_standard(standard_primary,historical)
+        self.assertEqual(before_keys,backup._file_inventory(cipher_path.parent))
+        self.assertIsNone(self.db.conn.execute("SELECT v FROM kv WHERE k=?",(PREFIX+self.pid+":standard",)).fetchone())
+        standard_receipt=put_standard(standard_primary,standard_recovery)
+        self.assertEqual(standard_receipt["version"],1)
+        self.assertTrue(recheck(self.cfg,self.store,self.db,self.repo,self.pid,expected_version=1,
+                               entry_sha256=standard_receipt["entry_sha256"],retention_key=standard_recovery,
+                               use_recovery=True,**standard_args)["technical_evidence_verified"])
+        for shared in (standard_primary,standard_recovery):
+            with self.assertRaisesRegex(StudioError,"Ancienne clé"):
+                rotate(fourth,next_primary,shared,fresh)
+            with self.assertRaisesRegex(StudioError,"Ancienne clé"):
+                rotate(fourth,next_primary,fresh,shared)
         # Reproduire les ports de rétention historiques sur de vraies copies
         # du coffre archivé, exclusivement dans le profil temporaire.
         copies=Path(self.cfg.data_dir)/"b8-copy-fixtures"
@@ -319,6 +347,9 @@ class NativeB8(NativeB6):
         with patch("ai_studio.studio.creative_review_history.time.time",return_value=now+1900):
             with self.assertRaises((Conflict,StudioError)):restrict(fourth,"erase-requested")
         revoke_source(self.cfg,self.db,ref,expected_version=1,session=self.session,confirmed=True)
+        standard_withdrawn=withdraw(self.cfg,self.db,self.pid,profile="standard",expected_version=1,
+                         entry_sha256=standard_receipt["entry_sha256"],session=self.session,confirmed=True)
+        self.assertEqual(standard_withdrawn["state"],"withdrawn")
         with self.assertRaises((Conflict,StudioError)):retained_check(fourth,next_primary)
         withdrawn=withdraw(self.cfg,self.db,self.pid,profile="draft",expected_version=4,
                             entry_sha256=fourth["entry_sha256"],session=self.session,confirmed=True)
@@ -399,7 +430,7 @@ class NativeB8(NativeB6):
             with zipfile.ZipFile(forged,"w") as archive:
                 archive.writestr("a",b"fixture")
             damaged_directory=bytearray(forged.getvalue())
-            end=damaged_directory.rfind(b"PK\\x05\\x06")
+            end=damaged_directory.rfind(bytes.fromhex("504b0506"))
             self.assertGreaterEqual(end,0)
             struct.pack_into("<I",damaged_directory,end+12,8*1024**2+1)
             with patch("zipfile.ZipFile",side_effect=AssertionError("Allocation ZIP prématurée")):
@@ -410,6 +441,11 @@ class NativeB8(NativeB6):
                 archive.writestr("creative-review-v1/"+cipher_path.name,b"fictional-not-a-ciphertext")
             invalid_before=backup._file_inventory(invalid)
             many_before=backup._file_inventory(many)
+            broken=backup.backup_dir(self.cfg)/"broken.en-cours"
+            broken.mkdir()
+            shutil.copy2(known_local/"pieces_validees.zip",broken/"pieces_validees.zip")
+            (broken/"studio.db").write_bytes(b"fictional unreadable database")
+            broken_before=backup._file_inventory(broken)
             raw_archive=Path(self.cfg.data_dir)/"archives"/"fictional-copy"/"pieces_validees.restauration"/"creative-review-v1"
             raw_archive.mkdir(parents=True)
             raw_copy=raw_archive/cipher_path.name
@@ -428,7 +464,8 @@ class NativeB8(NativeB6):
                     self.assertTrue(any(x["scope"]==scope and x["status"]=="receipt-matched"
                         and any(c["sha256"]==retained["sha256"] for c in x["ciphertexts"]) for x in inv["locations"]))
                 local_indeterminate=[x for x in inv["locations"] if x["scope"]=="local" and x["status"]=="indeterminate"]
-                self.assertGreaterEqual(len(local_indeterminate),3)
+                self.assertGreaterEqual(len(local_indeterminate),4)
+                self.assertEqual(broken_before,backup._file_inventory(broken))
                 self.assertTrue(any(x["scope"]=="external" and x["status"]=="receipt-matched"
                     and len(x["ciphertexts"])==3 for x in inv["locations"]))
                 self.assertFalse(any(c["sha256"]==hashlib.sha256(b"fictional-not-a-ciphertext").hexdigest()
@@ -442,7 +479,7 @@ class NativeB8(NativeB6):
                 self.assertNotIn(str(external_mount),json.dumps(inv))
                 self.assertNotIn("known-external",json.dumps(inv))
                 self.assertNotIn(evidence[aid].decode("ascii"),json.dumps(inv))
-                for secret in (crypto_key,primary,recovery,next_primary,next_recovery):
+                for secret in (crypto_key,primary,recovery,next_primary,next_recovery,standard_primary,standard_recovery):
                     self.assertNotIn(secret.hex(),json.dumps(inv))
                 self.assertEqual(before,backup._file_inventory(known_local))
                 self.assertEqual(raw_copy.read_bytes(),cipher_path.read_bytes())

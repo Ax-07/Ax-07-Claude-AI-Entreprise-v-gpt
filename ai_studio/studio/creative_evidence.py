@@ -168,11 +168,22 @@ def _unwrap(raw, key, *, use_recovery):
 
 
 def require_fresh_keys(cfg, entries, *, old_key, new_key, new_recovery_key, session):
-    """Refuser la réutilisation dans TOUT l'historique conservé du dossier."""
+    """Refuser les anciennes clés, y compris dans les autres dossiers."""
     old_key = _key(old_key, session)
     new_key = _key(new_key, session)
     new_recovery_key = _key(new_recovery_key, session)
     require(len({old_key, new_key, new_recovery_key}) == 3, "Clés de rotation non distinctes")
+    require_unused_keys(cfg,entries,keys=(new_key,new_recovery_key),session=session)
+
+
+def require_unused_keys(cfg,entries,*,keys,session):
+    """Aucune empreinte de secret persistée ; primitives réelles sur le coffre.
+    Ce contrôle vise toutes les enveloppes du profil commun, pas des clés
+    inconnues ou détenues sur un autre dispositif.
+    """
+    require(type(keys) is tuple and 1<=len(keys)<=2,"Clés de conservation invalides")
+    keys=tuple(_key(key,session) for key in keys)
+    require(len(set(keys))==len(keys),"Clés principale et de récupération distinctes requises")
     from cryptography.exceptions import InvalidTag
     _, unwrap, invalid = _keywrap()
     for entry in entries:
@@ -180,7 +191,7 @@ def require_fresh_keys(cfg, entries, *, old_key, new_key, new_recovery_key, sess
             continue
         record = entry["retention"]
         raw = _record_bytes(cfg, record)
-        for candidate in (new_key, new_recovery_key):
+        for candidate in keys:
             if record["format"] == "aes256gcm-kw-v2":
                 for start in (len(WRAPPED_MAGIC), len(WRAPPED_MAGIC)+WRAP_BYTES):
                     try:
