@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Studio / Creative — Command HQ</title><link rel="stylesheet" href="/studio-creative.css"><script defer src="/studio-creative.js"></script></head>
+<title>Studio / Creative — Command HQ</title><link rel="stylesheet" href="/studio-creative.css"><script type="module" src="/studio-creative.js"></script></head>
 <body><main><a href="/">Retour au tableau de bord</a><h1>Studio / Creative</h1>
 <p>Espace propriétaire de développement. Projet et média existants. Aucun achat, génération, rendu, export ni droit de publication.</p>
 <section><h2>1. Références</h2><label>Identifiant du projet Studio <input id="project" maxlength="32" autocomplete="off"></label>
@@ -10,6 +10,13 @@
 <label><input id="confirm" type="checkbox"> Je confirme l'action exacte et le projet affiché.</label>
 <div class="actions"><button id="authorize" disabled>Autoriser le transfert</button><button id="transfer" disabled>Importer</button>
 <button id="draft" disabled>Associer au brouillon</button><button id="revoke" disabled>Révoquer</button><button id="reconcile" disabled>Réconcilier la révocation</button></div></section>
-<section><h2>3. Aperçu local</h2><p>Uniquement dans le brouillon courant autorisé, jusqu'à 16 Mio. Les octets déjà transmis au navigateur ne peuvent pas être rappelés par une révocation.</p>
+<section><h2>3. Montage natif — brouillon</h2>
+<p>Ajouter un clip à une nouvelle piste avec les commandes du véritable éditeur Studio. Aucun rendu ni droit positif.</p>
+<label>Position (secondes) <input id="clip-start" type="number" min="0" max="21600" step="any" value="0"></label>
+<label>Entrée source (secondes) <input id="clip-in" type="number" min="0" max="21600" step="any" value="0"></label>
+<label>Durée (secondes) <input id="clip-duration" type="number" min="0" max="21600" step="any" value="1"></label>
+<button id="place" disabled>Placer le clip sur une nouvelle piste</button>
+<p id="timeline-summary" aria-live="polite"></p></section>
+<section><h2>4. Aperçu local</h2><p>Uniquement dans le brouillon courant autorisé, jusqu'à 16 Mio. Les octets déjà transmis au navigateur ne peuvent pas être rappelés par une révocation.</p>
 <button id="preview" disabled>Afficher l'aperçu</button><button id="clear">Fermer l'aperçu</button><div id="media"></div></section>
 <p id="status" role="status"></p></main></body></html>

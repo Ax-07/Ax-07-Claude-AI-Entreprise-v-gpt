@@ -91,6 +91,8 @@ jobs:
         run: python -m outils.recette_integration_b2
       - name: Recettes B3 natives (six sans exclusion)
         run: python -m outils.recette_integration_b3
+      - name: Recettes B4 plages natives (trois sans exclusion)
+        run: python -m outils.recette_integration_b4
       - name: Suites historiques B sur les sources adoptées (67 sans exclusion)
         run: python -m outils.recette_integration_historique_b
 
@@ -126,6 +128,8 @@ jobs:
         run: python -m outils.tableau.smoke_creative_draft
       - name: Parcours propriétaire Creative B3
         run: python -m outils.tableau.smoke_creative_owner
+      - name: Placement natif d'un clip Creative B4
+        run: python -m outils.tableau.smoke_creative_timeline
       - name: Captures de démonstration
         if: always()
         uses: actions/upload-artifact@v4

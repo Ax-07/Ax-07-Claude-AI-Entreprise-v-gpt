@@ -23,7 +23,8 @@ def inspect(cfg,store,db,repo,pid,jid,session):
             require(not project["document"]["archived"],"Montage archivé")
             sources=[]
             imported=None
-            for aid in store.assets(local):
+            assets=store.assets(local)
+            for aid in assets:
                 record=history(local,aid)
                 if record is None or not is_creative(record["source"]):
                     continue
@@ -34,7 +35,8 @@ def inspect(cfg,store,db,repo,pid,jid,session):
                     sources.append({"asset_id":aid,"version":1,"sha256":source["sha256"]})
                 if source["id"]==jid:
                     imported={"asset_id":aid,"sha256":source["sha256"],
-                              "license_version":record["versions"][-1]["version"]}
+                              "license_version":record["versions"][-1]["version"],
+                              "kind":assets[aid]["kind"],"duration_ticks":assets[aid]["duration_ticks"]}
             return {"project":project,"reference":ref,"consent":consent,"imported":imported,
                     "sources":sources,"rights_granted":False,"render_allowed":False}
 

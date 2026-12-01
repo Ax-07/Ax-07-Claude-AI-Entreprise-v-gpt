@@ -13,3 +13,5 @@ A clôturée dans le périmètre de préparation documenté sur `982ad5a2acc74eb
 01/12/2026 — B2 qualifiée 46603415185 : neuf journaux, 3650 exécutions, sept ZIP contrôlés, PREUVES_B2_CI.md. B3 : aperçu réservé et panneau propriétaire, ports natifs, six nouvelles recettes et 27 historiques supplémentaires, Chromium à qualifier. A et B1 préservées, B ouverte, C non engagée.
 
 01/12/2026 — CI B3 46605409250, 9 journaux, 3722/3848 réussites, 126 erreurs historiques et échec CSP du banc UX. Sept archives intègres, preuve B3 absente. Correctifs des bancs/adaptations documentés, original préservé ; B ouverte, C non engagée.
+
+01/12/2026 — B4 premier sous-lot : lecture 128 Kio et placement de clip par les commandes JS natives, sans lever le plafond Cloud de 4 Mio, sans licence ni rendu ; CONTRAT_B4.md. Trois recettes obligatoires et Chromium supplémentaires ; résultats non constatés.

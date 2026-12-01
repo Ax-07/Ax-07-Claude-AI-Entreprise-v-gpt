@@ -9,7 +9,7 @@ from .api import body
 from .repository import Store
 from .security import checked
 from .creative_draft import save_creative_draft
-from .creative_preview import preview_creative
+from .creative_preview import preview_creative,preview_creative_range,RangeRefused
 from .creative_owner import execute
 from .stream import SLOTS
 from ..multimedia.media import MediaError
@@ -73,21 +73,33 @@ def owner(handler,cfg,db,action):
         handler.connection.settimeout(20)
         data=body(handler,strict=True)
         session=auth.cookie_value(handler.headers)
-        if action=="preview":
+        if action in ("preview","preview-range"):
             fields(data,("project_id","asset_id","expected_revision","version","sha256","confirmed"))
+            if action=="preview-range":
+                ranges=handler.headers.get_all("Range") or []
+                if len(ranges)!=1:
+                    raise RangeRefused("Plage unique explicite requise")
             slot=SLOTS.acquire(blocking=False)
             if not slot:
                 return handler._send(503,{"error":"Trop de lectures simultanées"})
             with existing_stores(cfg) as (store,repo):
-                with preview_creative(cfg,store,db,repo,session=session,**data) as (octets,mime):
+                ranged=action=="preview-range"
+                port=(preview_creative_range(cfg,store,db,repo,session=session,range_value=ranges[0],**data)
+                      if ranged else preview_creative(cfg,store,db,repo,session=session,**data))
+                with port as result:
+                    octets,mime=result[:2]
                     sent=True
-                    handler.send_response(200)
+                    handler.send_response(206 if ranged else 200)
                     for key,value in (("Content-Type",mime),("Content-Length",str(len(octets))),
                         ("Cache-Control","private, no-store"),("Content-Disposition","inline"),
                         ("X-Content-Type-Options","nosniff"),("X-Frame-Options","DENY"),
                         ("Referrer-Policy","no-referrer"),("Cross-Origin-Resource-Policy","same-origin"),
                         ("Content-Security-Policy","default-src 'none'; sandbox")):
                         handler.send_header(key,value)
+                    if ranged:
+                        start,end,size=result[2]
+                        handler.send_header("Content-Range",f"bytes {start}-{end}/{size}")
+                        handler.send_header("Accept-Ranges","bytes")
                     handler.end_headers()
                     handler.wfile.write(octets)
             return

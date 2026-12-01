@@ -1,7 +1,8 @@
 "use strict";
+import {addTrack,insert,updateClip,ticks,snap} from "/studio/commands.js";
 const $=id=>document.getElementById(id);
 let state=null,busy=false,objectUrl=null;
-const operations=["authorize","transfer","draft","revoke","reconcile","preview"];
+const operations=["authorize","transfer","draft","place","revoke","reconcile","preview"];
 function clearPreview(){
   $("media").replaceChildren();
   if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}
@@ -14,6 +15,10 @@ function render(){
   $("authorize").disabled=!(ready&&!c);
   $("transfer").disabled=!(ready&&c?.state==="authorized");
   $("draft").disabled=!(ready&&c?.state==="authorized"&&i&&!s.project.document.asset_ids.includes(i.asset_id));
+  $("place").disabled=!(ready&&c?.state==="authorized"&&i);
+  for(const id of ["clip-start","clip-in","clip-duration"])$(id).disabled=busy||!s;
+  $("timeline-summary").textContent=s?s.project.document.tracks.length+" piste(s), "+
+    s.project.document.tracks.reduce((n,t)=>n+t.clips.length,0)+" clip(s), révision "+s.project.revision:"";
   $("preview").disabled=!(ready&&c?.state==="authorized"&&i&&s.project.document.asset_ids.includes(i.asset_id));
   $("revoke").disabled=!(ready&&c?.state==="authorized");
   $("reconcile").disabled=!(ready&&c?.state==="revoked"&&i&&i.license_version===1);
@@ -52,6 +57,19 @@ async function action(name){
       doc.asset_ids.push(i.asset_id);
       await request("draft",{project_id:s.project.id,expected_revision:s.project.revision,document:doc,
         sources:[...s.sources,{asset_id:i.asset_id,version:1,sha256:i.sha256}],confirmed:true});
+    }else if(name==="place"){
+      const doc=JSON.parse(JSON.stringify(s.project.document));
+      const asset={id:i.asset_id,kind:i.kind,duration_ticks:i.duration_ticks};
+      const assets=new Map([[i.asset_id,asset]]);
+      const tid=addTrack(doc,asset.kind==="audio"?"audio":"video");
+      const start=snap(doc,ticks($("clip-start").value));
+      const clip=insert(doc,assets,i.asset_id,tid,start);
+      updateClip(doc,assets,clip,tid,{start,source_in:ticks($("clip-in").value),
+        duration:ticks($("clip-duration").value)});
+      const sources=s.sources.some(x=>x.asset_id===i.asset_id)?s.sources:
+        [...s.sources,{asset_id:i.asset_id,version:1,sha256:i.sha256}];
+      await request("draft",{project_id:s.project.id,expected_revision:s.project.revision,
+        document:doc,sources,confirmed:true});
     }else if(name==="preview"){
       const blob=await request("preview",{project_id:s.project.id,asset_id:i.asset_id,
         expected_revision:s.project.revision,version:1,sha256:i.sha256,confirmed:true});

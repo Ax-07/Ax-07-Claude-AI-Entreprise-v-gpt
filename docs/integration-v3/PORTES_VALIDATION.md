@@ -22,3 +22,5 @@ B1 qualifiée dans son périmètre d'import réservé. B2 doit démontrer les no
 B2 qualifiée sur son périmètre. B3 exige six matrices 535+9+6+6+6+67, P4 74, Chromium B2/B3 et sept ZIP contrôlés ; pas de clôture B sans critères métier restants. C non engagée.
 
 B3 non clôturée : 46605409250 échec partiel. Exiger nouvelle qualification complète du correctif, même compteurs 3848, deux suites historiques adaptées sans contourner P0/P2 et preuve Chromium B3. PREUVES_B3_CI.md. B ouverte, C non engagée.
+
+Nouvelle porte candidat B3 correctif + B4 initial : six matrices 535+9+6+6+6+3+67=632 chacune, plus P4 74 =3866 ; Chromium B2/B3/B4 et sept archives. Le B4 montage complet/rendu sous droits distincts et les qualifications historiques restantes ne sont pas clôturés.

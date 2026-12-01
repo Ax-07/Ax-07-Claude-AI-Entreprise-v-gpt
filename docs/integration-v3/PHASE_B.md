@@ -20,3 +20,6 @@ Revue avant publication B3 : le port revoke conserve le contrat natif sans dépe
 
 ## B3 — audit du premier candidat et correctifs
 46605409250 : 2/9 jobs success, neuf journaux, 3722/3848 exécutions, 126 erreurs historiques et échec Chromium B3. Voir PREUVES_B3_CI.md. Six recettes B3 sur chaque environnement réussies, P4 et sept ZIP contrôlés, mais preuve B3 Chromium manquante. Correctifs limités au banc Chromium (CSP intacte) et aux adaptations des 22 recettes historiques Studio/finance au vrai P0/P2 ; originaux conservés. Aucune réduction du compteur ni des refus. Nouvelle qualification obligatoire avant clôture B3.
+
+## B4 premier sous-lot — plages et placement natif
+Voir CONTRAT_B4.md. Trois recettes et un parcours Chromium supplémentaires, aucun changement des pins ou des garde-fous de droit. Les corrections B3 et ce sous-lot sont deux commits distincts, qualification commune du nouveau candidat exigée (3866 exécutions attendues). Le rendu Creative et les usages non qualifiés restent refusés. B ouverte.

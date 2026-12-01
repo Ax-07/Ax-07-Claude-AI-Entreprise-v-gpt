@@ -22,3 +22,5 @@ B1 qualifiée sur f0a56dd / 46601344889, preuves PREUVES_B1_CI.md. B2 : dévelop
 B2 qualifiée sur 83a8a52 / 46603415185 ; PREUVES_B2_CI.md. B3 en développement : aperçu local borné du seul projet, aucune preuve anticipée ni droit positif. La rétention d'octets déjà reçus ne peut être annulée par révocation. Pas de test local complet du candidat avant CI.
 
 B3 premier candidat : PREUVES_B3_CI.md, 46605409250 échec partiel. P0 a refusé la capture historique autonome sans couverture ; aucun changement du garde. B3 native et P4 vertes, Chromium B3 non qualifié. Adaptations de recettes sur coordinateur commun, pas de preuve anticipée. A/B1/B2 restent qualifiées sur leurs références historiques.
+
+B4 candidat limité : port plage propriétaire et clip natif, contrat de droit distinct documenté sans ouvrir le rendu. Correctifs B3 et B4 à qualifier ensemble sur nouvelle CI, aucune preuve anticipée. Les tests autonomes restants ne sont pas déclarés exécutés.
