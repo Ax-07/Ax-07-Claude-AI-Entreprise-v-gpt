@@ -12,6 +12,8 @@ from ai_studio.studio.creative_render_review import review
 from ai_studio.studio.creative_review_history import remember,recheck,withdraw,PREFIX,verify_archived
 from ai_studio.studio.models import StudioError
 from ai_studio.studio.render.jobs import Queue
+from ai_studio.studio.creative_transfer import reconcile_creative
+from ai_studio.module_maintenance import CoordinationError
 from ai_studio.multimedia.contracts import Conflict
 from ai_studio.multimedia.source_authorization import revoke_source
 
@@ -69,6 +71,16 @@ class NativeB8(NativeB6):
         self.assertFalse(withdrawn["render_allowed"])
         with self.assertRaises((Conflict,StudioError)):check(withdrawn)
         with self.assertRaises(StudioError):Queue(self.store).enqueue(self.pid,2,"draft")
+        reconcile_creative(self.cfg,self.store,self.db,aid,expected_version=1,
+                           session=self.session,confirmed=True)
+        self.db.conn.close()
+        try:
+            _,later_digest=native.capture(self.cfg,"b8-withdrawn")
+            native.verify(self.cfg,"b8-withdrawn",later_digest)
+            with self.assertRaisesRegex(CoordinationError,"Historique commun divergent"):
+                native.restore_missing(self.cfg,"b8-proof",digest,confirmed=True)
+        finally:
+            self.db=DB(self.cfg.db_path)
 
 
 if __name__=="__main__":

@@ -98,7 +98,8 @@ def _read(conn,pid,profile):
 def _append(conn,key,raw,entries,expected,state,dossier):
     if type(expected) is not int or expected!=len(entries):
         raise Conflict("Version de dossier obsolète")
-    require(len(entries)<MAX_VERSIONS,"Limite de versions atteinte")
+    # Réserver toujours la dernière version pour un retrait restrictif.
+    require(len(entries)<MAX_VERSIONS-(1 if state=="reviewed" else 0),"Limite de versions atteinte")
     entry={"version":len(entries)+1,"previous_sha256":_digest(entries[-1]) if entries else None,
            "state":state,"checked_at":int(time.time()),"dossier":deepcopy(dossier)}
     value=_json({"contract_version":1,"entries":[*entries,entry]})

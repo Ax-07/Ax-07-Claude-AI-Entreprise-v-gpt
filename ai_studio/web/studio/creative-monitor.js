@@ -34,10 +34,16 @@ export class ScopedMonitor{
   }
   pause(){this.native.pause();}
   sync(){if(this.session?.ready)this.native.sync();}
-  toggle(){
-    if(!this.session?.ready)return;
+  async toggle(){
+    const a=this.session;
+    if(!a?.ready||a.starting)return;
     if(this.native.playing){this.clear();return;}
-    this.native.toggle();
+    a.starting=true;
+    try{
+      this.exact(a,await this.getState().previewContext(a.controller.signal));
+      this.native.toggle();
+    }catch{if(this.session===a)this.clear("Aperçu interrompu : contexte refusé ou indisponible.");}
+    finally{a.starting=false;}
   }
   exact(a,value){
     const s=this.getState();

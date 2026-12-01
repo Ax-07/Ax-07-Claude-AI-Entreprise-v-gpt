@@ -31,3 +31,7 @@ A clôturée dans le périmètre de préparation documenté sur `982ad5a2acc74eb
 
 ## Décision B6 (01/12/2026)
 CI 46612436389, fe35938eba8859865465cc0fa8de1b05cd3389ad : neuf jobs/journaux, 4097/4097, zéro skip, 102/102 historiques supplémentaires, 18/18 B6 et sept archives indépendantes. Voir PREUVES_B6_CI.md. B6 qualifiée dans son périmètre. B7 reste candidat (4145 attendues). Le montage composé avec aperçu, la conservation versionnée distincte des justificatifs, leur validation juridique et la revalidation multibase du cycle de rendu restent ouverts. Le veto rendu reste inchangé. B ouverte, C non engagée.
+
+
+## Décision B7 et candidat B8 — 01/12/2026
+PREUVES_B7_CI.md : 46616189700, neuf journaux, 4127/4145, 18 erreurs maintenance (3 x6), zéro skip ; finance HTTP originaux 18/18, B7 contexte 6/6, Chromium B2-B7 et P4 réussis ; sept archives contrôlées indépendamment. B7 non qualifiée globalement. Correctif ciblé des prélectures créant WAL/SHM avant garde P0 ; aucune suppression des fichiers auxiliaires. B8 candidat : moniteur natif à sources vérifiées bornées, revalidation et fermeture ; dossier technique versionné dans KV commun avec recontrôle des originaux représentés et vérification de bundle. CONTRAT_B8.md. 4151 exécutions attendues, aucune qualification anticipée. Conservation durable des pièces originales, autorité juridique et raccordement du cycle de rendu restent ouverts ; aucun droit positif. A/B1-B6 maintenues, B ouverte, C non engagée.
