@@ -97,3 +97,15 @@ Aucune ligne n'est précochée. Les anomalies bloquantes sont corrigées avant n
 
 ### Anomalies constatées pendant la recette utilisateur
 - UX-001 (A01) : « Agrandir la carte » sans effet attendu, dix autres sous-contrôles de la vue d'ensemble déclarés réussis. Correctif candidat : zoom proportionnel et calque des étiquettes commun. Contre-essai requis après qualification ; A01 non clôturé.
+
+## Contre-essai ciblé 08.00 — A01 / UX-001
+
+Référence de code : `66991bb085cf0e3bc1919501b38d1b21563fa3c7`, CI 46761695351 (9/9, 4392 unittest, sept ZIP vérifiés). La recette réelle Linux et Windows 3.11 vérifie 1920/1440/390, agrandissement >=1,49×, scroll local sans débordement global, étiquettes alignées à 1 px sur ordinateur, réduction et scroll remis à zéro. Le propriétaire n'a pas encore effectué le contre-essai. Suivre RECETTE_LOCALE.md, profil neuf uniquement.
+
+| Largeur utile | Agrandir / aligner / défilement local | Réduire / retour normal | Clavier / sélection | Résultat propriétaire |
+|---|---|---|---|---|
+| 1920 px | à tester | à tester | à tester | non testé |
+| 1440 px | à tester | à tester | à tester | non testé |
+| 390 px | à tester | à tester | à tester si applicable | non testé |
+
+Noter navigateur, résolution, SHA, captures expurgées et symptômes. Le premier test A01 antérieur reste historique (10/11 sous-contrôles déclarés OK, zoom non conforme). Aucune validation présumée des 65 points. La phase 08.00 reste ouverte pour UX-001 et arbitrage S6, 08.01 non engagée.

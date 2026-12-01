@@ -4,7 +4,7 @@ La définition complète de chaque exigence reste dans le cahier directeur V1.0,
 
 | ID | État |
 |---|---|
-| UX-001 | smokes 390/1440/1920 réussis — contre-essai propriétaire requis |
+| UX-001 | smokes 1920/1440/390 réussis sur 66991bb (Linux + Windows 3.11) — contre-essai propriétaire requis |
 | UX-002 | à traiter dans la phase prévue |
 | UX-003 | à traiter dans la phase prévue |
 | UX-004 | à traiter dans la phase prévue |
@@ -53,13 +53,13 @@ La définition complète de chaque exigence reste dans le cahier directeur V1.0,
 | UX-047 | à traiter dans la phase prévue |
 | UX-048 | à traiter dans la phase prévue |
 | UX-049 | à traiter dans la phase prévue |
-| S1 | qualifié sur d93625a — à requalifier |
-| S2 | qualifié sur d93625a — à requalifier |
-| S3 | candidat implémenté — nouvelle CI requise |
-| S4 | qualifié sur d93625a — à requalifier |
-| S5 | candidat cockpit/aperçus — nouvelle CI requise |
-| S6 | timeout inactivité qualifié — à requalifier |
-| S7 | confinement testé — à requalifier |
+| S1 | CI 46761695351 ×6 — diagnostic borné qualifié dans son périmètre |
+| S2 | CI 46761695351 ×6 — encadrement POST qualifié dans son périmètre |
+| S3 | CI 46761695351 ×6 — session distincte qualifiée en loopback ; R05 préservé ; isolation logique par port |
+| S4 | CI 46761695351 ×6 — conversions des routes visées qualifiées |
+| S5 | CI 46761695351 ×6, Chromium B8/P4 et hash bundles vérifiés — cockpit/aperçus qualifiés ; CSS inline conservé |
+| S6 | CI 46761695351 ×6 — inactivité qualifiée ; trafic lent continu non couvert, arbitrage propriétaire requis |
+| S7 | CI 46761695351 ×6 — racines, SHA, lien POSIX/jonction Windows qualifiés |
 | A1 | à traiter dans la phase prévue |
 | A2 | à traiter dans la phase prévue |
 | A3 | à traiter dans la phase prévue |
@@ -71,4 +71,6 @@ La définition complète de chaque exigence reste dans le cahier directeur V1.0,
 | C1 | à traiter dans la phase prévue |
 | C2 | à traiter dans la phase prévue |
 | C3 | à traiter dans la phase prévue |
-| C4 | B8 et P4 réussis sur d93625a tentative 2 — nouveau SHA à qualifier |
+| C4 | CI 46761695351 : 4392/4392, 9/9, 7 ZIP vérifiés ; contre-essai UX-001 restant |
+
+Référence de code qualifiée pour contre-essai fictif uniquement : `66991bb085cf0e3bc1919501b38d1b21563fa3c7`. Les 59 autres lignes restent inchangées. Aucun passage à 08.01 ni clôture définitive 08.00 sans UX-001 et arbitrage S6.
