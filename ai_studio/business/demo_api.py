@@ -265,6 +265,40 @@ def dispatch(path, method, query, body, cfg=None):
         db.conn.close()
 
 
+def seed_local_legacy_pipeline(path):
+    """Native legacy projection and pipeline on the fresh server-owned fixture.
+
+    Not an HTTP route. Never import from the common or an existing installation.
+    """
+    from .demo_fixtures import seed_legacy_prospects
+    from .pipeline import Pipeline
+    dispatch(path,"GET","",{})
+    db=DB(path)
+    try:
+        seed_legacy_prospects(db)
+        crm=CRM(db)
+        if crm.project_legacy()!=2:
+            raise RuntimeError("Projection fictive incomplète")
+        contacts={r["email"]:r for r in crm.search("",200)}
+        active=contacts["prospect@example.invalid"]
+        stopped=contacts["stop@example.invalid"]
+        if (active["legacy_prospect_id"] is None or stopped["legacy_prospect_id"] is None
+                or crm.is_suppressed(active["email"]) or not crm.is_suppressed(stopped["email"])):
+            raise RuntimeError("Identités ou opposition fictives divergentes")
+        # Projection repeatable without replacing CRM edits or append-only evidence.
+        before=[crm._snapshot(active["id"]),crm._snapshot(stopped["id"])]
+        if crm.project_legacy()!=0 or before!=[crm._snapshot(active["id"]),crm._snapshot(stopped["id"])]:
+            raise RuntimeError("Projection fictive non idempotente")
+        pipeline=Pipeline(crm)
+        stage=next(s for s in pipeline.stages() if s["kind"]=="open" and not s["archived"])
+        pipeline.create(active["id"],stage["id"],pipeline.version(),{
+            "title":"Opportunité montage fictif","agent":"ventes","amount_cents":12000,
+            "close_on":"","priority":3,"next_action":"Préparer un brief fictif sans envoi",
+            "notes":"Exemple local relié à un prospect historique projeté. Aucun contact externe."})
+    finally:
+        db.conn.close()
+
+
 def seed_local_marketing(path):
     """Brouillons natifs uniquement dans le store neuf du lanceur, hors HTTP."""
     from datetime import date, timedelta

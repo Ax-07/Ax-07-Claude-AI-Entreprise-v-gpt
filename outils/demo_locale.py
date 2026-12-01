@@ -34,7 +34,7 @@ def new_profile_root():
 
 
 def prepare():
-    from ai_studio import auth, video, prospects
+    from ai_studio import auth, video
     from ai_studio.config import load_config
     from ai_studio.db import DB, iso
     from ai_studio.automation.workflows import Repository as AutoRepository
@@ -82,7 +82,8 @@ def prepare():
                ("client@example.invalid","Demande fictive","Message de démonstration",stamp))
         # Registre B3 dans le profil neuf uniquement ; aucune migration de
         # la base R09 d'une installation, ni rapprochement avec le CRM isolé.
-        from ai_studio.business.suppression import install, host_blocked
+        from ai_studio.business.suppression import install
+        from ai_studio.business.demo_fixtures import seed_legacy_prospects
         db.conn.execute("BEGIN IMMEDIATE")
         try:
             install(db.conn)
@@ -90,14 +91,8 @@ def prepare():
         except BaseException:
             db.conn.rollback()
             raise
-        # Deux prospects du socle, sans rapprochement implicite avec le CRM.
-        prospects.save(db,"prospect@example.invalid","https://example.invalid",
-                       name="Prospect fictif",company="Entreprise fictive",offer="Montage vidéo démo")
-        prospects.save(db,"stop@example.invalid","https://example.invalid",
-                       name="Opposition fictive",company="Entreprise fictive")
-        prospects.set_status(db,"stop@example.invalid","stop",next_action_at=None)
-        if not host_blocked(db.conn,"stop@example.invalid"):
-            raise RuntimeError("Opposition fictive non enregistrée")
+        # Même fixture que le store Business, sans copie de base ni IDs partagés.
+        seed_legacy_prospects(db)
         auto=AutoRepository(cfg.data_dir/"automation.db")
         auto.create(candidate("research",None),author="owner")
         store=Store(cfg)

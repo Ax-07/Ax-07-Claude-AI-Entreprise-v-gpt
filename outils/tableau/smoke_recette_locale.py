@@ -78,6 +78,20 @@ def main():
                         assert response.value.ok, f"API fictive {key}: {response.value.status}"
                         expect(page.locator(f'[data-page="{key}"]')).to_have_attribute("aria-current","page")
                         expect(page.locator("#workbody")).to_contain_text("Données fictives uniquement", timeout=20000)
+                        if key=="crm":
+                            active = page.locator('[data-crm-email="prospect@example.invalid"]')
+                            stopped = page.locator('[data-crm-email="stop@example.invalid"]')
+                            expect(active.locator("[data-crm-legacy]")).to_contain_text("Prospect historique",timeout=20000)
+                            expect(stopped.locator("[data-crm-legacy]")).to_contain_text("Prospect historique")
+                            expect(stopped).to_contain_text("Opposition enregistrée")
+                            expect(stopped.get_by_role("button",name="Opposition",exact=True)).to_be_disabled()
+                            page.get_by_label("Filtrer les oppositions",exact=True).select_option("yes")
+                            expect(active).to_have_count(0,timeout=20000)
+                            expect(stopped).to_be_visible()
+                            page.get_by_label("Filtrer les oppositions",exact=True).select_option("")
+                            expect(active).to_be_visible(timeout=20000)
+                        if key=="pipeline":
+                            expect(page.locator("[data-pipeline-opportunity]").filter(has_text="Opportunité montage fictif")).to_be_visible(timeout=20000)
                         if key=="marketing":
                             expect(page.locator("#workbody")).to_contain_text("Marque fictive",timeout=20000)
                             expect(page.locator("#workbody")).to_contain_text("Campagne fictive")

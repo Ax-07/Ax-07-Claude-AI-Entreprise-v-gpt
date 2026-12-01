@@ -1204,7 +1204,10 @@ def make_server(cfg, port: int = 8765, *, demo_mode=False, creative_demo=False) 
     try:
         if demo_mode:
             from tempfile import TemporaryDirectory
-            temporary = TemporaryDirectory(prefix="command-hq-sales-demo-")
+            # Full local recipe owns a fresh private root (native DACL on Windows).
+            # Keep its disposable business store inside that boundary, outside data/.
+            temporary = TemporaryDirectory(prefix="command-hq-sales-demo-",
+                                           dir=cfg.root if creative_demo else None)
         demo_path = Path(temporary.name)/"demo.sqlite" if temporary is not None else None
         if demo_path is not None:
             # La branche Business installe le registre d'opposition lors de
@@ -1224,7 +1227,8 @@ def make_server(cfg, port: int = 8765, *, demo_mode=False, creative_demo=False) 
                 demo_db.conn.close()
             if creative_demo:
                 # Opt-in du véritable lanceur, uniquement le store temporaire.
-                from .business.demo_api import seed_local_marketing
+                from .business.demo_api import seed_local_legacy_pipeline, seed_local_marketing
+                seed_local_legacy_pipeline(demo_path)
                 seed_local_marketing(demo_path)
         srv = _GuardedServer(("127.0.0.1", port), make_handler(cfg, demo_path, creative_demo=creative_demo))
     except BaseException:
