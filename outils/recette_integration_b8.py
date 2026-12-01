@@ -15,7 +15,7 @@ from ai_studio import backup, module_native_backup as native, module_witness as 
 from ai_studio.db import DB
 from ai_studio.module_coordination import _open
 from ai_studio.studio.creative_render_review import review
-from ai_studio.studio.creative_review_history import remember,recheck,rotate_retention,recovery_diagnostic,withdraw,retention_restriction,PREFIX,verify_archived,verify_vault_inventory
+from ai_studio.studio.creative_review_history import remember,recheck,rotate_retention,recovery_diagnostic,withdraw,retention_restriction,known_copy_inventory,PREFIX,verify_archived,verify_vault_inventory
 from ai_studio.studio.models import StudioError
 from ai_studio.studio.render.jobs import Queue
 from ai_studio.studio.creative_transfer import reconcile_creative
@@ -343,6 +343,50 @@ class NativeB8(NativeB6):
         try:
             _,later_digest=native.capture(self.cfg,"b8-withdrawn")
             native.verify(self.cfg,"b8-withdrawn",later_digest)
+            # Inventaire des racines réelles du contrat sur profil fictif ;
+            # aucun effacement, déplacement ou réinjection par le diagnostic.
+            known_local=backup.backup_dir(self.cfg)/"known-local"
+            shutil.copytree(old,known_local)
+            known_partial=backup.backup_dir(self.cfg)/"known-partial.en-cours"
+            shutil.copytree(partial,known_partial)
+            external_mount=copies/"configured-mount"
+            external_root=external_mount/"AI-Enterprise-Studio"
+            external_root.mkdir(parents=True)
+            shutil.copytree(ext,external_root/"known-external")
+            raw_archive=Path(self.cfg.data_dir)/"archives"/"fictional-copy"/"pieces_validees.restauration"/"creative-review-v1"
+            raw_archive.mkdir(parents=True)
+            raw_copy=raw_archive/cipher_path.name
+            shutil.copy2(cipher_path,raw_copy)
+            # Le stockage brut est une copie de fixture chiffrée ; le port
+            # n'essaie jamais de lever les restrictions pour la lire.
+            before=backup._file_inventory(known_local)
+            old_ext=self.cfg.data["backup"]["external_dir"]
+            try:
+                self.cfg.data["backup"]["external_dir"]=str(external_mount)
+                inv=known_copy_inventory(self.cfg,session=self.session,confirmed=True)
+                self.assertEqual(inv["scopes"]["external"],"observed")
+                for scope in ("live","native","local","external","restore"):
+                    self.assertTrue(any(x["scope"]==scope for x in inv["locations"]))
+                for scope in ("live","native","local","external"):
+                    self.assertTrue(any(x["scope"]==scope and x["status"]=="receipt-matched"
+                        and any(c["sha256"]==retained["sha256"] for c in x["ciphertexts"]) for x in inv["locations"]))
+                self.assertTrue(any(x["scope"]=="local" and x["status"]=="indeterminate" for x in inv["locations"]))
+                for flag in ("inventory_complete","external_keys_verified","keys_destroyed","copies_erased",
+                             "erasure_authorized","legal_rights_verified","rights_granted","render_allowed"):
+                    self.assertFalse(inv[flag])
+                self.assertNotIn(str(external_mount),json.dumps(inv))
+                self.assertNotIn("known-external",json.dumps(inv))
+                self.assertEqual(before,backup._file_inventory(known_local))
+                self.assertEqual(raw_copy.read_bytes(),cipher_path.read_bytes())
+                with self.assertRaises((Conflict,StudioError)):
+                    known_copy_inventory(self.cfg,session=self.session,confirmed=False)
+                self.cfg.data["backup"]["external_dir"]=str(copies/"absent-mount")
+                unavailable=known_copy_inventory(self.cfg,session=self.session,confirmed=True)
+                self.assertEqual(unavailable["scopes"]["external"],"unavailable")
+                self.assertFalse(unavailable["inventory_complete"])
+                self.assertFalse((copies/"absent-mount").exists())
+            finally:
+                self.cfg.data["backup"]["external_dir"]=old_ext
             with self.assertRaisesRegex(CoordinationError,"Historique commun divergent"):
                 native.restore_missing(self.cfg,"b8-proof",digest,confirmed=True)
         finally:

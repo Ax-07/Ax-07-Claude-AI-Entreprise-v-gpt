@@ -423,6 +423,193 @@ def retention_restriction(cfg,db,pid,*,profile,expected_version,entry_sha256,
                 "legal_rights_verified":False,"rights_granted":False,"render_allowed":False}
 
 
+def known_copy_inventory(cfg, *, session, confirmed):
+    """Diagnostic borné des copies connues ; ni recensement global ni droit.
+
+    Même coordination hors ligne P0/P2 que la capture native. Ne crée aucune
+    copie, ne déchiffre aucun justificatif, ne persiste aucun inventaire.
+    Les chemins et noms de sauvegarde ne sont pas retournés. Une correspondance
+    d'octets ne constitue pas une qualification du bundle ou du dépositaire.
+    """
+    import os
+    import zipfile
+    from contextlib import closing
+    from itertools import islice
+    from pathlib import Path
+    from .. import backup, module_coordination as mc, module_native_backup as native
+    from .security import checked
+    from .file_identity import OPEN_FLAGS, descriptor_identity, verify_path
+
+    _owner(cfg,session,confirmed)
+    max_locations=128
+    max_members=8192
+    remaining=2*vault.MAX_TOTAL
+    locations=[]
+    scopes={}
+    reserved=vault.DIRECTORY+"/"
+
+    def safe_path(path,kind):
+        # Vérifier les ancêtres aussi : ne pas résoudre un lien puis le suivre.
+        path=Path(os.path.abspath(path))
+        for parent in reversed(path.parents):
+            checked(parent,"dir")
+        return checked(path,kind)
+
+    def exists(path):
+        try:
+            path.lstat()
+            return True
+        except FileNotFoundError:
+            return False
+
+    def slot(scope,label):
+        return {"scope":scope,"copy_id":_sha((scope+"\0"+label).encode("utf-8")),
+                "status":"indeterminate","ciphertexts":[]}
+
+    def ciphertext(name,raw):
+        require(re.fullmatch(r"[0-9a-f]{32}\.enc",name) is not None,
+                "Nom de pièce chiffrée invalide")
+        return {"id":name[:-4],"size":len(raw),"sha256":_sha(raw)}
+
+    def budget(size):
+        nonlocal remaining
+        require(0<size<=vault.MAX_CIPHER and size<=remaining,"Budget d'inventaire dépassé")
+        remaining-=size
+
+    def raw_inventory(directory, item):
+        if not exists(directory):
+            item["status"]="absent"
+            return
+        safe_path(directory,"dir")
+        with os.scandir(directory) as it:
+            files=list(islice(it,MAX_RECORDS*MAX_VERSIONS+1))
+        require(len(files)<=MAX_RECORDS*MAX_VERSIONS,"Inventaire de coffre trop grand")
+        for entry in sorted(files,key=lambda e:e.name):
+            path=safe_path(Path(entry.path),"file")
+            budget(path.lstat().st_size)
+            raw=vault._read(path)
+            item["ciphertexts"].append(ciphertext(entry.name,raw))
+        item["status"]="observed"
+
+    def archive_inventory(folder,item):
+        safe_path(folder,"dir")
+        path=folder/"pieces_validees.zip"
+        if not exists(path):
+            # Un reçu peut subsister dans une préparation sans archive.
+            item["status"]="indeterminate" if backup._creative_copy_protected(folder) else "no-ciphertext-observed"
+            return
+        safe_path(path,"file")
+        with os.fdopen(os.open(path,OPEN_FLAGS),"rb") as stream:
+            identity=descriptor_identity(stream.fileno())
+            # Borne de lecture du répertoire central ; grands ZIP à examiner
+            # séparément. Ne pas ouvrir les autres pièces ou livrables.
+            require(identity[2]<=2*1024**3,"Archive trop grande pour diagnostic")
+            with zipfile.ZipFile(stream) as z:
+                members=z.infolist()
+                require(len(members)<=max_members,"Inventaire ZIP trop grand")
+                seen=set()
+                for member in members:
+                    name=member.filename
+                    if vault.DIRECTORY not in name.replace("\\","/").casefold().split("/"):
+                        continue
+                    if member.is_dir() and name==reserved:
+                        continue
+                    require(name.startswith(reserved) and name not in seen
+                            and not member.is_dir(),"Entrée Creative ambiguë")
+                    seen.add(name)
+                    budget(member.file_size)
+                    with z.open(member) as cipher:
+                        raw=cipher.read(vault.MAX_CIPHER+1)
+                    require(len(raw)==member.file_size,"Pièce archivée divergente")
+                    item["ciphertexts"].append(ciphertext(name[len(reserved):],raw))
+            require(descriptor_identity(stream.fileno())==identity,"Archive modifiée")
+            verify_path(path,identity)
+        item["ciphertexts"].sort(key=lambda row:row["id"])
+        # Concordance avec les reçus de la même copie ; pas avec un
+        # manifeste auto-déclaré utilisé comme preuve indépendante.
+        try:
+            safe_path(folder/"studio.db","file")
+            with closing(mc._open(folder/"studio.db")) as saved:
+                actual={reserved+row["id"]+".enc":row["sha256"] for row in item["ciphertexts"]}
+                verify_vault_inventory(saved,actual)
+            item["status"]="receipt-matched"
+        except (OSError,ValueError,RuntimeError,KeyError,TypeError):
+            item["status"]="indeterminate"
+
+    def inspect(scope,label,fn):
+        if len(locations)>=max_locations:
+            scopes[scope]="limit"
+            return
+        item=slot(scope,label)
+        locations.append(item)
+        try:
+            fn(item)
+        except (OSError,ValueError,RuntimeError,KeyError,TypeError,zipfile.BadZipFile):
+            item["status"]="indeterminate"
+        # Une empreinte observée mais différente reste visible, jamais un
+        # emplacement réputé sain ou une preuve de disparition.
+
+    def scan(scope,root,kind):
+        scopes[scope]="observed"
+        try:
+            if not exists(root):
+                scopes[scope]="unavailable" if scope=="external" else "absent"
+                return
+            safe_path(root,"dir")
+            with os.scandir(root) as it:
+                children=list(islice(it,max_locations+1))
+            if len(children)>max_locations:
+                scopes[scope]="limit"
+                return
+            for entry in sorted(children,key=lambda e:e.name):
+                child=Path(entry.path)
+                if not entry.is_dir(follow_symlinks=False):
+                    # Mutex et autres fichiers ordinaires ne sont pas des
+                    # dossiers de copie. Liens inconnus : état indéterminé.
+                    if entry.is_symlink() or getattr(child.lstat(),"st_file_attributes",0)&0x400:
+                        inspect(scope,entry.name,lambda item:None)
+                    continue
+                if kind=="restore":
+                    safe_path(child,"dir")
+                    for suffix in ("",".restauration",".restauration-interrompue"):
+                        directory=child/("pieces_validees"+suffix)/vault.DIRECTORY
+                        if exists(directory):
+                            inspect(scope,entry.name+suffix,lambda item,d=directory:raw_inventory(d,item))
+                else:
+                    def check_copy(item,child=child):
+                        safe_path(child,"dir")
+                        archive_inventory(child/"common" if kind=="native" else child,item)
+                    inspect(scope,entry.name,check_copy)
+        except (OSError,ValueError,RuntimeError,KeyError,TypeError):
+            scopes[scope]="indeterminate"
+
+    with native._offline(cfg) as common:
+        expected=_expected_vault(common)
+        def live(item):
+            raw_inventory(backup._vault(cfg)/vault.DIRECTORY,item)
+            if item["status"]=="absent":
+                require(not expected,"Coffre actuel manquant")
+            else:
+                actual={reserved+row["id"]+".enc":row["sha256"] for row in item["ciphertexts"]}
+                vault.verify_inventory(actual,expected)
+                item["status"]="receipt-matched"
+        inspect("live","active",live)
+        scan("local",backup.backup_dir(cfg),"backup")
+        scan("native",Path(cfg.data_dir)/native.ROOT,"native")
+        scan("restore",Path(cfg.data_dir)/"archives","restore")
+        ext=cfg.get("backup","external_dir",default="")
+        if ext:
+            scan("external",Path(os.path.expandvars(os.path.expanduser(ext)))/"AI-Enterprise-Studio","backup")
+        else:
+            scopes["external"]="not-configured"
+        _owner(cfg,session,confirmed)
+        module_witness.check(cfg.db_path,common)
+    return {"scopes":scopes,"locations":locations,"inventory_complete":False,
+            "external_keys_verified":False,"keys_destroyed":False,
+            "copies_erased":False,"erasure_authorized":False,
+            "legal_rights_verified":False,"rights_granted":False,"render_allowed":False}
+
+
 def verify_archived(common,manifest):
     """Contrôler le reçu historique contre le Studio du MÊME bundle.
 
