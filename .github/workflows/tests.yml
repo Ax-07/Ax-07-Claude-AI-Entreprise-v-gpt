@@ -100,7 +100,8 @@ jobs:
       - name: Recette B7 contexte propriétaire natif (une sans exclusion)
         run: python -m outils.recette_integration_b7
       - name: Bibliothèque cryptographique existante Distribution (recette B8)
-        run: python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-crypto.txt
+        run: |
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-crypto.txt
       - name: Recette B8 dossier technique versionné (une sans exclusion)
         run: python -m outils.recette_integration_b8
       - name: Suites historiques B (107 Linux, 108 Windows, zéro skip)
