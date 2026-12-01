@@ -51,6 +51,7 @@ import argparse
 import json
 import os
 import shutil
+import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -740,9 +741,17 @@ def main(argv=None):
     s.add_argument("--fournisseur", choices=["elevenlabs", "openai"]); s.add_argument("--voix", nargs="*")
     s = sub.add_parser("voix-choisir"); s.add_argument("chaine"); s.add_argument("voix")
     s.add_argument("--fournisseur", choices=["elevenlabs", "openai"])
+    from .multimedia import maintenance_cli as creative_maintenance
+    creative_maintenance.configure(sub)
     a = p.parse_args(argv)
 
     cfg = load_config()
+    try:
+        if creative_maintenance.dispatch(cfg,a,_out):
+            return
+    except (ValueError,RuntimeError,OSError,sqlite3.Error):
+        _out("Maintenance Creative refusée : vérifier le profil, les verrous et les preuves.")
+        sys.exit(1)
     if a.cmd == "sauvegarder" and a.hors_ligne:
         from .backup import make_offline_backup
         try:

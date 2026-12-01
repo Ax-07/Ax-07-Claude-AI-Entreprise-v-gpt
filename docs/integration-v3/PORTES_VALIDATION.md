@@ -32,3 +32,5 @@ Porte B3 correctif/B4 initial franchie sur 46608005924 (PREUVES_B4_CI.md). Porte
 Porte B6 : 535+9+6+6+6+3+2+3 et 100 historiques Linux/101 Windows =670/671, 4097 exécutions avec 74 P4 ; neuf journaux, sept ZIP, Chromium B2/B3/B4/B5/B6. Aucun skip. Ne pas clôturer B sur la seule réussite du précontrôle technique de pièces.
 
 Porte B5 franchie sur 46610148498, PREUVES_B5_CI.md. B6 4097 exécutions attendues, qualification et droits de rendu restent ouverts.
+
+Porte B7 : 677 Linux/678 Windows, 4139 exécutions dont P4 74, neuf journaux, sept ZIP, Chromium B2-B6, trois historiques finance HTTP et quatre maintenance adaptés, aucune exclusion nouvelle. B ouverte.

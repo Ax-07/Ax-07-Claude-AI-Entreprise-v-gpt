@@ -23,3 +23,5 @@ A clôturée dans le périmètre de préparation documenté sur `982ad5a2acc74eb
 01/12/2026 — B6 candidat : undo/redo natifs, précontrôle de dossier distinct sans permission, revalidation commune et descripteur, 17 historiques Creative de reprise et concurrence. CONTRAT_B6.md. Aucun résultat anticipé.
 
 01/12/2026 — B5 qualifiée 46610148498, neuf jobs/journaux, 3977/3977, sept ZIP contrôlés, PREUVES_B5_CI.md. B6 candidat trois recettes, historique natif, dossier technique sans autorité et 17 historiques supplémentaires.
+
+01/12/2026 — B7 candidat : finance HTTP propriétaire et CLI P2 avec empreinte indépendante, 7 cas historiques supplémentaires, pas d'appel payant ni nouvelle restauration legacy. CONTRAT_B7.md. Aucun résultat anticipé.

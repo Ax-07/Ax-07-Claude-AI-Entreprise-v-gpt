@@ -56,3 +56,5 @@ A/B1/B2 restent qualifiées sur références. B3 et premier B4 qualifiés, B5 no
 B6 candidat : ST-B/C historique natif undo/redo exact, ST-D/E/F/G précontrôle technique du dossier de rendu, pas de licence ni d'effet, CR-A/G 17 historiques media/reprise/migrations fictives et simulation Runway. Reste notamment éditeur complet, autorité de droits et revalidation du cycle de rendu, tests HTTP et finance/maintenance ; aucune équivalence à couverture exhaustive.
 
 B5 qualifiée : montage rognage/scission, lecture par 3 plages WAV et récupération restrictive, session atomique et E1, 3977/3977. B6 trois recettes et 17 historiques supplémentaires candidats ; autres contrats finance HTTP et CLI/maintenance non adoptés, aucun contournement P0.
+
+B7 candidat : CR-A/G finance HTTP R05 et CLI maintenance P2 raccordées, 7 historiques à qualifier. ST-B/C montage complet et ST-D/E autorité de droits distincte et conservation versionnée encore ouvertes. Aucune activation ni droits implicites.

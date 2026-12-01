@@ -35,3 +35,6 @@ Voir CONTRAT_B6.md. Cible exacte undo/redo sous le même garde B2 et vérificati
 
 ## Décision B5
 CI 46610148498 intégralement verte, 3977/3977, neuf journaux, sept archives indépendantes, 30 tests de session et 69 E1, rapport Chromium B5 exact. PREUVES_B5_CI.md. B5 qualifiée sur 9d32f853 ; B6 nouvelle porte distincte, B ouverte.
+
+## B7 — raccordements financiers et maintenance
+CONTRAT_B7.md : ports propriétaire finance R05 et CLI multibase P2 ; trois historiques HTTP originaux, quatre historiques maintenance adaptés, sans augmentation artificielle. Veto rendu inchangé, montage complet et conservation versionnée des droits encore ouverts.

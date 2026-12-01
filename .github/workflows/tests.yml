@@ -97,7 +97,7 @@ jobs:
         run: python -m outils.recette_integration_b5
       - name: Recettes B6 historique et dossier distinct (trois sans exclusion)
         run: python -m outils.recette_integration_b6
-      - name: Suites historiques B (100 Linux, 101 Windows, zéro skip)
+      - name: Suites historiques B (107 Linux, 108 Windows, zéro skip)
         run: python -m outils.recette_integration_historique_b
 
   browser:

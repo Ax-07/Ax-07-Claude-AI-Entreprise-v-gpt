@@ -32,3 +32,5 @@ Référence B3/B4 initial 61b3e043 qualifiée : PREUVES_B4_CI.md. Défaut histor
 B6 : périmètre volontairement restrictif, preuve technique distincte du droit, aucun registre parallèle ni rendu Creative, historique natif exact. Les autres étapes de droits et qualification restent ouvertes. C non engagée.
 
 B5 qualifiée sur 9d32f853 / 46610148498. B6 : contrats finance HTTP et maintenance/CLI historiques encore non adoptés sur serveur/coordinateur commun ; ne pas assimiler les 17 nouvelles recettes média/Runway à leur qualification. Aucune pièce juridique réelle collectée, aucune réexécution locale des binaires B5. B6 n'a pas encore passé la CI.
+
+B7 : absence du raccordement finance_owner et de la CLI commune constatée sur le candidat B6 ; reprise des contrats natifs, garde Creative avant ouverture DB, P0/P2 préservés. Autorité de droits et montage complet restent incomplets ; ne pas déclarer la qualification B7 avant CI.

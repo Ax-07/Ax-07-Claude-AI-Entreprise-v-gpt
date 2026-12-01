@@ -821,8 +821,13 @@ def make_handler(cfg):
                 if (self.headers.get("Sec-Fetch-Site") or "same-origin") not in ("same-origin", "none"):
                     return self._send(403, {"error": "Requête d'un autre site refusée"})
             from .module_witness import WitnessError
+            from .multimedia.recovery_guard import assert_before_db_open
+            from .multimedia.contracts import Conflict as CreativeConflict
             try:
+                assert_before_db_open(cfg)
                 db = self._db()
+            except CreativeConflict:
+                return self._send(409, {"error":"creative_financial_recovery_required"})
             except WitnessError:
                 return self._send(503, {"error": "Historique P2 incohérent : intervention propriétaire requise."})
             try:
@@ -933,6 +938,9 @@ def make_handler(cfg):
                     if len(parts) == 1 and parts[0] in routes:
                         return self._send(200, routes[parts[0]]())
                 elif method == "POST":
+                    if parts[:1] == ["creative"]:
+                        from .multimedia.owner_http import handle
+                        return handle(self,cfg,db,parts)
                     if path == "/api/studio-creative/draft":
                         from .studio.creative_api import save
                         return save(self,cfg,db)
