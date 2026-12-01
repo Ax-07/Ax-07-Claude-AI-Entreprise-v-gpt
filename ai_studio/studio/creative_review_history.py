@@ -16,6 +16,7 @@ from .creative_render_review import _review_locked,_sha
 from .render.planner import plan
 from .render.profiles import PROFILES
 from ..multimedia.source_authorization import _owner,_host,_transaction,_binding_shape,_json
+from .. import module_witness
 
 PREFIX="creative:render-review:v1:"
 MAX_VERSIONS=16
@@ -95,7 +96,7 @@ def _read(conn,pid,profile):
     return (key,None,[]) if row is None else (key,row[0],_decode(row[0],pid,profile)["entries"])
 
 
-def _append(conn,key,raw,entries,expected,state,dossier):
+def _append(conn,key,raw,entries,expected,state,dossier,*,db_path):
     if type(expected) is not int or expected!=len(entries):
         raise Conflict("Version de dossier obsolète")
     # Réserver toujours la dernière version pour un retrait restrictif.
@@ -111,6 +112,10 @@ def _append(conn,key,raw,entries,expected,state,dossier):
         conn.execute("INSERT INTO kv(k,v) VALUES(?,?)",(key,value))
     elif conn.execute("UPDATE kv SET v=? WHERE k=? AND v=?",(value,key,raw)).rowcount!=1:
         raise Conflict("Version de dossier concurrente")
+    # Même protocole P2 que les décisions financières : après le CAS, avant
+    # le commit commun. Un arrêt entre scellement et commit bloque, jamais
+    # de recalcul automatique d'un témoin à partir d'un historique ancien.
+    module_witness.seal(db_path,conn)
     return {"version":entry["version"],"entry_sha256":_digest(entry),"state":state,
             "legal_rights_verified":False,"rights_granted":False,"render_allowed":False}
 
@@ -127,7 +132,7 @@ def remember(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
         result=_review_locked(cfg,store,repo,pid,expected_revision,profile,session,confirmed,
                               dossier,evidence,common,local,binding)
         require(result["technical_evidence_verified"] is True,"Pièces distinctes requises")
-        return _append(common,key,raw,entries,expected_version,"reviewed",dossier)
+        return _append(common,key,raw,entries,expected_version,"reviewed",dossier,db_path=cfg.db_path)
 
 
 def recheck(cfg,store,db,repo,pid,*,expected_revision,profile,expected_version,
@@ -158,7 +163,7 @@ def withdraw(cfg,db,pid,*,profile,expected_version,entry_sha256,session,confirme
         require(bool(entries) and entries[-1]["state"]=="reviewed" and _digest(entries[-1])==entry_sha256,
                 "Dossier absent ou retiré")
         _owner(cfg,session,confirmed)
-        return _append(common,key,raw,entries,expected_version,"withdrawn",None)
+        return _append(common,key,raw,entries,expected_version,"withdrawn",None,db_path=cfg.db_path)
 
 
 def verify_archived(common,manifest):

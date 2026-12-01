@@ -44,6 +44,13 @@ def snapshot(conn):
                 result += [(table, *tuple(r)) for r in conn.execute(
                     f"SELECT t.* FROM {table} t JOIN budget_operations o ON t.{pk}=o.{field} "
                     f"WHERE o.operation_key LIKE 'module:p2:%' ORDER BY t.{pk}")]
+    # Ancrer les dossiers techniques Creative B8, y compris les retraits.
+    # Aucun octet de pièce originale ni nouveau témoin : le même engagement
+    # P2 couvre la chaîne KV entière. Une base historique sans dossier conserve
+    # exactement son digest précédent.
+    if "kv" in tables:
+        result += [("creative_review", *tuple(r)) for r in conn.execute(
+            "SELECT k,v FROM kv WHERE k GLOB 'creative:render-review:v1:*' ORDER BY k")]
     return result
 
 

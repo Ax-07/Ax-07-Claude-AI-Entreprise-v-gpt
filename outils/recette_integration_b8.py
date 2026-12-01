@@ -5,7 +5,7 @@ import unittest
 from contextlib import closing
 
 from .recette_integration_b6 import NativeB6
-from ai_studio import module_native_backup as native
+from ai_studio import module_native_backup as native, module_witness as witness
 from ai_studio.db import DB
 from ai_studio.module_coordination import _open
 from ai_studio.studio.creative_render_review import review
@@ -38,6 +38,10 @@ class NativeB8(NativeB6):
                            evidence=pieces,**args)
         first=put(0)
         self.assertEqual(first["version"],1)
+        key,first_raw=self.db.conn.execute("SELECT k,v FROM kv WHERE k GLOB ?",(PREFIX+"*",)).fetchone()
+        first_seal=witness._read(witness.location(self.cfg.db_path))
+        self.assertIsNotNone(first_seal)
+        witness.check(self.cfg.db_path,self.db.conn)
         self.assertTrue(check(first)["technical_evidence_verified"])
         self.assertFalse(check(first)["render_allowed"])
         with self.assertRaises((Conflict,StudioError)):put(0)
@@ -49,6 +53,23 @@ class NativeB8(NativeB6):
         self.assertFalse(check(second)["rights_granted"])
         raw=self.db.conn.execute("SELECT v FROM kv WHERE k GLOB ?",(PREFIX+"*",)).fetchone()[0]
         self.assertNotIn(evidence[aid].decode(),raw)
+        self.assertNotEqual(first_seal,witness._read(witness.location(self.cfg.db_path)))
+        witness.check(self.cfg.db_path,self.db.conn)
+        # Altérations uniquement sur la base de fixture. Une ancienne chaîne
+        # valide et une suppression complète doivent être refusées par le
+        # véritable port de recontrôle, pas seulement par son CAS.
+        for candidate in (first_raw,None):
+            if candidate is None:
+                self.db.conn.execute("DELETE FROM kv WHERE k=?",(key,))
+            else:
+                self.db.conn.execute("UPDATE kv SET v=? WHERE k=?",(candidate,key))
+            self.db.conn.commit()
+            try:
+                with self.assertRaises(witness.WitnessError):check(second)
+            finally:
+                self.db.conn.execute("INSERT OR REPLACE INTO kv(k,v) VALUES(?,?)",(key,raw))
+                self.db.conn.commit()
+        self.assertTrue(check(second)["technical_evidence_verified"])
         self.assertEqual(self.store.get(self.pid),saved)
         with self.assertRaises(StudioError):Queue(self.store).enqueue(self.pid,2,"draft")
         self.db.conn.close()
@@ -69,6 +90,17 @@ class NativeB8(NativeB6):
                             entry_sha256=second["entry_sha256"],session=self.session,confirmed=True)
         self.assertEqual((withdrawn["version"],withdrawn["state"]),(3,"withdrawn"))
         self.assertFalse(withdrawn["render_allowed"])
+        witness.check(self.cfg.db_path,self.db.conn)
+        restricted_raw=self.db.conn.execute("SELECT v FROM kv WHERE k=?",(key,)).fetchone()[0]
+        # Une restauration de la chaîne pré-retrait ne rétablit pas le droit.
+        self.db.conn.execute("UPDATE kv SET v=? WHERE k=?",(raw,key))
+        self.db.conn.commit()
+        try:
+            with self.assertRaises(witness.WitnessError):check(second)
+        finally:
+            self.db.conn.execute("UPDATE kv SET v=? WHERE k=?",(restricted_raw,key))
+            self.db.conn.commit()
+        witness.check(self.cfg.db_path,self.db.conn)
         with self.assertRaises((Conflict,StudioError)):check(withdrawn)
         with self.assertRaises(StudioError):Queue(self.store).enqueue(self.pid,2,"draft")
         reconcile_creative(self.cfg,self.store,self.db,aid,expected_version=1,

@@ -28,3 +28,34 @@ Référence c797d71e0e327db8cf0b02a028d89daec761037d, CI 46621930498, PR #9 brou
 7 SHA égaux aux métadonnées GitHub, CRC, noms uniques, chemins ZIP et absence de symlinks contrôlés. 200 fichiers externes. Manifestes Windows 9e11b3302f9152c4a87e01eabe2d699141cbb4566ada59829bad6410e039d0c0 et Linux a9bfe794bb08d8384077438cd9c3bbb846271df3f813d3fed0377da1fa466857 : 59+100 fichiers, tailles et SHA exacts, ensembles file: SBOM identiques. SBOM 458+485 composants, 49+62 relations résolues, SHA 16e6d175b2bc473932b088dff1259434da07132548b3d519167bb4f6d763b36c et 9b7ee37f40df112fdb17c3076988e5760ee8ec59b1337c5fa0cae1e875f5772e. 3+10 notices non vides. Payload interne b89f35edb05988dae227815584eeade204130651d3c0fc280482d4556e528ebf, CRC et 61 fichiers identiques au paquet Windows (59 empaquetés + manifeste/SBOM). Setup 11591752 octets, SHA 9ef1467ec608d160d61a5bfba2740f588f33f07997d38a5b5ee08cdab17f93f5 ; rapport 70d77564cfe5253780650814302ef257485dcc93137d38fe40c12e79c5dd8cec ; huit contrôles vrais et trois empreintes avant/après égales. Deux ICO reconstruites manuellement depuis RT_GROUP_ICON et RT_ICON des PE, six résolutions, SHA 8f1d0fb4e02c6792675e773e157fc922f492b8f335e93e63182bb17d2dfef68c. Deux compositions identiques, 27 références identiques aux archives B7, pin D 6af61d2a29a8a6649d5dba1e06d808fa3b84d5a0, commercial_release=false. Pas de nouveau téléchargement des 27 blobs. 20 PNG décodés, médianes de cinq répétitions recalculées (ms avant/après) : objectifs 1158.976/5.712, insights7 89.96/6.129, insights30 385.836/7.915, agents 237.676/23.904, missions 626.205/52.303, commande 624.936/63.129 ; six égalités de réponse rapportées. Rapports B2-B7 présents ; b8-native-monitor.json absent. Aucun redémarrage indépendant des exécutables ni nouvelle installation Windows locale ; archives intègres ne valent pas qualification fonctionnelle ou juridique.
 
 Décision : régression P2 à corriger avant extension des droits. Références historiques A/B1-B6 conservées sans prétendre que le candidat B8 les satisfait. Correctif B7 et B8 non qualifiés. B ouverte, C non engagée. Nouvelle CI intégrale à 4151 attendue, sans changement des nombres de tests.
+
+
+## Qualification intégrale du correctif — 01/12/2026
+CI [46623465788](https://github.com/Ax-07/Ax-07-Claude-AI-Entreprise-v-gpt/actions/runs/46623465788), commit `38beca9272bc34b6c17de3d2f83e6e4f3dea1a5d`, PR #9 brouillon. Neuf journaux, neuf jobs success.
+| Job | ID | Tests |
+|---|---:|---:|
+| Linux 3.10 |142558950329|679/679|
+| Linux 3.11 |142558950346|679/679|
+| Linux 3.13 |142558950142|679/679|
+| Windows 3.10 |142558950324|680/680|
+| Windows 3.11 |142558950498|680/680|
+| Windows 3.13 |142558950265|680/680|
+| P4 Linux |142558949957|35/35|
+| P4 Windows |142558950325|39/39|
+| UX Chromium |142558950375|B2-B8 OK|
+
+535+9+6+6+6+3+2+3+1+1+107/108 par environnement, 74 P4 : 4151/4151, zéro skip, zéro erreur/échec unittest. FFmpeg/FFprobe réels dans neuf journaux (Linux 8.0.1 matrices/UX et 6.1.1 P4 ; Windows 9.1). 54 P2 réussies ; 24/24 maintenance adaptées dont 18/18 anciennes erreurs : test_common_commands_route_and_preserve_receipts, test_incoming_creative_ledger_refused_in_fresh_profile, test_lost_ledger_inspection_only_and_recreated_db_refused, chaque cas 6/6. Recette renforcée : absence de sidecars avant/après capture, connexion commune active refusée, refus de restauration ; aucun nettoyage forcé de sidecar. Comparatif cf44c3f... -> 38beca9272bc34b6c17de3d2f83e6e4f3dea1a5d conserve les recettes et ajoute seulement B8/Chromium au workflow. B8 conserve les métadonnées et recontrôle les octets représentés, CAS, retrait, refus de dossier ancien et bundle multibase. P4 véritables exécutables et Chromium empaquetés, Setup compte standard. B8 Chromium JSON : audio_decoded/image_decoded/range_verified/cancel_no_read/document_unchanged/revoked_monitor_closed=true ; generic_api_called/rights_granted/render_allowed=false.
+
+| ID archive | SHA-256 recalculé | Fichiers |
+|---|---|---:|
+|15474910123|a1f1a2a1ced3c846df30e435e6cb05e093ac12812465f6cc3ec05f71061aaa3a|61|
+|15472528625|667db5203aabe1c2f59f3be8d0ec2970ec86382130092997f9f6311beb15b668|102|
+|15472548905|610181cfb6dc3ab7e26f7cc89c319e7c536daae3d04266eec286b4d21f41a8fc|5|
+|15474795961|95dc0cffdff75e127bb21d486a42592015016185289d667c302776dc1f9c38bb|2|
+|15473542303|edeeb81837d244db3f45293dc0cf5a303d3f5d7a661fca082645fc27e5991013|1|
+|15474940233|86f101895b34615b97a6fe1a5002443844b17c9ff8435be423ae274458cda337|1|
+|15472979841|15c1c94fd625ff726b1fa0ba3fd8d38b5b25e45156476670783a837f62d3d074|29|
+
+7 ZIP : 201 fichiers, SHA égaux aux métadonnées GitHub, CRC, noms uniques, chemins sûrs, absence de symlinks. Manifestes Windows/Linux 66f61d731a1b3d104d6bb469e48fb6712ee6d762de38c52cf61a7e228cf65d11 / d2fb8a0ec2c85da3ca11030267a15fb5af99fb5079f72a46a0d250d9cee2b651. 59+100 fichiers empaquetés, tailles et SHA exacts, composants file: SBOM concordants ; 458+485 composants et 49+62 relations référentielles ; 3+10 notices non vides. SBOM 49a5b22fc7219a0cb119c81d76af9f6bbfb9d1505da1c7de3931e8364bd8af3c / 5cefd3799df874d4b3ef34b7eabcae7abac8d22f9df2896f246ba172c754ba96. Payload intérieur acf767b07eb92aeb856cabfd22324cb2b762bb2be3a50efe39331ad5ee3e3141, 61 fichiers identiques au paquet Windows (9 répertoires ZIP exclus). Setup 11595956 octets SHA 11a1a21bcae13efe12b7778b59a06a64432ffd713dbdcd4e1b487b3e67967423 ; rapport e1ef0abdc0718362e92845a17cfb4a1b0151f248bdc23fa483bdee3195a320f5, huit contrôles et trois empreintes avant/après égales. Deux ICO reconstruites directement depuis ressources PE RT_GROUP_ICON et RT_ICON, six images chacune, SHA 8f1d0fb4e02c6792675e773e157fc922f492b8f335e93e63182bb17d2dfef68c. Deux compositions sémantiquement identiques (LF/CRLF), host exact, pin D 6af61d2a29a8a6649d5dba1e06d808fa3b84d5a0, commercial_release=false. 27 couples path/blob comparés à l'arbre Git D non tronqué ; les 27 fichiers individuellement récupérés en base64, SHA-256 recalculés et concordants. 20 PNG décodés. Les binaires ne sont pas redémarrés localement, pas de réinstallation indépendante Windows ; les preuves des actions réalisées restent celles de la CI.
+
+Décision : correctifs P2 et maintenance B7 qualifiés, B7/B8 techniques qualifiés dans le périmètre de la référence. Rendu Creative toujours interdit, aucun droit positif. Conservation durable des pièces originales et autorité distincte encore ouvertes. Aucune clôture B.
