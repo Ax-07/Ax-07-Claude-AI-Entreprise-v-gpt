@@ -1,4 +1,4 @@
-# Tests automatiques (audit QA-01) : à chaque push et à chaque PR, sous Windows (le PC du propriétaire) et Linux.
+# Tests automatiques (audit QA-01) : push main, pull_request et déclenchement manuel, Windows et Linux.
 # Aucun secret n'est utilisé : les tests emploient un faux modèle, un faux Stripe, un faux SMTP et un serveur local.
 name: Tests
 
@@ -30,9 +30,14 @@ jobs:
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
+      - name: Vérifier la référence exacte du checkout de test
+        run: python -m outils.audit_architecture_0801 --checkout source
       - name: Bac à sable de Chrome (Ubuntu 24.04)
         if: runner.os == 'Linux'
         # Ubuntu 24.04 restreint les espaces de noms utilisateur (AppArmor) : Chrome ne peut plus créer son bac à sable.
@@ -127,9 +132,14 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Vérifier le checkout et inventorier l'architecture (sans exécution du moteur)
+        run: python -m outils.audit_architecture_0801 --checkout source --inventory
       - name: Dépendance de test navigateur
         run: |
           python -m pip install playwright
@@ -215,6 +225,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           architecture: x64
+      - name: Vérifier la référence exacte de l'hôte P4
+        run: python -m outils.audit_architecture_0801 --checkout p4
       - name: Compose pinned native distribution
         run: python -m outils.tableau.compose_distribution_p4
       - name: Prepare Linux FFmpeg test dependency (not bundled)

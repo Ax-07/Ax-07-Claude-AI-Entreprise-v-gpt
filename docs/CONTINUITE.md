@@ -1,5 +1,14 @@
 # Résumé de continuité
 
+## Point de reprise actuel — 02/12/2026
+
+Le moteur v0.1 et les chiffres antérieurs ci-dessous sont un journal historique, non l'état actuel. Command HQ V3 : 14 rôles dans ROLES (5 Direction, 3 Commerce, 4 Production, 2 Tech & Données) ; valeurs de référence 20 USD/mois, 0,65 USD/jour, 0,15 USD/tâche générale et 30 recherches web/jour, dérogations de rôle documentées dans le README. Les valeurs d'un profil privé ne sont pas connues ici. Python 3.10/3.11/3.13 testés, recette Windows recommandée Python 3.11, verrou crypto et tzdata de recette, FFmpeg/FFprobe. Pas de démarrage 24/7 dans le profil fictif.
+
+08.00 clôturée sur 3f3c23ac11dd981fbd033bc2eb49eb347eb5add8 (CI 46851869162, 4410/4410, sept archives indépendamment vérifiées). CI documentaire ed3f4c2 46855476879 : neuf journaux, 4410/4410 et zéro skip, même arbre de tête/merge de test ; sept artefacts disponibles mais non requalifiés indépendamment dans ce relevé. 08.01 engagée, 08.02 non engagée. Lire [État du projet](integration-v3/ETAT_DU_PROJET.md), [recette locale](integration-v3/RECETTE_LOCALE.md), [architecture](integration-v3/ARCHITECTURE_08_01.md). Ne pas utiliser les commandes historiques à effet sans décision distincte.
+
+---
+
+
 _Mis à jour le 28/11/2026_
 
 ## Contexte

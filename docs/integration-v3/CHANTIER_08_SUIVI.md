@@ -60,17 +60,19 @@ La définition complète de chaque exigence reste dans le cahier directeur V1.0,
 | S5 | qualifié — Chromium B8/P4, empreintes des deux bundles S6 recalculées ; CSS inline conservé |
 | S6 | qualifié — option A, 15/60/600 s entrée, inactivité 30 s ; 18/18 nouveaux tests, 6/6 anciens, banc binaire et B8/P4 réussis ; pas de garantie anti-saturation générale |
 | S7 | qualifié — confinement et empreintes, symlink/jonction refusés, régression 46851869162 ×6 |
-| A1 | à traiter dans la phase prévue |
-| A2 | à traiter dans la phase prévue |
-| A3 | à traiter dans la phase prévue |
-| A4 | à traiter dans la phase prévue |
-| D1 | à traiter dans la phase prévue |
-| D2 | à traiter dans la phase prévue |
-| D3 | à traiter dans la phase prévue |
-| D4 | à traiter dans la phase prévue |
-| C1 | à traiter dans la phase prévue |
-| C2 | à traiter dans la phase prévue |
-| C3 | à traiter dans la phase prévue |
+| A1 | inventaire exhaustif 493 chemins + revue domaines initiale ; sous-diffs et décision propriétaire restants |
+| A2 | convention de revue objectif/alternative/dépendance/preuve publiée ; revue humaine à compléter |
+| A3 | carte des familles/politiques et inventaire AST candidat ; revue sélecteurs et qualification requises |
+| A4 | inventaire AST candidat, corrections ciblées distinctes ; résultats CI et revue des candidats requis |
+| D1 | README/CONTINUITE corrigés selon code et exemple ; qualification documentaire requise |
+| D2 | verrous crypto/tzdata/P4 conservés ; Playwright source à verrouiller, approbation exception requise |
+| D3 | ETAT_DU_PROJET.md publié ; lecture non spécialiste à confirmer |
+| D4 | convention française type(portée): description adoptée pour nouveaux commits |
+| C1 | 13 références contrôlées accessibles ; conservation/tags/règles soumis à décision propriétaire |
+| C2 | garde checkout exact candidat, neuf jobs et sept ZIP maintenus ; nouvelle qualification requise |
+| C3 | règles racine ciblées, 11 positifs/11 négatifs locaux ; preuve CI requise |
 | C4 | qualifié — CI 46851869162 4410/4410, 9/9, zéro skip, 7 ZIP vérifiés ; UX-001 propriétaire 11/11 déclaré |
 
 **08.00 clôturée le 02/12/2026** sur la référence code `3f3c23ac11dd981fbd033bc2eb49eb347eb5add8` (CI 46851869162). Les 59 autres lignes sont inchangées. Cahier directeur V1.0 préservé. 08.01 non engagée ; recette manuelle complète et exploitation commerciale non validées. Voir STABILISATION_08_00.md pour les limites et preuves. Le commit documentaire de clôture n'est pas le SHA testé.
+
+**08.01 engagée le 02/12/2026** : voir ARCHITECTURE_08_01.md et ETAT_DU_PROJET.md. 08.00 reste clôturée, 08.02 non engagée. Nouvelle CI et arbitrages humains nécessaires avant clôture.

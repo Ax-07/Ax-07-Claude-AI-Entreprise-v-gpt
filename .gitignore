@@ -3,3 +3,16 @@ config.json
 data/
 __pycache__/
 *.pyc
+
+# Sorties locales de recette et de composition (racine uniquement).
+/.venv/
+/.native-p2/
+/.p3-baseline/
+/.p4-distribution/
+/artifacts/
+/build/
+/dist/
+/dist-installer/
+/p4-composition.json
+/p4-installer-input.json
+/p4-payload.zip
