@@ -102,6 +102,73 @@ def _eligible_text_task(task):
             and all(task[key] is None for key in ("parent_id", "objective_id", "order_ref", "activity")))
 
 
+def _text_request(role, task):
+    system = [{"type": "text", "text": f"Tu es {role.title}. Réponds uniquement par un texte autonome. Aucun outil, action externe ou délégation. Respecte les consignes et signale les limites."}]
+    messages = [{"role": "user", "content": f"{task['title']}\n\n{task['description'] or ''}"}]
+    return system, messages
+
+
+def selected_text_preview(cfg, db, task):
+    """Projection locale non contractuelle : aucun transport, claim ou réservation.
+
+    Une prochaine autorisation devra être liée au contenu exact et contrôlée
+    dans la transaction native, et non déduite de ce résultat de lecture.
+    """
+    import math
+    from .llm import BudgetGuard, compute_cost, estimate_input_tokens
+    from .provider_registry import PROVIDERS, provider_ids
+
+    result = {"eligible": False, "execution_enabled": False}
+    if not _eligible_text_task(task) or task["attempts"] != 0 or task["status"] != "pending":
+        return result
+    result.update(eligible=True, configuration_ready=False, budget_not_exhausted=False)
+    try:
+        requested = cfg.get("provider", default="auto")
+        if not isinstance(requested, str) or requested.lower() not in ("auto", *provider_ids("llm")):
+            return result
+        provider = resolve_provider(cfg)
+        result["provider"] = provider
+        result["credential_present"] = bool(os.environ.get(PROVIDERS[provider].credential_env, "").strip())
+        # Une destination compatible OpenAI personnalisée doit faire l'objet
+        # d'une validation distincte. Ne pas publier sa valeur.
+        result["custom_endpoint"] = provider == "openai" and bool(os.environ.get("OPENAI_BASE_URL"))
+        model = _model_for(cfg, ROLES[task["agent"]])
+        price = cfg["prices"].get(model)
+        output = cfg["runtime"]["max_output_tokens"]
+        positive = lambda v: type(v) in (int, float) and math.isfinite(v) and v > 0
+        if not isinstance(model, str) or not model.strip() or not isinstance(price, dict):
+            return result
+        if not all(positive(price.get(k)) for k in ("input", "output")):
+            return result
+        if not all(positive(price[k]) for k in ("long_input", "long_output", "long_threshold") if k in price):
+            return result
+        if type(output) is not int or output <= 0:
+            return result
+        guard = BudgetGuard(cfg, db)
+        cap = guard._task_cap(task["id"])
+        if not positive(cap) or not all(positive(cfg["budget"].get(k)) for k in ("daily_usd", "monthly_usd", "per_task_usd")):
+            return result
+        system, messages = _text_request(ROLES[task["agent"]], task)
+        estimated, *_ = compute_cost(cfg["prices"], model, {
+            "input_tokens": estimate_input_tokens(system, messages, []),
+            "output_tokens": output,
+        })
+        if not math.isfinite(estimated) or estimated < 0:
+            return result
+        result.update(model=model, estimated_usd=estimated, task_cap_usd=cap,
+                      max_output_tokens=output,
+                      configuration_ready=result["credential_present"] and not result["custom_endpoint"])
+        try:
+            guard.check(task["id"])
+        except BudgetExceeded:
+            return result
+        result["budget_not_exhausted"] = True
+    except (ValueError, KeyError, TypeError, AttributeError, ArithmeticError):
+        # Refus diagnostique, sans reproduire une valeur ou exception privée.
+        result.update(configuration_ready=False, budget_not_exhausted=False)
+    return result
+
+
 def run_task(cfg, db, llm, guard, task, *, text_only=False) -> str:
     """Exécute seulement une tâche acquise ; skipped si un autre acteur l'a prise."""
     if type(text_only) is not bool:
@@ -156,8 +223,7 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False) -> str:
         # Pas de mémoire, identité légale, fichiers, outils ou contexte client
         # transmis par le runner dans ce mode. Le texte saisi reste à contrôler.
         ctx.allowed = frozenset()
-        system = [{"type": "text", "text": f"Tu es {role.title}. Réponds uniquement par un texte autonome. Aucun outil, action externe ou délégation. Respecte les consignes et signale les limites."}]
-        messages = [{"role": "user", "content": f"{task['title']}\n\n{task['description'] or ''}"}]
+        system, messages = _text_request(role, task)
     else:
         from .audit import rules_text
         system = [{"type": "text", "text": system_prompt(role, cfg) + rules_text(db, role.name), "cache_control": {"type": "ephemeral"}}]

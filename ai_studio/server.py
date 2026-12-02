@@ -422,7 +422,9 @@ def task_detail(cfg, db, task_id: int) -> dict:
         raise ApiError(404, "Tâche introuvable")
     ev = [_row(e) for e in db.q("SELECT ts, agent, kind, message FROM events WHERE task_id=? ORDER BY id", (task_id,))]
     children = [_row(c) for c in db.q("SELECT id, title, agent, status FROM tasks WHERE parent_id=? ORDER BY id", (task_id,))]
-    return {**_row(t), "events": ev, "children": children}
+    from .runner import selected_text_preview
+    return {**_row(t), "events": ev, "children": children,
+            "selected_text_preview": selected_text_preview(cfg, db, t)}
 
 
 def events(cfg, db, since_id: int = 0, limit: int = 40) -> list[dict]:

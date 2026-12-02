@@ -1517,8 +1517,21 @@ async function openTask(id){
   const t = await viewApi(`/api/tasks/${id}`);
   const retry = ["failed","blocked"].includes(t.status) ? h("button",{class:"btn",onclick:async()=>{ try{ await api("POST",`/api/tasks/${id}/retry`,{}); toast("Tâche remise en attente"); closeModal(); refresh(); }catch(e){ toast(e.message,false); } }},"Relancer") : null;
   const pill = (txt, cls) => h("span",{class:cls||"",style:{fontSize:"12px",border:"1px solid rgba(130,150,255,.25)",borderRadius:"999px",padding:"3px 10px"}}, txt);
+  const plan = t.selected_text_preview;
+  const preview = plan && plan.eligible ? h("div",{class:"box"},
+    h("span",{class:"lab"},"Exécution textuelle individuelle — préparation"),
+    h("p",{class:"small muted"},"Lecture locale uniquement. Aucun appel IA, aucun outil, aucune réservation et aucune autorisation d’exécution."),
+    h("div",{}, "Fournisseur : " + (plan.provider || "non reconnu")),
+    h("div",{}, "Modèle déclaré : " + (plan.model || "non qualifié")),
+    h("div",{}, "Clé : " + (plan.credential_present ? "présente, non validée" : "absente ou non contrôlée")),
+    plan.custom_endpoint ? h("p",{class:"small muted"},"Destination personnalisée : validation distincte requise.") : null,
+    plan.estimated_usd == null ? null : h("div",{}, "Estimation locale pour la sortie maximale configurée : " + money4(plan.estimated_usd)),
+    plan.task_cap_usd == null ? null : h("div",{}, "Plafond effectif de la tâche : " + money4(plan.task_cap_usd)),
+    h("p",{class:"small muted"}, plan.budget_not_exhausted ? "Budget non épuisé à la lecture ; la réservation reste indispensable." : "Budget non confirmé ou épuisé."),
+    h("p",{class:"small muted"},"Modèle et tarifs réels non vérifiés. Exécution indisponible dans ce lot.")
+  ) : null;
   modal(`#${t.id} · ${t.title}`, h("div",{style:{display:"flex",flexDirection:"column",gap:"12px"}}, h("div",{style:{display:"flex",gap:"8px",flexWrap:"wrap",alignItems:"center"}}, pill(t.agent), pill(STATUS[t.status],"st-"+t.status), t.outcome?pill(({verified:"Vérifié",partial:"Partiel",rejected:"À reprendre"})[t.outcome]||t.outcome):null, pill("coût "+money4(t.cost_usd)), pill("par "+t.created_by), retry),
-    h("span",{class:"lab"},"Consigne"), h("div",{class:"pre"}, t.description||"—"), h("span",{class:"lab"},"Résultat"), h("div",{class:"pre",style:{maxHeight:"420px"}}, t.result||"(pas encore de résultat)"),
+    preview, h("span",{class:"lab"},"Consigne"), h("div",{class:"pre"}, t.description||"—"), h("span",{class:"lab"},"Résultat"), h("div",{class:"pre",style:{maxHeight:"420px"}}, t.result||"(pas encore de résultat)"),
     t.children.length ? h("div",{}, h("span",{class:"lab"},"Tâches créées"), t.children.map(c => h("div",{style:{cursor:"pointer",padding:"4px 0"},onclick:()=>openTask(c.id)}, `#${c.id} [${STATUS[c.status]}] ${c.agent} : ${c.title}`))) : null,
     h("span",{class:"lab"},"Journal"), h("div",{class:"pre"}, t.events.map(e => `${hhmm(e.ts)} ${e.kind} — ${e.message}`).join("\n") || "—")));
 }
