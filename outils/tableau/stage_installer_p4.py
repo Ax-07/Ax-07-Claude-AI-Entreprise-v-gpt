@@ -1,7 +1,6 @@
 """Give the unchanged native installer an independently identified fresh P4 payload."""
 import hashlib
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import zipfile
