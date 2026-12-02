@@ -29,11 +29,11 @@ jobs:
       PYTHONIOENCODING: utf-8
       PYTHONUTF8: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0 (Node.js 24)
         with:
           python-version: ${{ matrix.python }}
       - name: Vérifier la référence exacte du checkout de test
@@ -69,25 +69,25 @@ jobs:
       - name: Tests socle (585 sans exclusion, dont 3 parcours multi-agents et archivage)
         run: python -m outils.ci_socle_tests --expected 585
       - name: Source native studio (lecture seule)
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
         with:
           ref: 812958fb44689ad86e571c6076d87bfe0cc25128
           path: .native-p2/studio
           persist-credentials: false
       - name: Source native automation (lecture seule)
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
         with:
           ref: f51433c99926d530b975ccfdb6efc04546571dfc
           path: .native-p2/automation
           persist-credentials: false
       - name: Source native cloud (lecture seule)
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
         with:
           ref: 05ecf7c28542e627fd7b277e1daaacb265526d1a
           path: .native-p2/cloud
           persist-credentials: false
       - name: Source native crm (lecture seule)
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
         with:
           ref: 74ab7b468187671fae3a0ef519bedcd58be59634
           path: .native-p2/crm
@@ -140,11 +140,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0 (Node.js 24)
         with:
           python-version: "3.11"
       - name: Vérifier le checkout et inventorier l'architecture (sans exécution du moteur)
@@ -156,7 +156,7 @@ jobs:
           python -c "from importlib.metadata import version, requires; assert version('playwright') == '1.65.3' and version('greenlet') == '3.5.6'; print('COMMANDHQ SOURCE BROWSER LOCK', version('playwright'), version('greenlet'), requires('playwright'), requires('greenlet'))"
           python -m playwright install --with-deps chromium
       - name: Référence P2 pour mesures P3 (lecture seule)
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
         with:
           ref: 7e714b45ac0c1a68dae3f1456f0faa60b060e40e
           path: .p3-baseline
@@ -200,7 +200,7 @@ jobs:
         run: python qualification/integration-v3/business/outils/verify_marketing_native_artifact.py artifacts/ux-smoke/marketing-native
       - name: Captures de démonstration
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node.js 24)
         with:
           name: command-hq-ux-smoke
           path: artifacts/ux-smoke/
@@ -227,16 +227,16 @@ jobs:
       PIP_DISABLE_PIP_VERSION_CHECK: '1'
       COMMANDHQ_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha }}
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
         with:
           persist-credentials: false
           ref: 6af61d2a29a8a6649d5dba1e06d808fa3b84d5a0
           path: .p4-distribution
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0 (Node.js 24)
         with:
           python-version: ${{ matrix.python }}
           architecture: x64
@@ -294,7 +294,7 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Browser harness Python (separate from packaged Windows runtime)
         if: runner.os == 'Windows'
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0 (Node.js 24)
         with:
           python-version: '3.13.17'
           architecture: x64
@@ -305,7 +305,7 @@ jobs:
         run: python distribution/packaging/smoke_browser.py dist/CommandHQ-Development
       - name: Verify manifest and SBOM after real executable tests
         run: python distribution/packaging/verify_inventory.py dist ${{ github.event.pull_request.head.sha }}
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node.js 24)
         with:
           name: P4-DEVELOPMENT-NOT-FOR-PRODUCTION-${{ matrix.os }}-${{ github.event.pull_request.head.sha }}
           path: |
@@ -344,20 +344,20 @@ jobs:
         run: |
           if (Test-Path -LiteralPath 'dist-installer') { throw 'Unexpected installer output' }
           Copy-Item -LiteralPath '.p4-distribution/dist-installer' -Destination 'dist-installer' -Recurse
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node.js 24)
         if: runner.os == 'Windows'
         with:
           name: P4-INSTALLER-DEVELOPMENT-NOT-FOR-PRODUCTION-${{ github.event.pull_request.head.sha }}
           path: dist-installer/
           retention-days: 3
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node.js 24)
         with:
           name: P4-SOURCE-COMPOSITION-${{ matrix.os }}-${{ github.event.pull_request.head.sha }}
           path: p4-composition.json
           retention-days: 7
           if-no-files-found: error
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node.js 24)
         if: runner.os == 'Windows'
         with:
           name: P4-INSTALLER-INPUT-${{ github.event.pull_request.head.sha }}
