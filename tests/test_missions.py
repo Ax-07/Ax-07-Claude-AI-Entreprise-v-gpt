@@ -364,6 +364,58 @@ class ProjectManagerTest(Base):
         self.assertIsNone(self.db.claim_task(kick, 0))
         self.assertNotIn(kick, [t["id"] for t in self.db.next_tasks(50)])
 
+    def test_pm_nomination_refuses_archived_objective_and_order(self):
+        from pathlib import Path
+        from ai_studio import commerce
+        from ai_studio.tools import run_tool
+        oid = self.db.add_objective("Objectif archivé avant nomination")
+        commerce.import_offers(self.db, Path(__file__).resolve().parents[1] / "catalogue" / "offres.json")
+        order = commerce.test_order(self.cfg, self.db, "Site vitrine", "proprio@studio.fr")
+        for kind, mid, column in (("objectif", oid, "objective_id"), ("commande", order, "order_ref")):
+            with self.subTest(kind=kind):
+                missions.verify(self.cfg, self.db, kind, mid, "archive", "Abandon")
+                before = missions.detail(self.db, kind, mid)
+                self.assertIsNone(missions.assign_pm(self.db, kind, mid))
+                self.assertIn("archivée", run_tool("assign_project_manager", self.ctx("pdg"),
+                                                   {"kind": kind, "id": mid}))
+                self.assertEqual(missions.detail(self.db, kind, mid), before)
+                self.assertIsNone(self.db.one(f"SELECT 1 FROM tasks WHERE {column}=? AND status='pending'", (mid,)))
+
+    def test_pm_nomination_concurrent_is_unique(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from ai_studio.db import DB
+        oid = self.db.add_objective("Mission avec nomination concurrente")
+        barrier = Barrier(2, timeout=15)
+
+        def nominate(brief):
+            db = DB(self.cfg.db_path)
+            try:
+                barrier.wait()
+                return missions.assign_pm(db, "objectif", oid, brief)
+            finally:
+                db.conn.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            result = list(pool.map(nominate, ("Consigne A", "Consigne B")))
+        winners = [tid for tid in result if tid is not None]
+        self.assertEqual(len(winners), 1)
+        self.assertTrue(missions.has_pm(self.db, "objectif", oid))
+        self.assertEqual([r["id"] for r in self.db.q("SELECT id FROM tasks WHERE objective_id=?", (oid,))], winners)
+        self.assertIsNone(missions.assign_pm(self.db, "objectif", oid))
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM tasks WHERE objective_id=?", (oid,))[0], 1)
+
+    def test_pm_nomination_rolls_back_if_task_creation_fails(self):
+        from unittest.mock import patch
+        oid = self.db.add_objective("Mission sans nomination partielle")
+        with patch.object(self.db, "add_task", side_effect=RuntimeError("incident fictif")):
+            with self.assertRaisesRegex(RuntimeError, "incident fictif"):
+                missions.assign_pm(self.db, "objectif", oid)
+        self.assertFalse(missions.has_pm(self.db, "objectif", oid))
+        self.assertIsNone(self.db.one("SELECT 1 FROM tasks WHERE objective_id=?", (oid,)))
+        self.assertFalse(self.db.conn.in_transaction)
+        self.assertIsNotNone(missions.assign_pm(self.db, "objectif", oid))
+
     def test_native_runner_multiagent_journey(self):
         from ai_studio import chat
         from ai_studio.runner import run_task

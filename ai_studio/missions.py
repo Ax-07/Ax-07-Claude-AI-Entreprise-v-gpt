@@ -293,19 +293,26 @@ def dossier(db, kind: str, mid: int) -> str:
 
 
 def assign_pm(db, kind: str, mid: int, brief: str = "", by: str = "pdg") -> int | None:
-    """Confie une mission à un chef de projet et lui crée sa tâche de lancement."""
-    if kind == "objectif":
-        db.run("UPDATE objectives SET project_manager=? WHERE id=?", (PM, mid))
-    else:
-        db.run("UPDATE sales SET project_manager=? WHERE rowid=?", (PM, mid))
-    title = detail(db, kind, mid)["title"]
+    """Nomination unique et lancement natif, sérialisés avec l'archivage."""
+    with db.conn:
+        db.conn.execute("BEGIN IMMEDIATE")
+        m = detail(db, kind, mid)
+        if m["archived"] or m["pm"]:
+            return None
+        if kind == "objectif":
+            db.conn.execute("UPDATE objectives SET project_manager=? WHERE id=?", (PM, mid))
+        else:
+            db.conn.execute("UPDATE sales SET project_manager=? WHERE rowid=?", (PM, mid))
+        # add_task utilise DB.run, dont le commit publie ensemble la nomination
+        # et sa tâche. Une exception avant ce commit annule la nomination.
+        tid = db.add_task(f"Piloter : {m['title']}"[:120], PM,
+                          (f"Consignes de lancement : {brief}\n\n" if brief else "") +
+                          "Tu es le chef de projet de cette mission. Lance mission_status, établis le plan, délègue les premières "
+                          "étapes et termine ta tâche : tu seras réveillé à la fin de chaque étape.",
+                          priority=2, created_by=by, objective_id=mid if kind == "objectif" else None,
+                          order_ref=mid if kind == "commande" else None)
     db.log(by, "mission", f"Mission {kind} #{mid} : confiée à un chef de projet")
-    return db.add_task(f"Piloter : {title}"[:120], PM,
-                       (f"Consignes de lancement : {brief}\n\n" if brief else "") +
-                       "Tu es le chef de projet de cette mission. Lance mission_status, établis le plan, délègue les premières "
-                       "étapes et termine ta tâche : tu seras réveillé à la fin de chaque étape.",
-                       priority=2, created_by=by, objective_id=mid if kind == "objectif" else None,
-                       order_ref=mid if kind == "commande" else None)
+    return tid
 
 
 def wake_pm(db, task) -> int | None:

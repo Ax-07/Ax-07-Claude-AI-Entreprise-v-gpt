@@ -93,7 +93,9 @@ def launch_mission(ctx: ToolContext, title: str, instructions: str, agent: str =
     oid = ctx.db.add_objective(f"{title} — {instructions}" if instructions else title, activity)
     ctx.db.log(ctx.agent, "objective", f"Mission #{oid} lancée")
     if project_manager:
-        assign_pm(ctx.db, "objectif", oid, instructions, ctx.agent)
+        tid = assign_pm(ctx.db, "objectif", oid, instructions, ctx.agent)
+        if tid is None:
+            return f"Mission #{oid} créée, mais nomination non effectuée : consulte mission_status."
         return f"Mission #{oid} lancée et confiée à un chef de projet."
     ctx.db.run("UPDATE objectives SET simple=1 WHERE id=?", (oid,))
     tid = ctx.db.add_task(title, agent, instructions + "\n\nCette tâche est à elle seule la mission : quand elle est faite, "
@@ -114,9 +116,11 @@ def launch_mission(ctx: ToolContext, title: str, instructions: str, agent: str =
 def assign_project_manager(ctx: ToolContext, kind: str, id: int, brief: str = "") -> str:
     from ..missions import assign_pm, has_pm, detail
     try:
-        detail(ctx.db, kind, int(id))
+        mission = detail(ctx.db, kind, int(id))
     except KeyError:
         return "Mission introuvable."
+    if mission["archived"]:
+        return "Refusé : mission archivée par le propriétaire."
     if has_pm(ctx.db, kind, int(id)):
         from ..missions import relaunch_mission
         tid = relaunch_mission(ctx.db, kind, int(id), brief)
@@ -125,6 +129,8 @@ def assign_project_manager(ctx: ToolContext, kind: str, id: int, brief: str = ""
         return ("Cette mission a déjà un chef de projet et du travail est en cours ou attend une validation du "
                 "propriétaire : rien à relancer pour l'instant (mission_status pour le détail).")
     tid = assign_pm(ctx.db, kind, int(id), brief, ctx.agent)
+    if tid is None:
+        return "Nomination non effectuée : mission archivée ou déjà pilotée. Consulte mission_status."
     return f"Chef de projet nommé (tâche de lancement #{tid}). Il te remontera ce qui dépasse sa mission."
 
 
