@@ -201,6 +201,8 @@ class Studio:
             return run_task(self.cfg, self.db, self.llm, self.guard, task, text_only=True, confirmation=confirmation)
 
     def cycle(self) -> dict:
+        if self.cfg.get("runtime", "selected_text_enabled", default=False) is True:
+            raise RuntimeError("Cycle général interdit en mode individuel.")
         from .process_lock import scheduler_gate, MaintenanceBusy
         try:
             handle = scheduler_gate(self.cfg.db_path)
@@ -279,6 +281,8 @@ class Studio:
         return stats
 
     def run_forever(self, echo=print) -> None:
+        if self.cfg.get("runtime", "selected_text_enabled", default=False) is True:
+            raise RuntimeError("Moteur général interdit en mode individuel.")
         self.recover()
         from . import mail_watch
         from .db import DB

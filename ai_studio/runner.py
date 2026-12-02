@@ -212,7 +212,15 @@ def run_task(cfg, db, llm, guard, task, *, text_only=False, confirmation=None) -
     """Exécute seulement une tâche acquise ; skipped si un autre acteur l'a prise."""
     if type(text_only) is not bool or (confirmation is not None and not text_only):
         raise ValueError("Mode de tâche invalide.")
+    if cfg.get("runtime", "selected_text_enabled", default=False) is True and confirmation is None:
+        return "skipped"
     if confirmation is not None and not _confirmed_text_matches(cfg, db, task, confirmation):
+        return "skipped"
+    # Une ancienne remise en attente ne doit pas transformer une opération
+    # sélectionnée en tâche générale autorisée à utiliser des outils.
+    if task is not None and db.one(
+            "SELECT 1 FROM budget_operations WHERE task_id=? AND operation_key LIKE 'selected-text:v1:%'",
+            (task["id"],)):
         return "skipped"
     if text_only and (not _eligible_text_task(task) or task["attempts"] != 0
                       or task["status"] != "pending"):

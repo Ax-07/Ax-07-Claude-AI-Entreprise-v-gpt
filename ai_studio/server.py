@@ -751,7 +751,12 @@ def set_objective(cfg, db, oid: int, body: dict) -> dict:
 
 
 def retry_task(cfg, db, task_id: int) -> dict:
-    n = db.conn.execute("UPDATE tasks SET status='pending', attempts=0 WHERE id=? AND status IN ('failed','blocked')", (task_id,)).rowcount
+    if cfg.get("runtime", "selected_text_enabled", default=False) is True:
+        raise ApiError(403, "Relance historique interdite en mode individuel")
+    n = db.conn.execute(
+        "UPDATE tasks SET status='pending', attempts=0 WHERE id=? AND status IN ('failed','blocked') "
+        "AND NOT EXISTS (SELECT 1 FROM budget_operations o WHERE o.task_id=tasks.id "
+        "AND o.operation_key LIKE 'selected-text:v1:%')", (task_id,)).rowcount
     db.conn.commit()
     if not n:
         raise ApiError(400, "Seules les tâches en échec ou bloquées peuvent être relancées")
@@ -1035,6 +1040,17 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
+            # Mode de première utilisation : frontières locales explicites.
+            # Placer le refus avant les ports natifs susceptibles d'avoir des effets.
+            if cfg.get("runtime", "selected_text_enabled", default=False) is True:
+                allowed_read = (path in ("/api/status", "/api/agents", "/api/tasks",
+                                         "/api/queue", "/api/events", "/api/costs")
+                                or re.fullmatch(r"/api/tasks/[0-9]+", path))
+                allowed_write = (path == "/api/tasks"
+                                 or re.fullmatch(r"/api/tasks/[0-9]+/execute-text", path))
+                if not ((method == "GET" and allowed_read) or (method == "POST" and allowed_write)):
+                    self.close_connection = True
+                    return self._send(403, {"error": "Route indisponible en mode individuel"})
             from .module_witness import WitnessError
             from .multimedia.recovery_guard import assert_before_db_open
             from .multimedia.contracts import Conflict as CreativeConflict
@@ -1214,6 +1230,10 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                         from .studio.creative_api import owner
                         return owner(self,cfg,db,parts[1])
                     body = self._body()
+                    if parts == ["tasks"] and cfg.get("runtime", "selected_text_enabled", default=False) is True:
+                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                            raise ApiError(403, "Origine explicite requise")
+                        return self._send(200, _create_selected_text(cfg, db, body))
                     if (len(parts) == 3 and parts[0] == "tasks" and parts[1].isdigit()
                             and parts[2] == "execute-text"
                             and cfg.get("runtime", "selected_text_enabled", default=False) is True):
@@ -1401,6 +1421,19 @@ def _chat_history(db, thread: int = 0) -> dict:
 def _chat_threads(db) -> list[dict]:
     from .chat import threads
     return threads(db)
+
+
+def _create_selected_text(cfg, db, body):
+    """Création locale d'une tâche autonome, sans appel ni planification."""
+    if (not isinstance(body, dict) or set(body) != {"agent", "title", "description"}
+            or any(not isinstance(body[k], str) for k in ("agent", "title", "description"))):
+        raise ApiError(400, "Tâche individuelle invalide")
+    agent, title, description = body["agent"], body["title"].strip(), body["description"].strip()
+    if agent not in ROLES or not 1 <= len(title) <= 200 or not 1 <= len(description) <= 20000:
+        raise ApiError(400, "Agent, titre ou consigne invalide")
+    tid = db.add_task(title, agent, description, created_by="owner")
+    db.log("proprietaire", "task", f"Tâche textuelle #{tid} créée", tid)
+    return task_detail(cfg, db, tid)
 
 
 def _execute_selected_text(cfg, db, task_id, body):
