@@ -452,3 +452,6 @@ _Mis à jour le 28/11/2026_
    - `video-nouvelle promo-fr` pour une première vraie vidéo, à regarder et à écouter avant de mettre `active: true` ;
    - plus tard : audit de l'API YouTube pour la publication publique directe, puis une chaîne monétisée internationale.
 5. Ensuite : e-commerce ; export des sprites PNG.
+
+## Gouvernance 08.01 — deuxième intervention (02/12/2026)
+Premier lot c0c8632 qualifié (CI 46858046839, neuf journaux, 4410/4410, sept ZIP indépendants). A1/D2/C1 approuvés sans fusion/tag/règle. Verrou Playwright source candidat sur quatre empreintes officielles et un import standard P4 retiré en diff distinct ; nouveau SHA à qualifier. Aucun runtime modifié. Voir REVUE_08_01.md. 08.01 ouverte, 08.02 non engagée ; recette locale reste sur code 3f3c23a.

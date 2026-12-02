@@ -15,9 +15,12 @@ Cockpit et navigation, 14 rôles déclarés, missions, données locales, Studio 
 - Validation humaine de l'ensemble des interfaces ; prérequis opérationnels, licences, droits, sécurité et commercialisation distincts. Pas d'installateur final avant validation.
 
 ## Risques et décisions du propriétaire
-Les délais de réception S6 réduisent le risque de connexions lentes sans garantie contre tout processus local hostile ; les limites d'import sont documentées. Les preuves P4 ne sont pas une certification juridique ni une construction reproductible octet à octet. Dépendances navigateur source non verrouillées ; approbation explicite de la séparation runtime/recette/build requise. Décider du mode d'intégration final et de la conservation des références sans modification des branches sources. Pas de fusion, activation, dépense, envoi, publication, migration/restauration réelle ni rendu Creative réservé.
+Les délais de réception S6 réduisent le risque de connexions lentes sans garantie contre tout processus local hostile ; les limites d'import sont documentées. Les preuves P4 ne sont pas une certification juridique ni une construction reproductible octet à octet. Le propriétaire a approuvé la séparation des dépendances, la conservation de l'historique de la PR #9 et des branches sources. Le verrou navigateur source est candidat et doit être qualifié. Aucun tag ni règle n'est autorisé actuellement. Pas de fusion, activation, dépense, envoi, publication, migration/restauration réelle ni rendu Creative réservé.
 
 ## Où vérifier
 [Matrice 68 exigences](CHANTIER_08_SUIVI.md) · [cahier directeur V1.0](CHANTIER_08_CAHIER_DES_CHARGES.md) · [preuves 08.00](STABILISATION_08_00.md) · [architecture 08.01](ARCHITECTURE_08_01.md) · [parcours manuel](PARCOURS_MANUEL_WINDOWS.md) · [PR #9](https://github.com/Ax-07/Ax-07-Claude-AI-Entreprise-v-gpt/pull/9).
 
 Glossaire : SHA = identifiant exact d'une version Git ; CI = tests automatiques sur GitHub ; PR = proposition de changements non fusionnée ; artefact = fichier produit par la CI ; SBOM = inventaire des composants ; profil fictif = données jetables sans effets réels ; P4 = distribution de développement, pas un installateur final.
+
+### Avancement du 02/12 (08.01)
+Premier lot c0c86329aaad64a4ec5c5143927bec9c6157b461 : CI 46858046839, 4410 tests, neuf jobs, sept archives indépendamment vérifiées. Le code à utiliser pour une recette PC reste 3f3c23a. Les trois orientations sont approuvées ; la nouvelle CI du verrou navigateur source et du petit nettoyage P4 reste à qualifier. Lire [revue 08.01](REVUE_08_01.md). Ne pas passer à 08.02. Pour vérifier la lisibilité : identifier la version de recette, le lanceur fictif et les actions interdites ; aucun test manuel supplémentaire présumé.

@@ -112,3 +112,6 @@ Sorties avérées : .native-p2, .p3-baseline, .p4-distribution (checkouts), .ven
 
 ## Porte de sortie
 08.01 engagée, pas clôturée : qualification du nouveau SHA et des sept ZIP, examen rapport AST/conditions et sous-diffs, choix d'intégration A1, exception dépendances D2 et conservation C1 à faire approuver ; compléter verrou source Playwright sur empreintes vérifiées, vérifier la lisibilité D3. 08.00 code et preuves conservés. Pas de 08.02, pas de main, fusion, force push, modification des sources, activation, envoi, appel payant, rendu Creative réservé, migration/restauration réelle ou installateur final.
+
+## Mise à jour du 02/12 — deuxième intervention
+Voir [REVUE_08_01.md](REVUE_08_01.md) pour les neuf journaux, sept archives indépendantes, revue des 120 chemins et 35 imports, sous-diffs, choix approuvés A1/D2/C1 et verrou source candidat. Le statut de ce paragraphe prévaut sur les mentions historiques « à approuver » ou « à verrouiller » ci-dessus. La nouvelle CI doit prouver le verrou, la régression et les artefacts ; D3 lecture humaine reste à confirmer. 08.01 ouverte, 08.02 non engagée.

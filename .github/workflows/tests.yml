@@ -120,7 +120,9 @@ jobs:
         run: |
           python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-recette.txt
           python -c "from zoneinfo import ZoneInfo; print(ZoneInfo('Europe/Paris'),ZoneInfo('America/New_York'))"
-          python -m pip install playwright
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: --force-reinstall -r qualification/integration-v3/requirements-browser-source.txt
+          python -m pip check
+          python -c "from importlib.metadata import version, requires; assert version('playwright') == '1.65.3' and version('greenlet') == '3.5.6'; print('COMMANDHQ SOURCE BROWSER LOCK', version('playwright'), version('greenlet'), requires('playwright'), requires('greenlet'))"
           python -m playwright install chromium
       - name: Véritable recette locale Windows (DACL, CRM, Studio et Creative)
         if: runner.os == 'Windows' && matrix.python == '3.11'
@@ -142,7 +144,9 @@ jobs:
         run: python -m outils.audit_architecture_0801 --checkout source --inventory
       - name: Dépendance de test navigateur
         run: |
-          python -m pip install playwright
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: --force-reinstall -r qualification/integration-v3/requirements-browser-source.txt
+          python -m pip check
+          python -c "from importlib.metadata import version, requires; assert version('playwright') == '1.65.3' and version('greenlet') == '3.5.6'; print('COMMANDHQ SOURCE BROWSER LOCK', version('playwright'), version('greenlet'), requires('playwright'), requires('greenlet'))"
           python -m playwright install --with-deps chromium
       - name: Référence P2 pour mesures P3 (lecture seule)
         uses: actions/checkout@v4

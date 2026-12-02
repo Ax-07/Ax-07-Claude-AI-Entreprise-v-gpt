@@ -60,19 +60,21 @@ La définition complète de chaque exigence reste dans le cahier directeur V1.0,
 | S5 | qualifié — Chromium B8/P4, empreintes des deux bundles S6 recalculées ; CSS inline conservé |
 | S6 | qualifié — option A, 15/60/600 s entrée, inactivité 30 s ; 18/18 nouveaux tests, 6/6 anciens, banc binaire et B8/P4 réussis ; pas de garantie anti-saturation générale |
 | S7 | qualifié — confinement et empreintes, symlink/jonction refusés, régression 46851869162 ×6 |
-| A1 | inventaire exhaustif 493 chemins + revue domaines initiale ; sous-diffs et décision propriétaire restants |
-| A2 | convention de revue objectif/alternative/dépendance/preuve publiée ; revue humaine à compléter |
-| A3 | carte des familles/politiques et inventaire AST candidat ; revue sélecteurs et qualification requises |
-| A4 | inventaire AST candidat, corrections ciblées distinctes ; résultats CI et revue des candidats requis |
-| D1 | README/CONTINUITE corrigés selon code et exemple ; qualification documentaire requise |
-| D2 | verrous crypto/tzdata/P4 conservés ; Playwright source à verrouiller, approbation exception requise |
-| D3 | ETAT_DU_PROJET.md publié ; lecture non spécialiste à confirmer |
-| D4 | convention française type(portée): description adoptée pour nouveaux commits |
-| C1 | 13 références contrôlées accessibles ; conservation/tags/règles soumis à décision propriétaire |
-| C2 | garde checkout exact candidat, neuf jobs et sept ZIP maintenus ; nouvelle qualification requise |
-| C3 | règles racine ciblées, 11 positifs/11 négatifs locaux ; preuve CI requise |
+| A1 | orientations approuvées ; 493 écarts, 120 rapprochements, sous-diffs post-lot6 et contrats revus ; pas d'équivalence métier intégrale |
+| A2 | convention et décisions documentées, A1/D2/C1 approuvés ; diff style distinct et qualification candidate requise |
+| A3 | 284 conditions, carte politiques et comparaisons server ; parité runtime sur premier lot, CI 46858046839 qualifiée |
+| A4 | 35 candidats et 15 fonctions revus ; un import standard retiré dans diff isolé ; qualification requise |
+| D1 | README/CONTINUITE cohérents ; revue documentaire et CI 46858046839 réussies |
+| D2 | exception approuvée, verrou source 1.65.3/3.5.6 et hashes officiels candidat ; CI résolution et requalification requises |
+| D3 | page publiée et contrôle de lecture interne ; lecture non spécialiste humaine restante |
+| D4 | convention française adoptée, commits style et CI distincts |
+| C1 | 13 références accessibles, ascendance six pins, stratégie approuvée ; aucune création de tag/règle |
+| C2 | 9/9 checkouts exacts, 4410/4410, 7 ZIP indépendants c0c8632 ; requalification du nouveau SHA requise |
+| C3 | 22/22 git check-ignore en CI, 0 sortie suivie ; preuves du premier lot acquises |
 | C4 | qualifié — CI 46851869162 4410/4410, 9/9, zéro skip, 7 ZIP vérifiés ; UX-001 propriétaire 11/11 déclaré |
 
 **08.00 clôturée le 02/12/2026** sur la référence code `3f3c23ac11dd981fbd033bc2eb49eb347eb5add8` (CI 46851869162). Les 59 autres lignes sont inchangées. Cahier directeur V1.0 préservé. 08.01 non engagée ; recette manuelle complète et exploitation commerciale non validées. Voir STABILISATION_08_00.md pour les limites et preuves. Le commit documentaire de clôture n'est pas le SHA testé.
 
 **08.01 engagée le 02/12/2026** : voir ARCHITECTURE_08_01.md et ETAT_DU_PROJET.md. 08.00 reste clôturée, 08.02 non engagée. Nouvelle CI et arbitrages humains nécessaires avant clôture.
+
+Deuxième intervention 08.01 (02/12/2026) : CI 46858046839, 4410/4410, 9/9, zéro skip, 7 ZIP vérifiés ; décisions A1/D2/C1 approuvées sans fusion/tags/règles. Nouveau verrou source candidat et diff style isolé ; voir REVUE_08_01.md. Ne pas clôturer avant qualification et lecture D3. 08.00 préservée, 08.02 non engagée.
