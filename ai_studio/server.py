@@ -20,6 +20,8 @@ import mimetypes
 import threading
 import logging
 import uuid
+import io
+import time
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -756,12 +758,87 @@ def retry_task(cfg, db, task_id: int) -> dict:
 
 
 # ====================================================================== serveur HTTP
+class _DeadlineInput(io.RawIOBase):
+    """Échéance monotone sous le tampon HTTP, appliquée uniquement aux lectures."""
+
+    def __init__(self, raw, connection):
+        super().__init__()
+        self.raw = raw
+        self.connection = connection
+        self.deadline = None
+        self.timed_out = False
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        if self.timed_out:
+            raise TimeoutError("Délai de réception HTTP dépassé")
+        previous = self.connection.gettimeout()
+        if self.deadline is None:
+            return self.raw.readinto(buffer)
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            self.timed_out = True
+            raise TimeoutError("Délai de réception HTTP dépassé")
+        # Respecter les délais natifs plus courts (P4, rejet Automation, Studio).
+        self.connection.settimeout(left if previous is None else min(left, previous))
+        try:
+            count = self.raw.readinto(buffer)
+            if time.monotonic() >= self.deadline:
+                raise TimeoutError("Délai de réception HTTP dépassé")
+            return count
+        except TimeoutError:
+            self.timed_out = True
+            raise
+        finally:
+            # Aucun délai de réception ne fuit vers le traitement ou wfile.
+            self.connection.settimeout(previous)
+
+    def close(self):
+        try:
+            self.raw.close()
+        finally:
+            super().close()
+
+
 def make_handler(cfg, demo_path=None, *, creative_demo=False):
     # Opt-in explicite de la démonstration ; jamais la base commune.
     demo_lock = threading.Lock()
     class Handler(BaseHTTPRequestHandler):
         server_version = "AIStudio/0.2"
-        timeout = 30  # délai d’inactivité par opération socket, pas une échéance globale
+        timeout = 30  # délai d’inactivité historique par opération socket
+        request_header_seconds = 15
+        request_body_seconds = 60
+        # Import binaire natif limité à 256 Mio : budget distinct, pas de
+        # changement de taille/quota, d'autorisation ou de traitement média.
+        media_upload_seconds = 600
+
+        def setup(self):
+            super().setup()
+            self._request_input = _DeadlineInput(self.rfile.detach(), self.connection)
+            self.rfile = io.BufferedReader(self._request_input)
+
+        def handle_one_request(self):
+            self._request_input.deadline = time.monotonic() + self.request_header_seconds
+            try:
+                super().handle_one_request()
+            finally:
+                self._request_input.deadline = None
+                if self._request_input.timed_out:
+                    self.close_connection = True
+
+        def parse_request(self):
+            if not super().parse_request():
+                return False
+            # Le budget d'en-têtes n'est pas réinitialisé entre les lignes.
+            # Le budget du corps est indépendant, jamais renouvelé par chunk.
+            path = self.path.partition("?")[0].rstrip("/")
+            budget = (self.media_upload_seconds
+                      if self.command == "POST" and path == "/api/studio-edit/assets/upload"
+                      else self.request_body_seconds)
+            self._request_input.deadline = time.monotonic() + budget
+            return True
 
         def log_message(self, fmt, *args):  # silencieux
             pass

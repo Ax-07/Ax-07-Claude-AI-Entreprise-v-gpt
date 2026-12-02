@@ -126,6 +126,102 @@ class ServerTest(ServerBase):
                 self.assertEqual(conn.recv(1), b"")
         self.assertEqual(self.req("GET", "/api/status")[0], 200)
 
+    def _slow_input(self, prefix, fragment):
+        """Sonde locale bornée : l'entrée continue mais ne devient jamais complète."""
+        import socket
+        import time
+        with socket.create_connection(("127.0.0.1", self.port), timeout=3) as conn:
+            conn.sendall(prefix)
+            conn.settimeout(0.06)
+            start = time.monotonic()
+            attempts = 0
+            received = bytearray()
+            closed = False
+            while time.monotonic() - start < 3:
+                try:
+                    if not received:
+                        conn.sendall(fragment)
+                        attempts += 1
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        closed = True
+                        break
+                    received.extend(chunk)
+                except socket.timeout:
+                    continue
+                except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+                    closed = True
+                    break
+            self.assertTrue(closed, "Connexion encore ouverte malgré l'échéance absolue")
+            self.assertGreaterEqual(attempts, 2, "Sonde sans trafic continu")
+            self.assertLess(time.monotonic() - start, 3.5)
+            if received:
+                self.assertRegex(bytes(received), rb"^HTTP/1\.[01] [45][0-9][0-9] ")
+            return bytes(received)
+
+    def test_http_slow_headers_have_absolute_deadline(self):
+        cls = self.srv.RequestHandlerClass
+        self.assertEqual(cls.request_header_seconds, 15)
+        with unittest.mock.patch.object(cls, "timeout", 5), \
+                unittest.mock.patch.object(cls, "request_header_seconds", 0.6):
+            prefix = f"GET /api/status HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nX-Test:".encode("ascii")
+            self.assertEqual(self._slow_input(prefix, b"a"), b"")
+        self.assertEqual(self.req("GET", "/api/status")[0], 200)
+
+    def test_http_slow_bodies_have_absolute_deadline_before_dispatch(self):
+        cls = self.srv.RequestHandlerClass
+        self.assertEqual(cls.request_body_seconds, 60)
+        self.assertEqual(cls.media_upload_seconds, 600)
+        cookie = self.owner_cookie()
+        for path in ("/api/objectives", "/api/automation/workflows"):
+            with self.subTest(path=path), \
+                    unittest.mock.patch.object(cls, "timeout", 5), \
+                    unittest.mock.patch.object(cls, "request_body_seconds", 0.6), \
+                    unittest.mock.patch("ai_studio.automation.http_api.dispatch") as dispatch:
+                prefix = (f"POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\n"
+                          f"Origin: http://127.0.0.1:{self.port}\r\nCookie: {cookie}\r\n"
+                          "X-AI-Studio: 1\r\nContent-Type: application/json\r\n"
+                          "Content-Length: 1024\r\n\r\n{").encode("ascii")
+                self._slow_input(prefix, b" ")
+                dispatch.assert_not_called()
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM objectives")[0], 0)
+        self.assertEqual(self.req("GET", "/api/status")[0], 200)
+
+    def test_http_read_deadline_does_not_limit_media_response(self):
+        import time
+        from hashlib import sha256
+        cls = self.srv.RequestHandlerClass
+        cookie = self.owner_cookie()
+        data = b"fixture-media-response"
+        folder = Path(self.cfg.data_dir) / "videos"
+        folder.mkdir(parents=True, exist_ok=True)
+        media = folder / "fixture.mp4"
+        media.write_bytes(data)
+        aid = self.db.add_approval("systeme", None, "youtube_upload",
+                                   {"file": str(media), "sha256": sha256(data).hexdigest()}, "Test")
+        preview = cls._preview
+        observed = []
+
+        def delayed(handler, *args, **kwargs):
+            observed.append(handler.connection.gettimeout())
+            # Le traitement/sortie dépasse le délai d'entrée raccourci.
+            time.sleep(0.4)
+            return preview(handler, *args, **kwargs)
+
+        with unittest.mock.patch.object(cls, "request_body_seconds", 0.1), \
+                unittest.mock.patch.object(cls, "_preview", delayed):
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+            try:
+                conn.request("GET", f"/api/approvals/{aid}/video", headers={"Cookie": cookie})
+                response = conn.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertEqual(response.getheader("Content-Type"), "video/mp4")
+                self.assertEqual(response.read(), data)
+            finally:
+                conn.close()
+        self.assertEqual(observed, [30.0])
+        self.assertEqual(self.req("GET", "/api/status")[0], 200)
+
     def test_approval_media_previews_confined_even_with_matching_hash(self):
         from hashlib import sha256
         from ai_studio.server import ApiError, media_preview, video_preview

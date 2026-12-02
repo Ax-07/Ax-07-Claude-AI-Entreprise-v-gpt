@@ -109,3 +109,6 @@ Référence de code : `66991bb085cf0e3bc1919501b38d1b21563fa3c7`, CI 46761695351
 | 390 px | à tester | à tester | à tester si applicable | non testé |
 
 Noter navigateur, résolution, SHA, captures expurgées et symptômes. Le premier test A01 antérieur reste historique (10/11 sous-contrôles déclarés OK, zoom non conforme). Aucune validation présumée des 65 points. La phase 08.00 reste ouverte pour UX-001 et arbitrage S6, 08.01 non engagée.
+
+### Résultat propriétaire du 02/12/2026
+Le propriétaire déclare 11/11 contrôles UX-001 OK : cockpit, boutons agrandir/réduire, bâtiments réellement agrandis, étiquettes alignées, défilement interne, absence de débordement global, sélection, retour normal, clavier et rechargement. Aucun défaut signalé. Largeurs manuelles et SHA exécuté non précisés ; tableau par largeur conservé non testé faute de détail. Déclaration enregistrée dans PR #9 commentaire 7340908914. Pas de validation des autres contrôles. Correctif S6 suivant à qualifier avant adoption d'une nouvelle référence.
