@@ -183,6 +183,23 @@ class Studio:
             created += 1
         return created
 
+    def run_selected_text(self, task_id: int) -> str:
+        """Port interne candidat : une tâche textuelle, sans cycle général.
+        Aucun accès CLI/HTTP nouveau ; l'appelant doit autoriser son transport.
+        """
+        from .process_lock import scheduler_gate, MaintenanceBusy
+        if type(task_id) is not int or task_id <= 0:
+            raise ValueError("Identifiant de tâche invalide.")
+        try:
+            handle = scheduler_gate(self.cfg.db_path)
+        except MaintenanceBusy:
+            return "skipped"
+        with handle:
+            task = self.db.task(task_id)
+            if task is None:
+                return "skipped"
+            return run_task(self.cfg, self.db, self.llm, self.guard, task, text_only=True)
+
     def cycle(self) -> dict:
         from .process_lock import scheduler_gate, MaintenanceBusy
         try:

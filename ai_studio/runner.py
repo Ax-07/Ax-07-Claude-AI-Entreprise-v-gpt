@@ -95,8 +95,20 @@ def _briefing(db, task, cfg=None) -> str:
     return "\n".join(parts)
 
 
-def run_task(cfg, db, llm, guard, task) -> str:
+def _eligible_text_task(task):
+    """Première exécution bornée : tâche nouvelle, autonome, saisie par le propriétaire."""
+    return (task is not None and task["agent"] in ROLES
+            and task["created_by"] == "owner" and task["depth"] == 0
+            and all(task[key] is None for key in ("parent_id", "objective_id", "order_ref", "activity")))
+
+
+def run_task(cfg, db, llm, guard, task, *, text_only=False) -> str:
     """Exécute seulement une tâche acquise ; skipped si un autre acteur l'a prise."""
+    if type(text_only) is not bool:
+        raise ValueError("Mode de tâche invalide.")
+    if text_only and (not _eligible_text_task(task) or task["attempts"] != 0
+                      or task["status"] != "pending"):
+        return "skipped"
     from .process_lock import task_gate, MaintenanceBusy
     try:
         handle = task_gate(cfg.db_path)
@@ -110,10 +122,17 @@ def run_task(cfg, db, llm, guard, task) -> str:
         # pour ses limites et pour restituer un essai en cas de pause budgétaire.
         fresh = dict(claimed)
         fresh["attempts"] -= 1
+        if text_only:
+            # La ligne acquise fait foi, pas la proposition de sélection.
+            if not _eligible_text_task(fresh) or fresh["attempts"] != 0:
+                db.set_task(fresh["id"], status="blocked",
+                            result="Périmètre de la tâche bornée divergent : intervention propriétaire requise.")
+                return "blocked"
+            return _run_claimed(cfg, db, llm, guard, fresh, text_only=True)
         return _run_claimed(cfg, db, llm, guard, fresh)
 
 
-def _run_claimed(cfg, db, llm, guard, task) -> str:
+def _run_claimed(cfg, db, llm, guard, task, *, text_only=False) -> str:
     role = ROLES.get(task["agent"])
     if not role:
         db.set_task(task["id"], status="failed", attempts=task["attempts"], result=f"Agent inconnu : {task['agent']}")
@@ -133,16 +152,23 @@ def _run_claimed(cfg, db, llm, guard, task) -> str:
     from .commerce import UNTRUSTED_START
     ctx.tainted = UNTRUSTED_START in (task["description"] or "")     # tâche née d'un email reçu (audit SEC-03)
     ctx.allowed = frozenset(n for n in role.granted_tools() if n in REGISTRY and REGISTRY[n].available())
-    from .audit import rules_text
-    system = [{"type": "text", "text": system_prompt(role, cfg) + rules_text(db, role.name), "cache_control": {"type": "ephemeral"}}]
-    messages: list[dict] = [{"role": "user", "content": _briefing(db, task, cfg)}]
+    if text_only:
+        # Pas de mémoire, identité légale, fichiers, outils ou contexte client
+        # transmis par le runner dans ce mode. Le texte saisi reste à contrôler.
+        ctx.allowed = frozenset()
+        system = [{"type": "text", "text": f"Tu es {role.title}. Réponds uniquement par un texte autonome. Aucun outil, action externe ou délégation. Respecte les consignes et signale les limites."}]
+        messages = [{"role": "user", "content": f"{task['title']}\n\n{task['description'] or ''}"}]
+    else:
+        from .audit import rules_text
+        system = [{"type": "text", "text": system_prompt(role, cfg) + rules_text(db, role.name), "cache_control": {"type": "ephemeral"}}]
+        messages = [{"role": "user", "content": _briefing(db, task, cfg)}]
     last_text = ""
     max_steps = int(role.max_steps or rt["max_steps_per_task"])
 
     try:
         forced = False
-        for step in range(max_steps + 1):
-            if step == max_steps:
+        for step in range(1 if text_only else max_steps + 1):
+            if not text_only and step == max_steps:
                 forced = True                     # clôture imposée par la limite d'étapes : résultat partiel
                 note = {"type": "text", "text": "Limite d'étapes atteinte. Appelle maintenant complete_task avec le meilleur résultat possible."}
                 if messages[-1]["role"] == "user" and isinstance(messages[-1]["content"], list):
@@ -150,7 +176,7 @@ def _run_claimed(cfg, db, llm, guard, task) -> str:
                 else:
                     messages.append({"role": "user", "content": [note]})
             compact_history(messages, int(rt.get("keep_full_tool_results", 2)), int(rt.get("old_tool_result_chars", 600)))
-            msgs, tools = _clean_for_api(messages), _tools_for(cfg, role, guard)
+            msgs, tools = _clean_for_api(messages), ([] if text_only else _tools_for(cfg, role, guard))
             # coût maximal réservé AVANT l'appel (plafonds stricts, appels concurrents compris) — audit FIN-01
             rid, max_out = guard.reserve(role.name, task["id"], model, system, msgs, tools, int(rt["max_output_tokens"]))
             try:
@@ -172,6 +198,14 @@ def _run_claimed(cfg, db, llm, guard, task) -> str:
             texts = [b.get("text", "") for b in content if b.get("type") == "text"]
             if texts:
                 last_text = "\n".join(t for t in texts if t).strip() or last_text
+
+            if text_only:
+                # Ne jamais dispatcher un appel d'outil non sollicité, même un
+                # outil sensible normalement autorisé pour le rôle.
+                ctx.finished = (bool(last_text) and resp.get("stop_reason") == "end_turn"
+                                and all(b.get("type") == "text" for b in content))
+                ctx.result = last_text
+                break
 
             if resp.get("stop_reason") == "pause_turn":       # outil serveur (recherche web) encore en cours
                 continue
@@ -247,7 +281,8 @@ def _run_claimed(cfg, db, llm, guard, task) -> str:
     # Terminée ≠ réussie (audit IA-02) : clôture explicite, simple réponse texte, ou arrêt à la limite d'étapes.
     outcome = "partial" if forced or not ctx.finished else ("completed" if ctx.explicit else "answered")
     if outcome == "partial":
-        result += "\n\n[Arrêt : limite d'étapes atteinte. Résultat partiel.]"
+        result += ("\n\n[Réponse bornée incomplète. Aucun outil exécuté.]" if text_only
+                   else "\n\n[Arrêt : limite d'étapes atteinte. Résultat partiel.]")
     db.set_task(task["id"], status="done", outcome=outcome, result=result, cost_usd=cost)
     db.log(role.name, "done", f"Terminé : tâche #{task['id']} ({cost:.4f} $)", task["id"])
     wake_pm(db, task)                      # mission pilotée : le chef de projet relit l'étape et enchaîne
