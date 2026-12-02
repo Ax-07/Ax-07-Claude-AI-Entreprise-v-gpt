@@ -397,6 +397,17 @@ class BudgetGuard:
                 raise BudgetExceeded("Clé d'opération P2 déjà consommée : relire le reçu.")
         elif expected_attempts is not None:
             raise ValueError("Clé d'opération P2 requise.")
+        # Le mode sélectionné propriétaire est à usage unique après toute
+        # réservation, même réglée ou libérée. Vérifier dans BEGIN IMMEDIATE.
+        if isinstance(operation_key, str) and operation_key.startswith("selected-text:"):
+            task = self.db.task(task_id) if task_id is not None else None
+            if (task is None or operation_key != f"selected-text:v1:{task_id}"
+                    or task["agent"] != agent or task["status"] != "running"
+                    or task["attempts"] != 1 or searches != 0):
+                raise BudgetExceeded("Acquisition de tâche sélectionnée périmée.")
+            if conn.execute("SELECT 1 FROM budget_operations WHERE task_id=? OR operation_key=?",
+                            (task_id, operation_key)).fetchone():
+                raise BudgetExceeded("Tâche sélectionnée déjà réservée : nouvelle tâche requise.")
         # Une dépense incertaine (ou ancienne réservation active) ne doit pas être rejouée
         # implicitement pour la même tâche ou le même canal de discussion.
         scope = "task_id=?" if task_id is not None else "task_id IS NULL AND agent=? AND model=?"

@@ -64,3 +64,64 @@ class SelectedTextConsentTest(ServerBase):
         self.assertEqual(result["status"], "blocked")
         self.assertEqual(fake.calls, [])
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations")[0], 0)
+
+    def test_config_snapshot_pins_provider_and_prices(self):
+        body = self.prepare()
+        preview = self.req("GET", f"/api/tasks/{self.tid}")[1]["selected_text_preview"]
+        expected = preview["model"]
+        fake = FakeLLM([[{"type": "text", "text": "Résultat figé"}]])
+
+        def factory(snapshot):
+            self.assertIsNot(snapshot, self.cfg)
+            self.assertEqual(snapshot["provider"], "anthropic")
+            self.cfg.data["provider"] = "openai"
+            self.cfg.data["prices"][expected]["output"] *= 10000
+            return fake
+
+        with patch("ai_studio.llm.make_llm", side_effect=factory):
+            status, result, _ = self.req("POST", self.path, body, self.headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["task"]["result"], "Résultat figé")
+        self.assertEqual(fake.calls[0]["model"], expected)
+        self.assertLessEqual(self.db.one("SELECT reserved_usd FROM budget_operations")[0], 0.05)
+
+    def test_content_changed_at_claim_blocks_without_transport(self):
+        from ai_studio.db import DB
+        body = self.prepare()
+        native = DB.claim_task
+        fake = FakeLLM([])
+
+        def changed(db, task_id, attempts):
+            db.set_task(task_id, description="Consigne modifiée dans la course")
+            return native(db, task_id, attempts)
+
+        with patch("ai_studio.llm.make_llm", return_value=fake), patch.object(DB, "claim_task", changed):
+            status, result, _ = self.req("POST", self.path, body, self.headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(fake.calls, [])
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations")[0], 0)
+
+    def test_scheduler_conflict_refuses_before_claim(self):
+        from ai_studio.process_lock import scheduler_gate
+        body = self.prepare()
+        fake = FakeLLM([])
+        with scheduler_gate(self.cfg.db_path), patch("ai_studio.llm.make_llm", return_value=fake):
+            self.assertEqual(self.req("POST", self.path, body, self.headers)[0], 409)
+        self.assertEqual(fake.calls, [])
+        self.assertEqual(self.db.task(self.tid)["attempts"], 0)
+
+    def test_reservation_survives_requeue_and_refuses_replay(self):
+        body = self.prepare()
+        fake = FakeLLM([[{"type": "text", "text": "Résultat"}]])
+        with patch("ai_studio.llm.make_llm", return_value=fake):
+            self.assertEqual(self.req("POST", self.path, body, self.headers)[0], 200)
+            # Simule une ancienne remise en attente de la ligne, pas du registre.
+            self.db.set_task(self.tid, status="pending", attempts=0)
+            plan = self.req("GET", f"/api/tasks/{self.tid}")[1]["selected_text_preview"]
+            self.assertFalse(plan["execution_enabled"])
+            self.assertEqual(self.req("POST", self.path, body, self.headers)[0], 409)
+        self.assertEqual(len(fake.calls), 1)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations")[0], 1)
+        self.assertEqual(self.db.one("SELECT operation_key FROM budget_operations")[0],
+                         f"selected-text:v1:{self.tid}")

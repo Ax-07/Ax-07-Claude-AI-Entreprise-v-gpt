@@ -1407,7 +1407,8 @@ def _execute_selected_text(cfg, db, task_id, body):
     """Port propriétaire opt-in. Aucun cycle général ni appel sans confirmation."""
     from .runner import _confirmed_text_matches
     from .orchestrator import Studio
-    from .llm import make_llm, LLMError
+    from copy import deepcopy
+    from .llm import make_llm, LLMError, resolve_provider, OPENAI_URL
     if (not isinstance(body, dict) or set(body) != {"confirm", "digest", "max_micros"}
             or body["confirm"] is not True):
         raise ApiError(400, "Confirmation explicite requise")
@@ -1417,12 +1418,24 @@ def _execute_selected_text(cfg, db, task_id, body):
     task = db.task(task_id)
     if not _confirmed_text_matches(cfg, db, task, confirmation):
         raise ApiError(409, "Tâche, configuration ou confirmation non éligible")
+    # Même configuration figée pour le client, le modèle, la réservation et
+    # le règlement. L'original reste partagé avec les autres routes.
+    frozen = deepcopy(cfg)
+    if not _confirmed_text_matches(frozen, db, task, confirmation):
+        raise ApiError(409, "Configuration modifiée avant exécution")
+    provider = resolve_provider(frozen)
+    frozen.data["provider"] = provider
+    if not _confirmed_text_matches(frozen, db, task, confirmation):
+        raise ApiError(409, "Fournisseur modifié avant exécution")
     try:
         # Construction native uniquement, le runner refait le contrôle après claim.
-        client = make_llm(cfg)
+        client = make_llm(frozen)
     except LLMError:
         raise ApiError(409, "Fournisseur indisponible") from None
-    outcome = Studio(cfg, db, client).run_selected_text(task_id, confirmation=confirmation)
+    if (getattr(client, "provider", provider) != provider
+            or (provider == "openai" and getattr(client, "url", OPENAI_URL) != OPENAI_URL)):
+        raise ApiError(409, "Destination fournisseur divergente")
+    outcome = Studio(frozen, db, client).run_selected_text(task_id, confirmation=confirmation)
     if outcome == "skipped":
         raise ApiError(409, "Tâche déjà acquise ou confirmation périmée")
     return {"status": outcome, "task": task_detail(cfg, db, task_id)}

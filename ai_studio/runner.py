@@ -183,7 +183,8 @@ def selected_text_preview(cfg, db, task):
             return result
         result["budget_not_exhausted"] = True
         if (cfg.get("runtime", "selected_text_enabled", default=False) is True
-                and result["configuration_ready"]):
+                and result["configuration_ready"]
+                and not db.one("SELECT 1 FROM budget_operations WHERE task_id=?", (task["id"],))):
             result["confirmation_digest"] = _selected_text_fingerprint(cfg, task)
             result["execution_enabled"] = True
     except (ValueError, KeyError, TypeError, AttributeError, ArithmeticError):
@@ -295,7 +296,8 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
             # coût maximal réservé AVANT l'appel (plafonds stricts, appels concurrents compris) — audit FIN-01
             limits = {}
             if confirmation is not None:
-                limits = {"owner_limit_micros": confirmation["max_micros"]}
+                limits = {"owner_limit_micros": confirmation["max_micros"],
+                          "operation_key": f"selected-text:v1:{task['id']}"}
             rid, max_out = guard.reserve(role.name, task["id"], model, system, msgs, tools,
                                          int(rt["max_output_tokens"]), **limits)
             try:
