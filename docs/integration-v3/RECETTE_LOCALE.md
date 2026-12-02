@@ -1,13 +1,13 @@
 # Recette utilisateur locale — Command HQ V3 (contre-essai 08.00)
-Ce guide concerne la branche d'intégration et un nouveau profil fictif, pas main ni un installateur final. Référence de code qualifiée pour contre-essai fictif : 66991bb085cf0e3bc1919501b38d1b21563fa3c7 (CI 46761695351). Ne pas utiliser une tête mouvante ni une autre référence non qualifiée. Les commandes ci-dessous ne font aucune fusion et ne réutilisent pas le profil existant. Ne pas importer de vrais documents, clés, adresses ou médias. Pas d'appel API, worker automatique, publication, achat, activation, restauration réelle ou rendu Creative.
+Ce guide concerne la branche d'intégration et un nouveau profil fictif, pas main ni un installateur final. Référence de code qualifiée de stabilisation 08.00 : 3f3c23ac11dd981fbd033bc2eb49eb347eb5add8 (CI 46851869162, 4410/4410, neuf jobs, sept ZIP contrôlés). L'ancien contre-essai UX-001 sur référence prévue 66991bb est conservé comme preuve déclarative, pas comme validation du nouveau SHA sur le PC. Ne pas utiliser une tête mouvante ni une autre référence non qualifiée. Les commandes ci-dessous ne font aucune fusion et ne réutilisent pas le profil existant. Ne pas importer de vrais documents, clés, adresses ou médias. Pas d'appel API, worker automatique, publication, achat, activation, restauration réelle ou rendu Creative.
 
 ## Préparer Windows / VS Code
 Ouvrir PowerShell dans un dossier de travail distinct de l'application actuelle :
 ```powershell
-git clone --branch integration-command-hq-v3 --single-branch https://github.com/Ax-07/Ax-07-Claude-AI-Entreprise-v-gpt.git CommandHQ-V3-Recette-0800
-cd CommandHQ-V3-Recette-0800
-git checkout --detach 66991bb085cf0e3bc1919501b38d1b21563fa3c7
-if ((git rev-parse HEAD).Trim() -ne '66991bb085cf0e3bc1919501b38d1b21563fa3c7') { throw 'Référence incorrecte' }
+git clone --branch integration-command-hq-v3 --single-branch https://github.com/Ax-07/Ax-07-Claude-AI-Entreprise-v-gpt.git CommandHQ-V3-Recette-0800-S6
+cd CommandHQ-V3-Recette-0800-S6
+git checkout --detach 3f3c23ac11dd981fbd033bc2eb49eb347eb5add8
+if ((git rev-parse HEAD).Trim() -ne '3f3c23ac11dd981fbd033bc2eb49eb347eb5add8') { throw 'Référence incorrecte' }
 git status --short
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-recette.txt
@@ -86,6 +86,9 @@ Ne pas remplacer ni supprimer l'ancien dossier de recette, ne pas utiliser l'ins
 4. Réduire : bouton initial, dimensions initiales, scroll interne revenu à zéro. Refaire une fois par clavier (Tab puis Entrée/Espace) et vérifier le retour du focus.
 5. Avec Edge/Chrome DevTools (F12, Ctrl+Maj+M puis mode responsive) ou redimensionnement de la fenêtre, répéter sur 1920, 1440 et 390 px de largeur utile si réalisables. Noter précisément les tailles non testées, pas de validation présumée. Captures avant/après/réduction sans URL bootstrap, sans contenu de cookie, sans chemin privé.
 6. Recharger la page (session existante), naviguer puis revenir au cockpit. Ne pas rouvrir le lien initial à usage unique. En cas d'expiration utiliser le renouvellement documenté dans un deuxième terminal. Arrêter par Ctrl+C uniquement.
-7. Renseigner A01/UX-001 dans PARCOURS_MANUEL_WINDOWS.md : OK/échec/non testé, largeur, symptôme et captures. Aucune autre case propriétaire n'est validée par la CI. S6 (trafic lent continu) reste une limite à arbitrer séparément.
+7. Renseigner A01/UX-001 dans PARCOURS_MANUEL_WINDOWS.md : OK/échec/non testé, largeur, symptôme et captures. Aucune autre case propriétaire n'est validée par la CI. S6 corrigé et qualifié sur le nouveau SHA ; échéances d'entrée 15/60/600 s, aucun délai global des traitements/réponses. Ne pas effectuer de test agressif sur un profil réel.
 
 Ce contre-essai ne clôture pas à lui seul l'ensemble des 65 contrôles manuels ni ne rend le logiciel exploitable en production.
+
+## Clôture de stabilisation 08.00 — 02/12/2026
+La CI du SHA épinglé est complète, P4 Linux et Windows réussis, sept artefacts indépendamment contrôlés. Le propriétaire a déclaré 11/11 UX-001 réussis lors du contre-essai précédent ; aucun nouveau test manuel du SHA S6 n'est présumé. Garder l'ancien dossier et créer le dossier neuf indiqué uniquement si une nouvelle recette est demandée. Aucun installateur définitif, profil réel, migration/restauration ou activation. Les 65 contrôles restent à parcourir dans la recette générale. 08.01 non engagée.

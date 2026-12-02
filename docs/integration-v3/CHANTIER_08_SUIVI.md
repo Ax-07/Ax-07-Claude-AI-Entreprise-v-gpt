@@ -4,7 +4,7 @@ La définition complète de chaque exigence reste dans le cahier directeur V1.0,
 
 | ID | État |
 |---|---|
-| UX-001 | smokes 1920/1440/390 sur 66991bb + contre-essai propriétaire déclaré 11/11 OK le 02/12 ; SHA/largeurs manuelles non précisés, requalification automatisée S6 requise |
+| UX-001 | contre-essai propriétaire 11/11 déclaré OK le 02/12 ; 1920/1440/390 smokes requalifiés CI 46851869162 ; SHA/largeurs manuelles non précisés |
 | UX-002 | à traiter dans la phase prévue |
 | UX-003 | à traiter dans la phase prévue |
 | UX-004 | à traiter dans la phase prévue |
@@ -53,13 +53,13 @@ La définition complète de chaque exigence reste dans le cahier directeur V1.0,
 | UX-047 | à traiter dans la phase prévue |
 | UX-048 | à traiter dans la phase prévue |
 | UX-049 | à traiter dans la phase prévue |
-| S1 | CI 46761695351 ×6 — diagnostic borné qualifié dans son périmètre |
-| S2 | CI 46761695351 ×6 — encadrement POST qualifié dans son périmètre |
-| S3 | CI 46761695351 ×6 — session distincte qualifiée en loopback ; R05 préservé ; isolation logique par port |
-| S4 | CI 46761695351 ×6 — conversions des routes visées qualifiées |
-| S5 | CI 46761695351 ×6, Chromium B8/P4 et hash bundles vérifiés — cockpit/aperçus qualifiés ; CSS inline conservé |
-| S6 | option A autorisée — candidat échéances absolues d'entrée 15/60/600 s ; qualification complète requise |
-| S7 | CI 46761695351 ×6 — racines, SHA, lien POSIX/jonction Windows qualifiés |
+| S1 | qualifié dans son périmètre — CI 46761695351 et régression 46851869162 ×6 |
+| S2 | qualifié — encadrement POST, limites natives conservées, régression 46851869162 ×6 |
+| S3 | qualifié en loopback — session distincte, R05 et veto Creative, régression 46851869162 ×6 |
+| S4 | qualifié dans les routes visées — régression 46851869162 ×6 |
+| S5 | qualifié — Chromium B8/P4, empreintes des deux bundles S6 recalculées ; CSS inline conservé |
+| S6 | qualifié — option A, 15/60/600 s entrée, inactivité 30 s ; 18/18 nouveaux tests, 6/6 anciens, banc binaire et B8/P4 réussis ; pas de garantie anti-saturation générale |
+| S7 | qualifié — confinement et empreintes, symlink/jonction refusés, régression 46851869162 ×6 |
 | A1 | à traiter dans la phase prévue |
 | A2 | à traiter dans la phase prévue |
 | A3 | à traiter dans la phase prévue |
@@ -71,8 +71,6 @@ La définition complète de chaque exigence reste dans le cahier directeur V1.0,
 | C1 | à traiter dans la phase prévue |
 | C2 | à traiter dans la phase prévue |
 | C3 | à traiter dans la phase prévue |
-| C4 | CI 46761695351 : 4392/4392, 9/9, 7 ZIP vérifiés ; contre-essai UX-001 restant |
+| C4 | qualifié — CI 46851869162 4410/4410, 9/9, zéro skip, 7 ZIP vérifiés ; UX-001 propriétaire 11/11 déclaré |
 
-Référence de code qualifiée pour contre-essai fictif uniquement : `66991bb085cf0e3bc1919501b38d1b21563fa3c7`. Les 59 autres lignes restent inchangées. Aucun passage à 08.01 ni clôture définitive 08.00 sans UX-001 et arbitrage S6.
-
-02/12/2026 : option A S6 autorisée, correctif candidat non qualifié ; nouvelle référence PC non adoptée. Validation utilisateur UX-001 déclarative conservée. Ne pas clôturer 08.00 ni engager 08.01 avant preuves complètes.
+**08.00 clôturée le 02/12/2026** sur la référence code `3f3c23ac11dd981fbd033bc2eb49eb347eb5add8` (CI 46851869162). Les 59 autres lignes sont inchangées. Cahier directeur V1.0 préservé. 08.01 non engagée ; recette manuelle complète et exploitation commerciale non validées. Voir STABILISATION_08_00.md pour les limites et preuves. Le commit documentaire de clôture n'est pas le SHA testé.
