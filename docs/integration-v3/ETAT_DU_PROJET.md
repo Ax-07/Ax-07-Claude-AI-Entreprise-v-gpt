@@ -1,7 +1,7 @@
 # État du projet — Command HQ V3
 
 ## Où en sommes-nous ?
-La stabilisation technique 08.00 est terminée. La version de code de référence est **3f3c23ac11dd981fbd033bc2eb49eb347eb5add8**. [Qualification](https://github.com/Ax-07/Ax-07-Claude-AI-Entreprise-v-gpt/actions/runs/46851869162) : 9 jobs, 4 410 tests, 7 archives vérifiées, zéro skip. Le propriétaire a déclaré 11/11 contrôles de la carte réussis ; le SHA exécuté et les largeurs manuelles n'ont pas été précisés séparément. La phase 08.01 (organisation du code, documentation, dépendances et tests) est techniquement qualifiée sur 037082f ; il reste un test de lecture de cette page avant sa clôture. La refonte graphique 08.02 n'a pas démarré.
+La stabilisation technique 08.00 est terminée. La version de code de référence est **3f3c23ac11dd981fbd033bc2eb49eb347eb5add8**. [Qualification](https://github.com/Ax-07/Ax-07-Claude-AI-Entreprise-v-gpt/actions/runs/46851869162) : 9 jobs, 4 410 tests, 7 archives vérifiées, zéro skip. Le propriétaire a déclaré 11/11 contrôles de la carte réussis ; le SHA exécuté et les largeurs manuelles n'ont pas été précisés séparément. La phase 08.01 (organisation du code, documentation, dépendances et tests) est clôturée : qualification technique sur 037082f et lecture propriétaire 3/3. La refonte graphique 08.02 n'a pas démarré.
 
 ## Ce qui fonctionne dans le profil fictif
 Cockpit et navigation, 14 rôles déclarés, missions, données locales, Studio ordinaire et aperçu Creative autorisé, CRM/commerce, Automation simulée, Marketing G4 par preuves natives, distribution de développement en lecture seule. Les tests démontrent des parcours précis, pas une entreprise autonome ni des droits commerciaux. Les 65 contrôles manuels n'ont pas tous été effectués.
@@ -10,7 +10,7 @@ Cockpit et navigation, 14 rôles déclarés, missions, données locales, Studio 
 [Guide Windows et VS Code](RECETTE_LOCALE.md). Utiliser un dossier et un profil fictifs neufs, Python 3.11, dépendances verrouillées et FFmpeg/FFprobe. Lancer uniquement outils.demo_locale. Conserver le dossier PC actuel ; si une nouvelle recette est demandée, suivre le guide épinglé à la référence 08.00. Ne jamais copier les clés, la configuration ou les documents réels. Le lien d'accès local est personnel et à usage unique.
 
 ## Ce qui reste à faire
-- 08.01 : test de lecture de cette page, puis clôture sur preuves.
+- 08.01 : terminée, validation de lecture obtenue.
 - 08.02 à 08.09 : design system, cockpit, ventes, gestion, Studio/Creative, Automation, ressources/infrastructure, qualification finale.
 - Validation humaine de l'ensemble des interfaces ; prérequis opérationnels, licences, droits, sécurité et commercialisation distincts. Pas d'installateur final avant validation.
 
@@ -26,4 +26,4 @@ Glossaire : SHA = identifiant exact d'une version Git ; CI = tests automatiques 
 La référence technique 08.01 est `037082f519eb0f941b20627fa42b33f7874cac9d` : [CI 46860571930](https://github.com/Ax-07/Ax-07-Claude-AI-Entreprise-v-gpt/actions/runs/46860571930), neuf jobs, 4 410 tests réussis, sept archives vérifiées indépendamment. Le moteur n'a pas changé depuis 08.00. Pour le PC, utiliser la version indiquée tout en haut, 3f3c23a, et non le SHA des preuves d'architecture. Les preuves techniques sont dans [REVUE_08_01.md](REVUE_08_01.md). 
 
 ### Vérification de lecture (D3)
-Sans rien installer ni lancer, le lecteur peut-il identifier : (1) la version à utiliser pour une recette sur PC ; (2) le lanceur et le type de données à utiliser ; (3) les actions interdites pendant la recette ? Consigner la réponse réelle dans la PR #9. Aucune validation humaine présumée. Ne pas engager 08.02 avant clôture explicite.
+Le propriétaire a confirmé le 02/12 la compréhension des trois points (version PC, lanceur et données fictives, restrictions) : 3/3 déclarés. [Preuve dans la PR #9](https://github.com/Ax-07/Ax-07-Claude-AI-Entreprise-v-gpt/pull/9#issuecomment-7342925323). 08.01 clôturée. Ce résultat ne valide pas les 65 contrôles manuels.

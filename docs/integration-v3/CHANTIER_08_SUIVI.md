@@ -66,7 +66,7 @@ La définition complète de chaque exigence reste dans le cahier directeur V1.0,
 | A4 | 35 candidats revus, retrait Path isolé qualifié ; rapport final 34 candidats, 15 fonctions longues inchangées |
 | D1 | README/CONTINUITE cohérents ; qualification CI 46860571930, valeurs privées non présumées |
 | D2 | exception approuvée ; verrou source 1.65.3/3.5.6 qualifié sur Linux et Windows, pip check OK ; verrous P4/crypto préservés |
-| D3 | page actualisée, contrôle interne cohérent ; contre-essai de lecture humain non communiqué, porte restante |
+| D3 | validée — lecture propriétaire déclarée 3/3 le 02/12, PR #9 commentaire 7342925323 |
 | D4 | convention française adoptée, commits style et CI distincts |
 | C1 | 13 références accessibles, ascendance six pins, têtes sources confirmées intactes ; stratégie approuvée, aucun tag/règle |
 | C2 | CI 46860571930 : 9/9 checkouts exacts, 4410/4410, zéro skip, 7 ZIP indépendants |
@@ -80,3 +80,5 @@ La définition complète de chaque exigence reste dans le cahier directeur V1.0,
 Deuxième intervention 08.01 (02/12/2026) : CI 46858046839, 4410/4410, 9/9, zéro skip, 7 ZIP vérifiés ; décisions A1/D2/C1 approuvées sans fusion/tags/règles. Nouveau verrou source candidat et diff style isolé ; voir REVUE_08_01.md. Ne pas clôturer avant qualification et lecture D3. 08.00 préservée, 08.02 non engagée.
 
 Qualification finale technique 08.01 (02/12/2026) : référence 037082f519eb0f941b20627fa42b33f7874cac9d, CI 46860571930, 4410/4410, 9/9, zéro skip, sept ZIP indépendants, verrou Linux/Windows réussi. **08.01 ouverte uniquement pour le contrôle de lecture D3**, non présumé. Les 57 autres exigences restent inchangées par cette mise à jour ; 08.00 préservée, 08.02 non engagée. Voir REVUE_08_01.md. Nouvelle tête documentaire distincte du SHA testé.
+
+**08.01 clôturée le 02/12/2026** : onze exigences satisfaites ; CI technique 46860571930 (4410/4410, 7 ZIP indépendants) et CI documentaire 46863558100 (4410/4410, neuf journaux, sans nouvelle vérification indépendante des ZIP), D3 déclaré 3/3. Décision consignée PR #9. Référence PC 3f3c23a inchangée.
