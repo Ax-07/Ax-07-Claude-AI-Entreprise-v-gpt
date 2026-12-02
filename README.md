@@ -2,7 +2,7 @@
 
 Application locale de pilotage d'entreprise, organisée autour de 14 rôles d'agents et de modules natifs. La branche d'intégration est un **candidat de développement**, pas une version commerciale ni un moteur à lancer 24 h/24 aujourd'hui.
 
-**Pour commencer :** [État du projet](docs/integration-v3/ETAT_DU_PROJET.md) · [Recette Windows/VS Code fictive](docs/integration-v3/RECETTE_LOCALE.md) · [Architecture et gouvernance](docs/integration-v3/ARCHITECTURE_08_01.md) · [Historique](docs/CONTINUITE.md). La référence de code qualifiée de 08.00 reste `3f3c23ac11dd981fbd033bc2eb49eb347eb5add8` (CI 46851869162, 4 410 exécutions, zéro skip, sept ZIP contrôlés). 08.01 est en cours ; ne pas adopter sa tête avant qualification.
+**Pour commencer :** [État du projet](docs/integration-v3/ETAT_DU_PROJET.md) · [Recette Windows/VS Code fictive](docs/integration-v3/RECETTE_LOCALE.md) · [Architecture et gouvernance](docs/integration-v3/ARCHITECTURE_08_01.md) · [Historique](docs/CONTINUITE.md). La référence de code qualifiée de 08.00 reste `3f3c23ac11dd981fbd033bc2eb49eb347eb5add8` (CI 46851869162, 4 410 exécutions, zéro skip, sept ZIP contrôlés). 08.01 est clôturée ; la refonte graphique 08.02 est suspendue. La [nouvelle orientation opérationnelle](docs/integration-v3/ORIENTATION_OPERATIONNELLE.md) prime pour les prochains travaux. La référence PC reste 3f3c23a.
 
 ## L'équipe définie dans le code
 
@@ -26,6 +26,10 @@ Le serveur est local (127.0.0.1), session navigateur distincte du maître, lien 
 Suivre intégralement [RECETTE_LOCALE.md](docs/integration-v3/RECETTE_LOCALE.md), dans un dossier neuf et avec un profil fictif distinct. Python 3.10 est le minimum testé du socle ; 3.10, 3.11 et 3.13 sont qualifiés dans les matrices, Python 3.11 recommandé pour la recette Windows. Installer les dépendances du verrou `qualification/integration-v3/requirements-recette.txt` dans .venv, avec `--require-hashes --only-binary=:all:`, et vérifier FFmpeg/FFprobe réels. Démarrer exclusivement `python -m outils.demo_locale` depuis cet environnement. Aucune clé API ni .env réel, aucun moteur, envoi, achat, publication, activation, restauration ou rendu Creative réservé.
 
 Le socle historique emploie majoritairement la bibliothèque standard. Creative impose cryptography et ses dépendances pour les opérations cryptographiques concernées ; tzdata fournit les fuseaux IANA lorsque l'OS ne les fournit pas. Playwright sert aux recettes navigateur ; PyInstaller sert à construire P4, pas à lancer le code source. Le détail des verrous, versions et arbitrages figure dans [Architecture 08.01](docs/integration-v3/ARCHITECTURE_08_01.md). Ne pas installer des dépendances librement en production.
+
+## Prévol local — candidat opérationnel
+
+Depuis la branche candidate, `python -m outils.prevol_local` contrôle les prérequis locaux sans lire un profil. L'option `--profil CHEMIN` lit uniquement la configuration explicitement choisie, sans afficher ses valeurs ni appeler un fournisseur. Les codes 0/1 indiquent la réussite ou l'échec des seuls contrôles locaux ; aucun droit de lancer le moteur, aucun contrôle des prix ou modèles réels. Cette commande n'existe pas dans l'ancien SHA de recette 08.00 : ne pas confondre les versions. Nouvelle CI requise.
 
 ## Documentation historique — opérations réelles non autorisées dans ce chantier
 

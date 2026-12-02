@@ -5,10 +5,10 @@ La définition complète de chaque exigence reste dans le cahier directeur V1.0,
 | ID | État |
 |---|---|
 | UX-001 | contre-essai propriétaire 11/11 déclaré OK le 02/12 ; 1920/1440/390 smokes requalifiés CI 46851869162 ; SHA/largeurs manuelles non précisés |
-| UX-002 | 08.02 engagée — 24 destinations recensées ; regroupement 6 domaines et maquette proposés, approbation requise |
+| UX-002 | suspendue — proposition et maquette conservées ; aucune refonte autorisée |
 | UX-003 | à traiter dans la phase prévue |
-| UX-004 | 08.02 engagée — fausse alerte de cycle en recette confirmée en lecture du code ; contrat d'état proposé, reproduction navigateur requise |
-| UX-005 | 08.02 engagée — styles champs hétérogènes constatés ; palette et composants proposés, maquette à approuver |
+| UX-004 | écart fonctionnel à reproduire ; correction minimale possible sans refonte, pas de suppression d'alerte réelle |
+| UX-005 | refonte esthétique suspendue ; seules corrections indispensables à l'utilisation autorisées |
 | UX-006 | à traiter dans la phase prévue |
 | UX-007 | à traiter dans la phase prévue |
 | UX-008 | à traiter dans la phase prévue |
@@ -84,3 +84,5 @@ Qualification finale technique 08.01 (02/12/2026) : référence 037082f519eb0f94
 **08.01 clôturée le 02/12/2026** : onze exigences satisfaites ; CI technique 46860571930 (4410/4410, 7 ZIP indépendants) et CI documentaire 46863558100 (4410/4410, neuf journaux, sans nouvelle vérification indépendante des ZIP), D3 déclaré 3/3. Décision consignée PR #9. Référence PC 3f3c23a inchangée.
 
 **08.02 engagée en préparation le 02/12/2026** : périmètre UX-002/004/005, [plan et maquette](DESIGN_SYSTEM_08_02.md), aucune refonte runtime avant approbation de la direction graphique. 08.00 et 08.01 clôturées, 08.03 non engagée.
+
+**Orientation opérationnelle du 02/12/2026** : 08.02 graphique suspendue, références préservées, les autres exigences restent ouvertes selon leur état. Voir [ORIENTATION_OPERATIONNELLE.md](ORIENTATION_OPERATIONNELLE.md). Les 68 exigences ne sont ni supprimées ni déclarées réalisées par cette décision.

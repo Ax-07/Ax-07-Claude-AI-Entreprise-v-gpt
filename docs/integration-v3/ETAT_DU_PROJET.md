@@ -1,7 +1,7 @@
 # État du projet — Command HQ V3
 
 ## Où en sommes-nous ?
-La stabilisation technique 08.00 est terminée. La version de code de référence est **3f3c23ac11dd981fbd033bc2eb49eb347eb5add8**. [Qualification](https://github.com/Ax-07/Ax-07-Claude-AI-Entreprise-v-gpt/actions/runs/46851869162) : 9 jobs, 4 410 tests, 7 archives vérifiées, zéro skip. Le propriétaire a déclaré 11/11 contrôles de la carte réussis ; le SHA exécuté et les largeurs manuelles n'ont pas été précisés séparément. La phase 08.01 (organisation du code, documentation, dépendances et tests) est clôturée : qualification technique sur 037082f et lecture propriétaire 3/3. 08.02 est engagée en préparation : maquette et règles de la coque commune à approuver avant refonte.
+La stabilisation technique 08.00 est terminée. La version de code de référence est **3f3c23ac11dd981fbd033bc2eb49eb347eb5add8**. [Qualification](https://github.com/Ax-07/Ax-07-Claude-AI-Entreprise-v-gpt/actions/runs/46851869162) : 9 jobs, 4 410 tests, 7 archives vérifiées, zéro skip. Le propriétaire a déclaré 11/11 contrôles de la carte réussis ; le SHA exécuté et les largeurs manuelles n'ont pas été précisés séparément. La phase 08.01 (organisation du code, documentation, dépendances et tests) est clôturée : qualification technique sur 037082f et lecture propriétaire 3/3. 08.02 graphique est suspendue par la nouvelle décision de direction. La [priorité opérationnelle](ORIENTATION_OPERATIONNELLE.md) est le profil de travail, les agents, les missions, les livrables et la persistance.
 
 ## Ce qui fonctionne dans le profil fictif
 Cockpit et navigation, 14 rôles déclarés, missions, données locales, Studio ordinaire et aperçu Creative autorisé, CRM/commerce, Automation simulée, Marketing G4 par preuves natives, distribution de développement en lecture seule. Les tests démontrent des parcours précis, pas une entreprise autonome ni des droits commerciaux. Les 65 contrôles manuels n'ont pas tous été effectués.
@@ -11,8 +11,8 @@ Cockpit et navigation, 14 rôles déclarés, missions, données locales, Studio 
 
 ## Ce qui reste à faire
 - 08.01 : terminée, validation de lecture obtenue.
-- 08.02 : [maquette et design system](DESIGN_SYSTEM_08_02.md), validation graphique puis développement et qualification.
-- 08.03 à 08.09 : cockpit, ventes, gestion, Studio/Creative, Automation, ressources/infrastructure, qualification finale.
+- 08.02 : [maquette et design system](DESIGN_SYSTEM_08_02.md) conservés, travaux graphiques suspendus.
+- 08.03 à 08.09 : repriorisation par parcours opérationnels ; pas de refonte générale ni de nouvelle édition. Prévol local candidat, sans effet réel.
 - Validation humaine de l'ensemble des interfaces ; prérequis opérationnels, licences, droits, sécurité et commercialisation distincts. Pas d'installateur final avant validation.
 
 ## Risques et décisions du propriétaire
