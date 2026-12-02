@@ -108,6 +108,25 @@ def _text_request(role, task):
     return system, messages
 
 
+def _selected_text_fingerprint(cfg, task):
+    """Empreinte de la requête exacte et des paramètres monétaires déclarés."""
+    import hashlib
+    import json
+    role = ROLES[task["agent"]]
+    model = _model_for(cfg, role)
+    system, messages = _text_request(role, task)
+    payload = {
+        "version": 1, "id": task["id"], "agent": task["agent"],
+        "provider": resolve_provider(cfg), "model": model,
+        "price": cfg["prices"][model], "budget": cfg["budget"],
+        "role_cap": role.task_budget_usd, "output": cfg["runtime"]["max_output_tokens"],
+        "reasoning_effort": cfg.get("openai", "reasoning_effort", default="none"),
+        "system": system, "messages": messages,
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False,
+                                     allow_nan=False, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
 def selected_text_preview(cfg, db, task):
     """Projection locale non contractuelle : aucun transport, claim ou réservation.
 
@@ -163,16 +182,37 @@ def selected_text_preview(cfg, db, task):
         except BudgetExceeded:
             return result
         result["budget_not_exhausted"] = True
+        if (cfg.get("runtime", "selected_text_enabled", default=False) is True
+                and result["configuration_ready"]):
+            result["confirmation_digest"] = _selected_text_fingerprint(cfg, task)
+            result["execution_enabled"] = True
     except (ValueError, KeyError, TypeError, AttributeError, ArithmeticError):
         # Refus diagnostique, sans reproduire une valeur ou exception privée.
-        result.update(configuration_ready=False, budget_not_exhausted=False)
+        result.update(configuration_ready=False, budget_not_exhausted=False, execution_enabled=False)
+        result.pop("confirmation_digest", None)
     return result
 
 
-def run_task(cfg, db, llm, guard, task, *, text_only=False) -> str:
+def _confirmed_text_matches(cfg, db, task, confirmation):
+    import hmac
+    if (not isinstance(confirmation, dict) or set(confirmation) != {"digest", "max_micros"}
+            or type(confirmation["max_micros"]) is not int
+            or not 1 <= confirmation["max_micros"] <= 1_000_000_000
+            or not isinstance(confirmation["digest"], str)
+            or len(confirmation["digest"]) != 64
+            or any(c not in "0123456789abcdef" for c in confirmation["digest"])):
+        return False
+    plan = selected_text_preview(cfg, db, task)
+    return bool(plan.get("execution_enabled") and hmac.compare_digest(
+        plan.get("confirmation_digest", ""), confirmation["digest"]))
+
+
+def run_task(cfg, db, llm, guard, task, *, text_only=False, confirmation=None) -> str:
     """Exécute seulement une tâche acquise ; skipped si un autre acteur l'a prise."""
-    if type(text_only) is not bool:
+    if type(text_only) is not bool or (confirmation is not None and not text_only):
         raise ValueError("Mode de tâche invalide.")
+    if confirmation is not None and not _confirmed_text_matches(cfg, db, task, confirmation):
+        return "skipped"
     if text_only and (not _eligible_text_task(task) or task["attempts"] != 0
                       or task["status"] != "pending"):
         return "skipped"
@@ -195,11 +235,20 @@ def run_task(cfg, db, llm, guard, task, *, text_only=False) -> str:
                 db.set_task(fresh["id"], status="blocked",
                             result="Périmètre de la tâche bornée divergent : intervention propriétaire requise.")
                 return "blocked"
-            return _run_claimed(cfg, db, llm, guard, fresh, text_only=True)
+            if confirmation is not None:
+                # Comparer la requête de la ligne effectivement acquise, pas la
+                # ligne lue par l'interface ; projection pending uniquement pour
+                # le contrôle de consentement, jamais une écriture d'état.
+                candidate = {**fresh, "status": "pending"}
+                if not _confirmed_text_matches(cfg, db, candidate, confirmation):
+                    db.set_task(fresh["id"], status="blocked",
+                                result="Confirmation périmée après acquisition : intervention propriétaire requise.")
+                    return "blocked"
+            return _run_claimed(cfg, db, llm, guard, fresh, text_only=True, confirmation=confirmation)
         return _run_claimed(cfg, db, llm, guard, fresh)
 
 
-def _run_claimed(cfg, db, llm, guard, task, *, text_only=False) -> str:
+def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=None) -> str:
     role = ROLES.get(task["agent"])
     if not role:
         db.set_task(task["id"], status="failed", attempts=task["attempts"], result=f"Agent inconnu : {task['agent']}")
@@ -244,7 +293,11 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False) -> str:
             compact_history(messages, int(rt.get("keep_full_tool_results", 2)), int(rt.get("old_tool_result_chars", 600)))
             msgs, tools = _clean_for_api(messages), ([] if text_only else _tools_for(cfg, role, guard))
             # coût maximal réservé AVANT l'appel (plafonds stricts, appels concurrents compris) — audit FIN-01
-            rid, max_out = guard.reserve(role.name, task["id"], model, system, msgs, tools, int(rt["max_output_tokens"]))
+            limits = {}
+            if confirmation is not None:
+                limits = {"owner_limit_micros": confirmation["max_micros"]}
+            rid, max_out = guard.reserve(role.name, task["id"], model, system, msgs, tools,
+                                         int(rt["max_output_tokens"]), **limits)
             try:
                 resp = llm.complete(model, system, msgs, tools, max_out)
             except BaseException as exc:
@@ -303,6 +356,10 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False) -> str:
                 break
     except BudgetExceeded as e:
         cost = db.task_cost(task["id"])
+        if confirmation is not None:
+            db.set_task(task["id"], status="blocked", cost_usd=cost,
+                        result="Réservation refusée : nouvelle décision propriétaire requise.")
+            return "blocked"
         if "de la mission" in str(e).lower():
             db.set_task(task["id"], status="blocked", cost_usd=cost, attempts=task["attempts"],
                         result=(last_text or "") + f"\n\n[En attente : {e}. Le propriétaire peut revoir le plafond de la mission.]")
@@ -322,6 +379,10 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False) -> str:
                         result="Dépense incertaine : vérifier le fournisseur et réconcilier avant relance explicite.")
             db.log(role.name, "budget", f"Tâche #{task['id']} : réconciliation financière requise", task["id"])
             return "blocked"
+        if confirmation is not None:
+            db.set_task(task["id"], status="blocked", cost_usd=cost,
+                        result="Appel refusé : vérifier la configuration avant une nouvelle décision.")
+            return "blocked"
         if e.fatal:
             # Problème de configuration (modèle, clé, paramètre) : la tâche n'y est pour rien, elle reste en attente.
             db.set_task(task["id"], status="pending", cost_usd=cost, attempts=task["attempts"])
@@ -336,6 +397,10 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False) -> str:
 
     cost = db.task_cost(task["id"])
     if not (ctx.result or last_text).strip():
+        if confirmation is not None:
+            db.set_task(task["id"], status="blocked", cost_usd=cost,
+                        result="Réponse vide : nouvelle décision propriétaire requise.")
+            return "blocked"
         # l'agent s'est arrêté sans rien dire : ce n'est pas une réussite (le chef de projet ou le PDG doit le savoir)
         status = "failed" if task["attempts"] + 1 >= int(rt["max_attempts"]) else "pending"
         db.set_task(task["id"], status=status, cost_usd=cost, result="Arrêtée sans résultat : l'agent n'a rien produit ni conclu.")

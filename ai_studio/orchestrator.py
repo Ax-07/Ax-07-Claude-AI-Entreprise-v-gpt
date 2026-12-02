@@ -183,7 +183,7 @@ class Studio:
             created += 1
         return created
 
-    def run_selected_text(self, task_id: int) -> str:
+    def run_selected_text(self, task_id: int, *, confirmation=None) -> str:
         """Port interne candidat : une tâche textuelle, sans cycle général.
         Aucun accès CLI/HTTP nouveau ; l'appelant doit autoriser son transport.
         """
@@ -198,7 +198,7 @@ class Studio:
             task = self.db.task(task_id)
             if task is None:
                 return "skipped"
-            return run_task(self.cfg, self.db, self.llm, self.guard, task, text_only=True)
+            return run_task(self.cfg, self.db, self.llm, self.guard, task, text_only=True, confirmation=confirmation)
 
     def cycle(self) -> dict:
         from .process_lock import scheduler_gate, MaintenanceBusy

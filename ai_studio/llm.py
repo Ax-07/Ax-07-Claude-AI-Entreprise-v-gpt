@@ -439,10 +439,12 @@ class BudgetGuard:
         self._handles[rid] = handle
         return rid
 
-    def reserve(self, agent: str, task_id, model: str, system, messages, tools, max_tokens: int, *, operation_key=None) -> tuple[int, int]:
+    def reserve(self, agent: str, task_id, model: str, system, messages, tools, max_tokens: int, *, operation_key=None, owner_limit_micros=None) -> tuple[int, int]:
         """Réduit la sortie au solde le plus contraignant, ou refuse avant appel."""
         if type(max_tokens) is not int or max_tokens <= 0:
             raise ValueError("Limite de sortie invalide.")
+        if owner_limit_micros is not None and (type(owner_limit_micros) is not int or owner_limit_micros <= 0):
+            raise ValueError("Plafond propriétaire invalide.")
         prices = self.cfg["prices"]
         in_tokens = estimate_input_tokens(system, messages, tools)
         search_tools = [t for t in (tools or []) if isinstance(t, dict) and t.get("type", "").startswith("web_search")]
@@ -458,6 +460,8 @@ class BudgetGuard:
         with self._reservation() as (conn, handle):
             self._check_searches(searches)
             left, reason = min(self._limits(task_id), key=lambda item: item[0])
+            if owner_limit_micros is not None and owner_limit_micros < left:
+                left, reason = owner_limit_micros, "Plafond propriétaire atteint"
             allowed = max_tokens
             if left <= 0:
                 raise BudgetExceeded(reason)

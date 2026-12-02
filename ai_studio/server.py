@@ -1214,6 +1214,12 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                         from .studio.creative_api import owner
                         return owner(self,cfg,db,parts[1])
                     body = self._body()
+                    if (len(parts) == 3 and parts[0] == "tasks" and parts[1].isdigit()
+                            and parts[2] == "execute-text"
+                            and cfg.get("runtime", "selected_text_enabled", default=False) is True):
+                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                            raise ApiError(403, "Origine explicite requise")
+                        return self._send(200, _execute_selected_text(cfg, db, _query_int(parts[1], 0), body))
                     if len(parts) == 2 and parts[0] == "module-finance" and parts[1].isdigit():
                         from .module_authorization import decide_owner
                         from .process_lock import MaintenanceBusy
@@ -1395,6 +1401,31 @@ def _chat_history(db, thread: int = 0) -> dict:
 def _chat_threads(db) -> list[dict]:
     from .chat import threads
     return threads(db)
+
+
+def _execute_selected_text(cfg, db, task_id, body):
+    """Port propriétaire opt-in. Aucun cycle général ni appel sans confirmation."""
+    from .runner import _confirmed_text_matches
+    from .orchestrator import Studio
+    from .llm import make_llm, LLMError
+    if (not isinstance(body, dict) or set(body) != {"confirm", "digest", "max_micros"}
+            or body["confirm"] is not True):
+        raise ApiError(400, "Confirmation explicite requise")
+    if task_id <= 0:
+        raise ApiError(400, "Identifiant invalide")
+    confirmation = {"digest": body["digest"], "max_micros": body["max_micros"]}
+    task = db.task(task_id)
+    if not _confirmed_text_matches(cfg, db, task, confirmation):
+        raise ApiError(409, "Tâche, configuration ou confirmation non éligible")
+    try:
+        # Construction native uniquement, le runner refait le contrôle après claim.
+        client = make_llm(cfg)
+    except LLMError:
+        raise ApiError(409, "Fournisseur indisponible") from None
+    outcome = Studio(cfg, db, client).run_selected_text(task_id, confirmation=confirmation)
+    if outcome == "skipped":
+        raise ApiError(409, "Tâche déjà acquise ou confirmation périmée")
+    return {"status": outcome, "task": task_detail(cfg, db, task_id)}
 
 
 def _chat_send(cfg, db, body: dict) -> dict:
