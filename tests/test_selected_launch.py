@@ -47,6 +47,103 @@ class SelectedLaunchTest(Base):
             pass
         self.assertEqual(self.db.task(other)["status"], "pending")
 
+    def test_normal_shutdown_retains_exclusivity_until_confirmed_call_finishes(self):
+        import http.client
+        import json
+        import os
+        import threading
+        from ai_studio import auth
+        from ai_studio.runner import selected_text_preview
+        from test_server import login_test_cookie
+
+        self.cfg.data["runtime"]["selected_text_enabled"] = True
+        self.cfg.data["provider"] = "anthropic"
+        os.environ["ANTHROPIC_API_KEY"] = "fixture-only"
+        tid = self.db.add_task("Arrêt pendant transport fictif", "data", "Note de recette")
+        entered, release, revoked = threading.Event(), threading.Event(), threading.Event()
+        client = FakeLLM([[{"type": "text", "text": "Résultat avant fermeture"}]])
+        native_complete = client.complete
+        native_stop_session = auth.stop_session
+        answers, errors = [], []
+
+        def complete(*args, **kwargs):
+            entered.set()
+            if not release.wait(15):
+                raise AssertionError("Libération de recette manquante")
+            return native_complete(*args, **kwargs)
+
+        def stop_session(*args, **kwargs):
+            native_stop_session(*args, **kwargs)
+            revoked.set()
+
+        srv = serve_in_thread(self.cfg, 0)
+        port = srv.server_port
+        worker = closer = None
+
+        def request(cookie, body):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+            try:
+                conn.request("POST", f"/api/tasks/{tid}/execute-text", body=json.dumps(body),
+                             headers={"Cookie": cookie, "Origin": f"http://127.0.0.1:{port}",
+                                      "X-AI-Studio": "1", "Content-Type": "application/json"})
+                response = conn.getresponse()
+                answers.append((response.status, json.loads(response.read())))
+            except BaseException as exc:
+                errors.append(exc)
+            finally:
+                conn.close()
+
+        def close_server():
+            try:
+                srv.shutdown()
+                srv.server_close()
+            except BaseException as exc:
+                errors.append(exc)
+
+        try:
+            cookie = login_test_cookie(self.cfg, port)
+            plan = selected_text_preview(self.cfg, self.db, self.db.task(tid))
+            body = {"confirm": True, "digest": plan["confirmation_digest"], "max_micros": 50000}
+            with patch("ai_studio.llm.make_llm", return_value=client), patch.object(
+                    client, "complete", side_effect=complete), patch.object(
+                    auth, "stop_session", side_effect=stop_session):
+                worker = threading.Thread(target=request, args=(cookie, body))
+                worker.start()
+                try:
+                    self.assertTrue(entered.wait(5), "transport non entré")
+                    closer = threading.Thread(target=close_server)
+                    closer.start()
+                    self.assertTrue(revoked.wait(5), "session non révoquée")
+                    self.assertTrue(closer.is_alive(), "fermeture prématurée")
+                    with self.assertRaises(MaintenanceBusy):
+                        execution_mode_gate(self.cfg.db_path)
+                finally:
+                    release.set()
+                    worker.join(20)
+                    if closer is not None:
+                        closer.join(20)
+                self.assertFalse(worker.is_alive())
+                self.assertIsNotNone(closer)
+                self.assertFalse(closer.is_alive())
+                self.assertFalse(errors, repr(errors))
+                self.assertEqual(len(answers), 1)
+                self.assertEqual(answers[0][0], 200)
+                self.assertEqual(answers[0][1]["task"]["result"], "Résultat avant fermeture")
+                self.assertEqual(len(client.calls), 1)
+        finally:
+            release.set()
+            if worker is not None:
+                worker.join(20)
+            if closer is not None:
+                closer.join(20)
+            else:
+                srv.shutdown()
+                srv.server_close()
+        with execution_mode_gate(self.cfg.db_path):
+            pass
+        self.assertEqual(self.db.task(tid)["status"], "done")
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations")[0], 1)
+
 
 class SelectedPageTest(ServerBase):
     def test_mode_page_session_and_strict_csp(self):
