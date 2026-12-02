@@ -40,7 +40,9 @@ def delegate_task(ctx: ToolContext, agent: str, title: str, description: str, pr
     if agent == "rh":
         return ("Refusé : l'auditeur RH est indépendant, il ne reçoit pas de tâches des agents. Il audite chaque semaine "
                 "le travail de toute l'équipe et rend compte au propriétaire.")
-    from ..missions import has_pm, mission_of, PM
+    from ..missions import has_pm, mission_of, PM, task_mission_archived
+    if task_mission_archived(ctx.db, ctx.task):
+        return "Refusé : mission archivée par le propriétaire."
     m = mission_of(ctx.task)
     if m and has_pm(ctx.db, *m) and ctx.agent not in (PM, "pdg"):
         return ("Refusé : cette mission est pilotée par un chef de projet, c'est lui qui distribue le travail. Ne lui "
@@ -52,10 +54,14 @@ def delegate_task(ctx: ToolContext, agent: str, title: str, description: str, pr
         return "Refusé : profondeur de délégation maximale atteinte. Fais le travail toi-même ou termine la tâche."
     if ctx.db.open_task_count() >= rt["max_open_tasks"]:
         return "Refusé : trop de tâches ouvertes. Termine d'abord les tâches en cours."
-    tid = ctx.db.add_task(title, agent, description, priority,
-                          parent_id=ctx.task["id"] if ctx.task is not None else None,
-                          objective_id=ctx.task["objective_id"] if ctx.task is not None else None,
-                          created_by=ctx.agent, depth=depth)
+    with ctx.db.conn:
+        ctx.db.conn.execute("BEGIN IMMEDIATE")
+        if task_mission_archived(ctx.db, ctx.task):
+            return "Refusé : mission archivée par le propriétaire."
+        tid = ctx.db.add_task(title, agent, description, priority,
+                              parent_id=ctx.task["id"] if ctx.task is not None else None,
+                              objective_id=ctx.task["objective_id"] if ctx.task is not None else None,
+                              created_by=ctx.agent, depth=depth)
     ctx.db.log(ctx.agent, "delegation", f"Tâche #{tid} confiée à {agent}", tid)
     return f"Tâche #{tid} créée pour {agent}."
 
@@ -537,9 +543,12 @@ def list_objectives(ctx: ToolContext) -> str:
 def set_objective_status(ctx: ToolContext, objective_id: int, status: str, note: str) -> str:
     if status not in ("done", "paused", "active"):
         return "Statut invalide."
-    ctx.db.run("UPDATE objectives SET status=?, done_at=CASE WHEN ?='done' THEN ? ELSE done_at END, "
-               "owner_check=CASE WHEN ?='done' THEN NULL ELSE owner_check END WHERE id=?",
-               (status, status, iso(), status, int(objective_id)))
+    cur = ctx.db.conn.execute("UPDATE objectives SET status=?, done_at=CASE WHEN ?='done' THEN ? ELSE done_at END, "
+                              "owner_check=CASE WHEN ?='done' THEN NULL ELSE owner_check END WHERE id=? AND status!='archived'",
+                              (status, status, iso(), status, int(objective_id)))
+    ctx.db.conn.commit()
+    if cur.rowcount != 1:
+        return "Refusé : objectif archivé ou introuvable ; intervention du propriétaire requise."
     ctx.db.log(ctx.agent, "objective", f"Objectif #{objective_id} → {status}")
     return "Objectif mis à jour."
 

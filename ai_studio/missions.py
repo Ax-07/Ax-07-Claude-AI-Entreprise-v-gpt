@@ -217,15 +217,18 @@ def verify(cfg, db, kind: str, mid: int, verdict: str, note: str = "") -> str:
 
 def archive(db, kind: str, mid: int, title: str, note: str = "") -> str:
     """Le propriétaire classe une mission qu'il ne veut plus suivre (doublon, essai, abandon) : ses tâches en attente sont annulées."""
-    if kind == "objectif":
-        db.run("UPDATE objectives SET status='archived', owner_note=?, checked_at=? WHERE id=?", (note or None, iso(), mid))
-        col = "objective_id"
-    else:
-        db.run("UPDATE sales SET owner_check='archived', checked_at=?, stage='historique' WHERE rowid=?", (iso(), mid))
-        col = "order_ref"
-    n = db.conn.execute(f"UPDATE tasks SET status='blocked', result='Annulée : mission archivée par le propriétaire' "
-                        f"WHERE {col}=? AND status IN ('pending','blocked')", (mid,)).rowcount
-    db.conn.commit()
+    # Une seule transaction : la décision et l'annulation des tâches en attente
+    # doivent devenir visibles ensemble. Conserver les preuves des tâches bloquées.
+    with db.conn:
+        db.conn.execute("BEGIN IMMEDIATE")
+        if kind == "objectif":
+            db.conn.execute("UPDATE objectives SET status='archived', owner_note=?, checked_at=? WHERE id=?", (note or None, iso(), mid))
+            col = "objective_id"
+        else:
+            db.conn.execute("UPDATE sales SET owner_check='archived', checked_at=?, stage='historique' WHERE rowid=?", (iso(), mid))
+            col = "order_ref"
+        n = db.conn.execute(f"UPDATE tasks SET status='blocked', result='Annulée : mission archivée par le propriétaire' "
+                            f"WHERE {col}=? AND status='pending'", (mid,)).rowcount
     db.log("proprietaire", "mission", f"Mission {kind} #{mid} : archivée ({n} tâche(s) en attente annulée(s))")
     return f"Mission archivée ({n} tâche(s) en attente annulée(s))."
 
@@ -242,6 +245,15 @@ def mission_of(task) -> tuple[str, int] | None:
     if task["objective_id"]:
         return ("objectif", int(task["objective_id"]))
     return None
+
+
+def task_mission_archived(db, task) -> bool:
+    """Lire les deux rattachements éventuels, sans modifier la mission."""
+    return bool(task is not None and (
+        (task["objective_id"] is not None and db.one(
+            "SELECT 1 FROM objectives WHERE id=? AND status='archived'", (task["objective_id"],)))
+        or (task["order_ref"] is not None and db.one(
+            "SELECT 1 FROM sales WHERE rowid=? AND owner_check='archived'", (task["order_ref"],)))))
 
 
 def has_pm(db, kind: str, mid: int) -> bool:
@@ -300,11 +312,20 @@ def wake_pm(db, task) -> int | None:
     """Une étape de mission vient de se terminer : le chef de projet est réveillé (une seule tâche de suivi en attente)."""
     if task is None or task["agent"] == PM:
         return None
-    m = mission_of(task)
+    # Sérialiser le réveil avec l'archivage et les autres fins d'étape.
+    with db.conn:
+        db.conn.execute("BEGIN IMMEDIATE")
+        return _wake_pm_locked(db, task)
+
+
+def _wake_pm_locked(db, task):
+    t = db.task(task["id"])
+    if t is None or task_mission_archived(db, t):
+        return None
+    m = mission_of(t)
     if not m or not has_pm(db, *m):
         return None
     col = "objective_id" if m[0] == "objectif" else "order_ref"
-    t = db.task(task["id"])
     line = f"- #{t['id']} {t['agent']} « {t['title']} » → {t['status']}" + (
         f" ({OUTCOME_LABEL[t['outcome']]} : vérifie avant d'enchaîner)" if t["status"] == "done" and t["outcome"] in ("partial", "answered") else "")
     pending = db.one(f"SELECT id, description FROM tasks WHERE agent=? AND {col}=? AND status='pending' ORDER BY id LIMIT 1", (PM, m[1]))
@@ -332,6 +353,8 @@ def over_cap(cfg, db, task) -> str | None:
 
 def close(db, kind: str, mid: int, summary: str, by: str = PM) -> str:
     m = detail(db, kind, mid)
+    if m["archived"]:
+        return "Clôture refusée : mission archivée par le propriétaire."
     open_ = [t for t in m["tasks"] if t["status"] in ("pending", "running") and t["agent"] != PM]
     if open_:
         return "Clôture refusée : des tâches sont encore ouvertes (" + ", ".join(f"#{t['id']}" for t in open_[:6]) + "). Attends-les ou annule-les."
@@ -340,9 +363,12 @@ def close(db, kind: str, mid: int, summary: str, by: str = PM) -> str:
     if kind == "commande":
         if m["status"] != "livree":
             return "Une commande se clôt par sa livraison : fais livrer le client (deliver_order via le support)."
-        db.run("UPDATE sales SET stage_note=? WHERE rowid=?", (summary[:300], mid))
+        cur = db.conn.execute("UPDATE sales SET stage_note=? WHERE rowid=? AND COALESCE(owner_check,'')!='archived'", (summary[:300], mid))
     else:
-        db.run("UPDATE objectives SET status='done', done_at=?, pm_summary=?, owner_check=NULL WHERE id=?", (iso(), summary[:2000], mid))
+        cur = db.conn.execute("UPDATE objectives SET status='done', done_at=?, pm_summary=?, owner_check=NULL WHERE id=? AND status!='archived'", (iso(), summary[:2000], mid))
+    db.conn.commit()
+    if cur.rowcount != 1:
+        return "Clôture refusée : mission archivée ou introuvable."
     db.log(by, "mission", f"Mission {kind} #{mid} : clôturée par le chef de projet")
     return "Mission clôturée : elle passe dans « À vérifier » pour le propriétaire."
 

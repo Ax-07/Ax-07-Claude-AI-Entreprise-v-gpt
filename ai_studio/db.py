@@ -499,7 +499,9 @@ class DB:
         try:
             cur = self.conn.execute(
                 "UPDATE tasks SET status='running', attempts=attempts+1, updated_at=? "
-                "WHERE id=? AND status='pending' AND attempts=?",
+                "WHERE id=? AND status='pending' AND attempts=?"
+                " AND NOT EXISTS (SELECT 1 FROM objectives o WHERE o.id=tasks.objective_id AND o.status='archived')"
+                " AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.rowid=tasks.order_ref AND s.owner_check='archived')",
                 (iso(), task_id, expected_attempts))
             row = self.task(task_id) if cur.rowcount == 1 else None
             if row is not None and row["agent"] == "juridique":
@@ -517,7 +519,10 @@ class DB:
             raise
 
     def next_tasks(self, limit: int):
-        return self.q("SELECT * FROM tasks WHERE status='pending' ORDER BY priority, id LIMIT ?", (limit,))
+        return self.q("SELECT * FROM tasks WHERE status='pending'"
+                      " AND NOT EXISTS (SELECT 1 FROM objectives o WHERE o.id=tasks.objective_id AND o.status='archived')"
+                " AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.rowid=tasks.order_ref AND s.owner_check='archived')"
+                      " ORDER BY priority, id LIMIT ?", (limit,))
 
     def open_task_count(self) -> int:
         return self.one("SELECT COUNT(*) FROM tasks WHERE status IN ('pending','running','blocked')")[0]
