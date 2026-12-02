@@ -38,6 +38,8 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Vérifier la référence exacte du checkout de test
         run: python -m outils.audit_architecture_0801 --checkout source
+      - name: Vérifier tôt l'empreinte CSP du cockpit (sans serveur ni réseau)
+        run: python -c "from ai_studio.server import WEB_DIR, _dashboard_csp; _dashboard_csp((WEB_DIR / 'index.html').read_bytes())"
       - name: Bac à sable de Chrome (Ubuntu 24.04)
         if: runner.os == 'Linux'
         # Ubuntu 24.04 restreint les espaces de noms utilisateur (AppArmor) : Chrome ne peut plus créer son bac à sable.
