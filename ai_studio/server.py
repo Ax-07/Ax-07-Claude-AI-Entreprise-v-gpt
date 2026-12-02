@@ -984,6 +984,22 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                 return
             if method == "GET" and path in ("/", "/index.html") and not session_ok:
                 return self._send(401, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
+            if (method == "GET" and not path.startswith("/api")
+                    and cfg.get("runtime", "selected_text_enabled", default=False) is True):
+                if not session_ok:
+                    return self._send(401, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
+                assets = {
+                    "/": ("selected-text.html", "text/html"),
+                    "/index.html": ("selected-text.html", "text/html"),
+                    "/selected-text.js": ("selected-text.js", "application/javascript"),
+                    "/selected-text.css": ("selected-text.css", "text/css"),
+                }
+                if path not in assets:
+                    return self._send(403, {"error": "Page indisponible en mode individuel"})
+                name, mime = assets[path]
+                return self._send(200, (WEB_DIR / name).read_bytes(), mime + "; charset=utf-8",
+                                  csp="default-src 'none'; script-src 'self'; style-src 'self'; "
+                                      "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
             if method == "GET" and path in ("/module-finance", "/module-finance.html"):
                 if not session_ok:
                     return self._send(401, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
@@ -1489,6 +1505,7 @@ class _GuardedServer(ThreadingHTTPServer):
             _incident(exc, "connexion")
 
     _maintenance_handle = None
+    _execution_mode_handle = None
     _business_demo = None
     owner_session = None
     owner_cfg = None
@@ -1506,18 +1523,28 @@ class _GuardedServer(ThreadingHTTPServer):
                     self._maintenance_handle.close()
                     self._maintenance_handle = None
             finally:
-                if self._business_demo is not None:
-                    self._business_demo.cleanup()
-                    self._business_demo = None
+                try:
+                    if self._business_demo is not None:
+                        self._business_demo.cleanup()
+                        self._business_demo = None
+                finally:
+                    if self._execution_mode_handle is not None:
+                        self._execution_mode_handle.close()
+                        self._execution_mode_handle = None
 
 
 def make_server(cfg, port: int = 8765, *, demo_mode=False, creative_demo=False) -> ThreadingHTTPServer:
-    from .process_lock import acquire
+    from .process_lock import acquire, execution_mode_gate
+    individual = cfg.get("runtime", "selected_text_enabled", default=False) is True
     if type(demo_mode) is not bool or type(creative_demo) is not bool or (creative_demo and not demo_mode):
         raise ValueError("Mode de démonstration explicite requis")
+    if individual and demo_mode:
+        raise ValueError("Mode individuel incompatible avec la démonstration")
     handle = acquire(cfg.db_path)
+    mode_handle = None
     temporary = None
     try:
+        mode_handle = execution_mode_gate(cfg.db_path, individual=individual)
         if demo_mode:
             from tempfile import TemporaryDirectory
             # Full local recipe owns a fresh private root (native DACL on Windows).
@@ -1551,17 +1578,28 @@ def make_server(cfg, port: int = 8765, *, demo_mode=False, creative_demo=False) 
             from .auth import start_session
             srv.owner_cfg = cfg
             srv.owner_session = start_session(cfg, srv.server_port)
+            if individual:
+                from .orchestrator import Studio
+                recovery_db = DB(cfg.db_path)
+                try:
+                    Studio(cfg, recovery_db, None).recover()
+                finally:
+                    recovery_db.conn.close()
         except BaseException:
             srv.server_close()
             raise
     except BaseException:
         handle.close()
+        if mode_handle is not None:
+            mode_handle.close()
         if temporary is not None:
             temporary.cleanup()
         raise
     srv._maintenance_handle = handle
+    srv._execution_mode_handle = mode_handle
     srv._business_demo = temporary
-    srv.daemon_threads = True
+    # Garder les verrous jusqu'à la fin des requêtes individuelles acceptées.
+    srv.daemon_threads = not individual
     return srv
 
 

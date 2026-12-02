@@ -66,8 +66,8 @@ jobs:
         run: python -c "from ai_studio import pdf; print(pdf.find_browser() or 'aucun (test de conversion réelle ignoré)')"
       - name: Compilation
         run: python -m compileall -q ai_studio tests
-      - name: Tests socle (576 sans exclusion, dont 6 mode individuel)
-        run: python -m outils.ci_socle_tests --expected 576
+      - name: Tests socle (579 sans exclusion, dont 3 lancement et page individuels)
+        run: python -m outils.ci_socle_tests --expected 579
       - name: Source native studio (lecture seule)
         uses: actions/checkout@v4
         with:

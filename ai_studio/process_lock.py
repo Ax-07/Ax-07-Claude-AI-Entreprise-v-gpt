@@ -55,6 +55,15 @@ def task_gate(db_path, *, exclusive=False):
     return acquire(db_path, exclusive=exclusive, lock_name="studio.tasks.lock")
 
 
+def execution_mode_gate(db_path, *, individual=False):
+    """Serveur individuel exclusif, moteur/serveur historiques partagés.
+    Verrou coopératif de durée de vie ; distinct des verrous R05 et de tâches.
+    """
+    if type(individual) is not bool:
+        raise ValueError("Mode d'exécution invalide")
+    return acquire(db_path, exclusive=individual, lock_name="studio.execution-mode.lock")
+
+
 def scheduler_gate(db_path):
     """Un seul cycle d'orchestration ou une seule récupération à la fois."""
     return acquire(db_path, exclusive=True, lock_name="studio.scheduler.lock")

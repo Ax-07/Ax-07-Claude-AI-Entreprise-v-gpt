@@ -150,6 +150,12 @@ def cmd_serveur(cfg, db, a):
 def cmd_run(cfg, db, a):
     if cfg.get("runtime", "selected_text_enabled", default=False) is True:
         raise RuntimeError("Mode individuel : utiliser le serveur seul, pas run.")
+    from .process_lock import execution_mode_gate
+    with execution_mode_gate(cfg.db_path):
+        _cmd_run_locked(cfg, db, a)
+
+
+def _cmd_run_locked(cfg, db, a):
     srv = None
     try:
         if getattr(a, "tableau", False) and not a.once:

@@ -225,12 +225,15 @@ def run_task(cfg, db, llm, guard, task, *, text_only=False, confirmation=None) -
     if text_only and (not _eligible_text_task(task) or task["attempts"] != 0
                       or task["status"] != "pending"):
         return "skipped"
-    from .process_lock import task_gate, MaintenanceBusy
-    try:
-        handle = task_gate(cfg.db_path)
-    except MaintenanceBusy:
-        return "skipped"
-    with handle:
+    from contextlib import ExitStack
+    from .process_lock import task_gate, execution_mode_gate, MaintenanceBusy
+    with ExitStack() as stack:
+        try:
+            if confirmation is None:
+                stack.enter_context(execution_mode_gate(cfg.db_path))
+            stack.enter_context(task_gate(cfg.db_path))
+        except MaintenanceBusy:
+            return "skipped"
         claimed = db.claim_task(task["id"], task["attempts"])
         if claimed is None:
             return "skipped"

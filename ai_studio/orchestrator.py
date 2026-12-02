@@ -41,7 +41,9 @@ class Studio:
             self.db.conn.commit()
             if cur.rowcount:
                 self.db.log("systeme", "start", f"{cur.rowcount} tâche(s) interrompue(s) à vérifier avant relance")
-            self.db.log("systeme", "start", "Démarrage du moteur")
+            self.db.log("systeme", "start", "Récupération du serveur individuel"
+                        if self.cfg.get("runtime", "selected_text_enabled", default=False) is True
+                        else "Démarrage du moteur")
 
     def _adopt_orphan_storyboards(self) -> None:
         """Storyboards valides écrits avant la mise en attente automatique (ou dont le rendu n'a jamais eu lieu) :
@@ -203,12 +205,14 @@ class Studio:
     def cycle(self) -> dict:
         if self.cfg.get("runtime", "selected_text_enabled", default=False) is True:
             raise RuntimeError("Cycle général interdit en mode individuel.")
-        from .process_lock import scheduler_gate, MaintenanceBusy
-        try:
-            handle = scheduler_gate(self.cfg.db_path)
-        except MaintenanceBusy:
-            return {"ran": 0, "paused": None, "reviews": 0, "error": None, "busy": True}
-        with handle:
+        from contextlib import ExitStack
+        from .process_lock import execution_mode_gate, scheduler_gate, MaintenanceBusy
+        with ExitStack() as stack:
+            try:
+                stack.enter_context(execution_mode_gate(self.cfg.db_path))
+                stack.enter_context(scheduler_gate(self.cfg.db_path))
+            except MaintenanceBusy:
+                return {"ran": 0, "paused": None, "reviews": 0, "error": None, "busy": True}
             return self._cycle_locked()
 
     def _cycle_locked(self) -> dict:
@@ -283,6 +287,11 @@ class Studio:
     def run_forever(self, echo=print) -> None:
         if self.cfg.get("runtime", "selected_text_enabled", default=False) is True:
             raise RuntimeError("Moteur général interdit en mode individuel.")
+        from .process_lock import execution_mode_gate
+        with execution_mode_gate(self.cfg.db_path):
+            self._run_forever_locked(echo)
+
+    def _run_forever_locked(self, echo):
         self.recover()
         from . import mail_watch
         from .db import DB

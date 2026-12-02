@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Command HQ — Mode individuel</title><link rel="stylesheet" href="/selected-text.css"><script src="/selected-text.js" defer></script></head>
+<body><main><h1>Command HQ — Mode individuel</h1>
+<p>Une tâche textuelle à la fois, sans outil externe ni cycle général. Les autres activités ne sont pas disponibles dans ce mode.</p>
+<p id="message" role="status" aria-live="polite"></p>
+<section><h2>Créer une tâche</h2><form id="create">
+<label>Agent<select id="agent" required></select></label>
+<label>Titre<input id="title" maxlength="200" required></label>
+<label>Consigne<textarea id="description" rows="6" maxlength="20000" required></textarea></label>
+<button id="create-button" type="submit">Enregistrer localement</button></form></section>
+<section><h2>Tâches</h2><button id="refresh" type="button">Actualiser</button>
+<label>Choisir une tâche<select id="tasks"></select></label><button id="open" type="button">Consulter</button></section>
+<section id="detail" hidden><h2 id="task-title"></h2><p id="task-state"></p>
+<h3>Consigne</h3><pre id="task-description"></pre><h3>Résultat</h3><pre id="task-result"></pre>
+<p id="plan"></p><form id="execute" hidden>
+<label>Plafond de réservation en USD (6 décimales maximum)<input id="budget" inputmode="decimal" required placeholder="0.05"></label>
+<label class="check"><input id="consent" type="checkbox" required>J’autorise l’envoi de cette consigne au fournisseur indiqué et la réservation estimée, dans la limite saisie. Le montant facturé peut différer.</label>
+<button id="execute-button" type="submit">Exécuter cette tâche</button></form></section>
+<button id="logout" type="button">Fermer la session</button></main></body></html>
