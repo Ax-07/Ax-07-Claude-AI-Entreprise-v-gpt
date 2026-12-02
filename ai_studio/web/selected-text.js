@@ -68,7 +68,11 @@ $("execute").addEventListener("submit", e => {
   const id = selected.id, digest = selected.selected_text_preview.confirmation_digest;
   action(async () => {
     const result = await request("/api/tasks/" + id + "/execute-text", {confirm:true, digest, max_micros:micros});
-    render(result.task); message("État enregistré : " + result.status); await refresh();
+    render(result.task); message("État enregistré : " + result.status);
+    // Un échec de lecture après la réponse confirmée ne rend pas le transport incertain.
+    try { await refresh(); } catch (_) {
+      message("État enregistré : " + result.status + ". Liste non actualisée ; consulter la tâche.");
+    }
   }, true);
 });
 $("logout").addEventListener("click", () => action(async () => {
