@@ -131,6 +131,9 @@ jobs:
       - name: Véritable recette locale Windows (DACL, CRM, Studio et Creative)
         if: runner.os == 'Windows' && matrix.python == '3.11'
         run: python -m outils.tableau.smoke_recette_locale
+      - name: Véritable lanceur individuel Windows (profil neuf, fournisseur fictif)
+        if: runner.os == 'Windows' && matrix.python == '3.11'
+        run: python -m outils.tableau.smoke_recette_individuelle
 
   browser:
     name: UX · Chromium (données fictives)
@@ -164,6 +167,8 @@ jobs:
         run: python -m outils.tableau.smoke_browser
       - name: Parcours individuel propriétaire (Chromium, fournisseur scripté)
         run: python -m outils.tableau.smoke_selected_text
+      - name: Véritable lanceur individuel Linux (profil neuf, fournisseur fictif)
+        run: python -m outils.tableau.smoke_recette_individuelle
       - name: FFmpeg et FFprobe réels pour Chromium B2
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
