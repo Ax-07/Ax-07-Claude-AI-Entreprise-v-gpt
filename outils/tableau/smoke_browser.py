@@ -74,6 +74,50 @@ def measure_responsive(page, base, out):
     (out/"p3-ux-performance.json").write_text(json.dumps({"viewports":report},indent=2),encoding="utf-8")
     print("P3 responsive:",json.dumps(report,ensure_ascii=True))
 
+def exercise_chat_navigation(page, cfg, base):
+    """Un vrai POST natif lent : ne jamais changer de fil pendant la réponse."""
+    from unittest.mock import patch
+    from ai_studio import chat
+    entered, release = threading.Event(), threading.Event()
+
+    class Scripted:
+        def complete(self, model, system, messages, tools=None, max_tokens=2000):
+            entered.set()
+            if not release.wait(15):
+                raise AssertionError("Réponse de recette non libérée")
+            return {"content": [{"type": "text", "text": "Réponse fictive conservée"}],
+                    "stop_reason": "end_turn", "usage": {"input_tokens": 40, "output_tokens": 20}}
+
+    page.goto(base + "/#home")
+    with patch.object(chat, "LLM_FACTORY", lambda cfg: Scripted()):
+        try:
+            page.locator("#globalchat").click()
+            expect(page.locator("#chatnew")).to_be_enabled()
+            page.locator("#chatnew").click()
+            page.locator("#chatin").fill("Sujet fictif A")
+            page.locator("#chatsend").click()
+            expect(page.locator("#chatnew")).to_be_disabled()
+            expect(page.locator("#chathist")).to_be_disabled()
+            expect(page.locator("#chatin")).to_be_disabled()
+            assert entered.wait(5)
+            page.locator("#chatclose").click()
+            page.locator("#globalchat").click()
+            expect(page.locator("#chatlog")).to_contain_text("Le PDG réfléchit")
+            release.set()
+            expect(page.locator("#chatlog")).to_contain_text("Réponse fictive conservée")
+            expect(page.locator("#chattitle")).to_have_text("Sujet fictif A")
+            expect(page.locator("#chatnew")).to_be_enabled()
+            page.locator("#chatnew").click()
+            expect(page.locator("#chattitle")).to_have_text("Nouvelle discussion")
+            expect(page.locator("#chatlog")).not_to_contain_text("Sujet fictif A")
+            page.locator("#chathist").click()
+            page.locator("#chatlog button").filter(has_text="Sujet fictif A").click()
+            expect(page.locator("#chatlog")).to_contain_text("Réponse fictive conservée")
+            page.locator("#chatclose").click()
+        finally:
+            release.set()
+    print("COMMANDHQ NATIVE CHAT THREAD NAVIGATION OK")
+
 
 def main():
     # Le serveur ne lance pas le moteur et aucun secret externe n'est fourni.
@@ -234,6 +278,8 @@ def main():
                     assert db.one("SELECT COUNT(*) FROM budget_operations")[0] == 0
                 finally:
                     db.conn.close()
+                page.set_viewport_size({"width": 1440, "height": 1000})
+                exercise_chat_navigation(page, cfg, base)
                 assert not external, "Requête navigateur tierce non autorisée"
                 assert not errors, f"Exceptions JavaScript : {errors}"
                 browser.close()

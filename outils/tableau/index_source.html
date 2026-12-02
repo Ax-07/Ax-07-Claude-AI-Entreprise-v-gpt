@@ -291,32 +291,50 @@ function chatMsg(m){ const me = m.role === "owner";
   return h("div",{class:"msg " + (me ? "me" : "pdg"),style:{whiteSpace:me?"pre-wrap":"normal"}}, ...(me ? [m.text] : mdNodes(m.text)),
     (m.actions||[]).length ? h("span",{style:{display:"flex",flexDirection:"column",gap:"4px",marginTop:"8px"}}, m.actions.map(a => h("span",{style:{fontSize:"12px",padding:"4px 8px",borderRadius:"8px",background:"rgba(52,211,153,.15)",border:"1px solid rgba(52,211,153,.4)"}}, "✓ " + a))) : null,
     h("span",{class:"meta"}, new Date(m.created_at || Date.now()).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}) + (!me && m.cost_usd ? ` · ${money4(m.cost_usd)}` : ""))); }
-let CHAT_THREAD = null;     // discussion ouverte (null = nouvelle, créée au premier message)
+let CHAT_THREAD = null;     // discussion ouverte (null = dernière, "new" = nouvelle)
+let CHAT_BUSY = false;
+function setChatBusy(busy){
+  CHAT_BUSY = busy;
+  for(const id of ["chatnew","chathist","chatin","chatsend"]) $("#"+id).disabled = busy;
+}
 const chatHello = () => h("div",{class:"msg pdg"}, "Bonjour ! Je suis le PDG. Confie-moi une mission ou demande-moi où en est l’entreprise.");
 function showChat(thread, messages){ CHAT_THREAD = thread ? thread.id : null;
   $("#chattitle").textContent = thread ? thread.title : "Nouvelle discussion";
   $("#chatform").style.display = "flex";
-  put($("#chatlog"), messages.length ? messages.map(chatMsg) : chatHello()); $("#chatlog").scrollTop = 1e9; $("#chatin").focus(); }
-async function loadChat(id){ try { const r = await api("GET","/api/chat" + (id ? "?thread=" + id : "")); showChat(r.thread, r.messages); } catch(e){ toast(e.message,false); } }
-async function openChat(){ $("#chat").classList.add("on"); if (CHAT_THREAD === "new") return showChat(null, []); await loadChat(CHAT_THREAD); }
-async function chatHistory(){ let list; try { list = await api("GET","/api/chat/threads"); } catch(e){ return toast(e.message,false); }
-  $("#chattitle").textContent = "Discussions précédentes"; $("#chatform").style.display = "none";
-  put($("#chatlog"), list.length ? list.map(t => h("button",{class:"appr click",style:{textAlign:"left",color:"inherit",font:"inherit",borderColor:t.id===CHAT_THREAD?"rgba(165,180,252,.7)":"rgba(130,150,255,.2)",background:"rgba(255,255,255,.03)"},onclick:()=>loadChat(t.id)},
+  put($("#chatlog"), messages.length ? messages.map(chatMsg) : chatHello()); $("#chatlog").scrollTop = 1e9; }
+function chatIdle(){ setChatBusy(false); if($("#chat").classList.contains("on") && $("#chatform").style.display!=="none") $("#chatin").focus(); }
+async function loadChat(id){
+  if(CHAT_BUSY)return; setChatBusy(true);
+  try { const r = await api("GET","/api/chat" + (id ? "?thread=" + id : "")); showChat(r.thread, r.messages); }
+  catch(e){ toast(e.message,false); } finally { chatIdle(); }
+}
+async function openChat(){ $("#chat").classList.add("on"); if(CHAT_BUSY)return;
+  if (CHAT_THREAD === "new") {showChat(null, []); CHAT_THREAD="new"; $("#chatin").focus(); return;}
+  await loadChat(CHAT_THREAD);
+}
+async function chatHistory(){
+  if(CHAT_BUSY)return; setChatBusy(true);
+  try { const list = await api("GET","/api/chat/threads");
+    $("#chattitle").textContent = "Discussions précédentes"; $("#chatform").style.display = "none";
+    put($("#chatlog"), list.length ? list.map(t => h("button",{class:"appr click",style:{textAlign:"left",color:"inherit",font:"inherit",borderColor:t.id===CHAT_THREAD?"rgba(165,180,252,.7)":"rgba(130,150,255,.2)",background:"rgba(255,255,255,.03)"},onclick:()=>loadChat(t.id)},
       h("b",{}, t.title), h("span",{class:"small muted"}, `${new Date(t.updated_at).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"})} · ${t.messages} message(s)` + (t.cost_usd ? ` · ${money4(t.cost_usd)}` : ""))))
-    : h("div",{class:"empty"},"Aucune discussion pour l’instant.")); }
-$("#chatnew").onclick = () => { showChat(null, []); CHAT_THREAD = "new"; };
+      : h("div",{class:"empty"},"Aucune discussion pour l’instant."));
+  } catch(e){ toast(e.message,false); } finally { chatIdle(); }
+}
+$("#chatnew").onclick = () => { if(CHAT_BUSY)return; showChat(null, []); CHAT_THREAD = "new"; $("#chatin").focus(); };
 $("#chathist").onclick = chatHistory;
 $("#btnchat").onclick = openChat; $("#chatclose").onclick = () => $("#chat").classList.remove("on");
-$("#chatin").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey){ e.preventDefault(); $("#chatform").requestSubmit(); } });
-$("#chatform").onsubmit = async e => { e.preventDefault(); const text = $("#chatin").value.trim(); if (!text || $("#chatsend").disabled) return;
+$("#chatin").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey){ e.preventDefault(); if(!CHAT_BUSY)$("#chatform").requestSubmit(); } });
+$("#chatform").onsubmit = async e => { e.preventDefault(); const text = $("#chatin").value.trim(); if (!text || CHAT_BUSY) return;
+  const thread = typeof CHAT_THREAD === "number" ? CHAT_THREAD : null;
   const log = $("#chatlog"); log.append(chatMsg({role:"owner", text}));
   const wait = h("div",{class:"msg pdg live"}, "Le PDG réfléchit…"); log.append(wait); log.scrollTop = 1e9;
-  $("#chatin").value = ""; $("#chatsend").disabled = true;
-  try { const r = await api("POST","/api/chat",{text, thread: typeof CHAT_THREAD === "number" ? CHAT_THREAD : null}); wait.replaceWith(chatMsg(r));
+  $("#chatin").value = ""; setChatBusy(true);
+  try { const r = await api("POST","/api/chat",{text, thread}); wait.replaceWith(chatMsg(r));
     if (CHAT_THREAD !== r.thread){ CHAT_THREAD = r.thread; $("#chattitle").textContent = text.split("\n")[0].slice(0,60); }
     if ((r.actions||[]).length) refresh && refresh(); }
-  catch(err){ wait.replaceWith(h("div",{class:"msg pdg"}, "Erreur : " + err.message)); if(!$("#chatin").value)$("#chatin").value=text; }
-  finally { $("#chatsend").disabled = false; log.scrollTop = 1e9; $("#chatin").focus(); } };
+  catch(err){ wait.replaceWith(h("div",{class:"msg pdg"}, "Réponse non confirmée : " + err.message + ". Consulte les discussions précédentes avant de renvoyer ce message.")); }
+  finally { chatIdle(); log.scrollTop = 1e9; } };
 document.addEventListener("keydown", e => { if(e.key==="Escape") $("#chat").classList.remove("on"); });
 
 // ------------------------------------------------ navigation (même menu que la maquette)

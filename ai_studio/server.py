@@ -1491,9 +1491,11 @@ def _execute_selected_text(cfg, db, task_id, body):
 
 
 def _chat_send(cfg, db, body: dict) -> dict:
-    from .chat import send
+    from .chat import send, ChatBusy
     try:
         return send(cfg, db, body.get("text", ""), int(body.get("thread") or 0) or None)
+    except ChatBusy as e:
+        raise ApiError(409, str(e)) from None
     except ValueError as e:
         raise ApiError(400, str(e))
 
