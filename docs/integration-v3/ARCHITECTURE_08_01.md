@@ -115,3 +115,6 @@ Sorties avérées : .native-p2, .p3-baseline, .p4-distribution (checkouts), .ven
 
 ## Mise à jour du 02/12 — deuxième intervention
 Voir [REVUE_08_01.md](REVUE_08_01.md) pour les neuf journaux, sept archives indépendantes, revue des 120 chemins et 35 imports, sous-diffs, choix approuvés A1/D2/C1 et verrou source candidat. Le statut de ce paragraphe prévaut sur les mentions historiques « à approuver » ou « à verrouiller » ci-dessus. La nouvelle CI doit prouver le verrou, la régression et les artefacts ; D3 lecture humaine reste à confirmer. 08.01 ouverte, 08.02 non engagée.
+
+## Qualification finale technique du 02/12
+La référence 037082f519eb0f941b20627fa42b33f7874cac9d est qualifiée : CI 46860571930, neuf journaux, 4410/4410, zéro skip, sept ZIP indépendants, verrou navigateur source Linux/Windows réussi ; rapport AST final 238/284/34/15, seul import Path retiré. C3 22/22, zéro sortie suivie, C2 9/9 ; code ai_studio et tests inchangés par rapport à 08.00. A1/D2/C1 approuvés sans fusion/tag/règle. Voir REVUE_08_01.md pour preuves et limites. 08.01 demeure ouverte pour le test de lecture humain D3, 08.02 non engagée. Ce paragraphe actualise les statuts historiques ci-dessus.

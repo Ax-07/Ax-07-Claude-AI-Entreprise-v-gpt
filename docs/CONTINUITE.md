@@ -455,3 +455,6 @@ _Mis à jour le 28/11/2026_
 
 ## Gouvernance 08.01 — deuxième intervention (02/12/2026)
 Premier lot c0c8632 qualifié (CI 46858046839, neuf journaux, 4410/4410, sept ZIP indépendants). A1/D2/C1 approuvés sans fusion/tag/règle. Verrou Playwright source candidat sur quatre empreintes officielles et un import standard P4 retiré en diff distinct ; nouveau SHA à qualifier. Aucun runtime modifié. Voir REVUE_08_01.md. 08.01 ouverte, 08.02 non engagée ; recette locale reste sur code 3f3c23a.
+
+## Gouvernance 08.01 — qualification finale technique (02/12/2026)
+037082f519eb0f941b20627fa42b33f7874cac9d : CI 46860571930, neuf journaux, 4410/4410, zéro skip, sept ZIP vérifiés ; verrou Playwright source sur Linux et Windows réussi, un import Path retiré, code applicatif et tests identiques à 08.00. Trois arbitrages A1/D2/C1 acquis, 08.01 ouverte pour lecture D3 uniquement, aucune validation humaine présumée. Voir REVUE_08_01.md et ETAT_DU_PROJET.md. Recette PC reste sur 3f3c23a, 08.02 non engagée. Aucun effet réel.
