@@ -159,3 +159,6 @@ ai_studio/
 ### IA locales (expérimental)
 
 Le menu IA locales permet d'installer et piloter le moteur vidéo natif sans ComfyUI. Voir [le guide IA locales](docs/IA_LOCALES.md).
+
+## Direction MVP — 02/12/2026
+[Ordre de livraison](docs/integration-v3/MVP_SOCLE.md) : socle, Studio multimédia, gestion commerciale. ComfyUI hors MVP ; API vidéo en ligne ultérieure. Installateur Windows strictement dernier. Ne pas utiliser run --once comme test isolé avec les clés réelles : il déclenche aussi des synchronisations et revues. Le correctif de cycle de vie du tableau de bord est candidat, pas une autorisation de démarrer le moteur. Référence de recette PC inchangée.

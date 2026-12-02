@@ -51,3 +51,6 @@ Défaut de préparation : aucun prévol documenté pour distinguer configuration
 | 10 Autorisations | Refus budget, accès interdit, action sensible sans validation | tests natifs présents ; parcours global à faire |
 
 Les portes B/C de consolidation restent ouvertes/non engagées selon le registre historique ; les restrictions P0/R05/R07/R09/P2 et toutes les autorisations antérieures prévalent. Aucun passage en exploitation, aucune commercialisation. La priorité n'est plus un volume de tests mais un résultat utilisateur vérifiable.
+
+## Décision de recentrage MVP (02/12/2026)
+Le propriétaire précise l'ordre socle → Studio multimédia → gestion commerciale → validation et réévaluation des autres modules. ComfyUI hors MVP, API vidéo en ligne à choisir ultérieurement. Installateur Windows strictement dernier, travaux spécifiques suspendus ; maintenir P4 historique. Voir [MVP_SOCLE.md](MVP_SOCLE.md), qui prévaut sur l'ordre précédent. Aucune fusion dans main sans autorisation distincte.

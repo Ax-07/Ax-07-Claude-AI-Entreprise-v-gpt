@@ -28,3 +28,6 @@ La référence technique 08.01 est `037082f519eb0f941b20627fa42b33f7874cac9d` : 
 
 ### Vérification de lecture (D3)
 Le propriétaire a confirmé le 02/12 la compréhension des trois points (version PC, lanceur et données fictives, restrictions) : 3/3 déclarés. [Preuve dans la PR #9](https://github.com/Ax-07/Ax-07-Claude-AI-Entreprise-v-gpt/pull/9#issuecomment-7342925323). 08.01 clôturée. Ce résultat ne valide pas les 65 contrôles manuels.
+
+### Direction MVP
+[Ordre de livraison et audit du socle](MVP_SOCLE.md) : socle prioritaire, Studio puis gestion commerciale ; ComfyUI abandonné comme exigence MVP, autres modules à réévaluer, installateur Windows en tout dernier. Prévol et cycle de vie CLI candidats, aucune qualification du nouveau SHA présumée. Référence PC inchangée.

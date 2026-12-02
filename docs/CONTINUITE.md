@@ -464,3 +464,6 @@ Le propriétaire confirme avoir lu ETAT_DU_PROJET.md et compris la version de re
 
 ## Direction 00.4 — orientation opérationnelle (02/12/2026)
 La direction suspend design et éditions spécialisées. Audit initial A–K, dix parcours et priorités dans [ORIENTATION_OPERATIONNELLE.md](integration-v3/ORIENTATION_OPERATIONNELLE.md). Prévol sans effet candidat ; aucune modification du moteur, aucune ouverture de droit réel. Référence PC inchangée.
+
+## Recentrage MVP — direction 00.4
+[MVP_SOCLE.md](integration-v3/MVP_SOCLE.md) : socle → Studio → commerce ; ComfyUI hors MVP et API vidéo ultérieure ; modules complémentaires conservés, installateur Windows dernier. Correctif candidat du lancement/arrêt CLI natif, 555 socle attendus ; CI non présumée. Ne pas lancer run --once avec les clés réelles pour un essai isolé. Aucune fusion ni modification de données réelles.

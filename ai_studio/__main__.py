@@ -100,55 +100,79 @@ def _studio(cfg, db):
     return Studio(cfg, db, make_llm(cfg))
 
 
+def _stop_dashboard(srv):
+    # Le serveur natif révoque sa session et libère la barrière dans server_close.
+    try:
+        srv.shutdown()
+    finally:
+        srv.server_close()
+
+
 def _start_dashboard(cfg, port: int, open_browser: bool):
     from .server import serve_in_thread
     try:
-        serve_in_thread(cfg, port)
-    except OSError as e:
-        _out(f"Tableau de bord non démarré (port {port} occupé ?) : {e}")
-        return
-    url = f"http://127.0.0.1:{port}"
-    from .db import DB
-    from .auth import login_url
-    DB(cfg.db_path).kv_set("dashboard_url", url)   # utilisé par les notifications pour ouvrir la bonne page
-    _out(f"Tableau de bord : {url}  (lien d'accès personnel : python -m ai_studio lien)")
-    if open_browser:
-        import webbrowser
-        webbrowser.open(login_url(cfg, url))      # la clé pose le cookie de session puis disparaît de l'adresse
+        srv = serve_in_thread(cfg, port)
+    except OSError:
+        # Un lancement demandé avec tableau ne doit jamais poursuivre le moteur
+        # si ce tableau ne peut pas être démarré.
+        raise RuntimeError("Tableau de bord non démarré : vérifier le port local et la session.") from None
+    try:
+        url = f"http://127.0.0.1:{srv.server_port}"
+        from .auth import login_url
+        dashboard_db = DB(cfg.db_path)
+        try:
+            dashboard_db.kv_set("dashboard_url", url)
+        finally:
+            dashboard_db.conn.close()
+        _out(f"Tableau de bord : {url}  (lien d'accès personnel : python -m ai_studio lien)")
+        if open_browser:
+            import webbrowser
+            webbrowser.open(login_url(cfg, url))
+    except BaseException:
+        _stop_dashboard(srv)
+        raise
+    return srv
 
 
 def cmd_serveur(cfg, db, a):
     import time
-    _start_dashboard(cfg, a.port, not a.sans_navigateur)
-    _out("Le serveur tourne (Ctrl+C pour arrêter). Le moteur des agents n'est pas lancé par cette commande.")
+    srv = _start_dashboard(cfg, a.port, not a.sans_navigateur)
     try:
+        _out("Le serveur tourne (Ctrl+C pour arrêter). Le moteur des agents n'est pas lancé par cette commande.")
         while True:
             time.sleep(3600)
     except KeyboardInterrupt:
         _out("Serveur arrêté.")
+    finally:
+        _stop_dashboard(srv)
 
 
 def cmd_run(cfg, db, a):
-    st = _studio(cfg, db)
-    if getattr(a, "tableau", False) and not a.once:
-        _start_dashboard(cfg, a.port, not a.sans_navigateur)
-    if a.once:
-        from .db import iso
-        st.recover()
-        started = iso()
-        s = st.cycle()
-        _out(f"Cycle terminé : {s['ran']} tâche(s) exécutée(s), {s['reviews']} revue(s) planifiée(s)."
-             + (f" Pause : {s['paused']}" if s["paused"] else ""))
-        if s["error"]:
-            _out(f"\nERREUR (configuration à corriger, les tâches restent en attente) :\n{s['error']}")
-        failed = db.q("SELECT id, title, result FROM tasks WHERE status='failed' AND updated_at >= ? ORDER BY id DESC LIMIT 5", (started,))
-        for t in failed:
-            _out(f"Tâche en échec #{t['id']} {t['title']} : {(t['result'] or '')[:200]}")
-        if failed:
-            _out("→ python -m ai_studio relancer   pour remettre les tâches en échec en attente")
-        _out(f"Dépense du jour : {db.spent('day'):.4f} $")
-    else:
-        st.run_forever(_out)
+    srv = None
+    try:
+        if getattr(a, "tableau", False) and not a.once:
+            srv = _start_dashboard(cfg, a.port, not a.sans_navigateur)
+        st = _studio(cfg, db)
+        if a.once:
+            from .db import iso
+            st.recover()
+            started = iso()
+            s = st.cycle()
+            _out(f"Cycle terminé : {s['ran']} tâche(s) exécutée(s), {s['reviews']} revue(s) planifiée(s)."
+                 + (f" Pause : {s['paused']}" if s["paused"] else ""))
+            if s["error"]:
+                _out(f"\nERREUR (configuration à corriger, les tâches restent en attente) :\n{s['error']}")
+            failed = db.q("SELECT id, title, result FROM tasks WHERE status='failed' AND updated_at >= ? ORDER BY id DESC LIMIT 5", (started,))
+            for t in failed:
+                _out(f"Tâche en échec #{t['id']} {t['title']} : {(t['result'] or '')[:200]}")
+            if failed:
+                _out("→ python -m ai_studio relancer   pour remettre les tâches en échec en attente")
+            _out(f"Dépense du jour : {db.spent('day'):.4f} $")
+        else:
+            st.run_forever(_out)
+    finally:
+        if srv is not None:
+            _stop_dashboard(srv)
 
 
 def cmd_status(cfg, db, a):
