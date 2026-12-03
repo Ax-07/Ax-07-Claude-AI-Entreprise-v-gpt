@@ -405,12 +405,15 @@ OVERSIGHT = {"pdg", "rh", "securite", "juridique"}          # peuvent LIRE les d
 
 def _safe_path(ctx: ToolContext, rel: str, write: bool = False) -> Path:
     base = ctx.cfg.workspace.resolve()
-    p = (base / rel.strip().lstrip("/\\")).resolve()
+    nominal = base / rel.strip().lstrip("/\\")
+    p = nominal.resolve()
     if base != p and base not in p.parents:
         raise ValueError("chemin hors de l'espace de travail")
+    from ..workspace_io import check_scope
+    check_scope(ctx, base, nominal, p, write)
     # Cloisonnement des clients (audit SEC-03) : livraisons/commande-N/ appartient à la commande N.
     parts = p.relative_to(base).parts
-    if len(parts) >= 2 and parts[0] == "livraisons" and re.fullmatch(r"commande-(\d+)", parts[1]):
+    if len(parts) >= 2 and parts[0].casefold() == "livraisons" and re.fullmatch(r"commande-(\d+)", parts[1], re.I):
         n = int(parts[1].split("-")[1])
         mine = ctx.task is not None and ctx.task["order_ref"] == n
         if not mine and (write or ctx.agent not in OVERSIGHT):
@@ -428,12 +431,11 @@ def _safe_path(ctx: ToolContext, rel: str, write: bool = False) -> Path:
       ["path", "content"])
 def write_file(ctx: ToolContext, path: str, content: str, append: bool = False) -> str:
     p = _safe_path(ctx, path, write=True)
-    size = (p.stat().st_size if (append and p.is_file()) else 0) + len(content.encode("utf-8"))
-    if size > 200_000:
-        return "Refusé : fichier trop gros (200 Ko max)."
-    p.parent.mkdir(parents=True, exist_ok=True)
-    with open(p, "a" if append else "w", encoding="utf-8") as f:
-        f.write(content)
+    from ..workspace_io import write_text
+    try:
+        size = write_text(ctx.cfg, p, content, append=append)
+    except ValueError as exc:
+        return str(exc)
     ctx.db.log(ctx.agent, "file", f"Fichier {'complété' if append else 'écrit'}", ctx.task["id"] if ctx.task is not None else None)
     return f"Fichier {'complété' if append else 'enregistré'} : {path} ({size} octets)"
 
@@ -475,7 +477,11 @@ def list_files(ctx: ToolContext, folder: str = "") -> str:
     if not p.is_dir():
         return "Dossier introuvable."
     base = ctx.cfg.workspace.resolve()
-    files = [str(f.relative_to(base)) for f in sorted(p.rglob("*")) if f.is_file()][:100]
+    if ctx.isolated_task_id is not None:
+        from ..workspace_io import walk_files
+        files = [str(f.relative_to(base)) for f in sorted(walk_files(base, p))][:100]
+    else:
+        files = [str(f.relative_to(base)) for f in sorted(p.rglob("*")) if f.is_file()][:100]
     return "\n".join(files) or "Aucun fichier."
 
 
@@ -551,9 +557,9 @@ def seo_check(ctx: ToolContext, url: str, max_pages: int = 5) -> str:
     out = seo.report(res)
     host = re.sub(r"[^a-z0-9.-]", "", key.split("/")[0])[:60] or "site"
     rel = f"analyses/seo-{host}-{res['checked_at'][:10]}.md"
-    f = ctx.cfg.workspace / rel
-    f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(out + "\n", encoding="utf-8")
+    from ..workspace_io import write_text
+    f = _safe_path(ctx, rel, write=True)
+    write_text(ctx.cfg, f, out + "\n", limit=None)
     if res.get("home_status") == 200:
         ctx.db.cache_put("seo", key, ctx.agent, ctx.task["id"] if ctx.task is not None else None, out)
     ctx.db.log(ctx.agent, "file", f"Analyse SEO : score {res.get('score', '—')}/100")

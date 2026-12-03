@@ -27,6 +27,7 @@ class ToolContext:
     partial: bool = False               # résultat explicitement incomplet
     claimed_attempt: int | None = None  # essai réel du runner, distinct du compteur historique
     tainted: bool = False              # la tâche a lu un contenu externe (email, page web) : mémoire de confiance réduite
+    isolated_task_id: int | None = None  # contrat interne candidat ; jamais fixé par les arguments du modèle
 
 
 @dataclass
@@ -98,7 +99,11 @@ def allowed_tools(ctx: ToolContext) -> frozenset:
         except (KeyError, IndexError, TypeError):
             return frozenset()
     granted = frozenset(role.granted_tools())
-    return granted if ctx.allowed is None else granted.intersection(ctx.allowed)
+    granted = granted if ctx.allowed is None else granted.intersection(ctx.allowed)
+    if ctx.isolated_task_id is not None:
+        from ..workspace_io import eligible_context, ISOLATED_TOOLS
+        return granted.intersection(ISOLATED_TOOLS) if eligible_context(ctx) else frozenset()
+    return granted
 
 
 def submit_approval(ctx: ToolContext, tool_name: str, payload: dict, reason: str) -> int:

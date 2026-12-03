@@ -541,10 +541,16 @@ SECRET_NAMES = {".env", "id_rsa", "id_ed25519", "credentials.json"}
 def package_files(ctx: ToolContext, folder: str, name: str) -> str:
     import re
     import zipfile
+    from ..workspace_io import walk_files, no_alias, write_gate, atomic_output
+    base = ctx.cfg.workspace.resolve()
     src = _safe_path(ctx, folder, write=True)        # l'archive est écrite à côté du dossier
+    if src == base:
+        return "Refusé : impossible d'archiver la racine de l'espace de travail."
     if not src.is_dir():
         return f"Dossier introuvable : {folder}"
-    files = [f for f in sorted(src.rglob("*")) if f.is_file()]
+    files = sorted(walk_files(base, src))
+    for f in files:
+        _safe_path(ctx, f.relative_to(base).as_posix(), write=True)
     if not files:
         return "Dossier vide : rien à archiver."
     if len(files) > 300:
@@ -560,10 +566,14 @@ def package_files(ctx: ToolContext, folder: str, name: str) -> str:
     if total > 15_000_000:
         return "Refusé : plus de 15 Mo, trop lourd pour un email."
     slug = re.sub(r"[^a-z0-9-]+", "-", name.lower()).strip("-")[:60] or "livrable"
-    dest = src.parent / f"{slug}.zip"
-    with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
-        for f in files:
-            z.write(f, f"{slug}/{f.relative_to(src)}")
+    nominal = src.parent / f"{slug}.zip"
+    no_alias(base, nominal)
+    dest = _safe_path(ctx, nominal.relative_to(base).as_posix(), write=True)
+    with write_gate(ctx.cfg), atomic_output(dest) as tmp:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in files:
+                no_alias(base, f)
+                z.write(f, f"{slug}/{f.relative_to(src)}")
     rel = dest.relative_to(ctx.cfg.workspace.resolve()).as_posix()
     ctx.db.log(ctx.agent, "file", f"Archive créée : {rel} ({len(files)} fichiers)", ctx.task["id"] if ctx.task is not None else None)
     return f"Archive prête : {rel} ({len(files)} fichiers, {dest.stat().st_size // 1024} Ko). Livre-la avec deliver_order."
