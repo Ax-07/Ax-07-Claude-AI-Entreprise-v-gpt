@@ -15,12 +15,29 @@ from ..db import iso
 # ---------------------------------------------------------------- tâche
 @tool("complete_task",
       "Termine la tâche en cours avec un résultat clair et exploitable (livrable, conclusions, prochaines étapes). "
-      "Appelle cet outil une seule fois. Si le travail demandé est incomplet ou non exécuté, indique outcome=partial.",
+      "Appelle cet outil une seule fois avec un résultat valide. Si le travail demandé est incomplet ou non exécuté, indique outcome=partial. "
+      "En mode documentaire isolé, outcome=completed exige deliverables : 1 à 20 chemins exacts de fichiers non vides dans ton dossier.",
       {"result": {"type": "string", "description": "Résultat de la tâche."},
-       "outcome": {"type": "string", "enum": ["completed", "partial"]}}, ["result", "outcome"])
-def complete_task(ctx: ToolContext, result: str, outcome: str = "completed") -> str:
+       "outcome": {"type": "string", "enum": ["completed", "partial"]},
+       "deliverables": {"type": "array", "items": {"type": "string"}, "description": "Chemins exacts des fichiers isolés produits."}}, ["result", "outcome"])
+def complete_task(ctx: ToolContext, result: str, outcome: str = "completed", deliverables=None) -> str:
     if outcome not in ("completed", "partial"):
         return "Résultat refusé : outcome doit être completed ou partial."
+    if ctx.isolated_task_id is not None:
+        from ..workspace_io import eligible_context
+        from ..isolated_evidence import capture
+        if ctx.finished or not eligible_context(ctx):
+            return "Refusé : contexte isolé non autorisé ou déjà terminé."
+        if not isinstance(result, str) or not result.strip():
+            return "Refusé : résultat documentaire non vide requis."
+        if outcome == "completed":
+            try:
+                ctx.isolated_manifest = capture(ctx.cfg, ctx.db, ctx.isolated_task_id,
+                                                ctx.task["objective_id"], deliverables)
+            except ValueError as exc:
+                return "Refusé : preuve matérielle invalide. " + str(exc)
+        else:
+            ctx.isolated_manifest = None
     ctx.partial = outcome == "partial"
     ctx.finished = True
     ctx.explicit = True                 # clôture explicite (≠ simple réponse texte) — audit IA-02

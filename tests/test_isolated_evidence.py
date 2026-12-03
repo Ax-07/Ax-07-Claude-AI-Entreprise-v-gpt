@@ -111,3 +111,33 @@ class IsolatedEvidenceTest(Base):
                     {**manifest,"files":[{**manifest["files"][0],"sha256":"0"*64}]}):
             with self.assertRaises(ValueError):
                 self.verify(bad)
+
+    def test_transactional_manifest_and_done_survive_reopen(self):
+        from ai_studio.db import DB
+        manifest=self.capture()
+        evidence.finish_with_manifest(self.cfg,self.db,self.tid,self.oid,1,manifest,"Fictif",0)
+        other=DB(self.cfg.db_path)
+        try:
+            self.assertEqual(other.task(self.tid)["outcome"],"completed")
+            self.assertEqual(evidence.load_verified(self.cfg,other,self.tid,self.oid),manifest)
+        finally:
+            other.conn.close()
+
+    def test_transaction_rolls_back_proof_if_terminal_write_fails(self):
+        import sqlite3
+        manifest=self.capture()
+        self.db.run("CREATE TRIGGER fictive_terminal_failure BEFORE UPDATE OF status ON tasks "
+                    "WHEN NEW.status='done' BEGIN SELECT RAISE(ABORT,'fictif'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            evidence.finish_with_manifest(self.cfg,self.db,self.tid,self.oid,1,manifest,"Fictif",0)
+        self.assertEqual(self.db.task(self.tid)["status"],"running")
+        self.assertIsNone(self.db.kv_get(evidence.manifest_key(self.tid,1)))
+        self.assertFalse(self.db.conn.in_transaction)
+
+    def test_manifest_changed_between_declaration_and_finish_refused(self):
+        manifest=self.capture()
+        self.path.write_bytes(b"Contenu modifie")
+        with self.assertRaises(ValueError):
+            evidence.finish_with_manifest(self.cfg,self.db,self.tid,self.oid,1,manifest,"Fictif",0)
+        self.assertEqual(self.db.task(self.tid)["status"],"running")
+        self.assertIsNone(self.db.kv_get(evidence.manifest_key(self.tid,1)))

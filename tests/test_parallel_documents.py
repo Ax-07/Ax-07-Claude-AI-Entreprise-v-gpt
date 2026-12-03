@@ -52,7 +52,7 @@ class ParallelDocumentsTest(Base):
                                 active -= 1
                     return super().complete(*args, **kw)
             return Model([[tu("write_file",{"path":path,"content":str(tid)})],
-                          [tu("complete_task",{"result":path})]],
+                          [tu("complete_task",{"result":path,"deliverables":[path]})]],
                          usage={"input_tokens":100,"output_tokens":50})
         stats = self.cycle(factory)
         self.assertEqual(stats["ran"],2)
@@ -108,7 +108,9 @@ class ParallelDocumentsTest(Base):
                     if tid==a:
                         raise LLMError("Erreur fictive",status=401)
                     return super().complete(*args,**kw)
-            return Model([[tu("complete_task",{"result":"Document fictif"})]],
+            path = isolated_root(tid)+"/note.md"
+            return Model([[tu("write_file",{"path":path,"content":"Document fictif"}),
+                           tu("complete_task",{"result":path,"deliverables":[path]})]],
                          usage={"input_tokens":100,"output_tokens":50})
         stats=self.cycle(factory)
         self.assertIsNotNone(stats["error"])
@@ -119,7 +121,9 @@ class ParallelDocumentsTest(Base):
     def test_cycle_limit_one_uses_sequential_model_only(self):
         a,b=self.task("recherche"),self.task("atelier")
         self.cfg.data["runtime"]["max_tasks_per_cycle"]=1
-        llm=FakeLLM([[tu("complete_task",{"result":"Fictif"})]])
+        path=isolated_root(a)+"/note.md"
+        llm=FakeLLM([[tu("write_file",{"path":path,"content":"Fictif"}),
+                      tu("complete_task",{"result":path,"deliverables":[path]})]])
         stats=self.cycle(lambda tid:self.fail("Lot interdit avec une seule place"),llm)
         self.assertEqual(stats["ran"],1)
         self.assertEqual(self.db.task(a)["status"],"done")
@@ -161,7 +165,9 @@ class ParallelDocumentsTest(Base):
                         raise AssertionError("Le concurrent aurait dû être refusé avant règlement.")
                     # La réservation est encore active pendant le refus concurrent.
                     return super().complete(*args,**kwargs)
-            return Model([[tu("complete_task",{"result":"Document fictif"})]],
+            path = isolated_root(tid)+"/note.md"
+            return Model([[tu("write_file",{"path":path,"content":"Document fictif"}),
+                           tu("complete_task",{"result":path,"deliverables":[path]})]],
                          usage={"input_tokens":100,"output_tokens":50})
 
         with patch("ai_studio.llm.estimate_input_tokens",return_value=1000), patch.object(BatchControl,"reserve",reserve):
