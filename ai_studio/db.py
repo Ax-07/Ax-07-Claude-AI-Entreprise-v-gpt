@@ -614,10 +614,10 @@ class DB:
         if type(include_isolated) is not bool:
             raise ValueError("Filtre d'exécution invalide.")
         scope = "" if include_isolated else " AND execution_scope='legacy'"
-        return self.q("SELECT * FROM tasks WHERE status='pending'" + scope
+        return self.q("SELECT * FROM tasks WHERE status='pending'"
                       " AND NOT EXISTS (SELECT 1 FROM objectives o WHERE o.id=tasks.objective_id AND o.status='archived')"
-                " AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.rowid=tasks.order_ref AND s.owner_check='archived')"
-                      + DEPENDENCIES_READY + " ORDER BY priority, id LIMIT ?", (limit,))
+                      " AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.rowid=tasks.order_ref AND s.owner_check='archived')"
+                      + scope + DEPENDENCIES_READY + " ORDER BY priority, id LIMIT ?", (limit,))
 
     def open_task_count(self) -> int:
         return self.one("SELECT COUNT(*) FROM tasks WHERE status IN ('pending','running','blocked')")[0]
