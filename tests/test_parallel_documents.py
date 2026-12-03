@@ -133,8 +133,11 @@ class ParallelDocumentsTest(Base):
         self.cfg.data["runtime"].update(max_tasks_per_cycle=3,max_output_tokens=1024)
         self.cfg.data["budget"].update(daily_usd=1.0,monthly_usd=2.0,per_task_usd=0.5)
         self.cfg.data["missions"]["max_usd_per_mission"]=1.0
-        for model in self.cfg.data["prices"]:
-            self.cfg.data["prices"][model]={"input":10.0,"output":10.0}
+        # Les tarifs unitaires non-LLM sont des nombres (web_search_per_call, etc.).
+        # Les conserver : compute_cost les consulte même avec zéro recherche.
+        for model, price in self.cfg.data["prices"].items():
+            if isinstance(price, dict) and "input" in price and "output" in price:
+                self.cfg.data["prices"][model]={"input":10.0,"output":10.0}
         if cap_kind=="mission":
             self.cfg.data["missions"]["max_usd_per_mission"]=0.03
         else:
@@ -163,7 +166,7 @@ class ParallelDocumentsTest(Base):
 
         with patch("ai_studio.llm.estimate_input_tokens",return_value=1000), patch.object(BatchControl,"reserve",reserve):
             stats=self.cycle(factory)
-        self.assertTrue(denied.is_set())
+        self.assertTrue(denied.is_set(), f"Réservation attendue refusée : stats={stats}, appels={calls}")
         self.assertEqual(len(calls),1)
         self.assertIn(calls[0],(a,b))
         self.assertEqual(self.db.task(calls[0])["outcome"],"completed")
