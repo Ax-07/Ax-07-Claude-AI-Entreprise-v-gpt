@@ -315,6 +315,12 @@ def mission_status(ctx: ToolContext, kind: str = "", id: int = 0) -> str:
     m = (kind, int(id)) if kind and id else mission_of(ctx.task)
     if not m:
         return "Aucune mission rattachée à cette tâche : précise kind et id."
+    if m[0] == "objectif":
+        isolated = ctx.db.one("SELECT * FROM tasks WHERE objective_id=? AND execution_scope='isolated_document' LIMIT 1", (m[1],))
+        if isolated:
+            from ..workspace_io import may_review_isolated
+            if not may_review_isolated(ctx, isolated):
+                return "Refusé : dossier de mission isolée hors périmètre de contrôle."
     try:
         return dossier(ctx.db, *m)[:9000]
     except KeyError:
@@ -393,6 +399,17 @@ def create_objective(ctx: ToolContext, text: str, activity: str = "") -> str:
 def list_tasks(ctx: ToolContext, status: str = "", agent: str = "", limit: int = 15) -> str:
     sql, params = ("SELECT t.id, t.agent, t.status, t.priority, t.title, t.execution_scope, substr(COALESCE(t.result,''),1,300) AS r, "
                    "(SELECT COALESCE(SUM(c.usd),0) FROM costs c WHERE c.task_id=t.id) AS cost FROM tasks t WHERE 1=1"), []
+    # Ne pas exposer les titres/résultats isolés hors du contexte de contrôle.
+    from ..workspace_io import REVIEWERS, may_review_isolated
+    current = ctx.db.task(ctx.task["id"]) if ctx.task is not None else None
+    if (ctx.agent in REVIEWERS and current and current["agent"] == ctx.agent
+            and current["status"] == "running" and current["execution_scope"] == "legacy"
+            and current["order_ref"] is None and current["objective_id"] is not None
+            and (ctx.claimed_attempt is None or current["attempts"] == ctx.claimed_attempt)
+            and ctx.db.one("SELECT 1 FROM objectives WHERE id=? AND status='active' AND project_manager", (current["objective_id"],))):
+        sql += " AND (t.execution_scope='legacy' OR t.objective_id=?)"; params.append(current["objective_id"])
+    else:
+        sql += " AND t.execution_scope='legacy'"
     if status:
         sql += " AND status=?"; params.append(status)
     if agent:
@@ -413,6 +430,20 @@ def get_task_result(ctx: ToolContext, task_id: int) -> str:
     t = ctx.db.task(int(task_id))
     if not t:
         return "Tâche introuvable."
+    if t["execution_scope"] == "isolated_document":
+        from ..workspace_io import may_review_isolated, verified_outputs
+        if not may_review_isolated(ctx, t):
+            return "Refusé : résultat isolé hors périmètre de contrôle."
+        proof = ""
+        if t["status"] == "done" and t["outcome"] in ("completed", "verified"):
+            try:
+                manifest = verified_outputs(ctx, t["id"])
+                proof = "\nFichiers attestés (intégrité, pas validation de fond) :\n" + "\n".join(
+                    f"- {f['path']} ({f['size']} octets, SHA-256 {f['sha256']})" for f in manifest["files"])
+            except (ValueError, OSError, RuntimeError):
+                proof = "\nPreuve matérielle invalide ou inaccessible : ne pas exploiter ce résultat."
+        return (f"#{t['id']} [{t['status']}] {t['title']} ({t['agent']}) — mode documentaire isolé\n"
+                f"Consigne : {t['description'] or '—'}\nRésultat : {t['result'] or '(pas encore de résultat)'}" + proof)
     # La nouvelle lecture de consigne est limitée au même dossier ou aux rôles de contrôle.
     from ..missions import mission_of
     own = ctx.task is not None and mission_of(ctx.task) is not None and mission_of(ctx.task) == mission_of(t)
@@ -539,7 +570,9 @@ def list_files(ctx: ToolContext, folder: str = "") -> str:
         from ..workspace_io import walk_files
         files = [str(f.relative_to(base)) for f in sorted(walk_files(base, p))][:100]
     else:
-        files = [str(f.relative_to(base)) for f in sorted(p.rglob("*")) if f.is_file()][:100]
+        from ..workspace_io import reserved
+        files = [str(f.relative_to(base)) for f in sorted(p.rglob("*"))
+                 if not reserved(base, f) and not reserved(base, f.resolve()) and f.is_file()][:100]
     return "\n".join(files) or "Aucun fichier."
 
 

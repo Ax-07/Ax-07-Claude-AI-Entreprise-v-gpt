@@ -43,13 +43,13 @@ class WorkspaceIOTest(Base):
         a.isolated_task_id += 1
         self.assertEqual(allowed_tools(a), frozenset())
 
-    def test_legacy_cannot_write_reserved_namespace_but_can_read(self):
+    def test_legacy_cannot_write_or_read_unattested_reserved_namespace(self):
         a, b = self.ctx(isolated=True), self.ctx("chef_projet")
         path = isolated_root(a.task["id"]) + "/note.md"
         self.assertIn("enregistré", self.put(a, path))
         self.assertIn("Refusé", self.put(b, path, "Ecrasement"))
         self.assertIn("Refusé", self.put(b, "public/../"+path, "Ecrasement"))
-        self.assertEqual(run_tool("read_file", b, {"path": path}), "Fictif")
+        self.assertIn("Refusé", run_tool("read_file", b, {"path": path}))
 
     def test_isolated_hardlink_refused(self):
         a = self.ctx(isolated=True)
