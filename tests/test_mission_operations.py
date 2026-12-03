@@ -250,12 +250,17 @@ class MissionOperationsTest(Base):
         html.write_text("<html><body>Catalogue descriptif</body></html>", encoding="utf-8")
         tid = self.db.add_task("Relecture finale", "juridique", objective_id=self.oid)
         self.cfg.data["runtime"]["max_output_tokens"] = 1024
+        self.cfg.data["budget"]["per_task_usd"] = .25  # faux modèle ; réserve suffisante pour le rôle fort
         llm = FakeLLM([[tu("record_document_review", {"path": "catalogue.html", "verdict": "favorable_reserves",
                        "notes": "Favorable pour le catalogue descriptif", "before_sale": "CGV avant vente", "required_corrections": ""})],
                        [tu("complete_task", {"result": "Avis rendu, contrôle visuel non réalisé.", "outcome": "partial"})]],
                       usage={"input_tokens": 40, "output_tokens": 20})
         self.assertEqual(run_task(self.cfg, self.db, llm, BudgetGuard(self.cfg, self.db), self.db.task(tid)), "done")
         self.assertEqual(self.db.task(tid)["outcome"], "partial")
+        self.assertGreaterEqual(len(llm.calls), 2, self.db.task(tid)["result"])
+        contents = [block.get("content", "") for message in llm.calls[1]["messages"] if isinstance(message["content"], list)
+                    for block in message["content"] if block.get("type") == "tool_result"]
+        self.assertTrue(any("Avis documentaire enregistré" in str(value) for value in contents), repr(contents))
         self.assertIn("favorable_reserves", run_tool("get_document_review", self.ctx, {"path": "catalogue.html"}))
 
     def test_pdf_geometry_compatibility_fallback(self):
