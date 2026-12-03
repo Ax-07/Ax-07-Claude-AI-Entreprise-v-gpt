@@ -52,7 +52,7 @@ REGISTRY: dict[str, Tool] = {}
 SENSITIVE_PROPOSALS = {
     "send_email": "send_email", "deliver_order": "send_email",
     "propose_payment_link": "stripe_payment_link", "propose_page": "publish_page",
-    "propose_video": "youtube_upload", "save_offer": "offer",
+    "propose_video": "youtube_upload", "save_offer": "offer", "propose_offer_sale": "offer_sale",
     "propose_agent_rule": "agent_rule", "request_owner_decision": "decision",
 }
 

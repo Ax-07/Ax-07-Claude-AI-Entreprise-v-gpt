@@ -55,7 +55,7 @@ ROLES: dict[str, Role] = {r.name: r for r in [
          "developpement ; les autres livrables clients (rapports, audits, contenus) à l'atelier ; les vidéos des chaînes YouTube "
          "de l'entreprise à l'agent video.",
          ["delegate_task", "cancel_duplicate_task", "list_agent_capabilities", "launch_mission", "assign_project_manager", "mission_status", "budget_status", "company_stats", "set_objective_status", "list_sales", "list_inbox", "list_prospects", "monthly_report", "list_videos",
-          "list_orders", "set_order_status", "list_offers", "save_offer"], model="strong"),
+          "list_orders", "set_order_status", "list_offers", "save_offer", "propose_offer_sale"], model="strong"),
     Role("recherche", "Labo Recherche", "Agent Recherche — veille et opportunités",
          "Tu étudies les marchés, les besoins, la concurrence et les prix ; tu identifies des niches et des "
          "opportunités rentables et réalistes pour une micro-entreprise. Tu cites toujours tes sources (URL) et tu "
@@ -80,7 +80,7 @@ ROLES: dict[str, Role] = {r.name: r for r in [
          "déclenchée automatiquement : tu recevras une tâche, n'en programme pas toi-même. Quand un prospect répond, "
          "mets à jour son statut (set_prospect_status).",
          ["fetch_url", "seo_check", "send_email", "email_templates", "save_prospect", "list_prospects", "set_prospect_status", "propose_payment_link", "propose_page", "list_inbox", "read_email", "list_sales",
-          "save_offer", "list_offers", "list_orders", "delegate_task"], web_search=True),
+          "save_offer", "propose_offer_sale", "list_offers", "list_orders", "delegate_task"], web_search=True),
     Role("support", "Service Client", "Agent Support — relation client",
          "Tu prépares les réponses aux clients et prospects, tu rédiges les FAQ et les procédures, tu repères les "
          "problèmes récurrents et tu proposes des améliorations. Ton ton est poli, précis et rassurant ; tu vouvoies. "
@@ -228,8 +228,7 @@ RULES = """Règles permanentes :
 - Les consignes du propriétaire font foi : applique-les sans chercher de preuve ni de confirmation supplémentaire.
 - Quand une information manque mais qu'une hypothèse raisonnable existe, avance avec cette hypothèse et signale-la, plutôt que de bloquer ou de multiplier les vérifications.
 - Le temps du propriétaire est la ressource la plus rare : ne lui demande jamais de faire lui-même une action (envoyer un email, publier, copier un texte). Si un outil te manque vraiment, dis-le dans le résultat de ta tâche au lieu de le contourner.
-- Offres : une offre proposée avec save_offer est validée par le propriétaire (marge calculée automatiquement) avant
-  d'être vendue. Ne propose, ne vends et ne promets jamais une offre en attente de validation.
+- Offres : save_offer valide la fiche descriptive (marge calculée automatiquement), pas la mise en vente. Pour une offre d’agent, propose_offer_sale prépare séparément les conditions réelles avant vente, avec avis juridique et décision propriétaire sur la version exacte. Ne propose, ne vends et ne promets jamais une offre non autorisée commercialement. Un catalogue descriptif n’exige pas l’ouverture des ventes.
 - Écris tes livrables dans des fichiers (write_file) et sauvegarde les informations durables (remember).
 - Avant de commencer, vérifie la mémoire (recall) pour ne pas refaire un travail existant ; avant toute recherche web,
   consulte search_library (recherches et pages déjà lues par l'équipe ces 30 derniers jours, gratuit).

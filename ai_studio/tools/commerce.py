@@ -117,6 +117,24 @@ def save_offer(ctx: ToolContext, name: str, price_eur: float, summary: str, deli
     return submit(ctx.cfg, ctx.db, ctx.agent, ctx.task["id"] if ctx.task is not None else None, values, name)
 
 
+@tool("propose_offer_sale",
+      "Soumet au propriétaire une autorisation COMMERCIALE distincte pour une offre active et sa version exacte. "
+      "Utilise uniquement pour une mission de préparation à la vente, jamais pour clôturer un catalogue descriptif. "
+      "Fournis les conditions réelles et vérifiées, sans inventer ni masquer les réserves. Relecture juridique obligatoire.",
+      {"offer_id": {"type": "integer"}, "terms": {"type": "object", "description": "Six textes précis : client_scope, price_tax, contract, withdrawal, data, feasibility",
+       "properties": {"client_scope": {"type": "string"}, "price_tax": {"type": "string"}, "contract": {"type": "string"},
+                      "withdrawal": {"type": "string"}, "data": {"type": "string"}, "feasibility": {"type": "string"}},
+       "required": ["client_scope", "price_tax", "contract", "withdrawal", "data", "feasibility"]},
+       "reason": {"type": "string"}}, ["offer_id", "terms", "reason"], sensitive=True)
+def propose_offer_sale(ctx: ToolContext, offer_id: int, terms: dict, reason: str) -> str:
+    from ..offers import sale_request
+    payload = sale_request(ctx.db, ctx.agent, ctx.task["id"] if ctx.task is not None else None, offer_id, terms)
+    if isinstance(payload, str):
+        return payload
+    aid = submit_approval(ctx, "propose_offer_sale", payload, reason)
+    return f"Autorisation commerciale #{aid} soumise à relecture juridique puis validation propriétaire. Aucune vente lancée."
+
+
 @tool("record_feedback",
       "Enregistre le retour d'un client sur une commande livrée (ce qu'il a dit, satisfait ou non). Un client insatisfait "
       "est signalé immédiatement au propriétaire et ne reçoit plus de proposition commerciale.",
@@ -206,16 +224,18 @@ def set_prospect_status(ctx: ToolContext, email: str, status: str, note: str = "
 @tool("list_offers", "Catalogue des offres de l'entreprise (prix, livrable, délai, lien de paiement).", {})
 def list_offers(ctx: ToolContext) -> str:
     from ..commerce import offer_sheet
-    from ..offers import margin, margin_text, method_path
+    from ..offers import margin, margin_text, method_path, sale_ready
     rows = ctx.db.q("SELECT * FROM offers WHERE status='active' ORDER BY id")
     drafts = ctx.db.q("SELECT * FROM offers WHERE status='draft' ORDER BY id")
     if not rows and not drafts:
         return "Catalogue vide. Propose une offre avec save_offer (elle sera validée par le propriétaire)."
     def sheet(o):
         mp = method_path(ctx.cfg, o["name"])
+        ready = sale_ready(ctx.db, o)
         return (f"#{o['id']} " + offer_sheet(o)
-                + "\n- Statut : VALIDÉE par le propriétaire (peut être vendue et livrée)"
-                + f"\n- Lien de paiement : {o['payment_link_url'] or 'pas encore créé (propose_payment_link, validé par le propriétaire)'}"
+                + "\n- Statut : VALIDÉE par le propriétaire (catalogue descriptif)"
+                + ("\n- Vente : AUTORISÉE (actions externes toujours à valider)" if ready else "\n- Vente : NON AUTORISÉE — propose_offer_sale si préparation à la vente demandée")
+                + (f"\n- Lien de paiement : {o['payment_link_url'] or 'pas encore créé (propose_payment_link, validé par le propriétaire)'}" if ready else "\n- Lien de paiement : non utilisable par les agents ; lien externe existant à vérifier" if o["payment_link_url"] else "\n- Lien de paiement : bloqué")
                 + f"\n- Marge estimée par vente : {margin_text(margin(ctx.cfg, ctx.db, o['price_eur'], o['id']))}"
                 + f"\n- Méthode de production : {'oui — offer_method pour la lire' if mp else 'aucune (le producteur suit la fiche)'}"
                 + (f"\n- Offre suivante proposée après livraison : {o['next_offer']}" if o["next_offer"] else "")

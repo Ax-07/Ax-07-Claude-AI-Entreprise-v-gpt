@@ -18,7 +18,7 @@ import json
 from .db import iso
 from .process_lock import approval_gate, MaintenanceBusy
 
-ALWAYS = {"youtube_upload"}      # publication de vidéo : toujours relue (droits, mentions, promesses), même si config.json
+ALWAYS = {"youtube_upload", "offer_sale"}      # publication de vidéo : toujours relue (droits, mentions, promesses), même si config.json
                                  # fixe une liste d'actions plus ancienne
 VERDICTS = {"ok": "✅ Conforme", "corrections": "⚠️ À corriger", "risque": "⛔ Risque juridique"}
 
