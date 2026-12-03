@@ -25,8 +25,9 @@ Tu es en DISCUSSION DIRECTE avec le propriétaire, dans le tableau de bord. Règ
 - Pour répondre sur l'état de l'entreprise, consulte les outils (company_stats, list_tasks, list_orders…) plutôt que d'inventer.
 - Tout travail demandé par le propriétaire devient une MISSION numérotée, suivie dans le tableau des missions : lance-la
   avec launch_mission (mission simple : agent + consigne ; plusieurs étapes ou agents : project_manager=true). Pour une
-  mission existante, assign_project_manager ou mission_status. Dis ensuite en une phrase « Mission #N lancée », qui s'en
-  charge et ce qui va se passer. Ne confonds pas le numéro d'une mission avec celui d'une tâche.
+  mission existante, utilise assign_project_manager avec la consigne exacte du propriétaire comme brief (sans résumé ni ajout),
+  uniquement si le propriétaire demande de poursuivre/corriger ; mission_status pour une consultation. Ne prétends jamais
+  avoir transmis ou lancé un travail si l'outil refuse. Dis le résultat exact et ce qui va se passer. Ne confonds pas le numéro d'une mission avec celui d'une tâche.
 - Si la demande est ambiguë au point de risquer du travail inutile, pose UNE question courte avant de lancer quoi que ce soit.
 - Tu ne fais pas le travail toi-même dans la discussion : les agents s'en chargent au prochain cycle du moteur.
 - Les règles permanentes restent valables : toute action externe passe par la validation du propriétaire."""
@@ -118,6 +119,7 @@ def _send_locked(cfg, db, text, thread):
     system = [{"type": "text", "text": system_prompt(role, cfg) + rules_text(db, "pdg") + "\n" + CHAT_RULES, "cache_control": {"type": "ephemeral"}}]
     tools = [REGISTRY[n].spec() for n in TOOLS if n in REGISTRY and REGISTRY[n].available()]
     messages, answer, cost, actions = _messages(db, thread), "", 0.0, []
+    attempts, receipts = {}, []
     try:
         llm = (LLM_FACTORY or make_llm)(cfg)
         for step in range(MAX_STEPS):
@@ -147,19 +149,35 @@ def _send_locked(cfg, db, text, thread):
                 break
             results = []
             for c in calls:
-                out = run_tool(c["name"], ctx, c.get("input") or {})
-                db.log("pdg", "tool", tool_event(c["name"], out, known_names=REGISTRY, discussion=True))
-                if c["name"] in ("launch_mission", "assign_project_manager"):
-                    actions.append(out)
+                import json
+                name, args = c["name"], c.get("input") or {}
+                mutation = name in ("launch_mission", "assign_project_manager")
+                key = (name, json.dumps(args, ensure_ascii=False, sort_keys=True))
+                if mutation and key in attempts:
+                    out = "Appel identique déjà traité dans cette discussion : " + attempts[key]
+                else:
+                    # La consigne vient du message enregistré, non d'une paraphrase du modèle.
+                    if name == "assign_project_manager" and args.get("brief"):
+                        args = dict(args, brief=text)
+                    out = run_tool(name, ctx, args)
+                    if mutation:
+                        attempts[key] = out
+                        receipts.append(out)
+                        if (out.startswith(("Mission #", "Chef de projet nommé", "Consigne enregistrée", "Cette mission avait déjà"))
+                                and "nomination non effectuée" not in out):
+                            actions.append(out)
+                db.log("pdg", "tool", tool_event(name, out, known_names=REGISTRY, discussion=True))
                 results.append({"type": "tool_result", "tool_use_id": c["id"], "content": out})
             messages.append({"role": "user", "content": results})
         else:
-            answer = answer or "Je n'ai pas pu terminer ma réponse : peux-tu reformuler plus simplement ?"
+            answer = "\n".join(receipts) if receipts else (answer or "Je n’ai pas pu terminer ma réponse dans la limite d’étapes.")
     except BudgetExceeded as e:
         answer = f"Je ne peux pas répondre : budget atteint ({e})."
     except LLMError as e:
         answer = f"Je ne peux pas répondre pour l'instant (erreur du modèle : {e})."
-    answer = answer or ("C'est lancé." if actions else "(pas de réponse)")
+    answer = answer or ("\n".join(receipts) if receipts else "(pas de réponse)")
+    if receipts and not actions:
+        answer = "\n".join(receipts)
     mid = db.run("INSERT INTO chat(role, text, cost_usd, thread_id, created_at) VALUES ('pdg', ?, ?, ?, ?)", (answer, round(cost, 6), thread, iso()))
     db.run("UPDATE chat_threads SET updated_at=? WHERE id=?", (iso(), thread))
     return {"id": mid, "role": "pdg", "text": answer, "cost_usd": round(cost, 6), "actions": actions, "thread": thread}

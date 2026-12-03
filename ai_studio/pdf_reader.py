@@ -70,7 +70,12 @@ def inspect(path, first=1, last=1):
     if not 1 <= first <= last <= 1000 or last - first >= 5:
         raise PdfReadError("Choisis 1 à 5 pages consécutives.")
     pages = text_pages(path, first, last)
-    raw = _extract(path, first, last, "-bbox-layout")
+    try:
+        raw = _extract(path, first, last, "-bbox-layout")
+    except PdfReadError:
+        # Certaines versions Windows de pdftotext ne proposent que -bbox.
+        # Même format page/word pour les coordonnées, sans blocs de mise en page.
+        raw = _extract(path, first, last, "-bbox")
     if b"<!ENTITY" in raw.upper():
         raise PdfReadError("Sortie géométrique PDF inattendue.")
     try:

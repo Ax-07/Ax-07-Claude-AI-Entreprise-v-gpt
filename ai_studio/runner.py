@@ -6,7 +6,7 @@ import os
 
 from .agents import ROLES, system_prompt
 from .llm import BudgetExceeded, LLMError, models_for, resolve_provider
-from .tools import REGISTRY, ToolContext, run_tool
+from .tools import REGISTRY, ToolContext, run_tool, run_cached_tool
 
 
 def _model_for(cfg, role) -> str:
@@ -296,6 +296,7 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
         system = [{"type": "text", "text": system_prompt(role, cfg) + rules_text(db, role.name), "cache_control": {"type": "ephemeral"}}]
         messages = [{"role": "user", "content": _briefing(db, task, cfg)}]
     last_text = ""
+    read_cache = {}
     max_steps = int(role.max_steps or rt["max_steps_per_task"])
 
     try:
@@ -359,7 +360,9 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
                 if reading_material and c["name"] == "legal_review":
                     out = "Refusé : rends ton avis dans une réponse ultérieure, après réception du dossier."
                 else:
-                    out = run_tool(c["name"], ctx, c.get("input") or {})
+                    out, reused = run_cached_tool(c["name"], ctx, c.get("input") or {}, read_cache)
+                    if reused:
+                        out = "[Lecture identique réutilisée dans cette tâche ; aucun nouvel accès]\n" + out
                 db.log(role.name, "tool", tool_event(c["name"], out, known_names=REGISTRY), task["id"])
                 result = {"type": "tool_result", "tool_use_id": c["id"], "content": out}
                 if c["name"] == "legal_read_material" and out.startswith("Segment "):
@@ -429,8 +432,8 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
         return status
     result = ctx.result or last_text
     # Terminée ≠ réussie (audit IA-02) : clôture explicite, simple réponse texte, ou arrêt à la limite d'étapes.
-    outcome = "partial" if forced or not ctx.finished else ("completed" if ctx.explicit else "answered")
-    if outcome == "partial":
+    outcome = "partial" if forced or not ctx.finished or ctx.partial else ("completed" if ctx.explicit else "answered")
+    if outcome == "partial" and (forced or not ctx.finished):
         result += ("\n\n[Réponse bornée incomplète. Aucun outil exécuté.]" if text_only
                    else "\n\n[Arrêt : limite d'étapes atteinte. Résultat partiel.]")
     db.set_task(task["id"], status="done", outcome=outcome, result=result, cost_usd=cost)

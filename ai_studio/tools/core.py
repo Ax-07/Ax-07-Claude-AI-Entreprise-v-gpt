@@ -15,14 +15,17 @@ from ..db import iso
 # ---------------------------------------------------------------- tâche
 @tool("complete_task",
       "Termine la tâche en cours avec un résultat clair et exploitable (livrable, conclusions, prochaines étapes). "
-      "Appelle cet outil une seule fois, quand le travail est fini.",
-      {"result": {"type": "string", "description": "Résultat complet de la tâche."}},
-      ["result"])
-def complete_task(ctx: ToolContext, result: str) -> str:
+      "Appelle cet outil une seule fois. Si le travail demandé est incomplet ou non exécuté, indique outcome=partial.",
+      {"result": {"type": "string", "description": "Résultat de la tâche."},
+       "outcome": {"type": "string", "enum": ["completed", "partial"]}}, ["result", "outcome"])
+def complete_task(ctx: ToolContext, result: str, outcome: str = "completed") -> str:
+    if outcome not in ("completed", "partial"):
+        return "Résultat refusé : outcome doit être completed ou partial."
+    ctx.partial = outcome == "partial"
     ctx.finished = True
     ctx.explicit = True                 # clôture explicite (≠ simple réponse texte) — audit IA-02
     ctx.result = result
-    return "Tâche marquée comme terminée."
+    return "Tâche clôturée avec résultat partiel." if ctx.partial else "Tâche marquée comme terminée."
 
 
 @tool("delegate_task",
