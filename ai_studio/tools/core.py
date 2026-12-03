@@ -433,7 +433,7 @@ def write_file(ctx: ToolContext, path: str, content: str, append: bool = False) 
     p = _safe_path(ctx, path, write=True)
     from ..workspace_io import write_text
     try:
-        size = write_text(ctx.cfg, p, content, append=append)
+        size = write_text(ctx.cfg, p, content, append=append, isolated_task_id=ctx.isolated_task_id)
     except ValueError as exc:
         return str(exc)
     ctx.db.log(ctx.agent, "file", f"Fichier {'complété' if append else 'écrit'}", ctx.task["id"] if ctx.task is not None else None)

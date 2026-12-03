@@ -1,0 +1,63 @@
+"""Premier banc de concurrence : deux tâches documentaires, aucun client réel construit ici."""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+
+from .db import DB
+from .llm import BudgetGuard
+from .runner import run_task
+from .workspace_io import ISOLATED_AGENTS
+
+
+def eligible_pair(rows):
+    """Respecter strictement les deux premières places, sans chercher plus loin."""
+    if len(rows) < 2:
+        return ()
+    a, b = rows[:2]
+    if (a["id"] == b["id"] or a["agent"] == b["agent"]
+            or a["objective_id"] != b["objective_id"] or a["objective_id"] is None):
+        return ()
+    if any(t["execution_scope"] != "isolated_document" or t["agent"] not in ISOLATED_AGENTS
+           or t["status"] != "pending" or t["order_ref"] is not None
+           or t["created_by"] not in ("pdg", "chef_projet") for t in (a, b)):
+        return ()
+    return a, b
+
+
+def _worker(cfg, snapshot, client):
+    db = DB(cfg.db_path)
+    try:
+        # Chaque worker dispose de sa connexion et de ses réservations financières.
+        return run_task(cfg, db, client, BudgetGuard(cfg, db), snapshot)
+    finally:
+        db.conn.close()
+
+
+def run_pair(cfg, db, pair, factory, *, forbidden_client=None):
+    """Appelé sous le scheduler_gate du cycle. Aucun nouveau départ après jointure.
+
+    Les deux départs du lot sont autorisés ensemble, jamais un troisième.
+    Toute exception est restituée après drainage ; récupération explicite
+    si une tâche est encore running. Pas de nouvelle tentative implicite.
+    """
+    if (cfg.get("runtime", "isolated_documents_enabled", default=False) is not True
+            or cfg.get("runtime", "parallel_documents_enabled", default=False) is not True
+            or len(pair) != 2 or not eligible_pair(pair)
+            or db.path == ":memory:" or not callable(factory)):
+        raise ValueError("Lot parallèle non autorisé.")
+    # Aucun partage du client historique ou d'un client mutable entre workers.
+    try:
+        clients = [factory(t["id"]) for t in pair]
+        if (clients[0] is clients[1] or any(c is forbidden_client or not callable(getattr(c, "complete", None)) for c in clients)):
+            raise ValueError("Clients distincts requis.")
+    except Exception as exc:
+        return [(None, exc), ("skipped", None)]
+    results = []
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="studio-doc") as pool:
+        futures = [pool.submit(_worker, cfg, dict(t), c) for t, c in zip(pair, clients)]
+        for future in futures:
+            try:
+                results.append((future.result(), None))
+            except Exception as exc:
+                results.append((None, exc))
+    return results

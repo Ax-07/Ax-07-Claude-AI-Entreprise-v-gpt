@@ -103,9 +103,12 @@ def walk_files(base, folder):
 
 
 @contextmanager
-def write_gate(cfg):
-    """Un seul producteur coopératif pour la publication/append historique."""
-    with acquire(cfg.db_path, exclusive=True, lock_name="studio.workspace-write.lock"):
+def write_gate(cfg, task_id=None):
+    """Verrou historique global ou verrou privé par dossier de tâche isolée."""
+    if task_id is not None:
+        isolated_root(task_id)
+    name = "studio.workspace-write.lock" if task_id is None else f"studio.workspace-task-{task_id}.lock"
+    with acquire(cfg.db_path, exclusive=True, lock_name=name):
         yield
 
 
@@ -123,9 +126,9 @@ def atomic_output(dest):
         tmp.unlink(missing_ok=True)
 
 
-def write_text(cfg, dest, content, append=False, limit=200_000):
+def write_text(cfg, dest, content, append=False, limit=200_000, *, isolated_task_id=None):
     data = content.encode("utf-8")
-    with write_gate(cfg):
+    with write_gate(cfg, isolated_task_id):
         old_size = dest.stat().st_size if append and dest.is_file() else 0
         if limit is not None and old_size + len(data) > limit:
             raise ValueError("Refusé : fichier trop gros (200 Ko max).")

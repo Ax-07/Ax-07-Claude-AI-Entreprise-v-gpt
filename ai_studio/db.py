@@ -610,8 +610,11 @@ class DB:
             self.conn.rollback()
             raise
 
-    def next_tasks(self, limit: int):
-        return self.q("SELECT * FROM tasks WHERE status='pending'"
+    def next_tasks(self, limit: int, *, include_isolated=True):
+        if type(include_isolated) is not bool:
+            raise ValueError("Filtre d'exécution invalide.")
+        scope = "" if include_isolated else " AND execution_scope='legacy'"
+        return self.q("SELECT * FROM tasks WHERE status='pending'" + scope
                       " AND NOT EXISTS (SELECT 1 FROM objectives o WHERE o.id=tasks.objective_id AND o.status='archived')"
                 " AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.rowid=tasks.order_ref AND s.owner_check='archived')"
                       + DEPENDENCIES_READY + " ORDER BY priority, id LIMIT ?", (limit,))

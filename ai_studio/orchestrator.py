@@ -23,8 +23,11 @@ REVIEW_TEMPLATE = (
 
 
 class Studio:
-    def __init__(self, cfg, db, llm):
+    def __init__(self, cfg, db, llm, *, isolated_worker_factory=None):
         self.cfg, self.db, self.llm = cfg, db, llm
+        # Injection interne uniquement : aucune création de fournisseur réel
+        # depuis la configuration pour ce premier banc de qualification.
+        self.isolated_worker_factory = isolated_worker_factory
         self.guard = BudgetGuard(cfg, db)
         self._paused_reason = None
 
@@ -262,11 +265,40 @@ class Studio:
         self._paused_reason = None
         stats["reviews"] = self.schedule_reviews()
         tried: set[int] = set()
-        for _ in range(int(self.cfg["runtime"]["max_tasks_per_cycle"])):
-            # Une tâche n'est tentée qu'une fois par cycle (pas de nouvel essai immédiat après une erreur).
-            nxt = [t for t in self.db.next_tasks(50) if t["id"] not in tried]
+        limit = int(self.cfg["runtime"]["max_tasks_per_cycle"])
+        isolated_enabled = self.cfg.get("runtime", "isolated_documents_enabled", default=False) is True
+        parallel = (isolated_enabled
+                    and self.cfg.get("runtime", "parallel_documents_enabled", default=False) is True
+                    and self.isolated_worker_factory is not None)
+        while len(tried) < limit:
+            # Aucun dépassement du nombre de tâches/cycle, aucun saut de priorité.
+            nxt = [t for t in self.db.next_tasks(50, include_isolated=isolated_enabled) if t["id"] not in tried]
             if not nxt:
                 break
+            if parallel and limit - len(tried) >= 2:
+                from .parallel_documents import eligible_pair, run_pair
+                pair = eligible_pair(nxt)
+                if pair:
+                    tried.update(t["id"] for t in pair)
+                    results = run_pair(self.cfg, self.db, pair, self.isolated_worker_factory,
+                                       forbidden_client=self.llm)
+                    # Le lot est entièrement rejoint avant tout autre lancement.
+                    stats["ran"] += sum(status not in (None, "skipped") for status, error in results)
+                    errors = [error for status, error in results if error is not None]
+                    if errors:
+                        budget = next((e for e in errors if isinstance(e, BudgetExceeded)), None)
+                        if budget is not None:
+                            self._paused_reason = str(budget)
+                            stats["paused"] = str(budget)
+                            self.db.log("finance", "budget", f"Pause : {budget}")
+                        if any(not isinstance(e, BudgetExceeded) for e in errors):
+                            stats["error"] = "Lot documentaire interrompu ; vérifier les tâches et le fournisseur avant reprise."
+                            self.db.log("systeme", "error", stats["error"])
+                        break
+                    if any(status == "blocked" for status, error in results):
+                        stats["error"] = "Lot documentaire bloqué ; vérifier les tâches avant reprise."
+                        break
+                    continue
             t = nxt[0]
             tried.add(t["id"])
             try:
