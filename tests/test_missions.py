@@ -188,8 +188,9 @@ class ProjectManagerTest(Base):
         # le propriétaire (via le PDG) peut toujours relancer avec une consigne
         out = __import__("ai_studio.tools", fromlist=["run_tool"]).run_tool(
             "assign_project_manager", self.ctx("pdg"), {"kind": "objectif", "id": oid, "brief": "Rédige et soumets l'email maintenant"})
-        self.assertIn("relancé", out)
-        self.assertIn("Rédige et soumets", self.db.one("SELECT description FROM tasks ORDER BY id DESC LIMIT 1")[0])
+        self.assertIn("Consigne enregistrée", out)
+        self.assertIn("Rédige et soumets", missions.current_instruction(self.db, "objectif", oid))
+        self.assertEqual(self.db.one("SELECT status FROM approvals WHERE action='decision'")[0], "pending")
 
     def test_interleaved_relaunches_still_escalate(self):
         # cas réel : à chaque relance le chef de projet délègue une étape qui ne débloque rien

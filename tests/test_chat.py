@@ -39,6 +39,35 @@ class ChatTest(Base):
         self.assertIn("launch_mission", names); self.assertNotIn("delegate_task", names)   # pas de tâche orpheline
         self.assertNotIn("send_email", [t["name"] for t in llm.calls[0]["tools"]])   # pas d'action externe directe
 
+    def test_chat_owner_instruction_is_exact_and_reopens_paused_mission(self):
+        from ai_studio import missions
+        oid = self.db.add_objective("Catalogue descriptif")
+        kick = missions.assign_pm(self.db, "objectif", oid)
+        self.db.set_task(kick, status="done")
+        self.db.run("UPDATE objectives SET status='paused' WHERE id=?", (oid,))
+        aid = self.db.add_approval("chef_projet", kick, "decision", {"question": "Budget ?"}, "Décision en attente")
+        args = {"kind": "objectif", "id": oid, "brief": "Résumé incomplet"}
+        chat.LLM_FACTORY = lambda cfg: FakeLLM([[tu("assign_project_manager", args)], [tu("assign_project_manager", args)],
+                                               [{"type": "text", "text": "Consigne transmise."}]])
+        request = "Reprends la mission, conserve les réserves et ne publie rien."
+        result = chat.send(self.cfg, self.db, request)
+        self.assertEqual(len(result["actions"]), 1)
+        self.assertEqual(missions.current_instruction(self.db, "objectif", oid), request)
+        self.assertEqual(missions.detail(self.db, "objectif", oid)["status"], "active")
+        self.assertEqual(self.db.approval(aid)["status"], "pending")
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM tasks WHERE objective_id=? AND status='pending'", (oid,))[0], 1)
+
+    def test_chat_refusal_not_reported_as_success(self):
+        from ai_studio import missions
+        oid = self.db.add_objective("Catalogue clôturé")
+        missions.assign_pm(self.db, "objectif", oid)
+        self.db.run("UPDATE objectives SET status='done' WHERE id=?", (oid,))
+        chat.LLM_FACTORY = lambda cfg: FakeLLM([[tu("assign_project_manager", {"kind": "objectif", "id": oid, "brief": "Reprendre"})],
+                                               [{"type": "text", "text": "C'est lancé."}]])
+        reply = chat.send(self.cfg, self.db, "Reprends cette mission.")
+        self.assertEqual(reply["actions"], [])
+        self.assertIn("Refusé", reply["text"])
+
     def test_separate_threads(self):
         llm = FakeLLM([[{"type": "text", "text": "R1"}], [{"type": "text", "text": "R2"}], [{"type": "text", "text": "R3"}]])
         chat.LLM_FACTORY = lambda cfg: llm

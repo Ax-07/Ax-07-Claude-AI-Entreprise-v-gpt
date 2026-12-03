@@ -214,3 +214,60 @@ class MissionOperationsTest(Base):
                 self.assertFalse(compare_source(p, html, 1)[0])
             with patch("ai_studio.pdf_reader.text_pages", return_value=[""]):
                 self.assertFalse(compare_source(p, html, 1)[0])
+
+
+    def test_instruction_reused_by_pending_and_future_agents(self):
+        from ai_studio.runner import _briefing
+        self.db.set_task(self.pm, status="pending", created_by="systeme")
+        msg = "Corriger les trois prix. Aucun envoi externe."
+        out = missions.relay_owner_instruction(self.db, "objectif", self.oid, msg)
+        self.assertIn("Consigne enregistrée", out)
+        self.assertEqual(self.db.task(self.pm)["created_by"], "systeme")
+        self.assertEqual(self.db.task(self.pm)["priority"], 1)
+        self.assertIn(msg, _briefing(self.db, self.db.task(self.pm)))
+        self.assertIn(msg, missions.dossier(self.db, "objectif", self.oid))
+        self.assertIn("déjà enregistrée", missions.relay_owner_instruction(self.db, "objectif", self.oid, msg))
+        tid = self.db.add_task("Corrections", "atelier", objective_id=self.oid)
+        self.assertIn(msg, _briefing(self.db, self.db.task(tid)))
+        other = self.db.add_task("Autre", "atelier")
+        self.assertNotIn(msg, _briefing(self.db, self.db.task(other)))
+
+    def test_static_read_cache_only(self):
+        from ai_studio.tools import run_cached_tool
+        cache = {}
+        args = {"agent": "atelier"}
+        self.assertFalse(run_cached_tool("list_agent_capabilities", self.ctx, args, cache)[1])
+        self.assertTrue(run_cached_tool("list_agent_capabilities", self.ctx, args, cache)[1])
+        self.assertFalse(run_cached_tool("list_tasks", self.ctx, {"agent": "atelier"}, cache)[1])
+        self.assertFalse(run_cached_tool("list_agent_capabilities", self.ctx, args, cache)[1])
+        self.assertFalse(run_cached_tool("list_tasks", self.ctx, {"agent": "atelier"}, cache)[1])
+
+    def test_document_review_through_native_runner_and_partial_result(self):
+        from ai_studio.runner import run_task
+        from ai_studio.llm import BudgetGuard
+        from test_core import FakeLLM, tu
+        html = self.cfg.workspace / "catalogue.html"
+        html.write_text("<html><body>Catalogue descriptif</body></html>", encoding="utf-8")
+        tid = self.db.add_task("Relecture finale", "juridique", objective_id=self.oid)
+        self.cfg.data["runtime"]["max_output_tokens"] = 1024
+        llm = FakeLLM([[tu("record_document_review", {"path": "catalogue.html", "verdict": "favorable_reserves",
+                       "notes": "Favorable pour le catalogue descriptif", "before_sale": "CGV avant vente", "required_corrections": ""})],
+                       [tu("complete_task", {"result": "Avis rendu, contrôle visuel non réalisé.", "outcome": "partial"})]],
+                      usage={"input_tokens": 40, "output_tokens": 20})
+        self.assertEqual(run_task(self.cfg, self.db, llm, BudgetGuard(self.cfg, self.db), self.db.task(tid)), "done")
+        self.assertEqual(self.db.task(tid)["outcome"], "partial")
+        self.assertIn("favorable_reserves", run_tool("get_document_review", self.ctx, {"path": "catalogue.html"}))
+
+    def test_pdf_geometry_compatibility_fallback(self):
+        from ai_studio.pdf_reader import inspect, PdfReadError
+        from pathlib import Path
+        p = self.cfg.workspace / "test.pdf"
+        p.write_bytes(b"%PDF-1.4\n")
+        xml = b'<html><body><doc><page width="595" height="842"><word xMin="20" yMin="25" xMax="50" yMax="40">Bonjour</word></page></doc></body></html>'
+        def extract(path, first, last, mode):
+            if mode == "-bbox-layout":
+                raise PdfReadError("Option indisponible")
+            return xml if mode == "-bbox" else b"Bonjour\n\f"
+        with patch("ai_studio.pdf_reader._extract", side_effect=extract) as call:
+            self.assertIn("Page 1 :", inspect(p, 1, 1))
+            self.assertEqual([x.args[-1] for x in call.call_args_list], ["-layout", "-bbox-layout", "-bbox"])
