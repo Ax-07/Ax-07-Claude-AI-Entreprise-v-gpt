@@ -228,6 +228,27 @@ def mission_status(ctx: ToolContext, kind: str = "", id: int = 0) -> str:
         return "Mission introuvable."
 
 
+@tool("record_document_review",
+      "Juridique : enregistre un avis sur la version exacte du livrable de ta mission. favorable ou favorable_reserves "
+      "permet la clôture descriptive ; corrections bloque le livrable ; owner_decision exige une information ou décision "
+      "indispensable. Sépare les conditions avant vente (before_sale) des corrections nécessaires au livrable. "
+      "Aucun effet sur les validations externes legal_review.",
+      {"path": {"type": "string"}, "verdict": {"type": "string", "enum": ["favorable", "favorable_reserves", "corrections", "owner_decision"]},
+       "notes": {"type": "string"}, "before_sale": {"type": "string"}, "required_corrections": {"type": "string"}},
+      ["path", "verdict", "notes", "before_sale", "required_corrections"])
+def record_document_review(ctx: ToolContext, path: str, verdict: str, notes: str, before_sale: str = "", required_corrections: str = "") -> str:
+    from ..document_reviews import record
+    return record(ctx, path, verdict, notes, before_sale, required_corrections)
+
+
+@tool("get_document_review", "Lit le verdict juridique structuré de la version exacte d'un document de ta mission, "
+      "avec conditions avant vente et corrections bloquantes distinctes. Ne confonds pas avis documentaire et autorisation externe.",
+      {"path": {"type": "string"}}, ["path"])
+def get_document_review(ctx: ToolContext, path: str) -> str:
+    from ..document_reviews import get
+    return get(ctx, path)
+
+
 @tool("close_mission", "Clôture une mission réellement atteinte (outcome=achieved) ou la suspend sans la déclarer "
       "réussie (outcome=paused). Pour un catalogue commercial PDF, indique son chemin dans deliverables. "
       "Le moteur vérifie l'origine, la version, les marques de brouillon et les offres approuvées rattachées. "

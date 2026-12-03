@@ -14,6 +14,7 @@ def digest(raw):
 
 
 def record_pdf(db, base, source, source_bytes, dest):
+    base, source, dest = base.resolve(), source.resolve(), dest.resolve()
     db.kv_set("pdf_origin:" + dest.relative_to(base).as_posix(),
               json.dumps({"source": source.relative_to(base).as_posix(),
                           "html_sha256": digest(source_bytes), "pdf_sha256": digest(dest.read_bytes())}))
@@ -105,6 +106,13 @@ def catalogue_closure_errors(ctx, mission, paths):
             continue
         pdf = _safe_path(ctx, p)
         proof = json.loads(ctx.db.kv_get("pdf_origin:" + pdf.relative_to(ctx.cfg.workspace.resolve()).as_posix()))
+        if "juridique" in text or "juridiquement" in text:
+            from .document_reviews import read
+            review, error = read(ctx, ("objectif", mission["id"]), proof["source"])
+            if error:
+                errors.append(f"{p} : {error}")
+            elif review["verdict"] not in ("favorable", "favorable_reserves"):
+                errors.append(f"{p} : avis {review['verdict']} : {review['required_corrections']}")
         html = _safe_path(ctx, proof["source"]).read_text(encoding="utf-8")
         body = normalize(" ".join(_parse(html).text))
         prices = {Decimal(v.replace(",", ".")) for v in re.findall(r"(?<![\d.,])(\d+(?:[.,]\d{1,2})?)\s*€", body)}
