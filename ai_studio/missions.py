@@ -272,7 +272,7 @@ def mission_cost(db, kind: str, mid: int) -> float:
 def dossier(db, kind: str, mid: int) -> str:
     """Tout ce qu'un chef de projet doit savoir de sa mission, en un seul texte."""
     m = detail(db, kind, mid)
-    head = f"{m['title']} — état : {m['state']} — avancement : {m['counts']['done']}/{m['total']} tâche(s) réussie(s)."
+    head = f"{m['title']} — état : {m['state']} — avancement : {m['counts']['done']}/{m['total']} tâche(s) clôturée(s) (pas une preuve de réussite)."
     head += f"\nCoût API enregistré de la mission : {mission_cost(db, kind, mid):.6f} USD (hors dépenses futures)."
     if kind == "objectif":
         o = db.one("SELECT * FROM objectives WHERE id=?", (mid,))
@@ -359,13 +359,24 @@ def over_cap(cfg, db, task) -> str | None:
     return None
 
 
-def close(db, kind: str, mid: int, summary: str, by: str = PM) -> str:
+def close(db, kind: str, mid: int, summary: str, by: str = PM, outcome: str = "achieved") -> str:
     m = detail(db, kind, mid)
     if m["archived"]:
         return "Clôture refusée : mission archivée par le propriétaire."
     open_ = [t for t in m["tasks"] if t["status"] in ("pending", "running") and t["agent"] != PM]
     if open_:
         return "Clôture refusée : des tâches sont encore ouvertes (" + ", ".join(f"#{t['id']}" for t in open_[:6]) + "). Attends-les ou annule-les."
+    if outcome not in ("achieved", "paused"):
+        return "Clôture refusée : outcome doit être achieved ou paused."
+    if outcome == "paused":
+        if kind != "objectif":
+            return "Clôture refusée : une commande payée reste à livrer ; demande un arbitrage au PDG."
+        cur = db.conn.execute("UPDATE objectives SET status='paused', done_at=NULL, pm_summary=?, owner_check=NULL WHERE id=? AND status!='archived'", (summary[:2000], mid))
+        db.conn.commit()
+        if cur.rowcount != 1:
+            return "Suspension refusée : mission archivée ou introuvable."
+        db.log(by, "mission", f"Mission {kind} #{mid} : suspendue, résultat non atteint")
+        return "Mission suspendue, objectif non atteint. Aucune validation accordée."
     if m["waiting"]:
         return f"Clôture refusée : la validation #{m['waiting'][0]} attend encore le propriétaire."
     if kind == "commande":

@@ -575,7 +575,8 @@ def create_pdf(ctx: ToolContext, path: str) -> str:
         with tempfile.TemporaryDirectory(prefix=".pdf-", dir=dest.parent) as tmp:
             from pathlib import Path
             local = Path(tmp) / "document.html"
-            local.write_bytes(src.read_bytes())
+            source_bytes = src.read_bytes()
+            local.write_bytes(source_bytes)
             output = html_to_pdf(ctx.cfg, local, Path(tmp) / "document.pdf")
             if output.stat().st_size < 1000 or output.read_bytes()[:5] != b"%PDF-":
                 raise PdfError("document produit invalide")
@@ -586,18 +587,23 @@ def create_pdf(ctx: ToolContext, path: str) -> str:
         return f"PDF déjà présent : {rel}. Aucun écrasement."
     except (PdfError, OSError) as exc:
         return f"Conversion PDF impossible : {exc}"
+    from ..mission_quality import record_pdf
+    record_pdf(ctx.db, ctx.cfg.workspace.resolve(), src, source_bytes, dest)
     ctx.db.log(ctx.agent, "file", f"PDF créé : {rel}", ctx.task["id"] if ctx.task is not None else None)
     return f"PDF créé : {rel} ({dest.stat().st_size} octets ; pages estimées : {pages}). Aucun envoi."
 
 
 @tool("check_deliverable",
-      "Contrôle qualité d'un livrable avant livraison : dossier de site ou archive .zip (pages, liens internes, titres, "
-      "description, mobile, mentions légales, contact, texte provisoire) ou document HTML/Markdown (longueur, sections, "
-      "sources, texte provisoire). Corrige toutes les ERREURS avant de livrer ; traite les avertissements si possible.",
-      {"path": {"type": "string", "description": "ex. livraisons/commande-3/site ou livraisons/commande-3/rapport.html"}}, ["path"])
-def check_deliverable(ctx: ToolContext, path: str) -> str:
+      "Contrôle mécanique d'un site, ZIP, HTML, Markdown ou PDF (structure et provenance). Pour un catalogue commercial "
+      "PDF final utilise commercial=true : contrôle les marques de brouillon et les empreintes. Ne certifie pas le rendu "
+      "visuel ni la conformité juridique. Corrige les erreurs avant livraison.",
+      {"path": {"type": "string"}, "commercial": {"type": "boolean", "default": False}}, ["path"])
+def check_deliverable(ctx: ToolContext, path: str, commercial: bool = False) -> str:
     from ..quality import check_path, report
     p = _safe_path(ctx, path)
     if not p.exists():
         return f"Introuvable : {path}"
+    if p.suffix.lower() == ".pdf":
+        from ..mission_quality import pdf_evidence
+        return report(pdf_evidence(ctx, path, commercial=commercial))
     return report(check_path(ctx.cfg.workspace.resolve(), p))

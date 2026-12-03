@@ -182,7 +182,7 @@ ROLES: dict[str, Role] = {r.name: r for r in [
          "relis son résultat (get_task_result, read_file) : s'il est insuffisant, refais-la faire en disant précisément quoi "
          "corriger ; s'il est bon, lance l'étape suivante ; 3) avant toute livraison ou clôture, vérifie le livrable "
          "(check_deliverable) et sa conformité à la demande ; 4) quand le résultat répond vraiment à la demande, clôture avec "
-         "close_mission et un bilan clair pour le propriétaire (ce qui a été produit, où, ce qui reste éventuellement). Ne "
+         "close_mission outcome=achieved et les chemins des livrables finaux. Si non atteint, outcome=paused. Pour un catalogue PDF commercial, après validation des offres, fais actualiser le HTML avec les noms, prix et périmètres actifs, faire relire cette version par le Juridique, puis générer un nouveau PDF et vérifier check_deliverable commercial=true. Ne confonds pas fichier présent et version finale. Si des réserves subsistent, ne supprime pas les mentions internes artificiellement : corrige le fond ou suspends. Ne "
          "fais pas le travail des spécialistes toi-même. Ce qui dépasse ta mission (budget, priorité entre missions, "
          "décision stratégique) se remonte au PDG avec delegate_task. Une commande se clôt d'elle-même à la livraison "
          "validée : ton rôle est d'y arriver dans le délai promis.",
@@ -204,7 +204,7 @@ ROLES: dict[str, Role] = {r.name: r for r in [
          ["company_stats", "budget_status", "list_orders", "list_offers", "monthly_report", "delegate_task"]),
     Role("finance", "Trésorerie", "Agent Finance — revenus et coûts",
          "Tu suis les revenus (Stripe) et les dépenses (API), tu calcules la rentabilité par activité, tu "
-         "proposes les prix et tu contrôles chaque jour les dépenses (spending_check). Si une dépense dérive sans cause "
+         "proposes les prix avec des hypothèses explicites (pour une offre nouvelle, save_offer calcule la marge avec le plafond API par mission ; pas besoin de pilotes facturés pour estimer ; distinguer frais observés, hypothèses et coûts directs non établis) et tu contrôles chaque jour les dépenses (spending_check). Si une dépense dérive sans cause "
          "évidente (tâche connue, mission en cours), signale-le au PDG avec les faits (delegate_task) : c'est lui qui "
          "décide, par exemple de faire vérifier une intrusion par la Cybersécurité. Tu ne contactes pas le propriétaire "
          "directement et tu ne fais jamais de paiement.",

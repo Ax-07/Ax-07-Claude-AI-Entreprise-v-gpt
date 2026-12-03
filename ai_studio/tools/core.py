@@ -228,17 +228,29 @@ def mission_status(ctx: ToolContext, kind: str = "", id: int = 0) -> str:
         return "Mission introuvable."
 
 
-@tool("close_mission", "Clôture la mission de ta tâche quand le résultat répond vraiment à la demande, avec un bilan pour "
-      "le propriétaire (ce qui a été produit, où le trouver, ce qui reste éventuellement). Il vérifiera ensuite.",
-      {"summary": {"type": "string"}}, ["summary"])
-def close_mission(ctx: ToolContext, summary: str) -> str:
-    from ..missions import close, mission_of
+@tool("close_mission", "Clôture une mission réellement atteinte (outcome=achieved) ou la suspend sans la déclarer "
+      "réussie (outcome=paused). Pour un catalogue commercial PDF, indique son chemin dans deliverables. "
+      "Le moteur vérifie l'origine, la version, les marques de brouillon et les offres approuvées rattachées. "
+      "Le propriétaire vérifie encore le résultat.",
+      {"summary": {"type": "string"}, "outcome": {"type": "string", "enum": ["achieved", "paused"]},
+       "deliverables": {"type": "array", "items": {"type": "string"}}}, ["summary", "outcome", "deliverables"])
+def close_mission(ctx: ToolContext, summary: str, outcome: str = "achieved", deliverables=None) -> str:
+    from ..missions import close, mission_of, detail
     m = mission_of(ctx.task)
     if not m:
         return "Aucune mission rattachée à cette tâche."
     if len(summary.strip()) < 30:
         return "Bilan trop court : dis ce qui a été produit et où le trouver."
-    return close(ctx.db, m[0], m[1], summary.strip(), ctx.agent)
+    if outcome == "achieved":
+        if re.search(r"\b(?:mission|objectif)\s+(?:#\d+\s+)?(?:non atteint[e]?|suspendu[e]?|inachevé[e]?)\b|"
+                     r"\bstatut non atteint[e]?\b", summary, re.I):
+            return "Clôture refusée : bilan de non-réussite. Utilise outcome=paused."
+        if m[0] == "objectif":
+            from ..mission_quality import catalogue_closure_errors
+            errors = catalogue_closure_errors(ctx, detail(ctx.db, *m), deliverables)
+            if errors:
+                return "Clôture refusée : " + " ; ".join(errors[:10])
+    return close(ctx.db, m[0], m[1], summary.strip(), ctx.agent, outcome)
 
 
 @tool("create_objective",
@@ -636,6 +648,9 @@ def list_objectives(ctx: ToolContext) -> str:
 def set_objective_status(ctx: ToolContext, objective_id: int, status: str, note: str) -> str:
     if status not in ("done", "paused", "active"):
         return "Statut invalide."
+    from ..missions import has_pm
+    if status == "done" and has_pm(ctx.db, "objectif", int(objective_id)):
+        return "Refusé : mission pilotée ; le chef de projet doit utiliser close_mission avec les preuves de livraison."
     cur = ctx.db.conn.execute("UPDATE objectives SET status=?, done_at=CASE WHEN ?='done' THEN ? ELSE done_at END, "
                               "owner_check=CASE WHEN ?='done' THEN NULL ELSE owner_check END WHERE id=? AND status!='archived'",
                               (status, status, iso(), status, int(objective_id)))
