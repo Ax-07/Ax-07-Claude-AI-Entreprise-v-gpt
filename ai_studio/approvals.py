@@ -224,7 +224,7 @@ def _notify_uncertain(cfg, db, approval_id: int, action: str, why: str) -> None:
                 "Coupure pendant l'exécution. Rien ne sera relancé sans vérification : voir le tableau de bord.")
 
 
-INTERNAL_ACTIONS = frozenset({"decision", "agent_rule", "offer", "media"})
+INTERNAL_ACTIONS = frozenset({"decision", "agent_rule", "offer", "media", "offer_sale"})
 EXTERNAL_ACTIONS = frozenset({"send_email", "stripe_payment_link", "publish_page", "youtube_upload"})
 
 
@@ -287,6 +287,11 @@ def _execute(cfg, db, approval_id: int, action: str, payload: dict) -> tuple[str
         raise AuthorizationDenied("Autorisation déjà prise ou modifiée.")
     run = dict(payload, _exec_key=key)
     try:
+        if action == "stripe_payment_link" and run.get("offer_id"):
+            from .offers import payment_error
+            error = payment_error(db, run)
+            if error:
+                raise ValueError(error)
         if action == "send_email":
             from .business.suppression import host_blocked
             if (host_blocked(db.conn, run.get("to")) or
@@ -465,6 +470,18 @@ def _decide(cfg, db, approval_id, approve, note, edits, override_legal):
             raise LegalBlocked("Demande bloquée : pas d'avis juridique favorable. Pour la valider quand même, coche la "
                                "dérogation (elle est enregistrée), ou demande une modification.")
     payload = json.loads(a["payload"])
+    if approve and a["action"] == "offer_sale":
+        from .offers import sale_request_error
+        if a["legal_verdict"] != "ok" or a["legal_block"]:
+            raise LegalBlocked("Autorisation commerciale : avis favorable requis sur la version exacte, sans dérogation.")
+        error = sale_request_error(db, payload)
+        if error:
+            raise NotReady(error)
+    if approve and a["action"] == "stripe_payment_link" and payload.get("offer_id"):
+        from .offers import payment_error
+        error = payment_error(db, payload)
+        if error:
+            raise NotReady(error)
     changed = apply_edits(a["action"], payload, edits, cfg) if approve else []
     if changed and review_required(cfg, a):
         db.set_approval(approval_id, payload=json.dumps(payload, ensure_ascii=False),
@@ -545,6 +562,16 @@ def _decide(cfg, db, approval_id, approve, note, edits, override_legal):
         res = apply_rule(db, payload, approval_id)
         db.set_approval(approval_id, status="approved", decided_at=iso(), result=res)
         outcome = f"VALIDÉ : {res}. {note}".strip()
+    elif a["action"] == "offer_sale":
+        from .offers import sale_request_error
+        error = sale_request_error(db, payload)
+        if error:
+            db.set_approval(approval_id, status="rejected", decided_at=iso(), result=error)
+            outcome = "Autorisation commerciale refusée : " + error
+        else:
+            db.kv_set(f"offer_sale:{payload['offer_id']}", json.dumps({"approval_id": approval_id}))
+            db.set_approval(approval_id, status="approved", decided_at=iso(), result="Autorisation commerciale de la version examinée.")
+            outcome = "VALIDÉ : offre autorisée commercialement. Aucune action externe exécutée."
     elif a["action"] == "offer":
         from .offers import decide as decide_offer
         res = decide_offer(db, payload, True)

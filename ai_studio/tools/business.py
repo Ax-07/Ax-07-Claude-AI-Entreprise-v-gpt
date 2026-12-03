@@ -236,12 +236,15 @@ def propose_payment_link(ctx: ToolContext, reason: str, offer: str = "", recurri
     if not o or o["status"] != "active":
         return (f"Offre « {offer} » " + ("en attente de validation du propriétaire : pas de lien de paiement avant sa décision."
                                        if o and o["status"] == "draft" else "absente du catalogue validé (list_offers)."))
+    from ..offers import sale_ready, sale_snapshot
+    if not sale_ready(ctx.db, o):
+        return "Refusé : fiche descriptive validée mais vente non autorisée. Prépare propose_offer_sale avant le lien de paiement."
     offer_id, product_name, amount_eur = o["id"], o["name"], o["price_eur"]
     if not 1 <= float(amount_eur) <= 5000:
         return "Montant hors limites (1 à 5000 €)."
     aid = submit_approval(ctx, "propose_payment_link",
                               {"product_name": product_name, "amount_eur": float(amount_eur), "recurring": recurring,
-                               "offer_id": offer_id}, reason)
+                               "offer_id": offer_id, "offer_snapshot": sale_snapshot(o)}, reason)
     note = ""
     return f"Lien de paiement #{aid} en attente de validation : il sera créé automatiquement dès que le propriétaire validera.{note}"
 

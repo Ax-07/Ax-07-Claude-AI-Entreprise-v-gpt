@@ -71,6 +71,18 @@ def sale_request_error(db, payload):
     return None
 
 
+def payment_error(db, payload):
+    o = db.one("SELECT * FROM offers WHERE id=?", (payload.get("offer_id"),))
+    if not sale_ready(db, o):
+        return "Vente non autorisée pour cette offre."
+    if (payload.get("product_name") != o["name"] or payload.get("amount_eur") != o["price_eur"]
+            or ("offer_snapshot" in payload and payload["offer_snapshot"] != sale_snapshot(o))):
+        return "Offre modifiée depuis la proposition de paiement : nouvelle validation requise."
+    if "offer_snapshot" not in payload and o["created_by"] != "proprietaire":
+        return "Ancienne demande sans version d’offre : prépare une nouvelle demande de paiement."
+    return None
+
+
 def margin(cfg, db, price_eur: float, offer_id: int | None = None) -> dict:
     """Marge par vente. Coût d'API : moyenne réelle des commandes livrées de cette offre si elles existent, sinon le
     plafond de dépense par mission (pire cas garanti par le moteur)."""
