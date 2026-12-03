@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 
 from .db import DB
 from .llm import BudgetGuard
@@ -24,13 +25,46 @@ def eligible_pair(rows):
     return a, b
 
 
-def _worker(cfg, snapshot, client):
-    db = DB(cfg.db_path)
+class BatchControl:
+    """Admission des appels et arrêt coopératif dans un lot.
+
+    Le verrou ne couvre que la réservation, jamais le transport. Une
+    réservation déjà admise avant stop est un appel autorisé en cours ;
+    aucun nouvel appel n'est admis après le point de linéarisation de stop.
+    """
+    def __init__(self):
+        self._lock = Lock()
+        self._stopped = False
+
+    def stop(self):
+        with self._lock:
+            self._stopped = True
+
+    def reserve(self, guard, *args, **kwargs):
+        with self._lock:
+            if self._stopped:
+                return None
+            try:
+                return guard.reserve(*args, **kwargs)
+            except BaseException:
+                self._stopped = True
+                raise
+
+
+def _worker(cfg, snapshot, client, batch):
     try:
-        # Chaque worker dispose de sa connexion et de ses réservations financières.
-        return run_task(cfg, db, client, BudgetGuard(cfg, db), snapshot)
-    finally:
-        db.conn.close()
+        db = DB(cfg.db_path)
+        try:
+            # Chaque worker dispose de sa connexion et de ses réservations financières.
+            status = run_task(cfg, db, client, BudgetGuard(cfg, db), snapshot, batch=batch)
+            if status in ("blocked", "failed", "pending"):
+                batch.stop()
+            return status
+        finally:
+            db.conn.close()
+    except BaseException:
+        batch.stop()
+        raise
 
 
 def run_pair(cfg, db, pair, factory, *, forbidden_client=None):
@@ -53,8 +87,9 @@ def run_pair(cfg, db, pair, factory, *, forbidden_client=None):
     except Exception as exc:
         return [(None, exc), ("skipped", None)]
     results = []
+    batch = BatchControl()
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="studio-doc") as pool:
-        futures = [pool.submit(_worker, cfg, dict(t), c) for t, c in zip(pair, clients)]
+        futures = [pool.submit(_worker, cfg, dict(t), c, batch) for t, c in zip(pair, clients)]
         for future in futures:
             try:
                 results.append((future.result(), None))
