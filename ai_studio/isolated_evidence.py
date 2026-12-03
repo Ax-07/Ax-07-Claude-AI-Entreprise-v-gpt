@@ -56,6 +56,28 @@ def _signature(st):
     return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_nlink
 
 
+def _same_opened(path_stat, fd_stat, *, windows=None):
+    """Comparer chemin/descripteur sans confondre deux sémantiques de ctime.
+
+    CPython Windows : stat(path) et fstat(fd) peuvent exposer respectivement
+    création et changement de métadonnées (python/cpython#157671).
+    Comparer ctime seulement entre deux mesures de même origine ; conserver
+    identité, taille, mtime, liens et, si disponibles, dates de naissance.
+    """
+    if windows is None:
+        windows = os.name == "nt"
+    if not stat.S_ISREG(fd_stat.st_mode):
+        return False
+    if not windows:
+        return _signature(path_stat) == _signature(fd_stat)
+    common = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_nlink")
+    if any(getattr(path_stat, k) != getattr(fd_stat, k) for k in common):
+        return False
+    a = getattr(path_stat, "st_birthtime_ns", None)
+    b = getattr(fd_stat, "st_birthtime_ns", None)
+    return a is None or b is None or a == b
+
+
 def _file(base, rel, remaining):
     path = base.joinpath(*rel.split("/"))
     no_alias(base, path)
@@ -70,7 +92,7 @@ def _file(base, rel, remaining):
         size = 0
         with path.open("rb") as stream:
             before = os.fstat(stream.fileno())
-            if _signature(before) != _signature(initial):
+            if not _same_opened(initial, before):
                 raise ValueError("Livrable modifié avant lecture.")
             while True:
                 block = stream.read(1024 * 1024)
@@ -82,7 +104,7 @@ def _file(base, rel, remaining):
                 sha.update(block)
             after = os.fstat(stream.fileno())
         no_alias(base, path)
-        if (_signature(initial) != _signature(after)
+        if (_signature(before) != _signature(after)
                 or _signature(initial) != _signature(path.stat()) or size != initial.st_size):
             raise ValueError("Livrable modifié pendant lecture.")
     except OSError as exc:

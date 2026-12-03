@@ -141,3 +141,34 @@ class IsolatedEvidenceTest(Base):
             evidence.finish_with_manifest(self.cfg,self.db,self.tid,self.oid,1,manifest,"Fictif",0)
         self.assertEqual(self.db.task(self.tid)["status"],"running")
         self.assertIsNone(self.db.kv_get(evidence.manifest_key(self.tid,1)))
+
+    def test_windows_cross_stat_ctime_difference_is_not_a_content_change(self):
+        from types import SimpleNamespace
+        import stat
+        values = dict(st_dev=7,st_ino=42,st_size=15,st_mtime_ns=100,
+                      st_ctime_ns=10,st_birthtime_ns=10,st_nlink=1,st_mode=stat.S_IFREG)
+        path_stat=SimpleNamespace(**values)
+        fd_stat=SimpleNamespace(**{**values,"st_ctime_ns":20})
+        self.assertTrue(evidence._same_opened(path_stat,fd_stat,windows=True))
+        self.assertFalse(evidence._same_opened(path_stat,fd_stat,windows=False))
+        for key,value in (("st_dev",8),("st_ino",43),("st_size",16),("st_mtime_ns",101),
+                          ("st_birthtime_ns",11),("st_nlink",2),("st_mode",stat.S_IFDIR)):
+            different=SimpleNamespace(**{**vars(fd_stat),key:value})
+            self.assertFalse(evidence._same_opened(path_stat,different,windows=True),key)
+
+    def test_descriptor_change_during_read_is_still_refused(self):
+        from types import SimpleNamespace
+        original=os.fstat
+        calls=[]
+        def changed(fd):
+            s=original(fd)
+            calls.append(fd)
+            if len(calls)==1:
+                return s
+            return SimpleNamespace(st_dev=s.st_dev,st_ino=s.st_ino,st_size=s.st_size,
+                                   st_mtime_ns=s.st_mtime_ns,st_ctime_ns=s.st_ctime_ns+1,
+                                   st_nlink=s.st_nlink,st_mode=s.st_mode)
+        with patch.object(evidence.os,"fstat",side_effect=changed):
+            with self.assertRaisesRegex(ValueError,"pendant lecture"):
+                evidence._file(self.cfg.workspace.resolve(),self.rel,evidence.MAX_FILE_BYTES)
+        self.assertGreaterEqual(len(calls),2)
