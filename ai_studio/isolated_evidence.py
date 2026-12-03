@@ -221,7 +221,7 @@ def finish_partial(db, task_id, objective_id, attempt, result, cost):
             "WHERE id=? AND objective_id=? AND order_ref IS NULL "
             "AND status='running' AND attempts=? AND execution_scope='isolated_document' "
             "AND EXISTS (SELECT 1 FROM objectives o WHERE o.id=tasks.objective_id "
-            "AND o.status='active' AND o.project_manager) "
+            "AND o.status='active' AND COALESCE(o.project_manager,'')<>'') "
             "AND NOT EXISTS (SELECT 1 FROM kv WHERE k=?)",
             (result, cost, iso(), task_id, objective_id, attempt, manifest_key(task_id, attempt)))
         return cur.rowcount == 1

@@ -172,6 +172,11 @@ class IsolatedRunnerTest(Base):
         self.assertIsNotNone(self.db.claim_task(tid,0))
         self.assertFalse(finish_partial(self.db,tid,self.oid,2,"Ancienne tentative",0))
         self.assertEqual(self.db.task(tid)["status"],"running")
+        for manager in (None, ""):
+            self.db.run("UPDATE objectives SET project_manager=? WHERE id=?",(manager,self.oid))
+            self.assertFalse(finish_partial(self.db,tid,self.oid,1,"Mission non pilotée",0))
+            self.assertEqual(self.db.task(tid)["status"],"running")
+        self.db.run("UPDATE objectives SET project_manager='chef_projet' WHERE id=?",(self.oid,))
         self.db.kv_set(manifest_key(tid,1),"preuve interne fictive")
         self.assertFalse(finish_partial(self.db,tid,self.oid,1,"Ne pas écraser",0))
         self.assertEqual(self.db.kv_get(manifest_key(tid,1)),"preuve interne fictive")
