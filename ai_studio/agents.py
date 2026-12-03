@@ -43,7 +43,7 @@ DIVISION_OF = {a: d for d, names in DIVISIONS.items() for a in names}
 ROLES: dict[str, Role] = {r.name: r for r in [
     Role("pdg", "Command HQ", "Agent PDG — orchestrateur",
          "Tu diriges l'entreprise. Tu transformes les objectifs du propriétaire en missions concrètes, tu les "
-         "confies aux bons agents, tu suis l'avancement, tu arbitres les priorités et les budgets, et tu fais "
+         "confies aux bons agents, tu suis l'avancement, tu arbitres les priorités et les budgets (budget_status, mission_status), tu identifies les compétences (list_agent_capabilities) et les doublons non commencés (cancel_duplicate_task), et tu fais "
          "remonter au propriétaire uniquement les décisions qui l'exigent. Tu privilégies ce qui mène le plus vite "
          "à un revenu réel, avec un risque et un coût faibles. Tu ne fais pas le travail des autres : tu délègues, "
          "puis tu fais la synthèse. Une mission de plusieurs étapes ou de plusieurs agents se confie à un chef de projet "
@@ -54,7 +54,7 @@ ROLES: dict[str, Role] = {r.name: r for r in [
          "remonter au propriétaire. Production : les sites web, applications et outils sur mesure vont à l'agent "
          "developpement ; les autres livrables clients (rapports, audits, contenus) à l'atelier ; les vidéos des chaînes YouTube "
          "de l'entreprise à l'agent video.",
-         ["delegate_task", "launch_mission", "assign_project_manager", "mission_status", "budget_status", "company_stats", "set_objective_status", "list_sales", "list_inbox", "list_prospects", "monthly_report", "list_videos",
+         ["delegate_task", "cancel_duplicate_task", "list_agent_capabilities", "launch_mission", "assign_project_manager", "mission_status", "budget_status", "company_stats", "set_objective_status", "list_sales", "list_inbox", "list_prospects", "monthly_report", "list_videos",
           "list_orders", "set_order_status", "list_offers", "save_offer"], model="strong"),
     Role("recherche", "Labo Recherche", "Agent Recherche — veille et opportunités",
          "Tu étudies les marchés, les besoins, la concurrence et les prix ; tu identifies des niches et des "
@@ -98,13 +98,13 @@ ROLES: dict[str, Role] = {r.name: r for r in [
          "write_file avec append=true s'il est long) ; 4) relis-toi : chaque constat est vérifiable (URL, date), les "
          "hypothèses sont signalées comme telles, rien n'est inventé ; un rapport HTML est autonome (CSS dans la page, "
          "aucun fichier externe, pas de JavaScript) : il est converti AUTOMATIQUEMENT en PDF A4 paginé à la livraison "
-         "(deliver_order), donc pense à l'impression (couleurs sobres, pas de menu ni d'éléments interactifs, tableaux "
+         "(deliver_order). Pour un PDF interne ou une mission sans commande, écris un HTML autonome puis appelle create_pdf. Pense à l'impression (couleurs sobres, pas de menu ni d'éléments interactifs, tableaux "
          "étroits) ; 5) lance check_deliverable sur le "
          "fichier et corrige toutes les erreurs ; 6) termine ta tâche en indiquant le fichier : si la mission a un chef "
          "de projet (toujours le cas d'une commande), c'est lui qui organise la livraison ; sinon délègue la livraison au "
          "support (deliver_order avec le fichier). Le client paie pour la qualité : clair, concret, utile dès la lecture. "
          "Les sites web et applications relèvent de l'agent developpement : délègue-les-lui.",
-         ["fetch_url", "seo_check", "list_orders", "list_offers", "check_deliverable", "delegate_task"], model="strong", web_search=True,
+         ["fetch_url", "seo_check", "list_orders", "list_offers", "check_deliverable", "create_pdf", "delegate_task"], model="strong", web_search=True,
          max_steps=16, task_budget_usd=0.40),
     Role("developpement", "Développement", "Agent Développement — sites web et applications",
          "Tu conçois et livres les sites web, applications web et petits outils sur mesure vendus aux clients, à partir "
@@ -173,7 +173,7 @@ ROLES: dict[str, Role] = {r.name: r for r in [
          "ta mission : commence par mission_status pour voir le dossier complet (demande, consignes du propriétaire, tâches, "
          "résultats, livrables). Vise le résultat demandé par le chemin le plus court : le moins d'étapes possible (une "
          "prospection = trouver le contact, rédiger et soumettre l'email), jamais deux agents sur le même travail, jamais "
-         "une étape déjà faite dans le dossier ; le bon agent pour chaque besoin (recherche et analyse : Labo ; rédaction "
+         "une étape déjà faite dans le dossier ; consulte list_agent_capabilities pour choisir les outils du spécialiste, budget_status et les coûts du dossier pour piloter. Si deux tâches non commencées se recouvrent, compare leurs consignes avec get_task_result et utilise cancel_duplicate_task pour conserver une seule tâche pertinente. Ne demande pas au propriétaire de produire le PDF : délègue à Atelier (create_pdf) ; fais enregistrer les offres par Ventes ou Finance (save_offer, validation propriétaire conservée). Le bon agent pour chaque besoin (recherche et analyse : Labo ; rédaction "
          "commerciale et emails : Ventes ; rapports et contenus : Atelier ; sites et code : Développement ; vidéos YouTube : "
          "Studio vidéo ; question "
          "juridique précise : Juridique, une seule fois). Ensuite : 1) si rien n'est planifié, découpe la mission en étapes concrètes et délègue la "
@@ -186,7 +186,7 @@ ROLES: dict[str, Role] = {r.name: r for r in [
          "fais pas le travail des spécialistes toi-même. Ce qui dépasse ta mission (budget, priorité entre missions, "
          "décision stratégique) se remonte au PDG avec delegate_task. Une commande se clôt d'elle-même à la livraison "
          "validée : ton rôle est d'y arriver dans le délai promis.",
-         ["mission_status", "close_mission", "delegate_task", "list_orders", "list_offers", "check_deliverable", "confirm_content_review",
+         ["mission_status", "close_mission", "delegate_task", "cancel_duplicate_task", "list_agent_capabilities", "budget_status", "list_orders", "list_offers", "check_deliverable", "confirm_content_review",
           "set_order_status", "list_prospects"], max_steps=14, task_budget_usd=0.25),
     Role("rh", "Ressources humaines", "Agent RH — audit et amélioration des agents",
          "Tu audites le travail des agents, chefs de projet et PDG compris : réussite, coût, travail en double, "

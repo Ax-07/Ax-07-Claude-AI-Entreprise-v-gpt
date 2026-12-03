@@ -273,6 +273,7 @@ def dossier(db, kind: str, mid: int) -> str:
     """Tout ce qu'un chef de projet doit savoir de sa mission, en un seul texte."""
     m = detail(db, kind, mid)
     head = f"{m['title']} — état : {m['state']} — avancement : {m['counts']['done']}/{m['total']} tâche(s) réussie(s)."
+    head += f"\nCoût API enregistré de la mission : {mission_cost(db, kind, mid):.6f} USD (hors dépenses futures)."
     if kind == "objectif":
         o = db.one("SELECT * FROM objectives WHERE id=?", (mid,))
         head += f"\nDemande du propriétaire : {o['text']}"
@@ -288,7 +289,7 @@ def dossier(db, kind: str, mid: int) -> str:
     lines = []
     for t in m["tasks"][-25:]:
         st = t["status"] + (f", {OUTCOME_LABEL[t['outcome']]}" if t["status"] == "done" and t.get("outcome") in OUTCOME_LABEL else "")
-        lines.append(f"- #{t['id']} [{st}] {t['agent']} : {t['title']}" + (f"\n    → {t['result'][:300]}" if t["result"] else ""))
+        lines.append(f"- #{t['id']} [{st}] {t['agent']} : {t['title']} — coût enregistré {db.task_cost(t['id']):.6f} USD" + (f"\n    → {t['result'][:300]}" if t["result"] else ""))
     return head + "\n\nTâches de la mission :\n" + ("\n".join(lines) or "(aucune)")
 
 

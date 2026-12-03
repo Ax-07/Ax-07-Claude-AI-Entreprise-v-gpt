@@ -546,6 +546,47 @@ def package_files(ctx: ToolContext, folder: str, name: str) -> str:
     return f"Archive prête : {rel} ({len(files)} fichiers, {dest.stat().st_size // 1024} Ko). Livre-la avec deliver_order."
 
 
+@tool("create_pdf",
+      "Crée un PDF A4 local depuis un HTML autonome déjà écrit dans l'espace de travail (CSS intégré, images en data:). "
+      "Ne publie et n'envoie rien. Le PDF est créé à côté de la source, sans écraser un fichier existant ; "
+      "pour une nouvelle version, donne un nouveau nom au HTML. Relis et contrôle le HTML avant conversion.",
+      {"path": {"type": "string", "description": "ex. rapports/catalogue-offres-25.html"}}, ["path"])
+def create_pdf(ctx: ToolContext, path: str) -> str:
+    import os
+    import tempfile
+    from ..pdf import PdfError, html_to_pdf, page_count
+    if ctx.agent != "atelier":
+        return "Refusé : conversion confiée à l'Atelier."
+    src = _safe_path(ctx, path, write=True)
+    if src.suffix.lower() not in (".html", ".htm") or not src.is_file():
+        return "Source HTML introuvable ou format incorrect."
+    if not 0 < src.stat().st_size <= 200_000:
+        return "Refusé : HTML vide ou supérieur à 200 Ko."
+    rel = src.relative_to(ctx.cfg.workspace.resolve()).with_suffix(".pdf").as_posix()
+    dest = _safe_path(ctx, rel, write=True)
+    if dest.exists() or dest.is_symlink():
+        return f"PDF déjà présent : {rel}. Utilise un nouveau nom pour une révision."
+    # Le navigateur natif n'a accès à aucun autre fichier du livrable par chemin
+    # relatif : copie autonome dans un dossier temporaire, sans actifs externes.
+    try:
+        with tempfile.TemporaryDirectory(prefix=".pdf-", dir=dest.parent) as tmp:
+            from pathlib import Path
+            local = Path(tmp) / "document.html"
+            local.write_bytes(src.read_bytes())
+            output = html_to_pdf(ctx.cfg, local, Path(tmp) / "document.pdf")
+            if output.stat().st_size < 1000 or output.read_bytes()[:5] != b"%PDF-":
+                raise PdfError("document produit invalide")
+            pages = page_count(output)
+            # Publication atomique sans écrasement, même si deux tâches convertissent.
+            os.link(output, dest)
+    except FileExistsError:
+        return f"PDF déjà présent : {rel}. Aucun écrasement."
+    except (PdfError, OSError) as exc:
+        return f"Conversion PDF impossible : {exc}"
+    ctx.db.log(ctx.agent, "file", f"PDF créé : {rel}", ctx.task["id"] if ctx.task is not None else None)
+    return f"PDF créé : {rel} ({dest.stat().st_size} octets ; pages estimées : {pages}). Aucun envoi."
+
+
 @tool("check_deliverable",
       "Contrôle qualité d'un livrable avant livraison : dossier de site ou archive .zip (pages, liens internes, titres, "
       "description, mobile, mentions légales, contact, texte provisoire) ou document HTML/Markdown (longueur, sections, "

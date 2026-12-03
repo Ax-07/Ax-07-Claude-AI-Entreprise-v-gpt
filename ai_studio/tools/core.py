@@ -27,7 +27,7 @@ def complete_task(ctx: ToolContext, result: str) -> str:
 
 @tool("delegate_task",
       "Crée une tâche pour un autre agent (ou pour toi-même plus tard). Utilise-la pour découper le travail. "
-      "Sois précis : objectif, contexte, livrable attendu.",
+      "Sois précis : objectif, contexte, livrable attendu. Consulte les tâches existantes avant de déléguer ; les doublons textuels ouverts dans la même mission sont refusés.",
       {"agent": {"type": "string", "description": "Nom de l'agent destinataire."},
        "title": {"type": "string"},
        "description": {"type": "string", "description": "Contexte et livrable attendu."},
@@ -58,12 +58,92 @@ def delegate_task(ctx: ToolContext, agent: str, title: str, description: str, pr
         ctx.db.conn.execute("BEGIN IMMEDIATE")
         if task_mission_archived(ctx.db, ctx.task):
             return "Refusé : mission archivée par le propriétaire."
+        # Même transaction que la création : deux délégations concurrentes ne
+        # peuvent pas créer le même travail. Aucun rapprochement sémantique implicite.
+        if m:
+            col = "order_ref" if m[0] == "commande" else "objective_id"
+            candidates = ctx.db.q(f"SELECT id,title,description FROM tasks WHERE {col}=? "
+                                  "AND agent=? AND status IN ('pending','running','blocked')", (m[1], agent))
+        elif ctx.task is not None:
+            candidates = ctx.db.q("SELECT id,title,description FROM tasks WHERE parent_id=? "
+                                  "AND agent=? AND status IN ('pending','running','blocked')", (ctx.task["id"], agent))
+        else:
+            candidates = []
+        normalize = lambda value: " ".join((value or "").split()).casefold()
+        for existing in candidates:
+            if normalize(existing["title"]) == normalize(title) and normalize(existing["description"]) == normalize(description):
+                return f"Doublon : tâche #{existing['id']} déjà ouverte pour {agent}. Consulte-la ; aucune création."
+        if ctx.db.open_task_count() >= rt["max_open_tasks"]:
+            return "Refusé : trop de tâches ouvertes."
         tid = ctx.db.add_task(title, agent, description, priority,
                               parent_id=ctx.task["id"] if ctx.task is not None else None,
                               objective_id=ctx.task["objective_id"] if ctx.task is not None else None,
                               created_by=ctx.agent, depth=depth)
     ctx.db.log(ctx.agent, "delegation", f"Tâche #{tid} confiée à {agent}", tid)
     return f"Tâche #{tid} créée pour {agent}."
+
+
+@tool("cancel_duplicate_task",
+      "Annule un doublon confirmé, non commencé, dans ta mission. Compare les consignes des deux tâches avec get_task_result. "
+      "Garde une tâche pertinente du même agent ; aucune suppression ni annulation d'une exécution ou d'une validation.",
+      {"task_id": {"type": "integer"}, "keep_id": {"type": "integer"}, "reason": {"type": "string"}},
+      ["task_id", "keep_id", "reason"])
+def cancel_duplicate_task(ctx: ToolContext, task_id: int, keep_id: int, reason: str) -> str:
+    from ..missions import mission_of, task_mission_archived, has_pm
+    if ctx.agent not in ("pdg", "chef_projet") or ctx.task is None:
+        return "Refusé : arbitrage réservé au responsable d'une mission."
+    if type(task_id) is not int or type(keep_id) is not int or task_id == keep_id or len(reason.strip()) < 10:
+        return "Refusé : deux tâches distinctes et un motif précis sont requis."
+    with ctx.db.conn:
+        ctx.db.conn.execute("BEGIN IMMEDIATE")
+        current = ctx.db.task(ctx.task["id"])
+        target, keep = ctx.db.task(task_id), ctx.db.task(keep_id)
+        mission = mission_of(current)
+        if (not current or current["agent"] != ctx.agent or current["status"] != "running"
+                or not mission or not has_pm(ctx.db, *mission) or task_mission_archived(ctx.db, current)
+                or not target or not keep or mission_of(target) != mission or mission_of(keep) != mission):
+            return "Refusé : les deux tâches doivent relever de la mission pilotée en cours."
+        if (target["agent"] != keep["agent"] or target["agent"] in ("pdg", "chef_projet", "rh", "juridique")
+                or target["created_by"] not in ("pdg", "chef_projet")
+                or target["status"] != "pending" or target["attempts"] != 0
+                or keep["status"] not in ("pending", "running", "done")
+                or (keep["status"] == "done" and keep["outcome"] not in ("completed", "verified"))):
+            return "Refusé : doublon non commencé et travail de remplacement valable requis."
+        if (ctx.db.one("SELECT 1 FROM tasks WHERE parent_id=?", (task_id,))
+                or ctx.db.one("SELECT 1 FROM approvals WHERE task_id=? OR review_task=?", (task_id, task_id))
+                or ctx.db.one("SELECT 1 FROM costs WHERE task_id=?", (task_id,))
+                or ctx.db.one("SELECT 1 FROM budget_operations WHERE task_id=?", (task_id,))
+                or ctx.db.one("SELECT 1 FROM budget_reservations WHERE task_id=?", (task_id,))):
+            return "Refusé : la tâche porte déjà un historique ou un effet métier."
+        result = f"Doublon annulé ; tâche #{keep_id} conservée. Motif : {reason.strip()[:500]}"
+        changed = ctx.db.conn.execute(
+            "UPDATE tasks SET status='cancelled',result=?,updated_at=? WHERE id=? AND status='pending' AND attempts=0",
+            (result, iso(), task_id)).rowcount
+        if changed != 1:
+            return "Refusé : tâche déjà acquise ou modifiée."
+    ctx.db.log(ctx.agent, "delegation", result, task_id)
+    return result
+
+
+@tool("list_agent_capabilities", "Liste les agents, leur mission et leurs outils réellement attribués. "
+      "Un outil attribué peut exiger une configuration ; aucune autorisation n'est ajoutée.",
+      {"agent": {"type": "string", "description": "Nom d'un agent, ou vide pour toute l'équipe"}})
+def list_agent_capabilities(ctx: ToolContext, agent: str = "") -> str:
+    from ..agents import ROLES
+    from . import REGISTRY
+    name = agent.strip().lower()
+    if name and name not in ROLES:
+        return "Agent inconnu."
+    lines = []
+    for role in ROLES.values():
+        if name and name != role.name:
+            continue
+        tools = [n for n in role.granted_tools() if n in REGISTRY]
+        available = [n for n in tools if REGISTRY[n].available()]
+        missing = [n for n in tools if n not in available]
+        lines.append(f"{role.name} — {role.title} : " + ", ".join(available)
+                     + (" ; configuration manquante : " + ", ".join(missing) if missing else ""))
+    return "\n".join(lines) + "\nLes outils sensibles passent toujours par la validation native."
 
 
 @tool("launch_mission",
@@ -184,7 +264,8 @@ def create_objective(ctx: ToolContext, text: str, activity: str = "") -> str:
       {"status": {"type": "string", "description": "pending, running, done, failed, blocked ou vide pour tout"},
        "agent": {"type": "string"}, "limit": {"type": "integer", "default": 15}})
 def list_tasks(ctx: ToolContext, status: str = "", agent: str = "", limit: int = 15) -> str:
-    sql, params = "SELECT id, agent, status, priority, title, substr(COALESCE(result,''),1,300) AS r FROM tasks WHERE 1=1", []
+    sql, params = ("SELECT t.id, t.agent, t.status, t.priority, t.title, substr(COALESCE(t.result,''),1,300) AS r, "
+                   "(SELECT COALESCE(SUM(c.usd),0) FROM costs c WHERE c.task_id=t.id) AS cost FROM tasks t WHERE 1=1"), []
     if status:
         sql += " AND status=?"; params.append(status)
     if agent:
@@ -193,15 +274,16 @@ def list_tasks(ctx: ToolContext, status: str = "", agent: str = "", limit: int =
     rows = ctx.db.q(sql, tuple(params))
     if not rows:
         return "Aucune tâche."
-    return "\n".join(f"#{r['id']} [{r['status']}] ({r['agent']}, P{r['priority']}) {r['title']}" + (f" → {r['r']}" if r['r'] else "") for r in rows)
+    return "\n".join(f"#{r['id']} [{r['status']}] ({r['agent']}, P{r['priority']}, coût enregistré {r['cost']:.6f} USD) {r['title']}" + (f" → {r['r']}" if r['r'] else "") for r in rows)
 
 
-@tool("get_task_result", "Lit le résultat complet d'une tâche terminée.", {"task_id": {"type": "integer"}}, ["task_id"])
+@tool("get_task_result", "Lit la consigne, le coût enregistré et le résultat d'une tâche, même en attente.", {"task_id": {"type": "integer"}}, ["task_id"])
 def get_task_result(ctx: ToolContext, task_id: int) -> str:
     t = ctx.db.task(int(task_id))
     if not t:
         return "Tâche introuvable."
-    return f"#{t['id']} [{t['status']}] {t['title']} ({t['agent']})\n{t['result'] or '(pas encore de résultat)'}"
+    return (f"#{t['id']} [{t['status']}] {t['title']} ({t['agent']}) — coût enregistré {ctx.db.task_cost(t['id']):.6f} USD\n"
+            f"Consigne : {t['description'] or '—'}\nRésultat : {t['result'] or '(pas encore de résultat)'}")
 
 
 # ---------------------------------------------------------------- mémoire
@@ -561,7 +643,15 @@ def set_objective_status(ctx: ToolContext, objective_id: int, status: str, note:
 
 @tool("budget_status", "Affiche les dépenses API du jour et du mois par rapport aux plafonds.", {})
 def budget_status(ctx: ToolContext) -> str:
+    from ..llm import BudgetGuard
+    guard = BudgetGuard(ctx.cfg, ctx.db)
     b = ctx.cfg["budget"]
+    limits = guard._limits(ctx.task["id"] if ctx.task is not None else None)
+    left = max(0, min(v for v, _ in limits)) / 1_000_000
     return (f"Aujourd'hui : {ctx.db.spent('day'):.4f} $ / {b['daily_usd']} $\n"
             f"Ce mois : {ctx.db.spent('month'):.4f} $ / {b['monthly_usd']} $\n"
-            f"Recherches web aujourd'hui : {ctx.db.searches_today()} / {b['web_searches_per_day']}")
+            f"Recherches web aujourd'hui : {ctx.db.searches_today()} / {b['web_searches_per_day']}\n"
+            f"Réservations non réglées : {guard._held():.6f} USD\n"
+            f"Solde global disponible (jour et mois, réservations incluses) : {max(0, min(v for v, _ in limits[:2]))/1_000_000:.6f} USD\n"
+            f"Solde contraignant pour cet appel (tâche et mission incluses si rattachée) : {left:.6f} USD\n"
+            "Lecture indicative : le moteur réserve de nouveau avant chaque appel.")
