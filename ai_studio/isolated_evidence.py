@@ -183,6 +183,28 @@ def finish_with_manifest(cfg, db, task_id, objective_id, attempt, manifest, resu
     return actual
 
 
+def finish_partial(db, task_id, objective_id, attempt, result, cost):
+    """Clôture partielle conditionnelle, sans preuve et sans écrasement.
+
+    Si une décision concurrente a changé l'état, l'appelant doit arrêter
+    le lot ; ne jamais restaurer arbitrairement l'ancien état.
+    """
+    from .db import iso
+    if db.conn.in_transaction:
+        raise RuntimeError("Transaction de clôture partielle déjà ouverte.")
+    with db.conn:
+        db.conn.execute("BEGIN IMMEDIATE")
+        cur = db.conn.execute(
+            "UPDATE tasks SET status='done',outcome='partial',result=?,cost_usd=?,updated_at=? "
+            "WHERE id=? AND objective_id=? AND order_ref IS NULL "
+            "AND status='running' AND attempts=? AND execution_scope='isolated_document' "
+            "AND EXISTS (SELECT 1 FROM objectives o WHERE o.id=tasks.objective_id "
+            "AND o.status='active' AND o.project_manager) "
+            "AND NOT EXISTS (SELECT 1 FROM kv WHERE k=?)",
+            (result, cost, iso(), task_id, objective_id, attempt, manifest_key(task_id, attempt)))
+        return cur.rowcount == 1
+
+
 def load_verified(cfg, db, task_id, objective_id):
     """Charger exclusivement une preuve interne liée à la tentative courante."""
     row = _identity(db, task_id, objective_id, ("done",))

@@ -133,3 +133,46 @@ class IsolatedRunnerTest(Base):
         self.assertEqual(self.db.task(tid)["outcome"],"partial")
         from ai_studio.isolated_evidence import manifest_key
         self.assertIsNone(self.db.kv_get(manifest_key(tid,1)))
+
+    def test_invalidated_proof_with_same_attempt_becomes_partial(self):
+        from unittest.mock import patch
+        from ai_studio.isolated_evidence import manifest_key
+        self.enable()
+        tid = self.task()
+        path = isolated_root(tid)+"/note.md"
+        llm = FakeLLM([[tu("write_file",{"path":path,"content":"Fictif"}),
+                        tu("complete_task",{"result":"Fictif","deliverables":[path]})]])
+        with patch("ai_studio.isolated_evidence.finish_with_manifest",side_effect=ValueError("Preuve divergente")):
+            self.assertEqual(run_task(self.cfg,self.db,llm,self.guard,self.db.task(tid)),"done")
+        self.assertEqual(self.db.task(tid)["outcome"],"partial")
+        self.assertIsNone(self.db.kv_get(manifest_key(tid,1)))
+
+    def test_concurrent_state_change_is_not_overwritten_on_proof_refusal(self):
+        from unittest.mock import patch
+        from ai_studio.isolated_evidence import manifest_key
+        self.enable()
+        tid = self.task()
+        path = isolated_root(tid)+"/note.md"
+        llm = FakeLLM([[tu("write_file",{"path":path,"content":"Fictif"}),
+                        tu("complete_task",{"result":"Fictif","deliverables":[path]})]])
+        def changed(*args):
+            self.db.set_task(tid,status="blocked",result="Décision concurrente fictive")
+            raise ValueError("Preuve divergente")
+        with patch("ai_studio.isolated_evidence.finish_with_manifest",side_effect=changed):
+            self.assertEqual(run_task(self.cfg,self.db,llm,self.guard,self.db.task(tid)),"blocked")
+        row=self.db.task(tid)
+        self.assertEqual(row["status"],"blocked")
+        self.assertEqual(row["result"],"Décision concurrente fictive")
+        self.assertIsNone(self.db.kv_get(manifest_key(tid,1)))
+
+    def test_partial_terminal_cas_refuses_other_attempt_or_existing_proof(self):
+        from ai_studio.isolated_evidence import finish_partial, manifest_key
+        self.enable()
+        tid=self.task()
+        self.assertIsNotNone(self.db.claim_task(tid,0))
+        self.assertFalse(finish_partial(self.db,tid,self.oid,2,"Ancienne tentative",0))
+        self.assertEqual(self.db.task(tid)["status"],"running")
+        self.db.kv_set(manifest_key(tid,1),"preuve interne fictive")
+        self.assertFalse(finish_partial(self.db,tid,self.oid,1,"Ne pas écraser",0))
+        self.assertEqual(self.db.kv_get(manifest_key(tid,1)),"preuve interne fictive")
+        self.assertEqual(self.db.task(tid)["status"],"running")

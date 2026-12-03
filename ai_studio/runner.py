@@ -502,19 +502,25 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
     if outcome == "partial" and (forced or not ctx.finished):
         result += ("\n\n[Réponse bornée incomplète. Aucun outil exécuté.]" if text_only
                    else "\n\n[Arrêt : limite d'étapes atteinte. Résultat partiel.]")
-    if isolated and outcome == "completed":
-        from .isolated_evidence import finish_with_manifest
-        try:
-            finish_with_manifest(cfg, db, task["id"], task["objective_id"], ctx.claimed_attempt,
-                                 ctx.isolated_manifest, result, cost)
-        except ValueError:
-            outcome = "partial"
-            result += "\n\n[Preuve matérielle absente, périmée ou modifiée : résultat non validé.]"
-            db.set_task(task["id"], status="done", outcome=outcome, result=result, cost_usd=cost)
-    else:
-        if isolated and outcome == "answered":
+    if isolated:
+        from .isolated_evidence import finish_with_manifest, finish_partial
+        if outcome == "completed":
+            try:
+                finish_with_manifest(cfg, db, task["id"], task["objective_id"], ctx.claimed_attempt,
+                                     ctx.isolated_manifest, result, cost)
+            except ValueError:
+                outcome = "partial"
+                result += "\n\n[Preuve matérielle absente, périmée ou modifiée : résultat non validé.]"
+        elif outcome == "answered":
             outcome = "partial"
             result += "\n\n[Clôture documentaire sans preuve : résultat incomplet.]"
+        if outcome == "partial":
+            if not finish_partial(db, task["id"], task["objective_id"], ctx.claimed_attempt, result, cost):
+                if batch is not None:
+                    batch.stop()
+                db.log(role.name, "error", f"Tâche #{task['id']} : clôture partielle divergente, état conservé.", task["id"])
+                return "blocked"
+    else:
         db.set_task(task["id"], status="done", outcome=outcome, result=result, cost_usd=cost)
     db.log(role.name, "done", f"Terminé : tâche #{task['id']} ({cost:.4f} $)", task["id"])
     wake_pm(db, task)                      # mission pilotée : le chef de projet relit l'étape et enchaîne
