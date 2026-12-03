@@ -63,6 +63,13 @@ class MissionOperationsTest(Base):
         self.assertIn("save_offer", run_tool("list_agent_capabilities", self.ctx, {"agent": "finance"}))
         self.assertNotIn("save_offer", ROLES["chef_projet"].all_tools())
 
+    def test_new_instruction_read_stays_in_mission_scope(self):
+        other = self.db.add_objective("Autre mission")
+        tid = self.db.add_task("Diagnostic", "atelier", "Consigne privée hors mission", objective_id=other)
+        out = run_tool("get_task_result", self.ctx, {"task_id": tid})
+        self.assertIn("hors périmètre", out)
+        self.assertNotIn("Consigne privée hors mission", out)
+
     def test_pdf_native_local_no_overwrite_and_scope(self):
         aid = self.db.add_task("PDF", "atelier", objective_id=self.oid)
         ctx = ToolContext(self.cfg, self.db, "atelier", self.db.task(aid), list(ROLES))

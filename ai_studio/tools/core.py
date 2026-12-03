@@ -282,8 +282,13 @@ def get_task_result(ctx: ToolContext, task_id: int) -> str:
     t = ctx.db.task(int(task_id))
     if not t:
         return "Tâche introuvable."
+    # La nouvelle lecture de consigne est limitée au même dossier ou aux rôles de contrôle.
+    from ..missions import mission_of
+    own = ctx.task is not None and mission_of(ctx.task) is not None and mission_of(ctx.task) == mission_of(t)
+    may_read = own or ctx.agent in OVERSIGHT or (ctx.agent == t["agent"] and not t["order_ref"])
+    instruction = (t["description"] or "—")[:3000] if may_read else "(consigne hors périmètre)"
     return (f"#{t['id']} [{t['status']}] {t['title']} ({t['agent']}) — coût enregistré {ctx.db.task_cost(t['id']):.6f} USD\n"
-            f"Consigne : {t['description'] or '—'}\nRésultat : {t['result'] or '(pas encore de résultat)'}")
+            f"Consigne : {instruction}\nRésultat : {t['result'] or '(pas encore de résultat)'}")
 
 
 # ---------------------------------------------------------------- mémoire

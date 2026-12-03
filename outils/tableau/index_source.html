@@ -68,7 +68,7 @@ tr.click{cursor:pointer}tr.click:hover td{background:rgba(255,255,255,.03)}
 .modal{position:fixed;inset:0;background:rgba(3,5,15,.75);display:none;align-items:flex-start;justify-content:center;padding:40px 16px;z-index:10;overflow:auto}
 .modal.on{display:flex}.modal>.pn{width:min(1000px,100%);padding:22px}
 .toast{position:fixed;right:20px;bottom:20px;padding:12px 16px;border-radius:12px;background:#111a3d;border:1px solid rgba(130,150,255,.3);box-shadow:0 10px 30px rgba(0,0,0,.4);display:none;z-index:20;max-width:440px}
-.st-done{color:#6EE7B7}.st-failed{color:#FCA5A5}.st-running{color:#93C5FD}.st-pending{color:#FDE68A}.st-blocked{color:#94A3B8}
+.st-done{color:#6EE7B7}.st-failed{color:#FCA5A5}.st-running{color:#93C5FD}.st-pending{color:#FDE68A}.st-blocked,.st-cancelled{color:#94A3B8}
 #map svg{width:100%;height:auto;display:block}
 .empty{color:#9AA4C7;font-size:13px;padding:8px 0}
 /* Command HQ V2 : priorité aux décisions, surfaces sobres et navigation stable. */
@@ -240,7 +240,7 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
 const ICONS = __ICONS__;
 const $ = s => document.querySelector(s);
 const C = {pdg:"#818CF8",recherche:"#34D399",marketing:"#60A5FA",ventes:"#A78BFA",support:"#FBBF24",data:"#F1F5F9",finance:"#F472B6",atelier:"#FB923C",developpement:"#22D3EE",chef_projet:"#A5B4FC",juridique:"#CBD5E1",securite:"#F87171",rh:"#E879F9",video:"#F43F5E",proprietaire:"#FDE68A",systeme:"#94A3B8"};
-const STATUS = {pending:"En attente",running:"En cours",done:"Terminée",failed:"En échec",blocked:"Bloquée"};
+const STATUS = {pending:"En attente",running:"En cours",done:"Terminée",failed:"En échec",blocked:"Bloquée",cancelled:"Annulée"};
 const STATE = {running:["En cours","#34D399"],waiting:["En attente","#FBBF24"],idle:["Disponible","#9AA4C7"]};
 const LEVELS = ["Start-up naissante","Entreprise émergente","Entreprise structurée","Entreprise en croissance","Groupe établi","Empire autonome"];
 let HOVER = null, ST = {}, AG = [], META = null, MAP = {variants:{}, view:"ville"}, SEL = "hq", DAYS = 7, lastEv = 0, EVENTS = [];
@@ -730,7 +730,7 @@ const MCHECK = {ok:["✓ Vérifiée","#34D399"], issue:["⚠ À reprendre","#FBB
 function progressBar(m){ const c = m.counts, t = Math.max(1, m.total), seg = (n, col) => n ? h("i",{style:{width:(100*n/t)+"%",background:col,display:"block",height:"100%"}}) : null;
   return h("div",{style:{display:"flex",flexDirection:"column",gap:"4px",minWidth:"150px"}},
     h("div",{style:{display:"flex",height:"8px",borderRadius:"4px",overflow:"hidden",background:"rgba(255,255,255,.06)"}}, seg(c.done,"#34D399"), seg(c.running,"#60A5FA"), seg(c.pending,"#A5B4FC"), seg(c.blocked,"#FBBF24"), seg(c.failed,"#F87171")),
-    h("span",{class:"small muted"}, m.total ? `${c.done}/${m.total} tâche(s) réussie(s)` + (c.running ? ` · ${c.running} en cours` : "") + (c.pending ? ` · ${c.pending} en attente` : "") : "aucune tâche")); }
+    h("span",{class:"small muted"}, m.total ? `${c.done}/${m.total} tâche(s) réussie(s)` + (c.cancelled ? ` · ${c.cancelled} annulée(s)` : "") + (c.running ? ` · ${c.running} en cours` : "") + (c.pending ? ` · ${c.pending} en attente` : "") : "aucune tâche")); }
 const PST = {nouveau:["Nouveau","#8590B8"], a_valider:["Email à valider","#FCD34D"], contacte:["Contacté","#60A5FA"], relance:["Relancé","#A5B4FC"],
   repondu:["A répondu","#22D3EE"], interesse:["Intéressé","#34D399"], client:["Client","#10B981"], refus:["Refus","#F87171"],
   stop:["Ne plus contacter","#EF4444"], sans_suite:["Sans suite","#6B7280"], invalide:["Adresse invalide","#9CA3AF"]};

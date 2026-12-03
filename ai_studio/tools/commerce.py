@@ -563,8 +563,11 @@ def create_pdf(ctx: ToolContext, path: str) -> str:
     if not 0 < src.stat().st_size <= 200_000:
         return "Refusé : HTML vide ou supérieur à 200 Ko."
     rel = src.relative_to(ctx.cfg.workspace.resolve()).with_suffix(".pdf").as_posix()
+    nominal = ctx.cfg.workspace.resolve() / rel
+    if nominal.is_symlink():
+        return "Refusé : destination PDF liée à un autre fichier."
     dest = _safe_path(ctx, rel, write=True)
-    if dest.exists() or dest.is_symlink():
+    if dest.exists():
         return f"PDF déjà présent : {rel}. Utilise un nouveau nom pour une révision."
     # Le navigateur natif n'a accès à aucun autre fichier du livrable par chemin
     # relatif : copie autonome dans un dossier temporaire, sans actifs externes.
