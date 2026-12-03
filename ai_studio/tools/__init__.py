@@ -27,7 +27,8 @@ class ToolContext:
     partial: bool = False               # résultat explicitement incomplet
     claimed_attempt: int | None = None  # essai réel du runner, distinct du compteur historique
     tainted: bool = False              # la tâche a lu un contenu externe (email, page web) : mémoire de confiance réduite
-    isolated_task_id: int | None = None  # contrat interne candidat ; jamais fixé par les arguments du modèle
+    isolated_task_id: int | None = None  # contrat interne ; jamais fixé par les arguments du modèle
+    isolated_manifest: dict | None = None  # calculé par le moteur, jamais accepté du modèle
 
 
 @dataclass

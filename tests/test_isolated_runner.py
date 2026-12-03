@@ -40,7 +40,7 @@ class IsolatedRunnerTest(Base):
             [tu("write_file", {"path": "catalogue.md", "content": "Intrusion"}),
              tu("request_owner_decision", {"question": "Fictif", "context": "Fictif"})],
             [tu("write_file", {"path": path, "content": "Document fictif"})],
-            [tu("complete_task", {"result": path}),
+            [tu("complete_task", {"result": path, "deliverables": [path]}),
              tu("write_file", {"path": path, "content": "Écrasement"})],
         ], usage={"input_tokens":100, "output_tokens":50})
         self.assertEqual(run_task(self.cfg, self.db, llm, self.guard, self.db.task(tid)), "done")
@@ -52,6 +52,8 @@ class IsolatedRunnerTest(Base):
             self.assertEqual({t["name"] for t in call["tools"]},
                              {"complete_task","write_file","read_file","inspect_pdf","list_files"})
         self.assertIn("Refusé", str(llm.calls[1]["messages"]))
+        from ai_studio.isolated_evidence import load_verified
+        self.assertEqual(load_verified(self.cfg,self.db,tid,self.oid)["files"][0]["path"],path)
 
     def test_marker_survives_reopen_and_cannot_be_downgraded(self):
         tid = self.task()
@@ -105,3 +107,29 @@ class IsolatedRunnerTest(Base):
                 schema.check_version(other.conn,schema.STUDIO_MIGRATIONS[:2])
         finally:
             other.conn.close()
+
+    def test_isolated_completion_requires_real_file_and_can_correct(self):
+        self.enable()
+        tid = self.task()
+        path = isolated_root(tid)+"/note.md"
+        llm = FakeLLM([
+            [tu("complete_task", {"result":"Fichier annoncé", "deliverables":[path]})],
+            [tu("write_file", {"path":path,"content":"Document corrigé"}),
+             tu("complete_task", {"result":"Fichier produit","deliverables":[path]})]
+        ],usage={"input_tokens":100,"output_tokens":50})
+        self.assertEqual(run_task(self.cfg,self.db,llm,self.guard,self.db.task(tid)),"done")
+        self.assertEqual(self.db.task(tid)["outcome"],"completed")
+        self.assertIn("preuve matérielle invalide",str(llm.calls[1]["messages"]))
+        from ai_studio.isolated_evidence import load_verified
+        self.assertEqual(load_verified(self.cfg,self.db,tid,self.oid)["files"][0]["path"],path)
+
+    def test_partial_isolated_completion_does_not_create_manifest(self):
+        self.enable()
+        tid = self.task()
+        path = isolated_root(tid)+"/note.md"
+        llm = FakeLLM([[tu("write_file",{"path":path,"content":"Brouillon"}),
+                        tu("complete_task",{"result":"Incomplet","outcome":"partial","deliverables":[path]})]])
+        self.assertEqual(run_task(self.cfg,self.db,llm,self.guard,self.db.task(tid)),"done")
+        self.assertEqual(self.db.task(tid)["outcome"],"partial")
+        from ai_studio.isolated_evidence import manifest_key
+        self.assertIsNone(self.db.kv_get(manifest_key(tid,1)))

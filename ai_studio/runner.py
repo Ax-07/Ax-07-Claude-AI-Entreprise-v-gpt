@@ -318,7 +318,8 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
                    f"Tu ne peux lire et écrire que dans {root}/. Utilise toujours ce préfixe. "
                    "Aucune recherche réseau, aucun envoi, aucune publication, aucune validation, aucune délégation. "
                    "Utilise uniquement les éléments de la consigne ; ne prétends pas avoir vérifié une source externe. "
-                   "Termine avec complete_task en indiquant le chemin du livrable et ses limites ; outcome=partial si incomplet."}]
+                   "Termine avec complete_task, résultat et limites, et deliverables contenant les chemins exacts des fichiers produits. "
+                   "La réussite exige une preuve calculée par le moteur ; outcome=partial si incomplet."}]
         brief = f"Tâche #{task['id']} : {task['title']}\n\n{task['description'] or ''}"
         if instruction:
             brief += "\n\nConsigne durable du propriétaire (sans élargir les droits) : " + instruction
@@ -501,7 +502,20 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
     if outcome == "partial" and (forced or not ctx.finished):
         result += ("\n\n[Réponse bornée incomplète. Aucun outil exécuté.]" if text_only
                    else "\n\n[Arrêt : limite d'étapes atteinte. Résultat partiel.]")
-    db.set_task(task["id"], status="done", outcome=outcome, result=result, cost_usd=cost)
+    if isolated and outcome == "completed":
+        from .isolated_evidence import finish_with_manifest
+        try:
+            finish_with_manifest(cfg, db, task["id"], task["objective_id"], ctx.claimed_attempt,
+                                 ctx.isolated_manifest, result, cost)
+        except ValueError:
+            outcome = "partial"
+            result += "\n\n[Preuve matérielle absente, périmée ou modifiée : résultat non validé.]"
+            db.set_task(task["id"], status="done", outcome=outcome, result=result, cost_usd=cost)
+    else:
+        if isolated and outcome == "answered":
+            outcome = "partial"
+            result += "\n\n[Clôture documentaire sans preuve : résultat incomplet.]"
+        db.set_task(task["id"], status="done", outcome=outcome, result=result, cost_usd=cost)
     db.log(role.name, "done", f"Terminé : tâche #{task['id']} ({cost:.4f} $)", task["id"])
     wake_pm(db, task)                      # mission pilotée : le chef de projet relit l'étape et enchaîne
     from .missions import relaunch_if_stalled

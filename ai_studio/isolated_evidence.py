@@ -1,13 +1,12 @@
-"""Preuves matérielles candidates des livrables isolés.
+"""Preuves matérielles des livrables isolés et clôture transactionnelle.
 
-Cette couche ne clôture pas de tâche, n'accorde pas de validation et ne
-persiste pas encore le manifeste. Le futur runner devra le faire dans
-la même transaction que l'état terminal. Le contrôle porte sur les
-octets, pas sur la qualité, la conformité ou l'auteur du contenu.
+Le contrôle porte sur les octets, pas sur la qualité, la conformité ou
+l'auteur du contenu. Les manifestes sont calculés par le moteur.
 """
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import stat
@@ -142,3 +141,57 @@ def verify(cfg, db, task_id, objective_id, manifest):
         if actual != manifest["files"]:
             raise ValueError("Livrable modifié depuis le manifeste.")
         return actual
+
+def manifest_key(task_id, attempt):
+    return f"isolated_manifest:v1:{task_id}:{attempt}"
+
+
+def finish_with_manifest(cfg, db, task_id, objective_id, attempt, manifest, result, cost):
+    """Persister le manifeste et la réussite dans une transaction unique.
+
+    Le runner tient déjà le verrou d'exécution de tâche. Le verrou de fichiers
+    couvre aussi la dernière lecture et la transaction terminale.
+    """
+    from .db import iso
+    if type(manifest) is not dict or type(manifest.get("files")) is not list:
+        raise ValueError("Preuve interne absente.")
+    if db.conn.in_transaction:
+        raise RuntimeError("Transaction de clôture déjà ouverte.")
+    with write_gate(cfg, task_id):
+        row = _identity(db, task_id, objective_id, ("running",))
+        if row["attempts"] != attempt:
+            raise RuntimeError("Tentative de clôture divergente.")
+        files = _snapshot(cfg, task_id, [item["path"] for item in manifest["files"]])
+        actual = {"version": 1, "task_id": task_id, "objective_id": objective_id,
+                  "attempt": attempt, "files": files}
+        if actual != manifest:
+            raise ValueError("Preuve modifiée depuis la déclaration.")
+        with db.conn:
+            db.conn.execute("BEGIN IMMEDIATE")
+            fresh = _identity(db, task_id, objective_id, ("running",))
+            obj = db.one("SELECT status,project_manager FROM objectives WHERE id=?", (objective_id,))
+            if fresh["attempts"] != attempt or not obj or obj["status"] != "active" or not obj["project_manager"]:
+                raise RuntimeError("Périmètre de clôture devenu indisponible.")
+            # INSERT strict : une preuve existante ne doit jamais être écrasée.
+            db.conn.execute("INSERT INTO kv(k,v) VALUES (?,?)",
+                            (manifest_key(task_id, attempt), json.dumps(actual, ensure_ascii=False, sort_keys=True)))
+            cur = db.conn.execute("UPDATE tasks SET status='done',outcome='completed',result=?,cost_usd=?,updated_at=? "
+                                  "WHERE id=? AND status='running' AND attempts=? AND execution_scope='isolated_document'",
+                                  (result, cost, iso(), task_id, attempt))
+            if cur.rowcount != 1:
+                raise RuntimeError("Clôture concurrente refusée.")
+    return actual
+
+
+def load_verified(cfg, db, task_id, objective_id):
+    """Charger exclusivement une preuve interne liée à la tentative courante."""
+    row = _identity(db, task_id, objective_id, ("done",))
+    raw = db.kv_get(manifest_key(task_id, row["attempts"]))
+    if not raw:
+        raise ValueError("Aucune preuve enregistrée pour cette tentative.")
+    try:
+        manifest = json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Manifeste interne invalide.") from exc
+    verify(cfg, db, task_id, objective_id, manifest)
+    return manifest
