@@ -108,3 +108,58 @@ class IsolatedConsolidationTest(Base):
         with patch.object(consolidation,"MAX_BYTES",10):
             with self.assertRaises(ValueError):
                 consolidation.consolidate(self.ctx,[self.a,self.b])
+
+    def test_durable_tool_receipt_and_idempotent_retry(self):
+        out=run_tool("consolidate_isolated",self.ctx,{"task_ids":[self.a,self.b]})
+        self.assertIn("Identifiant du reçu",out)
+        fingerprint=out.split("Identifiant du reçu : ")[1].splitlines()[0]
+        self.assertEqual(len(fingerprint),64)
+        self.assertEqual(out,run_tool("consolidate_isolated",self.ctx,{"task_ids":[self.b,self.a]}))
+        from ai_studio.db import DB
+        other=DB(self.cfg.db_path)
+        try:
+            self.assertIsNotNone(other.kv_get(consolidation._receipt_key(fingerprint)))
+        finally:
+            other.conn.close()
+        self.assertIn("Reçu vérifié",run_tool("verify_isolated_consolidation",self.context("pdg"),{"receipt_id":fingerprint}))
+        self.assertEqual(self.db.pending_approvals(),[])
+
+    def test_orphan_archive_is_not_adopted(self):
+        result=consolidation.consolidate(self.ctx,[self.a])
+        original=(self.cfg.workspace/result["path"]).read_bytes()
+        self.assertIn("Refusé",run_tool("consolidate_isolated",self.ctx,{"task_ids":[self.a]}))
+        self.assertIsNone(self.db.kv_get(consolidation._receipt_key(result["manifest_sha256"])))
+        self.assertEqual((self.cfg.workspace/result["path"]).read_bytes(),original)
+
+    def test_modified_archive_refused(self):
+        receipt=consolidation.consolidate(self.ctx,[self.a],durable=True)
+        path=self.cfg.workspace/receipt["path"]
+        with path.open("ab") as stream:
+            stream.write(b"alteration")
+        with self.assertRaisesRegex(ValueError,"modifiée"):
+            consolidation.verify_receipt(self.ctx,receipt["manifest_sha256"])
+        self.assertIn("Refusé",run_tool("consolidate_isolated",self.ctx,{"task_ids":[self.a]}))
+
+    def test_source_change_after_archive_refuses_reuse(self):
+        receipt=consolidation.consolidate(self.ctx,[self.a],durable=True)
+        self.pa.write_bytes(b"Modification")
+        self.assertIn("Refusé",run_tool("verify_isolated_consolidation",self.ctx,{"receipt_id":receipt["manifest_sha256"]}))
+
+    def test_receipt_cross_mission_and_nonmanager_refused(self):
+        receipt=consolidation.consolidate(self.ctx,[self.a],durable=True)
+        other=self.db.add_objective("Autre objectif fictif")
+        for ctx in (self.context("pdg",other),self.context("juridique"),self.context("atelier")):
+            self.assertIn("Refusé",run_tool("verify_isolated_consolidation",ctx,{"receipt_id":receipt["manifest_sha256"]}))
+            self.assertIn("Refusé",run_tool("consolidate_isolated",ctx,{"task_ids":[self.a]}))
+
+    def test_receipt_insert_failure_leaves_orphan_for_review(self):
+        import sqlite3
+        self.db.run("CREATE TRIGGER fictive_receipt_failure BEFORE INSERT ON kv "
+                    "WHEN NEW.k LIKE 'isolated_consolidation:v1:%' BEGIN SELECT RAISE(ABORT,'fictif'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            consolidation.consolidate(self.ctx,[self.a],durable=True)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM kv WHERE k LIKE 'isolated_consolidation:v1:%'")[0],0)
+        folder=self.cfg.workspace/"travaux-isoles"/"consolidations"
+        self.assertEqual(len(list(folder.rglob("*.zip"))),1)
+        self.assertFalse(self.db.conn.in_transaction)
+        self.assertIn("Refusé",run_tool("consolidate_isolated",self.ctx,{"task_ids":[self.a]}))

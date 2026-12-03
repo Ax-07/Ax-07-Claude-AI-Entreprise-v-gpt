@@ -425,6 +425,36 @@ def list_tasks(ctx: ToolContext, status: str = "", agent: str = "", limit: int =
                      + (f" → {r['r']}" if r['r'] else "") for r in rows)
 
 
+@tool("consolidate_isolated", "PDG/chef de projet : rassemble les fichiers attestés de 1 à 10 tâches isolées de ta mission "
+      "dans une archive interne sans écrasement. Retourne un reçu durable et une empreinte. "
+      "Ne publie rien, ne valide pas le contenu et ne clôture pas la mission.",
+      {"task_ids": {"type": "array", "items": {"type": "integer"}}}, ["task_ids"])
+def consolidate_isolated(ctx: ToolContext, task_ids) -> str:
+    from ..isolated_consolidation import consolidate
+    try:
+        receipt = consolidate(ctx, task_ids, durable=True)
+    except (ValueError, OSError, RuntimeError) as exc:
+        return "Refusé : consolidation non confirmée ; vérifie les sources et les éventuelles archives sans reçu."
+    return (f"Archive interne vérifiée : {receipt['path']}\n"
+            f"Identifiant du reçu : {receipt['manifest_sha256']}\n"
+            f"SHA-256 archive : {receipt['archive_sha256']}\n"
+            f"{len(receipt['manifest']['files'])} fichier(s) collecté(s). Aucune publication ni validation.")
+
+
+@tool("verify_isolated_consolidation", "PDG/chef de projet : vérifie un reçu interne de consolidation de ta mission, "
+      "l'archive exacte et les sources actuelles, sans extraire ni exécuter les fichiers.",
+      {"receipt_id": {"type": "string"}}, ["receipt_id"])
+def verify_isolated_consolidation(ctx: ToolContext, receipt_id: str) -> str:
+    from ..isolated_consolidation import verify_receipt
+    try:
+        receipt = verify_receipt(ctx, receipt_id)
+    except (ValueError, OSError, RuntimeError):
+        return "Refusé : reçu, archive ou sources non vérifiables dans cette mission."
+    return (f"Reçu vérifié : {receipt_id}\nArchive : {receipt['path']}\n"
+            f"SHA-256 archive : {receipt['archive_sha256']}\n"
+            "Intégrité matérielle uniquement ; aucune validation de fond.")
+
+
 @tool("get_task_result", "Lit la consigne, le coût enregistré et le résultat d'une tâche, même en attente.", {"task_id": {"type": "integer"}}, ["task_id"])
 def get_task_result(ctx: ToolContext, task_id: int) -> str:
     t = ctx.db.task(int(task_id))
