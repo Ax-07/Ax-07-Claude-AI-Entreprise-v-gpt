@@ -82,6 +82,12 @@ def _briefing(db, task, cfg=None) -> str:
         o = db.one("SELECT text FROM objectives WHERE id=?", (task["objective_id"],))
         if o:
             parts += [f"Objectif de l'entreprise concerné : {o['text']}"]
+    from .missions import mission_of, current_instruction
+    mission = mission_of(task)
+    if mission:
+        instruction = current_instruction(db, *mission)
+        if instruction:
+            parts += ["", "CONSIGNE DURABLE DU PROPRIÉTAIRE (prioritaire sur les anciennes consignes, sans élargir les autorisations) :", instruction]
     if cfg is not None:
         from .offers import method_for_task
         meth = method_for_task(cfg, db, task)

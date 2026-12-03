@@ -190,7 +190,9 @@ def launch_mission(ctx: ToolContext, title: str, instructions: str, agent: str =
 @tool("assign_project_manager",
       "Confie une mission (objectif ou commande) à un chef de projet qui la pilotera jusqu'au bout : planification, "
       "délégation, suivi de chaque étape, contrôle et clôture. Pour toute mission de plusieurs étapes ou agents. "
-      "Si la mission a déjà un chef de projet et qu'elle est à l'arrêt, il est relancé avec tes consignes (brief).",
+      "En discussion propriétaire, une consigne explicite (brief) pour une mission pilotée est conservée et transmise, "
+      "même en pause ou en cours ; ne l’utilise que si le propriétaire demande de poursuivre ou corriger. "
+      "Une mission clôturée/livrée exige la vérification propriétaire. Aucune validation en attente n’est accordée.",
       {"kind": {"type": "string", "enum": ["objectif", "commande"]}, "id": {"type": "integer", "description": "n° de l'objectif ou de la commande"},
        "brief": {"type": "string", "description": "consignes de lancement : priorités, contraintes, livrable attendu"}}, ["kind", "id"])
 def assign_project_manager(ctx: ToolContext, kind: str, id: int, brief: str = "") -> str:
@@ -202,6 +204,13 @@ def assign_project_manager(ctx: ToolContext, kind: str, id: int, brief: str = ""
     if mission["archived"]:
         return "Refusé : mission archivée par le propriétaire."
     if has_pm(ctx.db, kind, int(id)):
+        if ctx.task is None and brief.strip():
+            from ..missions import relay_owner_instruction
+            return relay_owner_instruction(ctx.db, kind, int(id), brief)
+        if mission["status"] == "paused":
+            return "Refusé : mission suspendue ; consigne explicite du propriétaire requise pour la reprendre."
+        if mission["declared_done"]:
+            return "Refusé : mission déjà clôturée ou livrée ; utilise la vérification propriétaire pour la reprendre."
         from ..missions import relaunch_mission
         tid = relaunch_mission(ctx.db, kind, int(id), brief)
         if tid:

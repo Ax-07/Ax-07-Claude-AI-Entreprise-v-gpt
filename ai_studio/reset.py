@@ -101,6 +101,7 @@ def delete_mission(cfg, db, kind: str, mid: int) -> dict:
         db.conn.execute(f"UPDATE inbox SET task_id=NULL WHERE task_id IN ({marks})", ids)
         db.conn.execute(f"DELETE FROM tasks WHERE {col}=?", (mid,))
         db.conn.execute("DELETE FROM kv WHERE k LIKE ?", (f"mission_stuck_{kind}_{mid}_%",))
+        db.conn.execute("DELETE FROM kv WHERE k=?", (f"mission_instruction:{kind}:{mid}",))
         if kind == "objectif":
             db.conn.execute("DELETE FROM objectives WHERE id=?", (mid,))
         else:

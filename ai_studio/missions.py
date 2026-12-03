@@ -196,9 +196,11 @@ def verify(cfg, db, kind: str, mid: int, verdict: str, note: str = "") -> str:
         else:
             add_owner_note(db, mid, "Mission à reprendre : " + note)
             db.run("UPDATE sales SET owner_check='issue', checked_at=?, stage='a_livrer' WHERE rowid=?", (iso(), mid))
+    if verdict == "issue":
+        db.kv_set(instruction_key(kind, mid), note[:4000])
     # Résultat réel des tâches de la mission (audit IA-02) : vérifiées si tu confirmes, rejetées si tu la renvoies.
     col = "objective_id" if kind == "objectif" else "order_ref"
-    db.run(f"UPDATE tasks SET outcome=? WHERE {col}=? AND status='done' AND COALESCE(outcome,'') NOT IN ('verified','rejected')",
+    db.run(f"UPDATE tasks SET outcome=? WHERE {col}=? AND status='done' AND COALESCE(outcome,'') NOT IN ('verified','rejected','partial')",
            ("verified" if verdict == "ok" else "rejected", mid))
     db.log("proprietaire", "mission", f"Mission {kind} #{mid} : " + ("vérifiée, terminée." if verdict == "ok" else "à reprendre"))
     if verdict == "ok":
@@ -269,6 +271,51 @@ def mission_cost(db, kind: str, mid: int) -> float:
     return float(db.one(f"SELECT COALESCE(SUM(c.usd),0) FROM costs c JOIN tasks t ON t.id=c.task_id WHERE t.{col}=?", (mid,))[0])
 
 
+def instruction_key(kind, mid):
+    return f"mission_instruction:{kind}:{int(mid)}"
+
+
+def current_instruction(db, kind, mid):
+    return db.kv_get(instruction_key(kind, mid), "") or ""
+
+
+def relay_owner_instruction(db, kind, mid, instruction):
+    """Transmission directe d'une consigne explicite du propriétaire (chat PDG).
+
+    Aucun changement d'approbation. Une mission livrée ou archivée ne peut
+    pas être réouverte par ce port. Un travail déjà démarré n'est pas interrompu.
+    """
+    instruction = instruction.strip()
+    if not 5 <= len(instruction) <= 4000:
+        return "Refusé : consigne de 5 à 4 000 caractères requise."
+    with db.conn:
+        db.conn.execute("BEGIN IMMEDIATE")
+        d = detail(db, kind, mid)
+        if d["archived"] or d["declared_done"] or not d["pm"]:
+            return "Refusé : mission archivée, clôturée/livrée ou sans chef de projet. Utilise la vérification propriétaire pour reprendre une mission clôturée."
+        key = instruction_key(kind, mid)
+        if current_instruction(db, kind, mid) == instruction:
+            return "Consigne déjà enregistrée dans cette mission ; aucune nouvelle tâche."
+        col = "objective_id" if kind == "objectif" else "order_ref"
+        pending = db.one(f"SELECT id FROM tasks WHERE {col}=? AND agent=? AND status='pending' ORDER BY id LIMIT 1", (mid, PM))
+        db.conn.execute("INSERT INTO kv(k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (key, instruction))
+        if pending:
+            # La consigne durable est relue au claim, pas recopiée dans toutes les tâches.
+            db.conn.execute("UPDATE tasks SET created_by='proprietaire', updated_at=? WHERE id=?", (iso(), pending["id"]))
+            tid = pending["id"]
+        else:
+            tid = db.add_task("Consigne du propriétaire : reprendre la mission", PM,
+                              "Lis la consigne propriétaire durable dans ton dossier et traite-la avant de poursuivre. "
+                              "Les validations en attente et les limites de budget restent applicables.",
+                              priority=1, created_by="proprietaire",
+                              objective_id=mid if kind == "objectif" else None,
+                              order_ref=mid if kind == "commande" else None)
+        if kind == "objectif" and d["status"] == "paused":
+            db.conn.execute("UPDATE objectives SET status='active', done_at=NULL, owner_check=NULL WHERE id=? AND status='paused'", (mid,))
+    db.log("proprietaire", "mission", f"Mission {kind} #{mid} : consigne de reprise enregistrée", tid)
+    return f"Consigne enregistrée pour la mission {kind} #{mid} ; chef de projet informé (tâche #{tid}). Les validations restent inchangées."
+
+
 def dossier(db, kind: str, mid: int) -> str:
     """Tout ce qu'un chef de projet doit savoir de sa mission, en un seul texte."""
     m = detail(db, kind, mid)
@@ -282,6 +329,9 @@ def dossier(db, kind: str, mid: int) -> str:
     else:
         from .commerce import delivery_brief
         head += "\n" + delivery_brief(db, mid)
+    instruction = current_instruction(db, kind, mid)
+    if instruction:
+        head += "\nCONSIGNE DURABLE DU PROPRIÉTAIRE : " + instruction
     if m["issues"]:
         head += "\nAnomalies : " + " ; ".join(m["issues"])
     if m["waiting"]:
