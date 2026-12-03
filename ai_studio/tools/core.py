@@ -99,6 +99,19 @@ def delegate_task(ctx: ToolContext, agent: str, title: str, description: str, pr
     return f"Tâche #{tid} créée pour {agent}." + (" " + summary if summary else "")
 
 
+@tool("replan_dependency",
+      "Remplace dans le PLAN restant un prérequis documentaire en échec ou incomplet par une tâche de correction déjà terminée correctement. "
+      "Réservé au PDG/chef de projet d'un objectif piloté actif. Lis d'abord les deux résultats, justifie l'équivalence. "
+      "Seules les étapes dépendantes jamais commencées sont recréées, avec leurs autres prérequis conservés. "
+      "Les anciennes étapes sont annulées sans suppression, aucune validation ou dépense n'est transférée. "
+      "Ne s'applique pas aux commandes ni aux circuits de validation externe.",
+      {"prerequisite_id": {"type": "integer"}, "replacement_id": {"type": "integer"}, "reason": {"type": "string"}},
+      ["prerequisite_id", "replacement_id", "reason"])
+def replan_dependency(ctx: ToolContext, prerequisite_id: int, replacement_id: int, reason: str) -> str:
+    from ..task_replanning import replan
+    return replan(ctx, prerequisite_id, replacement_id, reason)
+
+
 @tool("cancel_duplicate_task",
       "Annule un doublon confirmé, non commencé, dans ta mission. Compare les consignes des deux tâches avec get_task_result. "
       "Garde une tâche pertinente du même agent ; aucune suppression ni annulation d'une exécution ou d'une validation.",

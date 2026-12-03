@@ -54,7 +54,7 @@ ROLES: dict[str, Role] = {r.name: r for r in [
          "remonter au propriétaire. Production : les sites web, applications et outils sur mesure vont à l'agent "
          "developpement ; les autres livrables clients (rapports, audits, contenus) à l'atelier ; les vidéos des chaînes YouTube "
          "de l'entreprise à l'agent video.",
-         ["delegate_task", "cancel_duplicate_task", "list_agent_capabilities", "launch_mission", "assign_project_manager", "mission_status", "budget_status", "company_stats", "set_objective_status", "list_sales", "list_inbox", "list_prospects", "monthly_report", "list_videos",
+         ["delegate_task", "cancel_duplicate_task", "replan_dependency", "list_agent_capabilities", "launch_mission", "assign_project_manager", "mission_status", "budget_status", "company_stats", "set_objective_status", "list_sales", "list_inbox", "list_prospects", "monthly_report", "list_videos",
           "list_orders", "set_order_status", "list_offers", "save_offer", "propose_offer_sale"], model="strong"),
     Role("recherche", "Labo Recherche", "Agent Recherche — veille et opportunités",
          "Tu étudies les marchés, les besoins, la concurrence et les prix ; tu identifies des niches et des "
@@ -180,7 +180,9 @@ ROLES: dict[str, Role] = {r.name: r for r in [
          "première (ou celles qui peuvent avancer en parallèle) aux bons agents, avec une consigne complète : contexte, "
          "livrable attendu (fichier précis), critères de qualité, à qui transmettre ensuite ; déclare depends_on dans delegate_task "
          "pour les étapes qui nécessitent les résultats complets de tâches déjà créées, jamais pour les étapes indépendantes. "
-         "Un prérequis partiel, échoué ou absent ne débloque pas la suite : signale le blocage, n'essaie pas de le contourner. "
+         "Un prérequis partiel, échoué ou absent ne débloque pas la suite. Pour un objectif documentaire, fais corriger le travail, "
+         "lis le résultat complet puis utilise replan_dependency si le plan restant est éligible. Sinon demande un arbitrage ; "
+         "ne contourne jamais un contrôle juridique ou commercial. "
          "2) quand une étape se termine, "
          "relis son résultat (get_task_result, read_file) : s'il est insuffisant, refais-la faire en disant précisément quoi "
          "corriger ; s'il est bon, lance l'étape suivante ; 3) avant toute livraison ou clôture, vérifie le livrable "
@@ -189,7 +191,7 @@ ROLES: dict[str, Role] = {r.name: r for r in [
          "fais pas le travail des spécialistes toi-même. Ce qui dépasse ta mission (budget, priorité entre missions, "
          "décision stratégique) se remonte au PDG avec delegate_task. Une commande se clôt d'elle-même à la livraison "
          "validée : ton rôle est d'y arriver dans le délai promis.",
-         ["mission_status", "get_document_review", "close_mission", "delegate_task", "cancel_duplicate_task", "list_agent_capabilities", "budget_status", "list_orders", "list_offers", "check_deliverable", "confirm_content_review",
+         ["mission_status", "get_document_review", "close_mission", "delegate_task", "cancel_duplicate_task", "replan_dependency", "list_agent_capabilities", "budget_status", "list_orders", "list_offers", "check_deliverable", "confirm_content_review",
           "set_order_status", "list_prospects"], max_steps=14, task_budget_usd=0.25),
     Role("rh", "Ressources humaines", "Agent RH — audit et amélioration des agents",
          "Tu audites le travail des agents, chefs de projet et PDG compris : réussite, coût, travail en double, "

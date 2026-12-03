@@ -126,3 +126,93 @@ class TaskDependenciesTest(Base):
                 schema.check_version(other.conn, ("studio-baseline-r09",))
         finally:
             other.conn.close()
+
+    def correction(self, status="done", outcome="completed", agent="recherche"):
+        a = self.task("Source", agent=agent)
+        self.db.set_task(a, status="done", outcome="partial", result="Première tentative incomplète")
+        b = self.task("Correction", agent=agent)
+        self.db.set_task(b, status=status, outcome=outcome, result="Document corrigé")
+        return a, b
+
+    def replan(self, a, b, ctx=None):
+        return run_tool("replan_dependency", ctx or self.ctx,
+                        {"prerequisite_id": a, "replacement_id": b, "reason": "Correction complète du même livrable documentaire"})
+
+    def test_replan_rebuilds_chain_and_keeps_other_dependencies(self):
+        a = self.task("Source")
+        self.db.set_task(a, status="done", outcome="partial", result="Ancien résultat")
+        other = self.task("Autre étude")
+        first = self.task("Production", agent="atelier", depends_on=[a, other])
+        second = self.task("Contrôle", agent="juridique", depends_on=[first])
+        last = self.task("Synthèse", agent="atelier", depends_on=[first, second])
+        b = self.task("Correction")
+        self.db.set_task(b, status="done", outcome="completed", result="Document corrigé")
+        self.assertIn("Plan reconstitué", self.replan(a, b))
+        new = [self.db.one("SELECT id FROM tasks WHERE title=? AND status='pending'", (self.db.task(t)["title"],))[0]
+               for t in (first, second, last)]
+        def deps(tid):
+            return {r[0] for r in self.db.q("SELECT prerequisite_id FROM task_dependencies WHERE task_id=?", (tid,))}
+        self.assertEqual(deps(new[0]), {b, other})
+        self.assertEqual(deps(new[1]), {new[0]})
+        self.assertEqual(deps(new[2]), {new[0], new[1]})
+        self.assertEqual(deps(first), {a, other})
+        self.assertEqual(self.db.task(a)["result"], "Ancien résultat")
+        self.assertTrue(all(self.db.task(t)["status"] == "cancelled" for t in (first, second, last)))
+        self.assertNotIn(new[0], self.ready())
+        self.db.set_task(other, status="done", outcome="completed")
+        self.assertIn(new[0], self.ready())
+        self.assertNotIn(new[1], self.ready())
+        self.assertIn("Refusé", self.replan(a, b))
+
+    def test_replan_refuses_partial_correction_and_live_source(self):
+        a, b = self.correction(outcome="partial")
+        c = self.task("Production", depends_on=[a])
+        self.assertIn("Refusé", self.replan(a, b))
+        self.db.set_task(b, outcome="completed")
+        self.db.set_task(a, status="running")
+        self.assertIn("Refusé", self.replan(a, b))
+        self.assertEqual(self.db.task(c)["status"], "pending")
+
+    def test_replan_refuses_attempted_descendant_and_approval(self):
+        a, b = self.correction()
+        c = self.task("Production", depends_on=[a])
+        self.db.set_task(c, attempts=1)
+        self.assertIn("Refusé", self.replan(a, b))
+        self.db.set_task(c, attempts=0)
+        self.db.add_approval("recherche", a, "decision", {"question": "Fictif"}, "Test")
+        self.assertIn("Refusé", self.replan(a, b))
+        self.assertEqual(self.db.task(c)["status"], "pending")
+
+    def test_replan_refuses_other_objective_and_wrong_actor(self):
+        a, b = self.correction()
+        c = self.task("Production", depends_on=[a])
+        other = self.db.add_objective("Autre")
+        outside = self.db.add_task("Correction extérieure", "recherche", objective_id=other)
+        self.db.set_task(outside, status="done", outcome="completed", result="Fictif")
+        self.assertIn("Refusé", self.replan(a, outside))
+        ctx = ToolContext(self.cfg, self.db, "atelier", self.db.task(c), list(ROLES))
+        self.assertIn("Refusé", self.replan(a, b, ctx))
+        self.assertEqual(self.db.task(c)["status"], "pending")
+
+    def test_replan_refuses_correction_depending_on_source(self):
+        a = self.task("Source")
+        b = self.task("Correction dépendante", depends_on=[a])
+        self.db.set_task(a, status="done", outcome="partial", result="Incomplet")
+        self.db.set_task(b, status="done", outcome="completed", result="Fictif")
+        c = self.task("Production", depends_on=[a])
+        self.assertIn("Refusé", self.replan(a, b))
+        self.assertEqual(self.db.task(c)["status"], "pending")
+
+    def test_replan_transaction_rolls_back_all_steps(self):
+        a, b = self.correction()
+        c = self.task("Production", depends_on=[a])
+        self.task("Suite", depends_on=[c])
+        count = self.db.one("SELECT COUNT(*) FROM tasks")[0]
+        self.db.run("CREATE TRIGGER fictive_replan_failure BEFORE INSERT ON tasks "
+                    "WHEN NEW.title='Suite' BEGIN SELECT RAISE(ABORT,'fictif'); END")
+        out = self.replan(a, b)
+        self.assertIn("Erreur", out)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM tasks")[0], count)
+        self.assertEqual(self.db.task(c)["status"], "pending")
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM events WHERE message LIKE 'Replanification%'")[0], 0)
+        self.assertFalse(self.db.conn.in_transaction)
