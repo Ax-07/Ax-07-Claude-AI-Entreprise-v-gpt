@@ -38,9 +38,15 @@ def eligible_context(ctx):
     if type(tid) is not int or tid <= 0 or ctx.task is None or ctx.agent not in ISOLATED_AGENTS:
         return False
     fresh = ctx.db.task(tid)
-    return bool(fresh and ctx.task["id"] == tid and fresh["agent"] == ctx.agent
-                and fresh["status"] == "running" and fresh["objective_id"] is not None
-                and fresh["order_ref"] is None)
+    if not (fresh and ctx.task["id"] == tid and fresh["agent"] == ctx.agent
+            and fresh["execution_scope"] == "isolated_document"
+            and fresh["status"] == "running" and fresh["objective_id"] is not None
+            and fresh["order_ref"] is None and fresh["created_by"] in ("pdg", "chef_projet")):
+        return False
+    if ctx.claimed_attempt is not None and fresh["attempts"] != ctx.claimed_attempt:
+        return False
+    obj = ctx.db.one("SELECT status,project_manager FROM objectives WHERE id=?", (fresh["objective_id"],))
+    return bool(obj and obj["status"] == "active" and obj["project_manager"])
 
 
 def no_alias(base, path):

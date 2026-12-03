@@ -107,6 +107,7 @@ def _briefing(db, task, cfg=None) -> str:
 def _eligible_text_task(task):
     """Première exécution bornée : tâche nouvelle, autonome, saisie par le propriétaire."""
     return (task is not None and task["agent"] in ROLES
+            and task["execution_scope"] == "legacy"
             and task["created_by"] == "owner" and task["depth"] == 0
             and all(task[key] is None for key in ("parent_id", "objective_id", "order_ref", "activity")))
 
@@ -234,6 +235,13 @@ def run_task(cfg, db, llm, guard, task, *, text_only=False, confirmation=None) -
     if text_only and (not _eligible_text_task(task) or task["attempts"] != 0
                       or task["status"] != "pending"):
         return "skipped"
+    # La ligne durable, non le snapshot du planificateur, fixe le mode.
+    current = db.task(task["id"]) if task is not None else None
+    if current is None:
+        return "skipped"
+    if current["execution_scope"] == "isolated_document" and (
+            text_only or cfg.get("runtime", "isolated_documents_enabled", default=False) is not True):
+        return "skipped"
     from contextlib import ExitStack
     from .process_lock import task_gate, execution_mode_gate, MaintenanceBusy
     with ExitStack() as stack:
@@ -290,7 +298,30 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
     from .commerce import UNTRUSTED_START
     ctx.tainted = UNTRUSTED_START in (task["description"] or "")     # tâche née d'un email reçu (audit SEC-03)
     ctx.allowed = frozenset(n for n in role.granted_tools() if n in REGISTRY and REGISTRY[n].available())
-    if text_only:
+    isolated = task["execution_scope"] == "isolated_document"
+    if isolated:
+        from .workspace_io import eligible_context, isolated_root, ISOLATED_TOOLS
+        ctx.isolated_task_id = task["id"]
+        ctx.allowed = ctx.allowed.intersection(ISOLATED_TOOLS)
+        if text_only or cfg.get("runtime", "isolated_documents_enabled", default=False) is not True or not eligible_context(ctx):
+            db.set_task(task["id"], status="blocked", result="Périmètre documentaire isolé non autorisé ; arbitrage requis.")
+            return "blocked"
+        from .missions import current_instruction
+        root = isolated_root(task["id"])
+        # Pas de mémoire, d'outil serveur, d'identité commerciale ou de méthode
+        # de commande dans le premier périmètre documentaire.
+        instruction = current_instruction(db, "objectif", task["objective_id"])
+        system = [{"type": "text", "text":
+                   f"Tu es l'agent {role.name}, en production documentaire isolée. "
+                   f"Tu ne peux lire et écrire que dans {root}/. Utilise toujours ce préfixe. "
+                   "Aucune recherche réseau, aucun envoi, aucune publication, aucune validation, aucune délégation. "
+                   "Utilise uniquement les éléments de la consigne ; ne prétends pas avoir vérifié une source externe. "
+                   "Termine avec complete_task en indiquant le chemin du livrable et ses limites ; outcome=partial si incomplet."}]
+        brief = f"Tâche #{task['id']} : {task['title']}\n\n{task['description'] or ''}"
+        if instruction:
+            brief += "\n\nConsigne durable du propriétaire (sans élargir les droits) : " + instruction
+        messages = [{"role": "user", "content": brief}]
+    elif text_only:
         # Pas de mémoire, identité légale, fichiers, outils ou contexte client
         # transmis par le runner dans ce mode. Le texte saisi reste à contrôler.
         ctx.allowed = frozenset()
@@ -314,7 +345,15 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
                 else:
                     messages.append({"role": "user", "content": [note]})
             compact_history(messages, int(rt.get("keep_full_tool_results", 2)), int(rt.get("old_tool_result_chars", 600)))
-            msgs, tools = _clean_for_api(messages), ([] if text_only else _tools_for(cfg, role, guard))
+            if isolated:
+                from .tools import allowed_tools
+                if not allowed_tools(ctx):
+                    db.set_task(task["id"], status="blocked", result="Périmètre isolé devenu indisponible ; arbitrage requis.")
+                    return "blocked"
+                tools = [REGISTRY[n].spec() for n in sorted(allowed_tools(ctx))]
+            else:
+                tools = [] if text_only else _tools_for(cfg, role, guard)
+            msgs = _clean_for_api(messages)
             # coût maximal réservé AVANT l'appel (plafonds stricts, appels concurrents compris) — audit FIN-01
             limits = {}
             if confirmation is not None:
@@ -361,7 +400,9 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
             # la réception des résultats par le modèle, même si les outils tournent en série.
             reading_material = any(c["name"] == "legal_read_material" for c in calls)
             for c in calls:
-                if reading_material and c["name"] == "legal_review":
+                if isolated and ctx.finished:
+                    out = "Refusé : tâche isolée déjà clôturée."
+                elif reading_material and c["name"] == "legal_review":
                     out = "Refusé : rends ton avis dans une réponse ultérieure, après réception du dossier."
                 else:
                     out, reused = run_cached_tool(c["name"], ctx, c.get("input") or {}, read_cache)
@@ -374,7 +415,7 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
                     # les limites de budget demeurent applicables sans exception.
                     result["_legal_material"] = True
                 results.append(result)
-            if any(getattr(REGISTRY.get(c["name"]), "sensitive", False) for c in calls):
+            if not isolated and any(getattr(REGISTRY.get(c["name"]), "sensitive", False) for c in calls):
                 from .legal import queue_reviews          # relecture juridique AVANT que la demande n'arrive au propriétaire
                 queue_reviews(cfg, db)
             messages.append({"role": "user", "content": results})

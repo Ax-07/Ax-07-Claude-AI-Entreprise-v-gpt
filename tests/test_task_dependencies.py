@@ -115,11 +115,11 @@ class TaskDependenciesTest(Base):
         a = self.task()
         self.db.run("DROP TRIGGER task_dependencies_cleanup")
         self.db.run("DROP TABLE task_dependencies")
-        self.db.run("DELETE FROM _hq_schema_migrations WHERE version=2")
+        self.db.run("DELETE FROM _hq_schema_migrations WHERE version>=2")
         self.db.run("PRAGMA user_version=1")
         other = DB(self.cfg.db_path)
         try:
-            self.assertEqual(schema.check_version(other.conn, schema.STUDIO_MIGRATIONS), 2)
+            self.assertEqual(schema.check_version(other.conn, schema.STUDIO_MIGRATIONS), 3)
             self.assertEqual(other.task(a)["title"], "Recherche")
             self.assertEqual(other.one("SELECT COUNT(*) FROM task_dependencies")[0], 0)
             with self.assertRaises(schema.SchemaError):

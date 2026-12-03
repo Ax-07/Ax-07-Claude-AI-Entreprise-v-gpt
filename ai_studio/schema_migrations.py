@@ -4,7 +4,7 @@ from __future__ import annotations
 import sqlite3
 import time
 
-STUDIO_MIGRATIONS = ("studio-baseline-r09", "studio-task-dependencies-v1")
+STUDIO_MIGRATIONS = ("studio-baseline-r09", "studio-task-dependencies-v1", "studio-task-execution-scope-v1")
 ENGINE_MIGRATIONS = ("engine-baseline-r09",)
 REGISTRY = "_hq_schema_migrations"
 

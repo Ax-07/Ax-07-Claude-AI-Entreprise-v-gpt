@@ -29,7 +29,7 @@ def _approval_or_uncertainty(db, tid):
 
 
 def _untouched(db, row):
-    if (row["status"] != "pending" or row["attempts"] != 0 or row["result"] is not None
+    if (row["execution_scope"] != "legacy" or row["status"] != "pending" or row["attempts"] != 0 or row["result"] is not None
             or row["outcome"] is not None or row["cost_usd"] != 0
             or row["created_by"] not in MANAGERS or row["agent"] in ("rh", "pdg")
             or _approval_or_uncertainty(db, row["id"])):
@@ -69,6 +69,7 @@ def replan(ctx, prerequisite_id, replacement_id, reason):
         if not obj or obj["status"] != "active" or not obj["project_manager"]:
             return "Refusé : objectif non actif ou non piloté."
         if (not _same_objective(old, oid) or not _same_objective(replacement, oid)
+                or old["execution_scope"] != "legacy" or replacement["execution_scope"] != "legacy"
                 or old["agent"] not in PRODUCERS or old["agent"] != replacement["agent"]
                 or old["status"] not in ("failed", "blocked", "done")
                 or _complete(old) or not _complete(replacement)

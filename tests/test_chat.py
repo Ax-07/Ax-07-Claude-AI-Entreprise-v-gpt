@@ -102,7 +102,7 @@ class ChatTest(Base):
         for _ in range(2):
             db2 = DB(path)
             try:
-                self.assertEqual(schema.check_version(db2.conn, schema.STUDIO_MIGRATIONS), 2)
+                self.assertEqual(schema.check_version(db2.conn, schema.STUDIO_MIGRATIONS), 3)
                 self.assertEqual([t["title"] for t in chat.threads(db2)], ["Première discussion"])
                 self.assertEqual([m["text"] for m in chat.history(db2)], ["ancien"])
             finally:

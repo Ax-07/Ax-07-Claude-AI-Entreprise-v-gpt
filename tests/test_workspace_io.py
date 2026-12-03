@@ -11,8 +11,11 @@ from test_core import Base
 
 class WorkspaceIOTest(Base):
     def ctx(self, agent="atelier", isolated=False):
+        from ai_studio import missions
         oid = self.db.add_objective("Objectif documentaire fictif")
-        tid = self.db.add_task("Travail fictif", agent, objective_id=oid)
+        missions.assign_pm(self.db, "objectif", oid)
+        tid = self.db.add_task("Travail fictif", agent, objective_id=oid, created_by="chef_projet",
+                               execution_scope="isolated_document" if isolated else "legacy")
         self.db.set_task(tid, status="running")
         return ToolContext(self.cfg, self.db, agent, self.db.task(tid), list(ROLES),
                            isolated_task_id=tid if isolated else None)

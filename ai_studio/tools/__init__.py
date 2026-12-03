@@ -96,6 +96,10 @@ def allowed_tools(ctx: ToolContext) -> frozenset:
             current = ctx.db.task(ctx.task["id"])
             if current is None or current["agent"] != ctx.agent or ctx.task["agent"] != ctx.agent:
                 return frozenset()
+            # Un contexte historique ne peut pas exécuter les outils d'une tâche
+            # isolée, même après récupération ou relance.
+            if (current["execution_scope"] == "isolated_document") != (ctx.isolated_task_id is not None):
+                return frozenset()
         except (KeyError, IndexError, TypeError):
             return frozenset()
     granted = frozenset(role.granted_tools())

@@ -305,7 +305,7 @@ class DB:
             schema.check_version(self.conn, schema.STUDIO_MIGRATIONS)
             if self.path != ":memory:":
                 schema.enable_wal(self.conn)
-            schema.migrate(self.conn, schema.STUDIO_MIGRATIONS, (self._baseline_r09, self._task_dependencies_v1))
+            schema.migrate(self.conn, schema.STUDIO_MIGRATIONS, (self._baseline_r09, self._task_dependencies_v1, self._task_execution_scope_v1))
             # R05 : adoption métier permanente, distincte du versionnement.
             self._adopt_missing_budget_reservations()
             from .module_witness import verify_open
@@ -390,6 +390,21 @@ class DB:
             CREATE TRIGGER IF NOT EXISTS task_dependencies_cleanup AFTER DELETE ON tasks
             BEGIN
                 DELETE FROM task_dependencies WHERE task_id=OLD.id;
+            END;
+        """)
+
+    def _task_execution_scope_v1(self, conn):
+        # Les anciennes tâches conservent leurs droits et leur mode.
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(tasks)")}
+        if "execution_scope" not in cols:
+            conn.execute("ALTER TABLE tasks ADD COLUMN execution_scope TEXT NOT NULL DEFAULT 'legacy' "
+                         "CHECK(execution_scope IN ('legacy','isolated_document'))")
+        schema.execute_script(conn, """
+            CREATE TRIGGER IF NOT EXISTS task_execution_scope_immutable
+            BEFORE UPDATE OF execution_scope ON tasks
+            WHEN NEW.execution_scope IS NOT OLD.execution_scope
+            BEGIN
+                SELECT RAISE(ABORT, 'mode de tâche immuable');
             END;
         """)
 
@@ -486,7 +501,7 @@ class DB:
     def add_task(self, title: str, agent: str, description: str = "", priority: int = 3,
                  parent_id: int | None = None, objective_id: int | None = None,
                  created_by: str = "owner", depth: int = 0, order_ref: int | None = None,
-                 depends_on: list[int] | None = None) -> int:
+                 depends_on: list[int] | None = None, *, execution_scope: str = "legacy") -> int:
         t = iso()
         activity = None
         if parent_id is not None:          # une sous-tâche reste rattachée à la même mission, commande et activité
@@ -500,10 +515,19 @@ class DB:
             activity = o[0] if o else None
         if activity is None and order_ref is not None:
             activity = "services"
-        sql = ("INSERT INTO tasks(title, description, agent, priority, parent_id, objective_id, created_by, depth, created_at, updated_at, order_ref, activity)"
-               " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+        if execution_scope not in ("legacy", "isolated_document"):
+            raise ValueError("Refusé : mode d'exécution inconnu.")
+        if execution_scope == "isolated_document":
+            from .workspace_io import ISOLATED_AGENTS
+            obj = self.one("SELECT status,project_manager FROM objectives WHERE id=?", (objective_id,))
+            if (agent not in ISOLATED_AGENTS or order_ref is not None
+                    or created_by not in ("pdg", "chef_projet")
+                    or not obj or obj["status"] != "active" or not obj["project_manager"]):
+                raise ValueError("Refusé : tâche documentaire isolée hors objectif piloté actif.")
+        sql = ("INSERT INTO tasks(title, description, agent, priority, parent_id, objective_id, created_by, depth, created_at, updated_at, order_ref, activity, execution_scope)"
+               " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
         params = (title, description, agent, max(1, min(5, int(priority))), parent_id, objective_id,
-                  created_by, depth, t, t, order_ref, activity)
+                  created_by, depth, t, t, order_ref, activity, execution_scope)
         if depends_on is None or depends_on == []:
             return self.run(sql, params)
         if (type(depends_on) is not list or not 1 <= len(depends_on) <= 20
