@@ -340,9 +340,13 @@ def dossier(db, kind: str, mid: int) -> str:
     if m["waiting"]:
         head += f"\nEn attente de validation du propriétaire : #{', #'.join(map(str, m['waiting']))} (ne rien relancer en double)."
     lines = []
-    for t in m["tasks"][-25:]:
+    recent = m["tasks"][-25:]
+    deps = db.dependency_summaries([t["id"] for t in recent])
+    for t in recent:
         st = t["status"] + (f", {OUTCOME_LABEL[t['outcome']]}" if t["status"] == "done" and t.get("outcome") in OUTCOME_LABEL else "")
-        lines.append(f"- #{t['id']} [{st}] {t['agent']} : {t['title']} — coût enregistré {db.task_cost(t['id']):.6f} USD" + (f"\n    → {t['result'][:300]}" if t["result"] else ""))
+        lines.append(f"- #{t['id']} [{st}] {t['agent']} : {t['title']} — coût enregistré {db.task_cost(t['id']):.6f} USD"
+                     + (" — " + deps[t["id"]] if t["id"] in deps else "")
+                     + (f"\n    → {t['result'][:300]}" if t["result"] else ""))
     return head + "\n\nTâches de la mission :\n" + ("\n".join(lines) or "(aucune)")
 
 

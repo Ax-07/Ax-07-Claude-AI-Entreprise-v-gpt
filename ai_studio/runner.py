@@ -69,6 +69,9 @@ def _clean_for_api(messages: list) -> list:
 
 def _briefing(db, task, cfg=None) -> str:
     parts = [f"Tâche #{task['id']} : {task['title']}", "", task["description"] or "(pas de description)"]
+    deps = db.dependency_summaries([task["id"]]).get(task["id"])
+    if deps:
+        parts += ["", deps, "Consulte les résultats des prérequis avant de produire ton livrable."]
     if task["parent_id"]:
         p = db.task(task["parent_id"])
         if p:

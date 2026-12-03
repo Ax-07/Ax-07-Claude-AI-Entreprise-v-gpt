@@ -44,7 +44,7 @@ class SchemaMigrationTest(unittest.TestCase):
         con.commit()
         con.close()
         db = self.open_db()
-        self.assertEqual(schema.check_version(db.conn, schema.STUDIO_MIGRATIONS), 1)
+        self.assertEqual(schema.check_version(db.conn, schema.STUDIO_MIGRATIONS), 2)
         self.assertEqual(db.one("SELECT stage,project_manager FROM sales")[:], ("a_livrer","chef_projet"))
         self.assertEqual(db.one("SELECT title,order_ref,activity FROM tasks")[:], ("fictif",1,"services"))
         self.assertEqual(db.one("SELECT text,thread_id FROM chat")[:], ("fictif",1))
@@ -53,7 +53,7 @@ class SchemaMigrationTest(unittest.TestCase):
         with patch.object(DB, "_baseline_r09", side_effect=AssertionError("rejeu interdit")):
             db = self.open_db()
         self.assertIsNone(db.one("SELECT activity FROM tasks")[0])
-        self.assertEqual(db.one("SELECT COUNT(*) FROM _hq_schema_migrations")[0], 1)
+        self.assertEqual(db.one("SELECT COUNT(*) FROM _hq_schema_migrations")[0], 2)
 
     def test_engine_migrates_legacy_once_and_keeps_states(self):
         path = ai.root(self.cfg) / "engine.sqlite"
@@ -91,7 +91,7 @@ class SchemaMigrationTest(unittest.TestCase):
 
     def test_wrong_registry_refuses_open(self):
         db = self.open_db()
-        db.run("UPDATE _hq_schema_migrations SET name='engine-baseline-r09'")
+        db.run("UPDATE _hq_schema_migrations SET name='engine-baseline-r09' WHERE version=1")
         db.conn.close()
         with self.assertRaises(schema.SchemaError):
             DB(self.path)
@@ -210,8 +210,8 @@ with ai.store(SimpleNamespace(data_dir=root)) as conn:
         for path, names in ((self.path, schema.STUDIO_MIGRATIONS),
                             (ai.root(self.cfg)/"engine.sqlite", schema.ENGINE_MIGRATIONS)):
             con = self.raw(path)
-            self.assertEqual(schema.check_version(con, names), 1)
-            self.assertEqual(con.execute("SELECT COUNT(*) FROM _hq_schema_migrations").fetchone()[0], 1)
+            self.assertEqual(schema.check_version(con, names), len(names))
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM _hq_schema_migrations").fetchone()[0], len(names))
 
     def test_sqlite_backup_retains_version_and_old_backup_stays_unmodified(self):
         db = self.open_db()
@@ -219,7 +219,7 @@ with ai.store(SimpleNamespace(data_dir=root)) as conn:
         copy = self.root/"copy.db"
         con = self.raw(copy)
         db.conn.backup(con)
-        self.assertEqual(schema.check_version(con, schema.STUDIO_MIGRATIONS), 1)
+        self.assertEqual(schema.check_version(con, schema.STUDIO_MIGRATIONS), 2)
         self.assertEqual(con.execute("SELECT title FROM tasks").fetchone()[0], "fictif")
         legacy = self.root/"legacy.db"
         old = self.raw(legacy)

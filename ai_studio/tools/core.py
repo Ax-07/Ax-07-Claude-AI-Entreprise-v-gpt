@@ -30,13 +30,16 @@ def complete_task(ctx: ToolContext, result: str, outcome: str = "completed") -> 
 
 @tool("delegate_task",
       "Crée une tâche pour un autre agent (ou pour toi-même plus tard). Utilise-la pour découper le travail. "
-      "Sois précis : objectif, contexte, livrable attendu. Consulte les tâches existantes avant de déléguer ; les doublons textuels ouverts dans la même mission sont refusés.",
+      "Sois précis : objectif, contexte, livrable attendu. Consulte les tâches existantes avant de déléguer ; les doublons textuels ouverts dans la même mission sont refusés. "
+      "PDG/chef de projet : dans une mission pilotée, depends_on liste les identifiants de tâches déjà créées dont le résultat doit être complet avant le démarrage. "
+      "Ne déclare pas de prérequis pour un travail indépendant.",
       {"agent": {"type": "string", "description": "Nom de l'agent destinataire."},
        "title": {"type": "string"},
        "description": {"type": "string", "description": "Contexte et livrable attendu."},
-       "priority": {"type": "integer", "description": "1 = urgent … 5 = faible", "default": 3}},
+       "priority": {"type": "integer", "description": "1 = urgent … 5 = faible", "default": 3},
+       "depends_on": {"type": "array", "items": {"type": "integer"}, "description": "Prérequis explicites (0 à 20 tâches existantes de la même mission)."}},
       ["agent", "title", "description"])
-def delegate_task(ctx: ToolContext, agent: str, title: str, description: str, priority: int = 3) -> str:
+def delegate_task(ctx: ToolContext, agent: str, title: str, description: str, priority: int = 3, depends_on=None) -> str:
     agent = agent.strip().lower()
     if agent not in ctx.agent_names:
         return f"Agent inconnu. Agents disponibles : {', '.join(ctx.agent_names)}"
@@ -61,6 +64,12 @@ def delegate_task(ctx: ToolContext, agent: str, title: str, description: str, pr
         ctx.db.conn.execute("BEGIN IMMEDIATE")
         if task_mission_archived(ctx.db, ctx.task):
             return "Refusé : mission archivée par le propriétaire."
+        if depends_on is not None and depends_on != []:
+            current = ctx.db.task(ctx.task["id"]) if ctx.task is not None else None
+            if (ctx.agent not in (PM, "pdg") or not current or current["agent"] != ctx.agent
+                    or current["status"] != "running" or not m or mission_of(current) != m
+                    or not has_pm(ctx.db, *m)):
+                return "Refusé : prérequis réservés au responsable de la mission pilotée en cours."
         # Même transaction que la création : deux délégations concurrentes ne
         # peuvent pas créer le même travail. Aucun rapprochement sémantique implicite.
         if m:
@@ -78,12 +87,16 @@ def delegate_task(ctx: ToolContext, agent: str, title: str, description: str, pr
                 return f"Doublon : tâche #{existing['id']} déjà ouverte pour {agent}. Consulte-la ; aucune création."
         if ctx.db.open_task_count() >= rt["max_open_tasks"]:
             return "Refusé : trop de tâches ouvertes."
-        tid = ctx.db.add_task(title, agent, description, priority,
-                              parent_id=ctx.task["id"] if ctx.task is not None else None,
-                              objective_id=ctx.task["objective_id"] if ctx.task is not None else None,
-                              created_by=ctx.agent, depth=depth)
+        try:
+            tid = ctx.db.add_task(title, agent, description, priority,
+                                  parent_id=ctx.task["id"] if ctx.task is not None else None,
+                                  objective_id=ctx.task["objective_id"] if ctx.task is not None else None,
+                                  created_by=ctx.agent, depth=depth, depends_on=depends_on)
+        except ValueError as exc:
+            return str(exc)
     ctx.db.log(ctx.agent, "delegation", f"Tâche #{tid} confiée à {agent}", tid)
-    return f"Tâche #{tid} créée pour {agent}."
+    summary = ctx.db.dependency_summaries([tid]).get(tid, "")
+    return f"Tâche #{tid} créée pour {agent}." + (" " + summary if summary else "")
 
 
 @tool("cancel_duplicate_task",
@@ -112,7 +125,8 @@ def cancel_duplicate_task(ctx: ToolContext, task_id: int, keep_id: int, reason: 
                 or keep["status"] not in ("pending", "running", "done")
                 or (keep["status"] == "done" and keep["outcome"] not in ("completed", "verified"))):
             return "Refusé : doublon non commencé et travail de remplacement valable requis."
-        if (ctx.db.one("SELECT 1 FROM tasks WHERE parent_id=?", (task_id,))
+        if (ctx.db.one("SELECT 1 FROM task_dependencies WHERE prerequisite_id=?", (task_id,))
+                or ctx.db.one("SELECT 1 FROM tasks WHERE parent_id=?", (task_id,))
                 or ctx.db.one("SELECT 1 FROM approvals WHERE task_id=? OR review_task=?", (task_id, task_id))
                 or ctx.db.one("SELECT 1 FROM costs WHERE task_id=?", (task_id,))
                 or ctx.db.one("SELECT 1 FROM budget_operations WHERE task_id=?", (task_id,))
@@ -319,7 +333,10 @@ def list_tasks(ctx: ToolContext, status: str = "", agent: str = "", limit: int =
     rows = ctx.db.q(sql, tuple(params))
     if not rows:
         return "Aucune tâche."
-    return "\n".join(f"#{r['id']} [{r['status']}] ({r['agent']}, P{r['priority']}, coût enregistré {r['cost']:.6f} USD) {r['title']}" + (f" → {r['r']}" if r['r'] else "") for r in rows)
+    deps = ctx.db.dependency_summaries([r["id"] for r in rows])
+    return "\n".join(f"#{r['id']} [{r['status']}] ({r['agent']}, P{r['priority']}, coût enregistré {r['cost']:.6f} USD) {r['title']}"
+                     + (" — " + deps[r["id"]] if r["id"] in deps else "")
+                     + (f" → {r['r']}" if r['r'] else "") for r in rows)
 
 
 @tool("get_task_result", "Lit la consigne, le coût enregistré et le résultat d'une tâche, même en attente.", {"task_id": {"type": "integer"}}, ["task_id"])
@@ -332,8 +349,10 @@ def get_task_result(ctx: ToolContext, task_id: int) -> str:
     own = ctx.task is not None and mission_of(ctx.task) is not None and mission_of(ctx.task) == mission_of(t)
     may_read = own or ctx.agent in OVERSIGHT or (ctx.agent == t["agent"] and not t["order_ref"])
     instruction = (t["description"] or "—")[:3000] if may_read else "(consigne hors périmètre)"
+    deps = ctx.db.dependency_summaries([t["id"]]).get(t["id"], "") if may_read else ""
     return (f"#{t['id']} [{t['status']}] {t['title']} ({t['agent']}) — coût enregistré {ctx.db.task_cost(t['id']):.6f} USD\n"
-            f"Consigne : {instruction}\nRésultat : {t['result'] or '(pas encore de résultat)'}")
+            + (deps + "\n" if deps else "")
+            + f"Consigne : {instruction}\nRésultat : {t['result'] or '(pas encore de résultat)'}")
 
 
 # ---------------------------------------------------------------- mémoire

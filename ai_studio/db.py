@@ -8,6 +8,14 @@ from pathlib import Path
 
 from . import schema_migrations as schema
 
+# Même garde SQL lors de la sélection et de l'acquisition atomique.
+DEPENDENCIES_READY = (
+    " AND NOT EXISTS (SELECT 1 FROM task_dependencies d LEFT JOIN tasks p ON p.id=d.prerequisite_id"
+    " WHERE d.task_id=tasks.id AND (p.id IS NULL OR p.status IS NOT 'done'"
+    " OR COALESCE(p.outcome,'') NOT IN ('completed','verified')"
+    " OR p.objective_id IS NOT tasks.objective_id OR p.order_ref IS NOT tasks.order_ref))"
+)
+
 # Activités de l'entreprise (modèle divisionnel avec services partagés). Les tâches sans activité sont « transverses ».
 DEFAULT_ACTIVITIES = [
     ("services", "Services numériques", "Diagnostic SEO local et services sur mesure aux entreprises.", "active"),
@@ -297,7 +305,7 @@ class DB:
             schema.check_version(self.conn, schema.STUDIO_MIGRATIONS)
             if self.path != ":memory:":
                 schema.enable_wal(self.conn)
-            schema.migrate(self.conn, schema.STUDIO_MIGRATIONS, (self._baseline_r09,))
+            schema.migrate(self.conn, schema.STUDIO_MIGRATIONS, (self._baseline_r09, self._task_dependencies_v1))
             # R05 : adoption métier permanente, distincte du versionnement.
             self._adopt_missing_budget_reservations()
             from .module_witness import verify_open
@@ -367,6 +375,23 @@ class DB:
         schema.execute_script(conn, SCHEMA)
         self._migrate()
         self.adopt_budget_reservations()
+
+    def _task_dependencies_v1(self, conn):
+        # Arêtes vers des tâches antérieures seulement : pas de cycle.
+        # Un prérequis supprimé reste bloquant pour ses dépendants.
+        schema.execute_script(conn, """
+            CREATE TABLE IF NOT EXISTS task_dependencies (
+                task_id INTEGER NOT NULL,
+                prerequisite_id INTEGER NOT NULL,
+                PRIMARY KEY(task_id, prerequisite_id),
+                CHECK(prerequisite_id > 0 AND prerequisite_id < task_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_task_dependencies_prerequisite ON task_dependencies(prerequisite_id);
+            CREATE TRIGGER IF NOT EXISTS task_dependencies_cleanup AFTER DELETE ON tasks
+            BEGIN
+                DELETE FROM task_dependencies WHERE task_id=OLD.id;
+            END;
+        """)
 
     def _migrate(self):
         # Historique figé de la version 1 : ne pas ajouter de nouvelles étapes ici.
@@ -460,7 +485,8 @@ class DB:
     # ---------- tâches ----------
     def add_task(self, title: str, agent: str, description: str = "", priority: int = 3,
                  parent_id: int | None = None, objective_id: int | None = None,
-                 created_by: str = "owner", depth: int = 0, order_ref: int | None = None) -> int:
+                 created_by: str = "owner", depth: int = 0, order_ref: int | None = None,
+                 depends_on: list[int] | None = None) -> int:
         t = iso()
         activity = None
         if parent_id is not None:          # une sous-tâche reste rattachée à la même mission, commande et activité
@@ -474,10 +500,51 @@ class DB:
             activity = o[0] if o else None
         if activity is None and order_ref is not None:
             activity = "services"
-        return self.run(
-            "INSERT INTO tasks(title, description, agent, priority, parent_id, objective_id, created_by, depth, created_at, updated_at, order_ref, activity)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-            (title, description, agent, max(1, min(5, int(priority))), parent_id, objective_id, created_by, depth, t, t, order_ref, activity))
+        sql = ("INSERT INTO tasks(title, description, agent, priority, parent_id, objective_id, created_by, depth, created_at, updated_at, order_ref, activity)"
+               " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+        params = (title, description, agent, max(1, min(5, int(priority))), parent_id, objective_id,
+                  created_by, depth, t, t, order_ref, activity)
+        if depends_on is None or depends_on == []:
+            return self.run(sql, params)
+        if (type(depends_on) is not list or not 1 <= len(depends_on) <= 20
+                or any(type(i) is not int or not 1 <= i < 2**63 for i in depends_on)
+                or len(set(depends_on)) != len(depends_on)):
+            raise ValueError("Refusé : 1 à 20 identifiants de prérequis distincts sont requis.")
+        if objective_id is None and order_ref is None:
+            raise ValueError("Refusé : les prérequis exigent une mission ou commande commune.")
+        with self.conn:
+            if not self.conn.in_transaction:
+                self.conn.execute("BEGIN IMMEDIATE")
+            for pid in depends_on:
+                p = self.task(pid)
+                if (p is None or p["objective_id"] != objective_id or p["order_ref"] != order_ref
+                        or p["status"] == "cancelled"):
+                    raise ValueError("Refusé : prérequis absent, annulé ou hors de la mission.")
+            tid = self.conn.execute(sql, params).lastrowid
+            self.conn.executemany("INSERT INTO task_dependencies(task_id,prerequisite_id) VALUES (?,?)",
+                                  [(tid, pid) for pid in depends_on])
+        return tid
+
+    def dependency_summaries(self, task_ids):
+        ids = list(dict.fromkeys(task_ids))
+        if not ids:
+            return {}
+        marks = ",".join("?" for _ in ids)
+        rows = self.q(
+            "SELECT d.task_id,d.prerequisite_id,p.status,p.outcome,"
+            " (p.id IS NOT NULL AND p.objective_id IS t.objective_id AND p.order_ref IS t.order_ref) AS same_scope"
+            " FROM task_dependencies d JOIN tasks t ON t.id=d.task_id LEFT JOIN tasks p ON p.id=d.prerequisite_id"
+            f" WHERE d.task_id IN ({marks}) ORDER BY d.task_id,d.prerequisite_id", tuple(ids))
+        groups = {}
+        for row in rows:
+            if not row["same_scope"]:
+                state = "absent ou hors périmètre"
+            elif row["status"] == "done" and row["outcome"] in ("completed", "verified"):
+                state = "satisfait"
+            else:
+                state = "non satisfait : " + row["status"] + ("/" + row["outcome"] if row["outcome"] else "")
+            groups.setdefault(row["task_id"], []).append(f"#{row['prerequisite_id']} [{state}]")
+        return {tid: "Prérequis : " + ", ".join(parts) for tid, parts in groups.items()}
 
     def task(self, task_id: int):
         return self.one("SELECT * FROM tasks WHERE id=?", (task_id,))
@@ -501,7 +568,8 @@ class DB:
                 "UPDATE tasks SET status='running', attempts=attempts+1, updated_at=? "
                 "WHERE id=? AND status='pending' AND attempts=?"
                 " AND NOT EXISTS (SELECT 1 FROM objectives o WHERE o.id=tasks.objective_id AND o.status='archived')"
-                " AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.rowid=tasks.order_ref AND s.owner_check='archived')",
+                " AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.rowid=tasks.order_ref AND s.owner_check='archived')"
+                + DEPENDENCIES_READY,
                 (iso(), task_id, expected_attempts))
             row = self.task(task_id) if cur.rowcount == 1 else None
             if row is not None and row["agent"] == "juridique":
@@ -522,7 +590,7 @@ class DB:
         return self.q("SELECT * FROM tasks WHERE status='pending'"
                       " AND NOT EXISTS (SELECT 1 FROM objectives o WHERE o.id=tasks.objective_id AND o.status='archived')"
                 " AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.rowid=tasks.order_ref AND s.owner_check='archived')"
-                      " ORDER BY priority, id LIMIT ?", (limit,))
+                      + DEPENDENCIES_READY + " ORDER BY priority, id LIMIT ?", (limit,))
 
     def open_task_count(self) -> int:
         return self.one("SELECT COUNT(*) FROM tasks WHERE status IN ('pending','running','blocked')")[0]
