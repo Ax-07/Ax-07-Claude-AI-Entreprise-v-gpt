@@ -1,10 +1,10 @@
 """Concurrence réelle de threads avec modèles fictifs ; aucun réseau."""
-from threading import Barrier, Lock
+from threading import Barrier, Event, Lock
 from unittest.mock import patch
 
 from ai_studio import missions
 from ai_studio.orchestrator import Studio
-from ai_studio.parallel_documents import eligible_pair
+from ai_studio.parallel_documents import BatchControl, eligible_pair
 from ai_studio.workspace_io import isolated_root
 from ai_studio.llm import BudgetExceeded, LLMError
 from test_core import Base, FakeLLM, tu
@@ -124,3 +124,104 @@ class ParallelDocumentsTest(Base):
         self.assertEqual(stats["ran"],1)
         self.assertEqual(self.db.task(a)["status"],"done")
         self.assertEqual(self.db.task(b)["attempts"],0)
+
+    def assert_competing_budget(self, cap_kind):
+        # Deux appels demandent chacun 0,02024 USD (1 000 tokens entrée,
+        # 1 024 sortie, prix fictifs 10 USD/million). Un seul tient dans 0,03.
+        a,b=self.task("recherche"),self.task("atelier")
+        third=self.task("developpement")
+        self.cfg.data["runtime"].update(max_tasks_per_cycle=3,max_output_tokens=1024)
+        self.cfg.data["budget"].update(daily_usd=1.0,monthly_usd=2.0,per_task_usd=0.5)
+        self.cfg.data["missions"]["max_usd_per_mission"]=1.0
+        for model in self.cfg.data["prices"]:
+            self.cfg.data["prices"][model]={"input":10.0,"output":10.0}
+        if cap_kind=="mission":
+            self.cfg.data["missions"]["max_usd_per_mission"]=0.03
+        else:
+            self.cfg.data["budget"][cap_kind+"_usd"]=0.03
+        denied=Event()
+        calls=[]
+        actual_reserve=BatchControl.reserve
+
+        def reserve(batch,guard,*args,**kwargs):
+            try:
+                return actual_reserve(batch,guard,*args,**kwargs)
+            except BudgetExceeded:
+                denied.set()
+                raise
+
+        def factory(tid):
+            class Model(FakeLLM):
+                def complete(inner,*args,**kwargs):
+                    calls.append(tid)
+                    if not denied.wait(30):
+                        raise AssertionError("Le concurrent aurait dû être refusé avant règlement.")
+                    # La réservation est encore active pendant le refus concurrent.
+                    return super().complete(*args,**kwargs)
+            return Model([[tu("complete_task",{"result":"Document fictif"})]],
+                         usage={"input_tokens":100,"output_tokens":50})
+
+        with patch("ai_studio.llm.estimate_input_tokens",return_value=1000), patch.object(BatchControl,"reserve",reserve):
+            stats=self.cycle(factory)
+        self.assertTrue(denied.is_set())
+        self.assertEqual(len(calls),1)
+        self.assertIn(calls[0],(a,b))
+        self.assertEqual(self.db.task(calls[0])["outcome"],"completed")
+        self.assertEqual(self.db.task(third)["attempts"],0)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations WHERE state='settled'")[0],1)
+        self.assertAlmostEqual(self.db.spent("day"),0.0015,places=6)
+        self.assertLessEqual(self.db.spent("day"),0.03)
+        self.assertTrue(stats["paused"] or stats["error"])
+
+    def test_concurrent_model_calls_respect_day_cap(self):
+        self.assert_competing_budget("daily")
+
+    def test_concurrent_model_calls_respect_month_cap(self):
+        self.assert_competing_budget("monthly")
+
+    def test_concurrent_model_calls_respect_mission_cap(self):
+        self.assert_competing_budget("mission")
+
+    def test_uncertain_call_stops_new_admissions_but_drains_already_admitted(self):
+        a,b=self.task("recherche"),self.task("atelier")
+        c=self.task("developpement")
+        self.cfg.data["runtime"]["max_tasks_per_cycle"]=3
+        both=Barrier(2,timeout=30)
+        stopped=Event()
+        original_stop=BatchControl.stop
+        calls=[]
+        lock=Lock()
+
+        def stop(batch):
+            original_stop(batch)
+            stopped.set()
+
+        def factory(tid):
+            path=isolated_root(tid)+"/note.md"
+            class Model(FakeLLM):
+                def complete(inner,*args,**kwargs):
+                    with lock:
+                        calls.append(tid)
+                    both.wait()
+                    if tid==a:
+                        raise LLMError("Transport fictif incertain",uncertain=True)
+                    if not stopped.wait(30):
+                        raise AssertionError("Le lot aurait dû être arrêté.")
+                    return super().complete(*args,**kwargs)
+            return Model([[tu("write_file",{"path":path,"content":"Document partiel"})]],
+                         usage={"input_tokens":100,"output_tokens":50})
+
+        with patch.object(BatchControl,"stop",stop):
+            stats=self.cycle(factory)
+        self.assertCountEqual(calls,[a,b])
+        self.assertIsNotNone(stats["error"])
+        self.assertEqual(self.db.task(a)["status"],"blocked")
+        self.assertEqual(self.db.task(b)["status"],"blocked")
+        self.assertEqual(self.db.task(c)["attempts"],0)
+        self.assertTrue((self.cfg.workspace/isolated_root(b)/"note.md").is_file())
+        row=self.db.one("SELECT task_id,state,reserved_usd FROM budget_operations WHERE state='uncertain'")
+        self.assertEqual((row["task_id"],row["state"]),(a,"uncertain"))
+        self.assertGreater(row["reserved_usd"],0)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],1)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations WHERE state='settled'")[0],1)

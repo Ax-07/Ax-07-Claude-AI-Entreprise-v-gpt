@@ -218,7 +218,7 @@ def _confirmed_text_matches(cfg, db, task, confirmation):
         plan.get("confirmation_digest", ""), confirmation["digest"]))
 
 
-def run_task(cfg, db, llm, guard, task, *, text_only=False, confirmation=None) -> str:
+def run_task(cfg, db, llm, guard, task, *, text_only=False, confirmation=None, batch=None) -> str:
     """Exécute seulement une tâche acquise ; skipped si un autre acteur l'a prise."""
     if type(text_only) is not bool or (confirmation is not None and not text_only):
         raise ValueError("Mode de tâche invalide.")
@@ -239,6 +239,8 @@ def run_task(cfg, db, llm, guard, task, *, text_only=False, confirmation=None) -
     current = db.task(task["id"]) if task is not None else None
     if current is None:
         return "skipped"
+    if batch is not None and (text_only or current["execution_scope"] != "isolated_document"):
+        raise ValueError("Lot réservé aux tâches documentaires isolées.")
     if current["execution_scope"] == "isolated_document" and (
             text_only or cfg.get("runtime", "isolated_documents_enabled", default=False) is not True):
         return "skipped"
@@ -274,10 +276,10 @@ def run_task(cfg, db, llm, guard, task, *, text_only=False, confirmation=None) -
                                 result="Confirmation périmée après acquisition : intervention propriétaire requise.")
                     return "blocked"
             return _run_claimed(cfg, db, llm, guard, fresh, text_only=True, confirmation=confirmation)
-        return _run_claimed(cfg, db, llm, guard, fresh)
+        return _run_claimed(cfg, db, llm, guard, fresh, batch=batch)
 
 
-def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=None) -> str:
+def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=None, batch=None) -> str:
     role = ROLES.get(task["agent"])
     if not role:
         db.set_task(task["id"], status="failed", attempts=task["attempts"], result=f"Agent inconnu : {task['agent']}")
@@ -359,11 +361,21 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
             if confirmation is not None:
                 limits = {"owner_limit_micros": confirmation["max_micros"],
                           "operation_key": f"selected-text:v1:{task['id']}"}
-            rid, max_out = guard.reserve(role.name, task["id"], model, system, msgs, tools,
-                                         int(rt["max_output_tokens"]), **limits)
+            reserve_args = (role.name, task["id"], model, system, msgs, tools, int(rt["max_output_tokens"]))
+            reservation = (guard.reserve(*reserve_args, **limits) if batch is None
+                           else batch.reserve(guard, *reserve_args, **limits))
+            if reservation is None:
+                db.set_task(task["id"], status="blocked", cost_usd=db.task_cost(task["id"]),
+                            result=(last_text + "\n\n" if last_text else "") +
+                            "Lot interrompu : aucun nouvel appel admis. Vérifier les fichiers déjà produits avant reprise.")
+                db.log(role.name, "budget", f"Tâche #{task['id']} : arrêt coordonné du lot", task["id"])
+                return "blocked"
+            rid, max_out = reservation
             try:
                 resp = llm.complete(model, system, msgs, tools, max_out)
             except BaseException as exc:
+                if batch is not None:
+                    batch.stop()
                 guard.fail(rid, confirmed=isinstance(exc, LLMError) and not exc.uncertain)
                 if isinstance(exc, Exception) and not isinstance(exc, LLMError):
                     raise LLMError("Appel interrompu : réconciliation financière requise.", uncertain=True) from None
@@ -371,8 +383,12 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
             try:
                 guard.settle(rid, role.name, task["id"], model, resp.get("usage", {}))
             except LLMError:
+                if batch is not None:
+                    batch.stop()
                 raise
             except Exception:
+                if batch is not None:
+                    batch.stop()
                 guard.mark_uncertain(rid)
                 raise LLMError("Règlement interrompu : réconciliation financière requise.", uncertain=True) from None
             content = resp.get("content", [])
@@ -422,6 +438,8 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
             if ctx.finished:
                 break
     except BudgetExceeded as e:
+        if batch is not None:
+            batch.stop()
         cost = db.task_cost(task["id"])
         if confirmation is not None:
             db.set_task(task["id"], status="blocked", cost_usd=cost,
@@ -440,6 +458,8 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
         db.set_task(task["id"], status="pending", cost_usd=cost, attempts=task["attempts"])
         raise
     except LLMError as e:
+        if batch is not None:
+            batch.stop()
         cost = db.task_cost(task["id"])
         if e.uncertain:
             db.set_task(task["id"], status="blocked", cost_usd=cost,

@@ -295,8 +295,8 @@ class Studio:
                             stats["error"] = "Lot documentaire interrompu ; vérifier les tâches et le fournisseur avant reprise."
                             self.db.log("systeme", "error", stats["error"])
                         break
-                    if any(status == "blocked" for status, error in results):
-                        stats["error"] = "Lot documentaire bloqué ; vérifier les tâches avant reprise."
+                    if any(status in ("blocked", "failed", "pending") for status, error in results):
+                        stats["error"] = "Lot documentaire interrompu ; vérifier les tâches avant reprise."
                         break
                     continue
             t = nxt[0]
