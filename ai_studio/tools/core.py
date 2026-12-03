@@ -394,18 +394,35 @@ def write_file(ctx: ToolContext, path: str, content: str, append: bool = False) 
     return f"Fichier {'complété' if append else 'enregistré'} : {path} ({size} octets)"
 
 
-@tool("read_file", "Lit un fichier de l'espace de travail (12 000 caractères à la fois ; offset pour lire la suite).",
+@tool("read_file", "Lit le texte d’un fichier de l’espace de travail ; PDF : extraction locale Poppler, 30 premières pages maximum. Offset pour lire la suite ; inspect_pdf pour les pages précises.",
       {"path": {"type": "string"}, "offset": {"type": "integer", "description": "position de départ (0 par défaut)", "default": 0}}, ["path"])
 def read_file(ctx: ToolContext, path: str, offset: int = 0) -> str:
     p = _safe_path(ctx, path)
     if not p.is_file():
         return "Fichier introuvable."
+    if p.suffix.lower() == ".pdf":
+        from ..pdf_reader import read_text, PdfReadError
+        try:
+            return read_text(p, offset)
+        except PdfReadError as exc:
+            return str(exc)
     text = p.read_text(encoding="utf-8", errors="replace")
     offset = max(0, int(offset or 0))
     part = text[offset:offset + 12000]
     if offset + 12000 < len(text):
         part += f"\n\n[… suite non affichée : {len(text) - offset - 12000} caractères. read_file avec offset={offset + 12000}]"
     return part
+
+
+@tool("inspect_pdf", "Lit 1 à 5 pages précises d’un PDF local et signale les mots hors page, près des bords ou pages sans texte. "
+      "Contrôle géométrique indicatif, pas une certification visuelle. Nécessite pdftotext (Poppler).",
+      {"path": {"type": "string"}, "first": {"type": "integer"}, "last": {"type": "integer"}}, ["path", "first", "last"])
+def inspect_pdf(ctx: ToolContext, path: str, first: int = 1, last: int = 1) -> str:
+    from ..pdf_reader import inspect, PdfReadError
+    try:
+        return inspect(_safe_path(ctx, path), int(first), int(last))
+    except PdfReadError as exc:
+        return str(exc)
 
 
 @tool("list_files", "Liste les fichiers de l'espace de travail.", {"folder": {"type": "string", "default": ""}})

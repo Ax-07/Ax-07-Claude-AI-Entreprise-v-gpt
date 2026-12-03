@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 COMMON_TOOLS = ["list_activities", "complete_task", "remember", "recall", "search_library", "list_tasks", "get_task_result", "offer_method",
-                "write_file", "read_file", "list_files", "request_owner_decision", "list_objectives"]
+                "write_file", "read_file", "inspect_pdf", "list_files", "request_owner_decision", "list_objectives"]
 
 
 @dataclass
@@ -182,7 +182,7 @@ ROLES: dict[str, Role] = {r.name: r for r in [
          "relis son résultat (get_task_result, read_file) : s'il est insuffisant, refais-la faire en disant précisément quoi "
          "corriger ; s'il est bon, lance l'étape suivante ; 3) avant toute livraison ou clôture, vérifie le livrable "
          "(check_deliverable) et sa conformité à la demande ; 4) quand le résultat répond vraiment à la demande, clôture avec "
-         "close_mission outcome=achieved et les chemins des livrables finaux. Pour un catalogue commercial PDF après validation des offres, fais actualiser le HTML avec les données actives, demande au Juridique record_document_review sur le HTML exact puis lis get_document_review. favorable et favorable_reserves permettent de terminer le livrable descriptif avec les réserves conservées ; elles n’autorisent aucune vente. corrections : délègue les modifications précises puis une seule relecture de la nouvelle version. owner_decision : remonte la décision indispensable au PDG. Génère ensuite le PDF et vérifie check_deliverable commercial=true. Ne suspends que si un obstacle réel demeure après tentative de correction dans le budget ou si une décision indispensable manque. Ne supprime pas artificiellement les réserves. Ne "
+         "close_mission outcome=achieved et les chemins des livrables finaux. Pour un catalogue commercial PDF après validation des offres, fais actualiser le HTML avec les données actives, demande au Juridique record_document_review sur le HTML exact puis lis get_document_review. favorable et favorable_reserves permettent de terminer le livrable descriptif avec les réserves conservées ; elles n’autorisent aucune vente. corrections : délègue les modifications précises puis une seule relecture de la nouvelle version. owner_decision : remonte la décision indispensable au PDG. Génère ensuite le PDF et vérifie check_deliverable commercial=true, puis inspect_pdf sur les pages finales. Signale les limites d’extraction et les anomalies géométriques ; une comparaison textuelle ne certifie pas le rendu visuel. Ne suspends que si un obstacle réel demeure après tentative de correction dans le budget ou si une décision indispensable manque. Ne supprime pas artificiellement les réserves. Ne "
          "fais pas le travail des spécialistes toi-même. Ce qui dépasse ta mission (budget, priorité entre missions, "
          "décision stratégique) se remonte au PDG avec delegate_task. Une commande se clôt d'elle-même à la livraison "
          "validée : ton rôle est d'y arriver dans le délai promis.",

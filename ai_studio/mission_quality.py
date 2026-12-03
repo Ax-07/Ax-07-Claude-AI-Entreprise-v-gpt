@@ -76,6 +76,13 @@ def pdf_evidence(ctx, path, commercial=False):
         if marker:
             result["errors"].append("Catalogue encore marqué comme brouillon interne : " + marker[0])
         result["errors"].extend(check_document(source.name, html)["errors"])
+        if not result["errors"]:
+            from .pdf_reader import compare_source
+            ok, msg = compare_source(p, html, pages)
+            if ok is False:
+                result["errors"].append(msg)
+            else:
+                result["warnings"].append(msg)
     return result
 
 
