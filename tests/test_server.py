@@ -659,7 +659,7 @@ class MaquetteTest(ServerBase):
 
     def test_page_follows_mockup_sections(self):
         _, html, _ = self.req("GET", "/")
-        for s in ("Carte de l’entreprise", "Vue bureaux", "Bâtiment du pôle", "Performance", "Fil d’activité", "Succès",
+        for s in ("Carte de l’entreprise", "Vue bureaux", "Bâtiment du pôle", "Performance", "Journal d’activité", "Succès",
                   "Escouade d’agents", "File de tâches", "Pipeline de revenus", "Prochains événements", "Niveau du HQ", "Progression globale"):
             self.assertIn(s, html)
         self.assertNotIn("__ICONS__", html)

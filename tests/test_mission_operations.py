@@ -88,3 +88,35 @@ class MissionOperationsTest(Base):
             self.assertEqual(convert.call_count, 1)
         self.assertTrue(src.with_suffix(".pdf").read_bytes().startswith(b"%PDF-"))
         self.assertEqual(self.db.q("SELECT id FROM approvals"), [])
+
+
+    def test_incomplete_mission_cannot_be_declared_achieved_by_bilan(self):
+        out = run_tool("close_mission", self.ctx, {"summary": "Mission non atteinte, aucun livrable n'a été produit.", "outcome": "achieved"})
+        self.assertIn("refusée", out)
+        self.assertEqual(missions.detail(self.db, "objectif", self.oid)["status"], "active")
+        out = run_tool("close_mission", self.ctx, {"summary": "Travail suspendu, la production attend une décision de méthode.", "outcome": "paused"})
+        self.assertIn("suspendue", out)
+        self.assertFalse(missions.detail(self.db, "objectif", self.oid)["declared_done"])
+
+    def test_catalogue_needs_pdf_evidence(self):
+        self.db.run("UPDATE objectives SET text=? WHERE id=?", ("Créer un catalogue commercial PDF", self.oid))
+        summary = "Le catalogue est annoncé terminé et contrôlé."
+        out = run_tool("close_mission", self.ctx, {"summary": summary, "outcome": "achieved", "deliverables": []})
+        self.assertIn("refusée", out)
+        self.assertIn("PDF", out)
+        out = run_tool("close_mission", self.ctx, {"summary": summary, "outcome": "achieved", "deliverables": ["absent.pdf"]})
+        self.assertIn("refusée", out)
+
+    def test_catalogue_rejects_internal_and_modified_pdf(self):
+        from ai_studio.mission_quality import record_pdf
+        self.db.run("UPDATE objectives SET text=? WHERE id=?", ("Créer un catalogue commercial PDF", self.oid))
+        html = self.cfg.workspace / "catalogue.html"
+        pdf = html.with_suffix(".pdf")
+        pdf.write_bytes(b"%PDF-1.4\n/Type /Page\n" + b"x"*1500 + b"\n%%EOF\n")
+        html.write_text("<html><body>Document STRICTEMENT INTERNE</body></html>", encoding="utf-8")
+        record_pdf(self.db, self.cfg.workspace.resolve(), html, html.read_bytes(), pdf)
+        args = {"summary": "Catalogue commercial final livré pour vérification.", "outcome": "achieved", "deliverables": ["catalogue.pdf"]}
+        self.assertIn("brouillon interne", run_tool("close_mission", self.ctx, args))
+        html.write_text("<html><body>Catalogue commercial de services</body></html>", encoding="utf-8")
+        self.assertIn("modifié", run_tool("close_mission", self.ctx, args))
+        self.assertEqual(missions.detail(self.db, "objectif", self.oid)["status"], "active")
