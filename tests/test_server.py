@@ -500,6 +500,59 @@ class ServerTest(ServerBase):
         _, ev, _ = self.req("GET", "/api/events?since=0")
         self.assertEqual(ev[0]["message"], "brave_search(...)")
 
+    def test_journal_paginates_beyond_browser_cache(self):
+        for i in range(225):
+            self.db.log("atelier", "file", f"Fichier {i}")
+        self.db.log("atelier", "tool", "Appel technique")
+        st, page, _ = self.req("GET", "/api/events?journal=1&limit=100&importance=nontechnical")
+        self.assertEqual(st, 200)
+        self.assertEqual(len(page["items"]), 100)
+        seen = [e["id"] for e in page["items"]]
+        self.db.log("atelier", "file", "Nouveau pendant la consultation")
+        while page["next_before"] is not None:
+            st, page, _ = self.req("GET", "/api/events?journal=1&limit=100&importance=nontechnical&before=" + str(page["next_before"]))
+            self.assertEqual(st, 200)
+            seen.extend(e["id"] for e in page["items"])
+        self.assertEqual(len(seen), 225)
+        self.assertEqual(seen, sorted(set(seen), reverse=True))
+        _, old, _ = self.req("GET", "/api/events?limit=1")
+        self.assertIsInstance(old, list)
+        self.assertEqual(old[0]["message"], "Nouveau pendant la consultation")
+
+    def test_journal_filters_combined_and_mission_exact(self):
+        oid = self.db.add_objective("Catalogue interne")
+        other = self.db.add_objective("Autre mission")
+        t = self.db.add_task("PDF", "atelier", objective_id=oid)
+        t2 = self.db.add_task("Autre", "atelier", objective_id=other)
+        long = "Échec " + "détail " * 80
+        self.db.log("atelier", "error", long, t)
+        self.db.log("atelier", "error", "Autre dossier", t2)
+        self.db.log("finance", "error", "Autre agent", t)
+        self.db.log("atelier", "file", "Fichier", t)
+        self.db.log("atelier", "tool", "Outil", t)
+        self.db.log("pdg", "mission", f"Mission objectif #{oid} : relance")
+        self.db.log("pdg", "mission", f"Mission objectif #{oid}0 : autre")
+        st, page, _ = self.req("GET", f"/api/events?journal=1&agent=atelier&kind=error&importance=alert&mission=objectif:{oid}")
+        self.assertEqual(st, 200)
+        self.assertEqual([e["message"] for e in page["items"]], [long])
+        self.assertEqual(page["items"][0]["task_id"], t)
+        self.assertEqual(page["items"][0]["mission"]["id"], oid)
+        _, page, _ = self.req("GET", f"/api/events?journal=1&kind=mission&mission=objectif:{oid}")
+        self.assertEqual([e["message"] for e in page["items"]], [f"Mission objectif #{oid} : relance"])
+        _, page, _ = self.req("GET", "/api/events?journal=1&importance=technical")
+        self.assertEqual([e["message"] for e in page["items"]], ["Outil"])
+
+    def test_journal_catalog_validation_and_auth(self):
+        self.db.log("atelier", "file", "Catalogue")
+        st, catalog, _ = self.req("GET", "/api/events?journal=1&catalog=1")
+        self.assertEqual(st, 200)
+        self.assertIn("atelier", catalog["agents"])
+        self.assertIn("file", catalog["kinds"])
+        for suffix in ("before=-1", "before=abc", "importance=unknown", "mission=objectif:0", "mission=commande:9999999999999999999"):
+            with self.subTest(suffix=suffix):
+                self.assertEqual(self.req("GET", "/api/events?journal=1&"+suffix)[0], 400)
+        self.assertNotEqual(self.req("GET", "/api/events?journal=1&catalog=1", session=False)[0], 200)
+
     def test_files_are_sandboxed(self):
         (self.cfg.workspace / "recherche").mkdir(parents=True, exist_ok=True)
         (self.cfg.workspace / "recherche" / "rapport.md").write_text("# Rapport\nété", encoding="utf-8")

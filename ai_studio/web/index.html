@@ -201,7 +201,7 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
           <span style="display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:#22D3EE"></span>Dépense API (détail)</span>
         </div>
       </div>
-      <div class="pn" style="padding:18px"><div class="hd"><span class="t"><span data-ico="BELL" data-col="#60A5FA" data-size="16"></span>Fil d’activité</span></div><div id="feed" style="display:flex;flex-direction:column"></div><button class="link" style="display:block;margin:10px 0 0 auto" id="btnallev">Voir toute l’activité →</button></div>
+      <div class="pn" style="padding:18px"><div class="hd"><span class="t"><span data-ico="BELL" data-col="#60A5FA" data-size="16"></span>Journal d’activité</span></div><div id="feed" style="display:flex;flex-direction:column"></div><button class="link" style="display:block;margin:10px 0 0 auto" id="btnallev">Ouvrir le journal →</button></div>
       <div class="pn" style="padding:18px"><div class="hd"><span class="t"><span data-ico="TROPHY" data-col="#FBBF24" data-size="16"></span>Succès</span></div><div id="ach" style="display:flex;flex-direction:column"></div></div>
     </aside>
     <section class="pn" style="padding:18px" id="agents"><div class="hd"><span class="t"><span data-ico="USERS" data-col="#818CF8" data-size="16"></span>Escouade d’agents</span><button class="link" id="btnalltasks2">Ouvrir l’équipe →</button></div><div class="agrid" id="acards"></div></section>
@@ -661,14 +661,19 @@ function renderSched(d){
 let lastInsights="";async function loadInsights(){ const days=DAYS;try { const d=await api("GET","/api/insights?days="+days);if(days!==DAYS)return;const sig=JSON.stringify(d);$("#insightstate").textContent="";if(sig===lastInsights)return;lastInsights=sig;renderPerf(d);renderPipe(d);renderSched(d); }catch(e){$("#insightstate").textContent="Actualisation impossible — données potentiellement anciennes.";}}
 
 // ------------------------------------------------ fil d'activité, agents, file de tâches
-const evRow = e => h("div",{class:"feedrow"}, h("span",{class:"av",style:{width:"32px",height:"32px",background:(C[e.agent]||"#94A3B8")+"22",border:`1px solid ${(C[e.agent]||"#94A3B8")}55`}}, ico("BOT",C[e.agent]||"#94A3B8",16)),
-  h("span",{style:{flex:"1",minWidth:"0",display:"flex",flexDirection:"column",gap:"2px"}},
-    e.mission ? h("button",{class:"link",style:{fontSize:"12px",fontWeight:"700",textAlign:"left",padding:"0",color:"#C7D2FE",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"},title:"Ouvrir la mission",onclick:()=>openMission(e.mission.kind, e.mission.id)}, e.mission.label) : null,
-    h("span",{style:{fontSize:"13px",fontWeight:"600"}}, e.agent), h("span",{class:"small muted",style:{wordBreak:"break-word"}}, e.message.length>140 ? e.message.slice(0,140)+"…" : e.message)),
-  h("span",{style:{fontSize:"11px",color:"#8590B8",whiteSpace:"nowrap"}}, ago(e.ts)));
+const EVENT_KIND = {start:"Démarrage",done:"Fin de tâche",delegation:"Délégation",tool:"Outil",file:"Fichier",approval:"Validation",decision:"Décision",error:"Erreur",erreur:"Erreur",alerte:"Alerte",budget:"Budget",refus:"Refus",incertain:"Issue incertaine",derogation:"Dérogation",juridique:"Juridique",mission:"Mission",objective:"Objectif",commande:"Commande",vente:"Vente",backup:"Sauvegarde",sauvegarde:"Sauvegarde",securite:"Sécurité"};
+const EVENT_LEVEL = {alert:"Attention",important:"Important",routine:"Courant",technical:"Technique"};
+const evRow = (e, full=false) => h("div",{class:"feedrow"}, h("span",{class:"av",style:{width:"32px",height:"32px",flex:"none",background:(C[e.agent]||"#94A3B8")+"22",border:`1px solid ${(C[e.agent]||"#94A3B8")}55`}}, ico("BOT",C[e.agent]||"#94A3B8",16)),
+  h("span",{style:{flex:"1",minWidth:"0",display:"flex",flexDirection:"column",gap:"4px"}},
+    h("span",{style:{display:"flex",flexWrap:"wrap",alignItems:"center",gap:"8px"}},h("b",{style:{fontSize:"13px"}},e.agent), h("span",{class:"small",style:{color:e.importance==="alert"?"#FCD34D":"#A5B4FC"}},EVENT_KIND[e.kind]||e.kind),
+      full?h("span",{class:"small muted"},EVENT_LEVEL[e.importance]||"Courant"):null),
+    e.mission ? h("button",{class:"link",style:{fontSize:"12px",textAlign:"left",alignSelf:"flex-start",padding:"0",color:"#C7D2FE"},title:"Ouvrir la mission",onclick:()=>openMission(e.mission.kind, e.mission.id)},e.mission.label) : null,
+    h("span",{class:"small muted",style:{overflowWrap:"anywhere",whiteSpace:full?"pre-wrap":"normal"}}, full||e.message.length<=140?e.message:e.message.slice(0,140)+"…"),
+    full&&e.task_id?h("button",{class:"link",style:{alignSelf:"flex-start",padding:"0"},onclick:()=>openTask(e.task_id)},"Tâche #"+e.task_id+" →"):null),
+  h("span",{style:{fontSize:"11px",color:"#8590B8",whiteSpace:"nowrap"},title:e.ts},full?new Date(e.ts).toLocaleString("fr-FR"):ago(e.ts)));
 let lastFeed="";function renderEvents(ev){ if (ev.length){ lastEv = Math.max(lastEv, ...ev.map(e=>e.id)); EVENTS = [...ev, ...EVENTS].slice(0,200); }
-  const shown = EVENTS.filter(e => e.kind !== "tool").slice(0,5); const sig=JSON.stringify(shown);if(sig===lastFeed)return;lastFeed=sig;
-  put($("#feed"), shown.length ? shown.map(evRow) : h("div",{class:"empty"},"Pas encore d’activité.")); }
+  const shown = EVENTS.filter(e => e.importance==="alert"||e.importance==="important").slice(0,5); const sig=JSON.stringify(shown);if(sig===lastFeed)return;lastFeed=sig;
+  put($("#feed"), shown.length ? shown.map(e=>evRow(e)) : h("div",{class:"empty"},"Aucun événement important récent. Le journal complet reste accessible.")); }
 function renderAgents(list){
   AG = list; applyMap(); renderLabels();
   const order = [...new Set(list.map(a => a.division))];
@@ -1855,12 +1860,55 @@ async function openInbox(){
     h("div",{class:"small muted",style:{margin:"6px 0"}}, m.from_addr, m.task_id ? h("button",{class:"link",style:{marginLeft:"10px"},onclick:()=>openTask(m.task_id)}, `tâche #${m.task_id} →`) : null),
     h("div",{class:"pre"}, m.body || "(vide)"))) : h("div",{class:"empty"},"Aucun email reçu depuis la connexion de la boîte. Seuls les messages arrivés après la connexion sont traités.")));
 }
-function openEvents(details){
-  const list = details ? EVENTS : EVENTS.filter(e => e.kind !== "tool");
-  modal("Toute l’activité", h("div",{},
-    h("label",{class:"small muted",style:{display:"flex",gap:"8px",alignItems:"center",marginBottom:"10px",cursor:"pointer"}},
-      h("input",{type:"checkbox",checked:!!details,onchange:e=>openEvents(e.target.checked)}), "Afficher le détail des outils utilisés par les agents"),
-    list.length ? list.map(evRow) : h("div",{class:"empty"},"Pas encore d’activité."))); }
+async function openEvents(){
+  const agent=h("select",{"aria-label":"Filtrer par agent"},h("option",{value:""},"Tous les agents"));
+  const kind=h("select",{"aria-label":"Filtrer par type"},h("option",{value:""},"Tous les types"));
+  const level=h("select",{"aria-label":"Niveau d’importance"},...[["nontechnical","Tous sauf outils"],["","Tous les événements"],["alert","Attention / alertes"],["important","Événements importants"],["routine","Suivi courant"],["technical","Outils techniques"]].map(([v,l])=>h("option",{value:v},l)));
+  level.value="nontechnical";
+  const missionType=h("select",{"aria-label":"Type de mission"},h("option",{value:"objectif"},"Mission"),h("option",{value:"commande"},"Commande"));
+  const mission=h("input",{type:"text",inputmode:"numeric",pattern:"[0-9]*","aria-label":"Numéro de mission ou commande",placeholder:"N° (facultatif)",style:{maxWidth:"135px"}});
+  const rows=h("div",{}),status=h("p",{class:"small muted",role:"status"},"Chargement…"), catalogStatus=h("p",{class:"small muted",role:"status"});
+  let cursors=[0],index=0,next=null,seq=0,busy=false;
+  const previous=h("button",{class:"btn",onclick:()=>{if(index>0&&!busy){index--;load();}}},"← Plus récents");
+  const older=h("button",{class:"btn",onclick:()=>{if(next!==null&&!busy){cursors=cursors.slice(0,index+1);cursors.push(next);index++;load();}}},"Plus anciens →");
+  const controls=()=>{previous.disabled=busy||index===0;older.disabled=busy||next===null;};
+  const reset=()=>{cursors=[0];index=0;next=null;};
+  async function load(){
+    const n=mission.value.trim();
+    const id=n.replace(/^0+/,"");
+    if(n&&!/^[1-9][0-9]{0,18}$/.test(id)){status.textContent="Indique un numéro de mission positif.";return;}
+    const current=++seq;busy=true;controls();status.textContent="Chargement du journal…";
+    const p=new URLSearchParams({journal:"1",limit:"50",before:String(cursors[index]),agent:agent.value,kind:kind.value,importance:level.value,mission:n?missionType.value+":"+id:""});
+    try{
+      const data=await viewApi("/api/events?"+p.toString());
+      if(current!==seq)return;
+      next=data.next_before??null;
+      put(rows,data.items.length?data.items.map(e=>evRow(e,true)):h("p",{class:"empty"},"Aucun événement pour ces filtres."));
+      status.textContent="Page "+(index+1)+" · "+data.items.length+" événement(s)"+(next===null?" · fin de l’historique correspondant":"");
+    }catch(e){if(current===seq){next=null;put(rows,h("p",{role:"alert"},"Journal indisponible : "+e.message));status.textContent="Actualise pour réessayer.";}}
+    finally{if(current===seq){busy=false;controls();}}
+  }
+  async function catalog(){
+    try{
+      const data=await viewApi("/api/events?journal=1&catalog=1");
+      const av=agent.value,kv=kind.value;
+      put(agent,h("option",{value:""},"Tous les agents"),...data.agents.map(v=>h("option",{value:v},v)));
+      put(kind,h("option",{value:""},"Tous les types"),...data.kinds.map(v=>h("option",{value:v},EVENT_KIND[v]||v)));
+      agent.value=av;kind.value=kv;catalogStatus.textContent="";
+    }catch(e){catalogStatus.textContent="Liste des filtres non actualisée : "+e.message;}
+  }
+  const refreshPage=()=>{reset();return load();};
+  agent.onchange=refreshPage;level.onchange=refreshPage;missionType.onchange=refreshPage;
+  kind.onchange=()=>{if(kind.value==="tool"&&level.value==="nontechnical")level.value="technical";else if(kind.value!=="tool"&&level.value==="technical")level.value="nontechnical";refreshPage();};
+  const form=h("form",{class:"topactions",style:{flexWrap:"wrap",alignItems:"end"},onsubmit:e=>{e.preventDefault();refreshPage();}},
+    h("label",{class:"brief-field"},"Agent",agent),h("label",{class:"brief-field"},"Type d’événement",kind),h("label",{class:"brief-field"},"Importance",level),
+    h("label",{class:"brief-field"},"Dossier",missionType),h("label",{class:"brief-field"},"Numéro",mission),
+    h("button",{class:"btn pri",type:"submit"},"Appliquer"),h("button",{class:"btn",type:"button",onclick:()=>{agent.value="";kind.value="";level.value="nontechnical";missionType.value="objectif";mission.value="";refreshPage();}},"Réinitialiser"),
+    h("button",{class:"btn",type:"button",onclick:()=>{catalog();refreshPage();}},"Actualiser"));
+  modal("Journal d’activité",h("div",{class:"v2stack"},h("p",{class:"muted"},"Historique enregistré de l’entreprise, du plus récent au plus ancien. Les niveaux sont indicatifs, déduits des types de logs."),
+    form,catalogStatus,h("div",{class:"topactions"},status,previous,older),rows));
+  controls();await Promise.all([catalog(),load()]);
+}
 
 // ------------------------------------------------ rafraîchissement
 async function refresh(){
