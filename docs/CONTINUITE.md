@@ -467,3 +467,7 @@ La direction suspend design et éditions spécialisées. Audit initial A–K, di
 
 ## Recentrage MVP — direction 00.4
 [MVP_SOCLE.md](integration-v3/MVP_SOCLE.md) : socle → Studio → commerce ; ComfyUI hors MVP et API vidéo ultérieure ; modules complémentaires conservés, installateur Windows dernier. Correctif candidat du lancement/arrêt CLI natif, 555 socle attendus ; CI non présumée. Ne pas lancer run --once avec les clés réelles pour un essai isolé. Aucune fusion ni modification de données réelles.
+
+## 03/12/2026 — accès propriétaire aux demandes en relecture
+
+Retour réel du propriétaire : demande YouTube #1 visible mais inaccessible dans le cockpit, moteur arrêté. Le journal confirme le rendu d'une vidéo de 37,23 s et la création de la tâche juridique #9. Correctif ciblé : ouvrir la demande depuis Validations et Centre de décisions, afficher le dossier et les aperçus natifs, permettre le refus ou le renvoi pour modification pendant la relecture. Validation positive toujours interdite avant avis ; aucun droit supplémentaire ni dérogation anticipée. Le refus passe par le port de décision existant sous verrou, annule la tâche juridique correspondante encore en attente ; un avis tardif reste interdit. Source, HTML généré et CSP synchronisés ; test de non-régression serveur ajouté. CI et test propriétaire à confirmer. Aucune modification du profil local, aucune publication ni fusion.

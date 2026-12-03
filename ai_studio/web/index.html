@@ -532,20 +532,21 @@ function approvalLines(a){ const pl = a.payload, lines = [];
   return lines.join("\n"); }
 const agentPill = a => h("span",{style:{fontSize:"11px",color:C[a.agent],border:`1px solid ${C[a.agent]}88`,borderRadius:"999px",padding:"2px 9px",whiteSpace:"nowrap",alignSelf:"flex-start"}}, a.agent);
 const reviewBox = a => a.review ? h("div",{style:{fontSize:"12px",lineHeight:"1.45",padding:"8px 10px",borderRadius:"10px",background:"rgba(203,213,225,.07)",border:"1px solid rgba(203,213,225,.35)"}}, h("b",{},"Avis juridique (relu avant de t’arriver) : "), a.review)
-  : a.review_pending ? h("span",{class:"small muted"},"Relecture juridique en cours…") : null;
+  : (a.in_review || a.review_pending) ? h("span",{class:"small muted"},"Relecture juridique en cours…") : null;
 // La décision se prend dans une fenêtre : le rafraîchissement automatique de la colonne n'efface plus ce que tu écris.
 function openApproval(a){
-  const pl = a.payload, email = a.action === "send_email";
+  const pl = a.payload, email = a.action === "send_email", inReview = !!a.in_review;
   const note = h("textarea",{rows:"2",placeholder:a.action==="decision"?"Ta réponse…":"Note pour l’agent (facultative)",style:{width:"100%",resize:"vertical"},"aria-label":"Note"});
   // email : destinataire, objet et texte modifiables avant l'envoi
   const f = email ? {to: h("input",{type:"email",required:true,value:pl.to||"",style:{width:"100%"},"aria-label":"Destinataire"}),
                      subject: h("input",{type:"text",value:pl.subject||"",style:{width:"100%"},"aria-label":"Objet"}),
                      body: h("textarea",{rows:"10",style:{width:"100%",resize:"vertical",fontFamily:"inherit"},"aria-label":"Texte de l’email"})} : null;
-  if (f) f.body.value = pl.body || "";
+  if (f) { f.body.value = pl.body || ""; if(inReview) Object.values(f).forEach(el => el.readOnly = true); }
   const field = (label, el) => h("label",{style:{display:"flex",flexDirection:"column",gap:"4px"}}, h("span",{class:"small muted"}, label), el);
   const btns = [];
-  const derog = a.legal_block ? h("input",{type:"checkbox"}) : null;      // demande bloquée : dérogation explicite
+  const derog = !inReview && a.legal_block ? h("input",{type:"checkbox"}) : null;      // demande bloquée : dérogation explicite
   const act = async (ok, mode) => {
+    if (ok && inReview) return toast("La relecture juridique doit être terminée avant validation.", false);
     if (a.action==="decision" && ok && !note.value.trim()) { note.focus(); return toast("Écris ta réponse avant de l’envoyer.", false); }
     if (ok && f && !f.to.checkValidity()) {f.to.focus();return toast("Adresse email invalide.",false);}
     if (ok && !mode && derog && !derog.checked) return toast("Demande bloquée sans avis juridique favorable : coche la dérogation pour la valider quand même.", false);
@@ -556,7 +557,7 @@ function openApproval(a){
     btns.forEach(b => b.disabled = true);                       // pas de double envoi
     try { const r = await api("POST",`/api/approvals/${a.id}`, body); closeModal(); toast(r.message, ["executed","approved","rejected"].includes(r.status)); LAST_APPR = ""; await refresh(); if(PAGE==="decisions")openDecisions();else if(PAGE==="studio")openStudio(); }
     catch(e){ toast(e.message,false); btns.forEach(b => b.disabled = false); } };
-  btns.push(h("button",{class:"btn ok",onclick:()=>act(true)}, a.action==="decision"?"Répondre":(a.action==="publish_page"||a.action==="youtube_upload")?"Publier":email?"Valider et envoyer":"Valider"));
+  if (!inReview) btns.push(h("button",{class:"btn ok",onclick:()=>act(true)}, a.action==="decision"?"Répondre":(a.action==="publish_page"||a.action==="youtube_upload")?"Publier":email?"Valider et envoyer":"Valider"));
   if (a.action !== "decision") btns.push(h("button",{class:"btn",onclick:()=>act(false,"change")}, "Demander une modification"));
   btns.push(h("button",{class:"btn no",onclick:()=>act(false)}, "Refuser"));
   modal(`#${a.id} · ${ACTION[a.action]||a.action}`, h("div",{style:{display:"flex",flexDirection:"column",gap:"12px"}},
@@ -571,10 +572,11 @@ function openApproval(a){
     a.action==="media" ? h("img",{src:`/api/approvals/${a.id}/media`,alt:"Image soumise",style:{width:"100%",maxHeight:"60vh",objectFit:"contain",borderRadius:"10px",background:"#000"}}) : null,
     a.action==="youtube_upload" ? h("video",{src:`/api/approvals/${a.id}/video`,controls:"",preload:"metadata",style:{width:"100%",maxHeight:"60vh",borderRadius:"10px",background:"#000"}}) : null,
     reviewBox(a),
+    inReview ? h("p",{class:"small muted"}, "Validation indisponible avant la fin de la relecture juridique" + (a.review_task ? " (tâche #"+a.review_task+")" : "") + ". Tu peux consulter, refuser ou demander une modification dès maintenant.") : null,
     derog ? h("label",{style:{display:"flex",gap:"8px",alignItems:"flex-start",padding:"8px 10px",borderRadius:"10px",border:"1px solid rgba(248,113,113,.6)",background:"rgba(248,113,113,.08)",fontSize:"13px"}},
       derog, h("span",{}, h("b",{},"⛔ Bloquée : pas d’avis juridique favorable. "), "Je décide de la valider quand même, sous ma responsabilité (dérogation enregistrée dans le journal).")) : null,
     note,
-    h("span",{class:"small muted"}, email ? "Tu peux corriger l’email directement ci-dessus avant de l’envoyer. La note, elle, est seulement transmise à l’agent : « Demander une modification » lui renvoie le travail avec ta note."
+    h("span",{class:"small muted"}, email && !inReview ? "Tu peux corriger l’email directement ci-dessus avant de l’envoyer. La note, elle, est seulement transmise à l’agent : « Demander une modification » lui renvoie le travail avec ta note."
       : a.action === "decision" ? "" : "La note est transmise à l’agent. Pour qu’il corrige avant exécution, utilise « Demander une modification »."),
     h("div",{style:{display:"flex",gap:"8px",flexWrap:"wrap"}}, ...btns,
       a.action==="publish_page" ? h("a",{class:"btn",href:`/api/approvals/${a.id}/preview`,target:"_blank",rel:"noopener",style:{textDecoration:"none",color:"#EEF1FF"}}, "Aperçu de la page") : null)));
@@ -589,7 +591,8 @@ function renderApprovals(list){
   const inReview = list.filter(a => a.in_review); list = list.filter(a => !a.in_review);
   const head = hd("Validations", "SHIELD", "#FBBF24", h("span",{style:{fontSize:"12px",fontWeight:"600",color:list.length?"#0B1029":"#C7CEF0",background:list.length?"#FBBF24":"rgba(255,255,255,.06)",borderRadius:"999px",padding:"3px 10px"}}, String(list.length+unsure.length)));
   const rv = inReview.length ? h("div",{class:"small muted",style:{padding:"8px 10px",borderRadius:"10px",border:"1px dashed rgba(203,213,225,.3)",marginBottom:"8px"},title:"Le Juridique relit ces demandes ; elles t’arriveront une fois conformes, ou corrigées par l’agent."},
-    `⚖ ${inReview.length} demande(s) en relecture juridique : ` + inReview.map(a => `#${a.id} ${ACTION[a.action]||a.action} (${a.agent})`).join(", ")) : null;
+    h("div",{}, `⚖ ${inReview.length} demande(s) en relecture juridique`),
+    ...inReview.map(a => h("button",{class:"btn",style:{display:"block",marginTop:"6px",whiteSpace:"normal",textAlign:"left"},onclick:()=>openApproval(a)}, `#${a.id} · ${ACTION[a.action]||a.action} (${a.agent}) — Consulter`))) : null;
   const resolve = async (a, done) => {
     if(!confirm(done?"Confirmer que l’action a réellement eu lieu ?":"Confirmer que l’action n’a pas eu lieu ? Elle pourra être proposée à nouveau."))return;
     try { const r = await api("POST", `/api/approvals/${a.id}/resolve`, {done}); toast(r.message, true); LAST_APPR = ""; refresh(); }
@@ -620,7 +623,7 @@ async function openDecisions(){
   const filter=h("select",{"aria-label":"Type de décision"},h("option",{value:"all"},"Tous les types"),...Object.entries(ACTION).map(([k,v])=>h("option",{value:k},v)));
   function draw(){const shown=[...incidents,...pending,...review].filter(a=>filter.value==="all"||a.action===filter.value);put(area,shown.length?shown.map(a=>h("div",{class:"appr",style:{borderColor:a.uncertain?"#f87171":a.in_review?"#64748b":"#a67736"}},
     h("b",{}, "#"+a.id+" · "+(ACTION[a.action]||a.action)),h("span",{class:"small muted"},a.agent+" · "+(a.uncertain?"Résultat incertain":a.in_review?"Relecture juridique":a.legal_block?"Bloquée juridiquement":"À décider")),
-    h("pre",{class:"pre"},approvalLines(a)),a.uncertain?h("div",{},h("p",{class:"small"},a.result||"Vérifie le résultat dans le service externe avant de décider."),... [true,false].map(done=>h("button",{class:"btn",onclick:async e=>{if(!confirm(done?"Confirmer l’exécution réelle ?":"Confirmer l’absence d’exécution ?"))return;const btn=e.currentTarget;btn.disabled=true;try{const r=await api("POST","/api/approvals/"+a.id+"/resolve",{done});toast(r.message,["executed","pending"].includes(r.status));await refresh();if(PAGE==="decisions")openDecisions();}catch(err){toast(err.message,false);btn.disabled=false;}}},done?"Action effectuée":"Action non effectuée"))):a.in_review?h("span",{class:"muted small"},"En attente de l’avis juridique"):h("button",{class:"btn pri",onclick:()=>openApproval(a)},"Examiner et décider"))):h("p",{class:"empty"},"Aucune demande pour ce filtre."));}
+    h("pre",{class:"pre"},approvalLines(a)),a.uncertain?h("div",{},h("p",{class:"small"},a.result||"Vérifie le résultat dans le service externe avant de décider."),... [true,false].map(done=>h("button",{class:"btn",onclick:async e=>{if(!confirm(done?"Confirmer l’exécution réelle ?":"Confirmer l’absence d’exécution ?"))return;const btn=e.currentTarget;btn.disabled=true;try{const r=await api("POST","/api/approvals/"+a.id+"/resolve",{done});toast(r.message,["executed","pending"].includes(r.status));await refresh();if(PAGE==="decisions")openDecisions();}catch(err){toast(err.message,false);btn.disabled=false;}}},done?"Action effectuée":"Action non effectuée"))):a.in_review?h("div",{},h("p",{class:"muted small"},"En attente de l’avis juridique"),h("button",{class:"btn",onclick:()=>openApproval(a)},"Consulter la demande")):h("button",{class:"btn pri",onclick:()=>openApproval(a)},"Examiner et décider"))):h("p",{class:"empty"},"Aucune demande pour ce filtre."));}
   filter.onchange=draw;draw();workStack=[];currentWork="";modal("Centre de décisions",h("div",{},summary,h("div",{class:"topactions",style:{marginBottom:"14px"}},filter,h("button",{class:"btn",onclick:openDecisions},"Actualiser"),h("a",{class:"btn",href:"/module-finance"},"Autorisations fictives")),area));
 }
 // ------------------------------------------------ performance (séries réelles)

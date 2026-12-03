@@ -41,6 +41,24 @@ class LegalAuthorizationTest(Base):
         self.assertFalse(legal.ready_for_owner(self.cfg, a))
         self.assertEqual(legal.queue_reviews(self.cfg, self.db), [])
 
+    def test_owner_can_refuse_during_review_but_cannot_approve(self):
+        from ai_studio.server import approvals as listing, decide_approval, ApiError
+        aid = self.stripe()
+        legal.queue_reviews(self.cfg, self.db)
+        a = self.db.approval(aid)
+        self.assertTrue(listing(self.cfg, self.db)[0]["in_review"])
+        with patch.dict(approvals.EXECUTORS, {"stripe_payment_link": lambda *a: self.fail("transport interdit")}):
+            with self.assertRaises(ApiError):
+                decide_approval(self.cfg, self.db, aid, {"decision": "approve", "override_legal": True})
+            self.assertEqual(self.db.approval(aid)["status"], "review")
+            result = decide_approval(self.cfg, self.db, aid, {"decision": "reject", "note": "Ne pas exécuter"})
+        self.assertEqual(result["status"], "rejected")
+        self.assertIsNone(self.db.approval(aid)["owner_authorization"])
+        self.assertEqual(self.db.task(a["review_task"])["status"], "cancelled")
+        self.assertIn("Refusé", legal.apply_verdict(self.cfg, self.db, a, "ok", "Tardif", review_task_id=a["review_task"]))
+        self.assertEqual(legal.queue_reviews(self.cfg, self.db), [])
+        self.assertEqual(listing(self.cfg, self.db), [])
+
     def test_review_only_assigned_legal_task_and_no_direct_bypass(self):
         a, b = self.stripe(), self.stripe(amount=20)
         legal.queue_reviews(self.cfg, self.db)

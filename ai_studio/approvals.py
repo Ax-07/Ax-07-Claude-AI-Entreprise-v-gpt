@@ -448,7 +448,9 @@ def _decide(cfg, db, approval_id, approve, note, edits, override_legal):
         return "Demande introuvable."
     if a["action"] == "module_finance_simulation":
         raise AuthorizationDenied("Utiliser la décision financière exacte dédiée.")
-    if a["status"] != "pending":
+    if a["status"] == "review" and approve:
+        raise LegalBlocked("Relecture juridique en cours : validation impossible pour le moment.")
+    if a["status"] != "pending" and not (a["status"] == "review" and not approve):
         return f"Déjà traitée ({a['status']})."
     if approve and a["action"] not in INTERNAL_ACTIONS | EXTERNAL_ACTIONS:
         raise AuthorizationDenied("Action inconnue : validation refusée par défaut.")
@@ -485,8 +487,8 @@ def _decide(cfg, db, approval_id, approve, note, edits, override_legal):
     # Décision et contenu approuvé sont enregistrés dans la même transition.
     cur = db.conn.execute(
         "UPDATE approvals SET status='processing',payload=?,exec_key=?,started_at=NULL,exec_attempts=0,owner_authorization=? "
-        "WHERE id=? AND status='pending' AND action=? AND agent=? AND task_id IS ? AND payload=? AND legal_block IS ? AND review IS ?",
-        (json.dumps(payload, ensure_ascii=False), key, receipt, approval_id, a["action"], a["agent"], a["task_id"],
+        "WHERE id=? AND status=? AND action=? AND agent=? AND task_id IS ? AND payload=? AND legal_block IS ? AND review IS ?",
+        (json.dumps(payload, ensure_ascii=False), key, receipt, approval_id, a["status"], a["action"], a["agent"], a["task_id"],
          a["payload"], a["legal_block"], a["review"]))
     db.conn.commit()
     if cur.rowcount != 1:
@@ -511,6 +513,13 @@ def _decide(cfg, db, approval_id, approve, note, edits, override_legal):
         return ("VALIDÉ : " if approve else "REFUSÉ : ") + res
     if not approve:
         db.set_approval(approval_id, status="rejected", decided_at=iso(), result=note or "Refusé")
+        # Annuler seulement une relecture système encore en attente. Un avis
+        # tardif sur la demande rejetée est déjà refusé par le contrôle juridique.
+        from .legal import review_matches
+        if a["review_task"] and review_matches(a):
+            db.run("UPDATE tasks SET status='cancelled', updated_at=? WHERE id=? "
+                   "AND agent='juridique' AND created_by='systeme' AND status='pending'",
+                   (iso(), a["review_task"]))
         if a["action"] == "send_email" and payload.get("prospect"):
             from . import prospects
             prospects.on_not_sent(db, payload["prospect"])
