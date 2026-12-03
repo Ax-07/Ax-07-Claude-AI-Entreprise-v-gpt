@@ -56,12 +56,12 @@ def offer_values(db, name: str) -> dict:
     o = db.one("SELECT * FROM offers WHERE lower(name)=lower(?) AND status='active'", (name.strip(),))
     if not o:
         raise ValueError(f"Offre « {name} » absente du catalogue actif (list_offers)")
-    from .offers import sale_ready
+    from .offers import sale_ready, current_payment_url
     if not sale_ready(db, o):
         raise ValueError(f"Offre « {name} » validée pour le catalogue mais vente non autorisée.")
     return {"offre": o["name"], "prix": _price(o["price_eur"]), "delai": _delay(o["delay_hours"]),
             "infos_requises": o["required_info"] or "les informations utiles à la réalisation",
-            "lien_paiement": f"\n\nVous pouvez régler en ligne ici : {o['payment_link_url']}" if o["payment_link_url"] else ""}
+            "lien_paiement": f"\n\nVous pouvez régler en ligne ici : {current_payment_url(db, o)}" if current_payment_url(db, o) else ""}
 
 
 def answer_form(infos: str) -> str:

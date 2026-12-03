@@ -205,6 +205,8 @@ def _after_success(cfg, db, action: str, payload: dict) -> None:
     if action == "stripe_payment_link" and payload.get("offer_id") and payload.get("_result"):
         db.run("UPDATE offers SET payment_link_id=?, payment_link_url=? WHERE id=?",
                (payload["_result"]["id"], payload["_result"]["url"], payload["offer_id"]))
+        if payload.get("offer_snapshot"):
+            db.kv_set(f"offer_payment_version:{payload['offer_id']}", json.dumps(payload["offer_snapshot"], ensure_ascii=False))
 
 
 def _mark_executed(cfg, db, approval_id: int, action: str, payload: dict, res: str) -> None:

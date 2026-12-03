@@ -128,10 +128,12 @@ def save_offer(ctx: ToolContext, name: str, price_eur: float, summary: str, deli
        "reason": {"type": "string"}}, ["offer_id", "terms", "reason"], sensitive=True)
 def propose_offer_sale(ctx: ToolContext, offer_id: int, terms: dict, reason: str) -> str:
     from ..offers import sale_request
-    payload = sale_request(ctx.db, ctx.agent, ctx.task["id"] if ctx.task is not None else None, offer_id, terms)
-    if isinstance(payload, str):
-        return payload
-    aid = submit_approval(ctx, "propose_offer_sale", payload, reason)
+    with ctx.db.conn:
+        ctx.db.conn.execute("BEGIN IMMEDIATE")
+        payload = sale_request(ctx.db, offer_id, terms)
+        if isinstance(payload, str):
+            return payload
+        aid = submit_approval(ctx, "propose_offer_sale", payload, reason)
     return f"Autorisation commerciale #{aid} soumise à relecture juridique puis validation propriétaire. Aucune vente lancée."
 
 
@@ -224,7 +226,7 @@ def set_prospect_status(ctx: ToolContext, email: str, status: str, note: str = "
 @tool("list_offers", "Catalogue des offres de l'entreprise (prix, livrable, délai, lien de paiement).", {})
 def list_offers(ctx: ToolContext) -> str:
     from ..commerce import offer_sheet
-    from ..offers import margin, margin_text, method_path, sale_ready
+    from ..offers import margin, margin_text, method_path, sale_ready, current_payment_url
     rows = ctx.db.q("SELECT * FROM offers WHERE status='active' ORDER BY id")
     drafts = ctx.db.q("SELECT * FROM offers WHERE status='draft' ORDER BY id")
     if not rows and not drafts:
@@ -235,7 +237,8 @@ def list_offers(ctx: ToolContext) -> str:
         return (f"#{o['id']} " + offer_sheet(o)
                 + "\n- Statut : VALIDÉE par le propriétaire (catalogue descriptif)"
                 + ("\n- Vente : AUTORISÉE (actions externes toujours à valider)" if ready else "\n- Vente : NON AUTORISÉE — propose_offer_sale si préparation à la vente demandée")
-                + (f"\n- Lien de paiement : {o['payment_link_url'] or 'pas encore créé (propose_payment_link, validé par le propriétaire)'}" if ready else "\n- Lien de paiement : non utilisable par les agents ; lien externe existant à vérifier" if o["payment_link_url"] else "\n- Lien de paiement : bloqué")
+                + (f"\n- Lien de paiement : {current_payment_url(ctx.db, o) or 'pas de lien utilisable pour cette version'}" if ready else "\n- Lien de paiement : bloqué")
+                + ("\n- Ancien lien externe conservé : vérifier son état chez Stripe avant réutilisation." if o["payment_link_url"] and not current_payment_url(ctx.db, o) else "")
                 + f"\n- Marge estimée par vente : {margin_text(margin(ctx.cfg, ctx.db, o['price_eur'], o['id']))}"
                 + f"\n- Méthode de production : {'oui — offer_method pour la lire' if mp else 'aucune (le producteur suit la fiche)'}"
                 + (f"\n- Offre suivante proposée après livraison : {o['next_offer']}" if o["next_offer"] else "")
