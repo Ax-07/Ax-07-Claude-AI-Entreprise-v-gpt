@@ -169,6 +169,71 @@ def detail(db, kind: str, mid: int) -> dict:
     return m
 
 
+def _isolated_closure_snapshot(db, mid):
+    """État durable uniquement ; aucune lecture de fichier sous verrou SQLite."""
+    return [tuple(r) for r in db.q(
+        "SELECT t.id,t.status,t.outcome,t.attempts,k.v FROM tasks t "
+        "LEFT JOIN kv k ON k.k=('isolated_manifest:v1:' || t.id || ':' || t.attempts) "
+        "WHERE t.objective_id=? AND t.execution_scope='isolated_document' ORDER BY t.id", (mid,))]
+
+
+def _isolated_finance_unresolved(db, mid):
+    return bool(db.one("SELECT 1 FROM budget_operations b JOIN tasks t ON t.id=b.task_id "
+                       "WHERE t.objective_id=? AND b.state IN ('active','uncertain') LIMIT 1", (mid,))
+                or db.one("SELECT 1 FROM budget_reservations b JOIN tasks t ON t.id=b.task_id "
+                          "WHERE t.objective_id=? LIMIT 1", (mid,)))
+
+
+def _finish_objective_checked(cfg, db, mid, summary, *, owner=False, note=""):
+    """Vérifier les preuves hors transaction puis revalider leur identité au commit.
+
+    Les verrous coopératifs ne couvrent pas les modifications manuelles des
+    fichiers. Ne jamais attendre un verrou de fichier sous BEGIN IMMEDIATE :
+    la clôture du producteur suit l'ordre inverse (fichier, puis SQLite).
+    """
+    snapshot = _isolated_closure_snapshot(db, mid)
+    if snapshot:
+        if cfg is None:
+            return "Clôture refusée : contrôle matériel des tâches isolées requis."
+        if _isolated_finance_unresolved(db, mid):
+            return "Clôture refusée : une opération financière de la mission reste à réconcilier."
+        from .isolated_evidence import load_verified
+        for tid, status, outcome, attempt, raw in snapshot:
+            if status != "done" or outcome not in ("completed", "verified") or not raw:
+                return f"Clôture refusée : tâche isolée #{tid} sans réussite matérielle attestée."
+            try:
+                load_verified(cfg, db, tid, mid)
+            except (ValueError, OSError, RuntimeError):
+                return f"Clôture refusée : preuve matérielle de la tâche isolée #{tid} invalide ou inaccessible."
+    if db.conn.in_transaction:
+        raise RuntimeError("Transaction de clôture de mission déjà ouverte.")
+    with db.conn:
+        db.conn.execute("BEGIN IMMEDIATE")
+        if _isolated_closure_snapshot(db, mid) != snapshot:
+            return "Clôture refusée : état des tâches isolées modifié pendant le contrôle."
+        current = detail(db, "objectif", mid)
+        if current["archived"]:
+            return "Clôture refusée : mission archivée par le propriétaire."
+        if snapshot or not owner:
+            if any(t["status"] in ("pending","running") and t["agent"] != PM for t in current["tasks"]):
+                return "Clôture refusée : des tâches sont encore ouvertes."
+            if current["waiting"]:
+                return "Clôture refusée : une validation attend encore le propriétaire."
+        if snapshot and _isolated_finance_unresolved(db, mid):
+            return "Clôture refusée : une opération financière de la mission reste à réconcilier."
+        if owner:
+            if snapshot and current["status"] != "done":
+                return "Clôture refusée : le chef de projet doit d'abord clôturer la mission."
+            db.conn.execute("UPDATE objectives SET owner_check='ok', owner_note=?, checked_at=?, status='done', "
+                            "done_at=COALESCE(done_at, ?) WHERE id=?", (note or None, iso(), iso(), mid))
+            db.conn.execute("UPDATE tasks SET outcome='verified' WHERE objective_id=? AND status='done' "
+                            "AND COALESCE(outcome,'') NOT IN ('verified','rejected','partial')", (mid,))
+        else:
+            db.conn.execute("UPDATE objectives SET status='done', done_at=?, pm_summary=?, owner_check=NULL WHERE id=?",
+                            (iso(), summary[:2000], mid))
+    return None
+
+
 def verify(cfg, db, kind: str, mid: int, verdict: str, note: str = "") -> str:
     """Le propriétaire confirme qu'une mission est vraiment terminée, ou la renvoie au PDG avec ce qui ne va pas."""
     if verdict == "delete":
@@ -185,8 +250,11 @@ def verify(cfg, db, kind: str, mid: int, verdict: str, note: str = "") -> str:
         raise ValueError("Explique ce qui ne va pas : le PDG s'en servira pour reprendre la mission.")
     if kind == "objectif":
         if verdict == "ok":
-            db.run("UPDATE objectives SET owner_check='ok', owner_note=?, checked_at=?, status='done', done_at=COALESCE(done_at, ?) WHERE id=?",
-                   (note or None, iso(), iso(), mid))
+            refusal = _finish_objective_checked(cfg, db, mid, "", owner=True, note=note)
+            if refusal:
+                return refusal
+            db.log("proprietaire", "mission", f"Mission {kind} #{mid} : vérifiée, terminée.")
+            return "Mission confirmée comme terminée."
         else:
             db.run("UPDATE objectives SET owner_check='issue', owner_note=?, checked_at=?, status='active', simple=NULL WHERE id=?", (note, iso(), mid))
     else:
@@ -417,7 +485,7 @@ def over_cap(cfg, db, task) -> str | None:
     return None
 
 
-def close(db, kind: str, mid: int, summary: str, by: str = PM, outcome: str = "achieved") -> str:
+def close(db, kind: str, mid: int, summary: str, by: str = PM, outcome: str = "achieved", *, cfg=None) -> str:
     m = detail(db, kind, mid)
     if m["archived"]:
         return "Clôture refusée : mission archivée par le propriétaire."
@@ -442,7 +510,11 @@ def close(db, kind: str, mid: int, summary: str, by: str = PM, outcome: str = "a
             return "Une commande se clôt par sa livraison : fais livrer le client (deliver_order via le support)."
         cur = db.conn.execute("UPDATE sales SET stage_note=? WHERE rowid=? AND COALESCE(owner_check,'')!='archived'", (summary[:300], mid))
     else:
-        cur = db.conn.execute("UPDATE objectives SET status='done', done_at=?, pm_summary=?, owner_check=NULL WHERE id=? AND status!='archived'", (iso(), summary[:2000], mid))
+        refusal = _finish_objective_checked(cfg, db, mid, summary)
+        if refusal:
+            return refusal
+        db.log(by, "mission", f"Mission {kind} #{mid} : clôturée par le chef de projet")
+        return "Mission clôturée : elle passe dans « À vérifier » pour le propriétaire."
     db.conn.commit()
     if cur.rowcount != 1:
         return "Clôture refusée : mission archivée ou introuvable."
