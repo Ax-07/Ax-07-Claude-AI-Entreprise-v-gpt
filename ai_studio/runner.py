@@ -283,6 +283,7 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
     db.log(role.name, "start", f"Début : tâche #{task['id']}", task["id"])
 
     ctx = ToolContext(cfg, db, role.name, task, list(ROLES.keys()))
+    ctx.claimed_attempt = task["attempts"] + 1
     from .commerce import UNTRUSTED_START
     ctx.tainted = UNTRUSTED_START in (task["description"] or "")     # tâche née d'un email reçu (audit SEC-03)
     ctx.allowed = frozenset(n for n in role.granted_tools() if n in REGISTRY and REGISTRY[n].available())

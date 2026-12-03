@@ -31,8 +31,9 @@ def _material(ctx, path):
 def record(ctx, path, verdict, notes, before_sale, required_corrections):
     current = ctx.db.task(ctx.task["id"]) if ctx.task is not None else None
     mission = mission_of(current)
+    attempt = ctx.claimed_attempt if ctx.claimed_attempt is not None else (ctx.task["attempts"] if ctx.task is not None else None)
     if (ctx.agent != "juridique" or current is None or current["agent"] != "juridique"
-            or current["status"] != "running" or current["attempts"] != ctx.task["attempts"]
+            or current["status"] != "running" or current["attempts"] != attempt
             or not mission or task_mission_archived(ctx.db, current)):
         return "Refusé : avis réservé à la tâche juridique en cours dans cette mission."
     if verdict not in VERDICTS:

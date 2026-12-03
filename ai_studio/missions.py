@@ -294,14 +294,19 @@ def relay_owner_instruction(db, kind, mid, instruction):
         if d["archived"] or d["declared_done"] or not d["pm"]:
             return "Refusé : mission archivée, clôturée/livrée ou sans chef de projet. Utilise la vérification propriétaire pour reprendre une mission clôturée."
         key = instruction_key(kind, mid)
-        if current_instruction(db, kind, mid) == instruction:
+        if current_instruction(db, kind, mid) == instruction and d["status"] != "paused":
             return "Consigne déjà enregistrée dans cette mission ; aucune nouvelle tâche."
         col = "objective_id" if kind == "objectif" else "order_ref"
         pending = db.one(f"SELECT id FROM tasks WHERE {col}=? AND agent=? AND status='pending' ORDER BY id LIMIT 1", (mid, PM))
         db.conn.execute("INSERT INTO kv(k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (key, instruction))
+        anchor = db.one(f"SELECT COALESCE(MAX(id),0) FROM tasks WHERE {col}=?", (mid,))[0]
+        db.conn.execute("INSERT INTO kv(k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
+                        (f"mission_instruction_anchor:{kind}:{mid}", str(anchor)))
+        if kind == "objectif" and d["status"] == "paused":
+            db.conn.execute("UPDATE objectives SET status='active', done_at=NULL, owner_check=NULL WHERE id=? AND status='paused'", (mid,))
         if pending:
-            # La consigne durable est relue au claim, pas recopiée dans toutes les tâches.
-            db.conn.execute("UPDATE tasks SET created_by='proprietaire', updated_at=? WHERE id=?", (iso(), pending["id"]))
+            # Préserver le créateur historique de la tâche ; la consigne est relue au claim.
+            db.conn.execute("UPDATE tasks SET priority=MIN(priority,1), updated_at=? WHERE id=?", (iso(), pending["id"]))
             tid = pending["id"]
         else:
             tid = db.add_task("Consigne du propriétaire : reprendre la mission", PM,
@@ -310,8 +315,6 @@ def relay_owner_instruction(db, kind, mid, instruction):
                               priority=1, created_by="proprietaire",
                               objective_id=mid if kind == "objectif" else None,
                               order_ref=mid if kind == "commande" else None)
-        if kind == "objectif" and d["status"] == "paused":
-            db.conn.execute("UPDATE objectives SET status='active', done_at=NULL, owner_check=NULL WHERE id=? AND status='paused'", (mid,))
     db.log("proprietaire", "mission", f"Mission {kind} #{mid} : consigne de reprise enregistrée", tid)
     return f"Consigne enregistrée pour la mission {kind} #{mid} ; chef de projet informé (tâche #{tid}). Les validations restent inchangées."
 
@@ -473,6 +476,7 @@ def relaunch_mission(db, kind: str, mid: int, request: str = "") -> int | None:
     # On compte depuis la dernière intervention du propriétaire : les relances et arbitrages déjà faits, même si
     # d'autres agents ont travaillé entre-temps (sinon une mission qui tourne en rond n'est jamais escaladée).
     base = db.one(f"SELECT COALESCE(MAX(id), 0) FROM tasks WHERE {col}=? AND created_by='proprietaire'", (m[1],))[0]
+    base = max(base, int(db.kv_get(f"mission_instruction_anchor:{kind}:{mid}", "0")))
     rows = db.q(f"SELECT id, agent, title FROM tasks WHERE {col}=? AND id>? ORDER BY id", (m[1], base))
     arbs = [r["id"] for r in rows if r["agent"] == "pdg" and r["title"].startswith("Arbitrage")]
     since = arbs[-1] if arbs else 0

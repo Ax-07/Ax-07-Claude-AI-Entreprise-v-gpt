@@ -25,6 +25,7 @@ class ToolContext:
     allowed: frozenset | None = None
     explicit: bool = False             # True si l'agent a appelé complete_task
     partial: bool = False               # résultat explicitement incomplet
+    claimed_attempt: int | None = None  # essai réel du runner, distinct du compteur historique
     tainted: bool = False              # la tâche a lu un contenu externe (email, page web) : mémoire de confiance réduite
 
 
@@ -110,23 +111,22 @@ def submit_approval(ctx: ToolContext, tool_name: str, payload: dict, reason: str
                                SENSITIVE_PROPOSALS[tool_name], payload, reason)
 
 
-# Cache strictement local à une exécution. Seules les lectures sans effet sont
-# éligibles ; tout autre outil invalide le cache, y compris les refus.
-READ_CACHE_TOOLS = frozenset({"list_agent_capabilities", "mission_status", "list_tasks",
-                             "get_task_result", "list_offers", "list_files", "read_file",
-                             "inspect_pdf", "get_document_review", "check_deliverable"})
+# Ne conserver que les capacités statiques du rôle. Les dossiers, offres,
+# validations et fichiers peuvent changer pendant une tâche (propriétaire,
+# chat ou autre processus) : ils sont toujours relus à la demande.
+READ_CACHE_TOOLS = frozenset({"list_agent_capabilities"})
 
 
 def run_cached_tool(name, ctx, args, cache):
     import json
-    if name not in READ_CACHE_TOOLS:
+    if name not in READ_CACHE_TOOLS or name not in allowed_tools(ctx):
         cache.clear()
         return run_tool(name, ctx, args), False
     key = (name, json.dumps(args or {}, sort_keys=True, ensure_ascii=False))
     if key in cache:
         return cache[key], True
     result = run_tool(name, ctx, args)
-    if len(cache) < 64 and not result.startswith(("Erreur", "Refusé", "Introuvable", "Fichier introuvable")):
+    if len(cache) < 64 and not result.startswith(("Erreur", "Refusé", "Agent inconnu")):
         cache[key] = result
     return result, False
 
