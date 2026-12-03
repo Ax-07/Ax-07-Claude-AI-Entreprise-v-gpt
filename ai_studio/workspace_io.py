@@ -6,6 +6,7 @@ externes ou modifications manuelles ne participent pas aux verrous coopératifs.
 from __future__ import annotations
 
 import os
+import re
 import stat
 import tempfile
 from contextlib import contextmanager
@@ -71,11 +72,49 @@ def no_alias(base, path):
             raise ValueError("Refusé : type de fichier non ordinaire.")
 
 
+REVIEWERS = frozenset(("pdg", "chef_projet", "juridique", "securite"))
+
+
+def may_review_isolated(ctx, task):
+    """Autorité locale : même objectif, tâche de contrôle acquise, jamais une commande."""
+    if (ctx.agent not in REVIEWERS or ctx.task is None or ctx.isolated_task_id is not None
+            or not task or task["execution_scope"] != "isolated_document"
+            or task["objective_id"] is None or task["order_ref"] is not None):
+        return False
+    current = ctx.db.task(ctx.task["id"])
+    if (not current or current["agent"] != ctx.agent or current["status"] != "running"
+            or current["execution_scope"] != "legacy" or current["order_ref"] is not None
+            or current["objective_id"] != task["objective_id"]
+            or (ctx.claimed_attempt is not None and current["attempts"] != ctx.claimed_attempt)):
+        return False
+    obj = ctx.db.one("SELECT status,project_manager FROM objectives WHERE id=?", (task["objective_id"],))
+    return bool(obj and obj["project_manager"] and obj["status"] == "active")
+
+
+def verified_outputs(ctx, task_id):
+    from .isolated_evidence import load_verified
+    task = ctx.db.task(task_id)
+    if not may_review_isolated(ctx, task):
+        raise ValueError("Refusé : livrable isolé hors mission ou contrôle non autorisé.")
+    return load_verified(ctx.cfg, ctx.db, task_id, task["objective_id"])
+
+
 def check_scope(ctx, base, nominal, resolved, write):
     tid = ctx.isolated_task_id
     if tid is None:
-        if write and (reserved(base, nominal) or reserved(base, resolved)):
-            raise ValueError("Refusé : espace isolé réservé à la tâche désignée.")
+        if reserved(base, nominal) or reserved(base, resolved):
+            if write:
+                raise ValueError("Refusé : espace isolé réservé à la tâche désignée.")
+            if nominal != resolved or not reserved(base, nominal) or ".." in nominal.parts:
+                raise ValueError("Refusé : alias de chemin isolé.")
+            no_alias(base, nominal)
+            parts = nominal.relative_to(base).parts
+            match = re.fullmatch(r"tache-([1-9][0-9]{0,18})", parts[1]) if len(parts) >= 3 else None
+            if not match or int(match[1]) >= 2**63:
+                raise ValueError("Refusé : indique un fichier attesté de la tâche isolée.")
+            manifest = verified_outputs(ctx, int(match[1]))
+            if nominal.relative_to(base).as_posix() not in {f["path"] for f in manifest["files"]}:
+                raise ValueError("Refusé : fichier absent du manifeste attesté.")
         return
     if not eligible_context(ctx):
         raise ValueError("Refusé : contrat de tâche isolée invalide.")
