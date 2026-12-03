@@ -345,6 +345,7 @@ def get_document_review(ctx: ToolContext, path: str) -> str:
 @tool("close_mission", "Clôture une mission réellement atteinte (outcome=achieved) ou la suspend sans la déclarer "
       "réussie (outcome=paused). Pour un catalogue commercial PDF, indique son chemin dans deliverables. "
       "Le moteur vérifie l'origine, la version, les marques de brouillon et les offres approuvées rattachées. "
+      "Pour un objectif avec tâches isolées, toutes doivent disposer de preuves matérielles valides et de dépenses réconciliées. "
       "Le propriétaire vérifie encore le résultat.",
       {"summary": {"type": "string"}, "outcome": {"type": "string", "enum": ["achieved", "paused"]},
        "deliverables": {"type": "array", "items": {"type": "string"}}}, ["summary", "outcome", "deliverables"])
@@ -364,7 +365,7 @@ def close_mission(ctx: ToolContext, summary: str, outcome: str = "achieved", del
             errors = catalogue_closure_errors(ctx, detail(ctx.db, *m), deliverables)
             if errors:
                 return "Clôture refusée : " + " ; ".join(errors[:10])
-    return close(ctx.db, m[0], m[1], summary.strip(), ctx.agent, outcome)
+    return close(ctx.db, m[0], m[1], summary.strip(), ctx.agent, outcome, cfg=ctx.cfg)
 
 
 @tool("create_objective",
