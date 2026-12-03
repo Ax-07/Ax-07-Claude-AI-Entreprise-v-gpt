@@ -120,3 +120,97 @@ class MissionOperationsTest(Base):
         html.write_text("<html><body>Catalogue commercial de services</body></html>", encoding="utf-8")
         self.assertIn("modifié", run_tool("close_mission", self.ctx, args))
         self.assertEqual(missions.detail(self.db, "objectif", self.oid)["status"], "active")
+
+
+    def _legal_ctx(self, oid=None):
+        tid = self.db.add_task("Relecture documentaire", "juridique", objective_id=oid or self.oid)
+        self.db.set_task(tid, status="running")
+        return ToolContext(self.cfg, self.db, "juridique", self.db.task(tid), list(ROLES))
+
+    def test_document_review_bound_to_mission_and_version(self):
+        path = self.cfg.workspace / "catalogue.html"
+        path.write_text("<html><body>Catalogue</body></html>", encoding="utf-8")
+        args = {"path": "catalogue.html", "verdict": "favorable_reserves", "notes": "Livrable descriptif possible.",
+                "before_sale": "CGV avant vente.", "required_corrections": ""}
+        self.assertIn("Refusé", run_tool("record_document_review", self.ctx, args))
+        legal = self._legal_ctx()
+        self.assertIn("enregistré", run_tool("record_document_review", legal, args))
+        self.assertIn("non finalisé", run_tool("get_document_review", self.ctx, {"path": args["path"]}))
+        self.db.set_task(legal.task["id"], status="done", outcome="partial")
+        out = run_tool("get_document_review", self.ctx, {"path": args["path"]})
+        self.assertIn("favorable_reserves", out)
+        self.assertIn("CGV avant vente", out)
+        other = self.db.add_objective("Autre mission")
+        other_pm = missions.assign_pm(self.db, "objectif", other)
+        other_ctx = ToolContext(self.cfg, self.db, "chef_projet", self.db.task(other_pm), list(ROLES))
+        self.assertIn("Aucun avis", run_tool("get_document_review", other_ctx, {"path": args["path"]}))
+        path.write_text("Version changée", encoding="utf-8")
+        self.assertIn("périmé", run_tool("get_document_review", self.ctx, {"path": args["path"]}))
+        self.assertEqual(self.db.q("SELECT id FROM approvals"), [])
+
+    def test_catalogue_review_blocks_corrections_not_before_sale_reserves(self):
+        from ai_studio.mission_quality import record_pdf
+        self.db.run("UPDATE objectives SET text=? WHERE id=?", ("Créer un catalogue commercial PDF relu par le juridique", self.oid))
+        html = self.cfg.workspace / "catalogue.html"
+        pdf = html.with_suffix(".pdf")
+        html.write_text("<html><body><h1>Catalogue descriptif</h1><p>Présentation des prestations.</p></body></html>", encoding="utf-8")
+        pdf.write_bytes(b"%PDF-1.4\n/Type /Page\n" + b"x"*1500 + b"\n%%EOF\n")
+        record_pdf(self.db, self.cfg.workspace.resolve(), html, html.read_bytes(), pdf)
+        args = {"summary": "Catalogue descriptif final remis au propriétaire.", "outcome": "achieved", "deliverables": ["catalogue.pdf"]}
+        with patch("ai_studio.pdf_reader.compare_source", return_value=(True, "Texte comparable.")):
+            self.assertIn("Aucun avis", run_tool("close_mission", self.ctx, args))
+            legal = self._legal_ctx()
+            review = {"path": "catalogue.html", "verdict": "corrections", "notes": "Corriger le périmètre.",
+                      "before_sale": "", "required_corrections": "Préciser le nombre de pages."}
+            self.assertIn("enregistré", run_tool("record_document_review", legal, review))
+            self.db.set_task(legal.task["id"], status="done")
+            self.assertIn("avis corrections", run_tool("close_mission", self.ctx, args))
+            legal = self._legal_ctx()
+            review.update(verdict="favorable_reserves", notes="Catalogue descriptif acceptable.", before_sale="CGV avant vente.", required_corrections="")
+            self.assertIn("enregistré", run_tool("record_document_review", legal, review))
+            self.db.set_task(legal.task["id"], status="done", outcome="partial")
+            self.assertIn("clôturée", run_tool("close_mission", self.ctx, args))
+        self.assertEqual(missions.detail(self.db, "objectif", self.oid)["status"], "done")
+        self.assertEqual(self.db.q("SELECT id FROM approvals"), [])
+
+    def test_read_pdf_and_geometry(self):
+        from types import SimpleNamespace
+        p = self.cfg.workspace / "test.pdf"
+        p.write_bytes(b"%PDF-1.4\n")
+        xml = b'<html xmlns="http://www.w3.org/1999/xhtml"><body><doc><page width="595" height="842"><word xMin="20" yMin="25" xMax="50" yMax="40">Bonjour</word><word xMin="590" yMin="10" xMax="610" yMax="20">bord</word></page></doc></body></html>'
+        def extract(cmd, **kwargs):
+            self.assertEqual(cmd[-2], str(p.resolve()))
+            self.assertEqual(kwargs["timeout"], 30)
+            return SimpleNamespace(returncode=0, stdout=xml if "-bbox-layout" in cmd else b"Bonjour\n89 euros\n\f")
+        with patch("ai_studio.pdf_reader.shutil.which", return_value="pdftotext"), patch("ai_studio.pdf_reader.subprocess.run", side_effect=extract):
+            out = run_tool("read_file", self.ctx, {"path": "test.pdf"})
+            self.assertIn("Bonjour", out)
+            self.assertIn("89 euros", out)
+            out = run_tool("inspect_pdf", self.ctx, {"path": "test.pdf", "first": 1, "last": 1})
+            self.assertIn("1 hors page", out)
+            self.assertIn("Bonjour", out)
+            self.assertIn("pas une revue visuelle", out)
+        self.assertTrue(self.ctx.tainted)
+
+    def test_pdf_unavailable_and_scope(self):
+        p = self.cfg.workspace / "test.pdf"
+        p.write_bytes(b"%PDF-1.4\n")
+        with patch("ai_studio.pdf_reader.shutil.which", return_value=None):
+            self.assertIn("introuvable dans PATH", run_tool("read_file", self.ctx, {"path": "test.pdf"}))
+            self.assertIn("introuvable dans PATH", run_tool("inspect_pdf", self.ctx, {"path": "test.pdf", "first": 1, "last": 1}))
+        self.assertIn("hors de l'espace", run_tool("inspect_pdf", self.ctx, {"path": "../config.pdf", "first": 1, "last": 1}))
+
+    def test_pdf_text_comparison_detects_large_difference(self):
+        from ai_studio.pdf_reader import compare_source
+        p = self.cfg.workspace / "test.pdf"
+        p.write_bytes(b"%PDF-1.4\n")
+        html = "<html><body><h1>Catalogue</h1><p>Diagnostic documentaire de cinq pages.</p></body></html>"
+        with patch("ai_studio.pdf_reader.available", return_value=True):
+            with patch("ai_studio.pdf_reader.text_pages", return_value=["Catalogue Diagnostic documentaire de cinq pages."]):
+                ok, msg = compare_source(p, html, 1)
+                self.assertTrue(ok)
+                self.assertIn("100.0%", msg)
+            with patch("ai_studio.pdf_reader.text_pages", return_value=["Autre texte"]):
+                self.assertFalse(compare_source(p, html, 1)[0])
+            with patch("ai_studio.pdf_reader.text_pages", return_value=[""]):
+                self.assertFalse(compare_source(p, html, 1)[0])
