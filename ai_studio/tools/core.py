@@ -32,14 +32,34 @@ def complete_task(ctx: ToolContext, result: str, outcome: str = "completed") -> 
       "Crée une tâche pour un autre agent (ou pour toi-même plus tard). Utilise-la pour découper le travail. "
       "Sois précis : objectif, contexte, livrable attendu. Consulte les tâches existantes avant de déléguer ; les doublons textuels ouverts dans la même mission sont refusés. "
       "PDG/chef de projet : dans une mission pilotée, depends_on liste les identifiants de tâches déjà créées dont le résultat doit être complet avant le démarrage. "
-      "Ne déclare pas de prérequis pour un travail indépendant.",
+      "Ne déclare pas de prérequis pour un travail indépendant. "
+      "Si le propriétaire a activé le mode documentaire isolé, le PDG/chef de projet peut choisir execution_scope=isolated_document "
+      "pour un travail autonome de recherche documentaire sans réseau, d'atelier ou de développement dans un objectif piloté actif. "
+      "Fournis toute la matière nécessaire dans la consigne. Les prérequis règlent l'ordre, mais ne transmettent pas les fichiers. "
+      "Ce mode n'autorise ni commande client, ni recherche externe, ni validation, ni publication. Le mode legacy reste le défaut.",
       {"agent": {"type": "string", "description": "Nom de l'agent destinataire."},
        "title": {"type": "string"},
        "description": {"type": "string", "description": "Contexte et livrable attendu."},
        "priority": {"type": "integer", "description": "1 = urgent … 5 = faible", "default": 3},
-       "depends_on": {"type": "array", "items": {"type": "integer"}, "description": "Prérequis explicites (0 à 20 tâches existantes de la même mission)."}},
+       "depends_on": {"type": "array", "items": {"type": "integer"}, "description": "Prérequis explicites (0 à 20 tâches existantes de la même mission)."},
+       "execution_scope": {"type": "string", "enum": ["legacy", "isolated_document"], "default": "legacy",
+                           "description": "Périmètre immuable. isolated_document uniquement si activé, pour un document autonome."}},
       ["agent", "title", "description"])
-def delegate_task(ctx: ToolContext, agent: str, title: str, description: str, priority: int = 3, depends_on=None) -> str:
+def delegate_task(ctx: ToolContext, agent: str, title: str, description: str, priority: int = 3, depends_on=None,
+                  execution_scope: str = "legacy") -> str:
+    if execution_scope not in ("legacy", "isolated_document"):
+        return "Refusé : mode d'exécution inconnu."
+    isolated = execution_scope == "isolated_document"
+    if isolated:
+        from ..workspace_io import ISOLATED_AGENTS
+        if (ctx.cfg.get("runtime", "isolated_documents_enabled", default=False) is not True
+                or ctx.cfg.get("runtime", "selected_text_enabled", default=False) is True):
+            return "Refusé : mode documentaire isolé non activé par le propriétaire."
+        if (ctx.agent not in ("pdg", "chef_projet") or ctx.task is None or ctx.finished
+                or not isinstance(agent, str) or agent.strip().lower() not in ISOLATED_AGENTS
+                or not isinstance(title, str) or not title.strip()
+                or not isinstance(description, str) or not 1 <= len(description.strip()) <= 12000):
+            return "Refusé : responsable, producteur documentaire et consigne autonome requis."
     agent = agent.strip().lower()
     if agent not in ctx.agent_names:
         return f"Agent inconnu. Agents disponibles : {', '.join(ctx.agent_names)}"
@@ -64,6 +84,17 @@ def delegate_task(ctx: ToolContext, agent: str, title: str, description: str, pr
         ctx.db.conn.execute("BEGIN IMMEDIATE")
         if task_mission_archived(ctx.db, ctx.task):
             return "Refusé : mission archivée par le propriétaire."
+        if isolated:
+            current = ctx.db.task(ctx.task["id"])
+            if (not current or current["status"] != "running" or current["agent"] != ctx.agent
+                    or current["execution_scope"] != "legacy" or current["order_ref"] is not None
+                    or not m or m[0] != "objectif" or mission_of(current) != m
+                    or not has_pm(ctx.db, *m)
+                    or (ctx.claimed_attempt is not None and current["attempts"] != ctx.claimed_attempt)):
+                return "Refusé : objectif piloté actif et tâche de direction acquise requis, hors commande."
+            obj = ctx.db.one("SELECT status FROM objectives WHERE id=?", (m[1],))
+            if not obj or obj["status"] != "active":
+                return "Refusé : objectif non actif."
         if depends_on is not None and depends_on != []:
             current = ctx.db.task(ctx.task["id"]) if ctx.task is not None else None
             if (ctx.agent not in (PM, "pdg") or not current or current["agent"] != ctx.agent
@@ -91,12 +122,17 @@ def delegate_task(ctx: ToolContext, agent: str, title: str, description: str, pr
             tid = ctx.db.add_task(title, agent, description, priority,
                                   parent_id=ctx.task["id"] if ctx.task is not None else None,
                                   objective_id=ctx.task["objective_id"] if ctx.task is not None else None,
-                                  created_by=ctx.agent, depth=depth, depends_on=depends_on)
+                                  created_by=ctx.agent, depth=depth, depends_on=depends_on,
+                                  execution_scope=execution_scope)
         except ValueError as exc:
             return str(exc)
     ctx.db.log(ctx.agent, "delegation", f"Tâche #{tid} confiée à {agent}", tid)
     summary = ctx.db.dependency_summaries([tid]).get(tid, "")
-    return f"Tâche #{tid} créée pour {agent}." + (" " + summary if summary else "")
+    scope = ""
+    if isolated:
+        from ..workspace_io import isolated_root
+        scope = f" Mode documentaire isolé : {isolated_root(tid)}/ ; aucune action externe."
+    return f"Tâche #{tid} créée pour {agent}." + scope + (" " + summary if summary else "")
 
 
 @tool("replan_dependency",
@@ -132,7 +168,8 @@ def cancel_duplicate_task(ctx: ToolContext, task_id: int, keep_id: int, reason: 
                 or not mission or not has_pm(ctx.db, *mission) or task_mission_archived(ctx.db, current)
                 or not target or not keep or mission_of(target) != mission or mission_of(keep) != mission):
             return "Refusé : les deux tâches doivent relever de la mission pilotée en cours."
-        if (target["agent"] != keep["agent"] or target["agent"] in ("pdg", "chef_projet", "rh", "juridique")
+        if (target["execution_scope"] != keep["execution_scope"]
+                or target["agent"] != keep["agent"] or target["agent"] in ("pdg", "chef_projet", "rh", "juridique")
                 or target["created_by"] not in ("pdg", "chef_projet")
                 or target["status"] != "pending" or target["attempts"] != 0
                 or keep["status"] not in ("pending", "running", "done")
@@ -336,7 +373,7 @@ def create_objective(ctx: ToolContext, text: str, activity: str = "") -> str:
       {"status": {"type": "string", "description": "pending, running, done, failed, blocked ou vide pour tout"},
        "agent": {"type": "string"}, "limit": {"type": "integer", "default": 15}})
 def list_tasks(ctx: ToolContext, status: str = "", agent: str = "", limit: int = 15) -> str:
-    sql, params = ("SELECT t.id, t.agent, t.status, t.priority, t.title, substr(COALESCE(t.result,''),1,300) AS r, "
+    sql, params = ("SELECT t.id, t.agent, t.status, t.priority, t.title, t.execution_scope, substr(COALESCE(t.result,''),1,300) AS r, "
                    "(SELECT COALESCE(SUM(c.usd),0) FROM costs c WHERE c.task_id=t.id) AS cost FROM tasks t WHERE 1=1"), []
     if status:
         sql += " AND status=?"; params.append(status)
@@ -348,6 +385,7 @@ def list_tasks(ctx: ToolContext, status: str = "", agent: str = "", limit: int =
         return "Aucune tâche."
     deps = ctx.db.dependency_summaries([r["id"] for r in rows])
     return "\n".join(f"#{r['id']} [{r['status']}] ({r['agent']}, P{r['priority']}, coût enregistré {r['cost']:.6f} USD) {r['title']}"
+                     + (" — mode documentaire isolé" if r["execution_scope"] == "isolated_document" else "")
                      + (" — " + deps[r["id"]] if r["id"] in deps else "")
                      + (f" → {r['r']}" if r['r'] else "") for r in rows)
 
@@ -364,6 +402,8 @@ def get_task_result(ctx: ToolContext, task_id: int) -> str:
     instruction = (t["description"] or "—")[:3000] if may_read else "(consigne hors périmètre)"
     deps = ctx.db.dependency_summaries([t["id"]]).get(t["id"], "") if may_read else ""
     return (f"#{t['id']} [{t['status']}] {t['title']} ({t['agent']}) — coût enregistré {ctx.db.task_cost(t['id']):.6f} USD\n"
+            + ("Mode documentaire isolé ; dossier : travaux-isoles/tache-" + str(t["id"]) + "/\n"
+               if may_read and t["execution_scope"] == "isolated_document" else "")
             + (deps + "\n" if deps else "")
             + f"Consigne : {instruction}\nRésultat : {t['result'] or '(pas encore de résultat)'}")
 

@@ -161,7 +161,7 @@ def detail(db, kind: str, mid: int) -> dict:
     if not m:
         raise KeyError("Mission introuvable")
     col = "objective_id" if kind == "objectif" else "order_ref"
-    m["tasks"] = [dict(r) for r in db.q(f"SELECT t.id, t.parent_id, t.title, t.agent, t.status, t.outcome, t.priority, t.result, t.created_by, "
+    m["tasks"] = [dict(r) for r in db.q(f"SELECT t.id, t.parent_id, t.title, t.agent, t.status, t.outcome, t.priority, t.result, t.created_by, t.execution_scope, "
                                         f"t.updated_at, t.attempts, (SELECT ROUND(COALESCE(SUM(usd),0), 4) FROM costs c WHERE c.task_id=t.id) AS cost_usd "
                                         f"FROM tasks t WHERE t.{col}=? ORDER BY t.id", (int(mid),))]
     for t in m["tasks"]:
@@ -345,6 +345,7 @@ def dossier(db, kind: str, mid: int) -> str:
     for t in recent:
         st = t["status"] + (f", {OUTCOME_LABEL[t['outcome']]}" if t["status"] == "done" and t.get("outcome") in OUTCOME_LABEL else "")
         lines.append(f"- #{t['id']} [{st}] {t['agent']} : {t['title']} — coût enregistré {db.task_cost(t['id']):.6f} USD"
+                     + (" — mode documentaire isolé" if t["execution_scope"] == "isolated_document" else "")
                      + (" — " + deps[t["id"]] if t["id"] in deps else "")
                      + (f"\n    → {t['result'][:300]}" if t["result"] else ""))
     return head + "\n\nTâches de la mission :\n" + ("\n".join(lines) or "(aucune)")
