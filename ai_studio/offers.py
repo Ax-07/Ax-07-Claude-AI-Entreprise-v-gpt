@@ -161,7 +161,7 @@ def submit(cfg, db, agent: str, task_id, values: dict, name: str) -> str:
                           + ("" if m["ok"] else " ⚠ faible"))
     db.log(agent, "offre", f"Offre « {name} » soumise à validation (#{aid}) : marge {m['pct']:.0f} %")
     return (f"Offre « {name} » soumise à la validation du propriétaire (#{aid}) avec le calcul de marge : {margin_text(m)}. "
-            + ("Elle reste en brouillon et ne peut pas être vendue avant sa décision." if kind == "new" else
+            + ("Elle reste en brouillon ; une validation descriptive puis une autorisation commerciale distincte seront nécessaires." if kind == "new" else
                "La version actuelle conserve son état commercial jusqu’à sa décision."))
 
 
@@ -183,7 +183,7 @@ def decide(db, payload: dict, approve: bool) -> str:
         return f"offre « {o['name']} » validée et active (catalogue descriptif ; vente à autoriser séparément)"
     if payload["kind"] == "update":
         db.run("UPDATE offers SET pending=NULL, updated_at=? WHERE id=?", (t, o["id"]))
-        return f"modification de « {o['name']} » refusée, la version actuelle reste en vente"
+        return f"modification de « {o['name']} » refusée, la version actuelle conserve son état commercial"
     db.run("UPDATE offers SET status='archived', updated_at=? WHERE id=?", (t, o["id"]))
     return f"offre « {o['name']} » refusée (archivée)"
 

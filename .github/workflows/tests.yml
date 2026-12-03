@@ -62,6 +62,20 @@ jobs:
           if ($bins) { $bins[0].DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8 }
       - name: Outils du Studio vidéo (exécution obligatoire)
         run: python -c "import subprocess; from ai_studio import video; t=video.tools_status(None); print(t); assert t['ffmpeg'] and t['ffprobe']; [subprocess.run([t[k],'-version'],check=True) for k in ('ffmpeg','ffprobe')]"
+      - name: Poppler Windows (version propriétaire, archive et SHA-256 épinglés)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'poppler-26.09.0.zip'
+          $root = Join-Path $env:RUNNER_TEMP 'poppler-26.09.0'
+          Invoke-WebRequest -Uri 'https://github.com/oschwartz10612/poppler-windows/releases/download/v26.09.0-0/Release-26.09.0-0.zip' -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '7A6F256A0DDF7536182246A5733331BF4677CBCC34F4663774947AD34556C8D0') { throw 'SHA-256 Poppler incorrect' }
+          Expand-Archive -Path $archive -DestinationPath $root
+          $bins = @(Get-ChildItem $root -Recurse -Filter pdftotext.exe -File)
+          if ($bins.Count -ne 1) { throw 'pdftotext unique introuvable' }
+          $bins[0].DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Identifier et vérifier le lecteur PDF réel
+        run: python -c "import shutil, subprocess; p=shutil.which('pdftotext'); assert p, 'pdftotext absent'; print(p, flush=True); subprocess.run([p,'-v'],check=True); h=subprocess.run([p,'-h'],capture_output=True); assert b'-bbox' in h.stdout+h.stderr, 'Poppler sans géométrie PDF'"
       - name: Navigateur utilisé pour les PDF
         run: python -c "from ai_studio import pdf; print(pdf.find_browser() or 'aucun (test de conversion réelle ignoré)')"
       - name: Compilation

@@ -6,7 +6,7 @@ import unittest
 import unittest.mock
 from datetime import timedelta
 
-from ai_studio import approvals, commerce
+from ai_studio import approvals, commerce, offers
 from ai_studio.db import DB, iso, now
 from ai_studio.tools import ToolContext, run_tool
 from test_commerce import Base, session
@@ -53,17 +53,38 @@ class OrdersTest(Base):
         self.assertEqual((p["kind"], p["margin"]["price"], p["margin"]["ok"]), ("new", 250.0, True))
         approvals.decide(self.cfg, self.db, a["id"], True)
         self.assertEqual(self.db.one("SELECT status FROM offers")[0], "active")
-        # modification d'une offre active : en attente, la version actuelle reste en vente
-        self.assertIn("version actuelle reste en vente", self.offer(approve=False, price_eur=290))
+        # Validation descriptive seule : une modification proposée ne débloque pas la vente.
+        self.assertFalse(offers.sale_ready(self.db, self.db.one("SELECT * FROM offers")))
+        self.assertIn("vente non autorisée", run_tool("propose_payment_link", self.ctx("ventes"),
+                      {"offer": "diagnostic seo local", "reason": "vendre"}))
+        self.assertIn("version actuelle conserve son état commercial", self.offer(approve=False, price_eur=290))
+        self.assertFalse(offers.sale_ready(self.db, self.db.one("SELECT * FROM offers")))
         self.assertEqual(self.db.one("SELECT price_eur FROM offers")[0], 250)
         self.assertIn("Modification proposée", run_tool("list_offers", self.ctx("support"), {}))
         self.assertIn("aucune différence", self.offer(approve=False))
         approvals.decide(self.cfg, self.db, self.db.pending_approvals()[0]["id"], True)
         self.assertEqual(self.db.one("SELECT price_eur, pending FROM offers")[:], (290, None))
         self.assertIn("Agent inconnu", self.offer(producer="stagiaire"))
+        o = self.db.one("SELECT * FROM offers")
+        self.assertFalse(offers.sale_ready(self.db, o))
+        self.assertIn("vente non autorisée", run_tool("propose_payment_link", self.ctx("ventes"),
+                      {"offer": o["name"], "reason": "vendre"}))
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM approvals WHERE action='stripe_payment_link'")[0], 0)
+        terms = {"client_scope": "Clients professionnels fictifs", "price_tax": "Fiscalité fictive vérifiée",
+                 "contract": "Conditions de commande fictives", "withdrawal": "Modalités fictives vérifiées",
+                 "data": "Données fictives minimisées", "feasibility": "Faisabilité fictive confirmée"}
+        self.assertIn("soumise", run_tool("propose_offer_sale", self.ctx("ventes"),
+                      {"offer_id": o["id"], "terms": terms, "reason": "Recette fictive"}))
+        sale_aid = self.db.one("SELECT id FROM approvals WHERE action='offer_sale'")[0]
+        with self.assertRaises(approvals.LegalBlocked):
+            approvals.decide(self.cfg, self.db, sale_aid, True)
+        review_ok(self.cfg, self.db, sale_aid)
+        self.assertFalse(offers.sale_ready(self.db, o))
+        approvals.decide(self.cfg, self.db, sale_aid, True)
+        self.assertTrue(offers.sale_ready(self.db, o))
         out = run_tool("propose_payment_link", self.ctx("ventes"), {"offer": "diagnostic seo local", "reason": "vendre"})
         self.assertIn("créé automatiquement", out)
-        aid = self.db.pending_approvals()[0]["id"]
+        aid = self.db.one("SELECT id FROM approvals WHERE action='stripe_payment_link'")[0]
         review_ok(self.cfg, self.db, aid)
         calls = iter([{"id": "price_1"}, {"id": "plink_9", "url": "https://buy.stripe.com/test_9"}])
         with unittest.mock.patch.object(approvals, "stripe_request", lambda *a, **k: next(calls)):
