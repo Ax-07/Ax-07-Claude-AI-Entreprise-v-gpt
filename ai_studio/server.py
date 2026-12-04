@@ -846,11 +846,19 @@ def set_objective(cfg, db, oid: int, body: dict) -> dict:
     st = body.get("status")
     if st not in ("active", "paused", "done"):
         raise ApiError(400, "status doit valoir active, paused ou done")
-    if not db.one("SELECT id FROM objectives WHERE id=?", (oid,)):
-        raise ApiError(404, "Objectif introuvable")
-    db.run("UPDATE objectives SET status=? WHERE id=?", (st, oid))
-    if st != "active":
-        db.run("UPDATE tasks SET status='blocked', result='Objectif mis en pause par le propriétaire' WHERE objective_id=? AND status='pending'", (oid,))
+    # Une vérification hors transaction serait contournable par une délégation
+    # concurrente entre le contrôle et le changement de statut.
+    if db.conn.in_transaction:
+        raise ApiError(409, "Transaction d'objectif déjà ouverte")
+    with db.conn:
+        db.conn.execute("BEGIN IMMEDIATE")
+        if not db.one("SELECT id FROM objectives WHERE id=?", (oid,)):
+            raise ApiError(404, "Objectif introuvable")
+        if st == "done" and db.one("SELECT 1 FROM tasks WHERE objective_id=? AND execution_scope='isolated_document' LIMIT 1", (oid,)):
+            raise ApiError(409, "Objectif documentaire isolé : utiliser la clôture du chef de projet puis la vérification du propriétaire.")
+        db.conn.execute("UPDATE objectives SET status=? WHERE id=?", (st, oid))
+        if st != "active":
+            db.conn.execute("UPDATE tasks SET status='blocked', result='Objectif mis en pause par le propriétaire' WHERE objective_id=? AND status='pending'", (oid,))
     db.log("proprietaire", "objective", f"Objectif #{oid} → {st}")
     return {"ok": True}
 
@@ -858,13 +866,22 @@ def set_objective(cfg, db, oid: int, body: dict) -> dict:
 def retry_task(cfg, db, task_id: int) -> dict:
     if cfg.get("runtime", "selected_text_enabled", default=False) is True:
         raise ApiError(403, "Relance historique interdite en mode individuel")
-    n = db.conn.execute(
-        "UPDATE tasks SET status='pending', attempts=0 WHERE id=? AND status IN ('failed','blocked') "
-        "AND NOT EXISTS (SELECT 1 FROM budget_operations o WHERE o.task_id=tasks.id "
-        "AND o.operation_key LIKE 'selected-text:v1:%')", (task_id,)).rowcount
-    db.conn.commit()
-    if not n:
-        raise ApiError(400, "Seules les tâches en échec ou bloquées peuvent être relancées")
+    # La reprise historique remet attempts à zéro : elle ne peut pas
+    # garantir l'identité des preuves ni la réconciliation d'une tâche isolée.
+    if db.conn.in_transaction:
+        raise ApiError(409, "Transaction de relance déjà ouverte")
+    with db.conn:
+        db.conn.execute("BEGIN IMMEDIATE")
+        row = db.task(task_id)
+        if row and row["execution_scope"] == "isolated_document":
+            raise ApiError(409, "Relance isolée interdite par ce port historique : arbitrage et reprise contrôlée requis.")
+        n = db.conn.execute(
+            "UPDATE tasks SET status='pending', attempts=0 WHERE id=? AND status IN ('failed','blocked') "
+            "AND execution_scope='legacy' "
+            "AND NOT EXISTS (SELECT 1 FROM budget_operations o WHERE o.task_id=tasks.id "
+            "AND o.operation_key LIKE 'selected-text:v1:%')", (task_id,)).rowcount
+        if not n:
+            raise ApiError(400, "Seules les tâches en échec ou bloquées peuvent être relancées")
     db.log("proprietaire", "task", f"Tâche #{task_id} relancée")
     return {"ok": True}
 

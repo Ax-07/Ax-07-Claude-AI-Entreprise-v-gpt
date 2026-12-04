@@ -897,3 +897,54 @@ class LegalBlockApiTest(ServerBase):
         self.assertTrue(self.db.one("SELECT 1 FROM events WHERE kind='derogation'"))
         st, rows, _ = self.req("GET", "/api/approvals")
         self.assertEqual(rows, [])
+
+class IsolatedOwnerGuardTest(ServerBase):
+    def isolated(self):
+        from ai_studio import missions
+        oid=self.db.add_objective("Objectif isolé fictif")
+        missions.assign_pm(self.db,"objectif",oid)
+        tid=self.db.add_task("Document fictif","atelier",objective_id=oid,
+                             created_by="chef_projet",execution_scope="isolated_document")
+        return oid,tid
+
+    def test_direct_objective_done_refuses_isolated_even_if_task_marked_done(self):
+        oid,tid=self.isolated()
+        for status in ("pending","done"):
+            self.db.set_task(tid,status=status,outcome="completed" if status=="done" else None)
+            before=dict(self.db.task(tid))
+            st,body,_=self.post(f"/api/objectives/{oid}",{"status":"done"})
+            self.assertEqual(st,409)
+            self.assertIn("clôture",body["error"])
+            self.assertEqual(self.db.one("SELECT status FROM objectives WHERE id=?",(oid,))[0],"active")
+            self.assertEqual(dict(self.db.task(tid)),before)
+
+    def test_legacy_objective_done_and_isolated_pause_remain_available(self):
+        legacy=self.db.add_objective("Objectif historique")
+        task=self.db.add_task("Historique","atelier",objective_id=legacy)
+        self.assertEqual(self.post(f"/api/objectives/{legacy}",{"status":"done"})[0],200)
+        self.assertEqual(self.db.one("SELECT status FROM objectives WHERE id=?",(legacy,))[0],"done")
+        self.assertEqual(self.db.task(task)["status"],"blocked")
+        oid,tid=self.isolated()
+        self.assertEqual(self.post(f"/api/objectives/{oid}",{"status":"paused"})[0],200)
+        self.assertEqual(self.db.one("SELECT status FROM objectives WHERE id=?",(oid,))[0],"paused")
+        self.assertEqual(self.db.task(tid)["status"],"blocked")
+
+    def test_isolated_retry_preserves_attempt_result_and_uncertain_operation(self):
+        oid,tid=self.isolated()
+        self.db.run("INSERT INTO budget_operations(reservation_id,agent,task_id,model,reserved_usd,state,updated_at) "
+                    "VALUES (99,'atelier',?,'fictif',0.01,'uncertain','2026-01-01')",(tid,))
+        for status in ("failed","blocked"):
+            self.db.set_task(tid,status=status,attempts=2,result="Preuve à conserver")
+            before=dict(self.db.task(tid))
+            st,body,_=self.post(f"/api/tasks/{tid}/retry",{})
+            self.assertEqual(st,409)
+            self.assertIn("reprise contrôlée",body["error"])
+            self.assertEqual(dict(self.db.task(tid)),before)
+            self.assertEqual(self.db.one("SELECT state FROM budget_operations WHERE reservation_id=99")[0],"uncertain")
+
+    def test_legacy_retry_still_resets_attempt(self):
+        tid=self.db.add_task("Historique","atelier")
+        self.db.set_task(tid,status="failed",attempts=2)
+        self.assertEqual(self.post(f"/api/tasks/{tid}/retry",{})[0],200)
+        self.assertEqual(self.db.task(tid)["status"],"pending")
+        self.assertEqual(self.db.task(tid)["attempts"],0)

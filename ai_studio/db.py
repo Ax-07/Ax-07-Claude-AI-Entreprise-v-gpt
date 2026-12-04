@@ -8,12 +8,26 @@ from pathlib import Path
 
 from . import schema_migrations as schema
 
+# Contrôle durable minimal d'une preuve interne : la lecture des octets reste
+# du ressort de load_verified. CASE protège les fonctions JSON des valeurs
+# malformées. Le même prédicat sert à la sélection, à l'acquisition et au résumé.
+ISOLATED_PROOF_PRESENT = (
+    "EXISTS (SELECT 1 FROM kv k WHERE k.k=('isolated_manifest:v1:' || p.id || ':' || p.attempts)"
+    " AND CASE WHEN json_valid(k.v) THEN (json_extract(k.v,'$.version')=1"
+    " AND json_extract(k.v,'$.task_id')=p.id"
+    " AND json_extract(k.v,'$.objective_id')=p.objective_id"
+    " AND json_extract(k.v,'$.attempt')=p.attempts AND p.attempts>0"
+    " AND json_type(k.v,'$.files')='array'"
+    " AND json_array_length(k.v,'$.files') BETWEEN 1 AND 20) ELSE 0 END)"
+)
+
 # Même garde SQL lors de la sélection et de l'acquisition atomique.
 DEPENDENCIES_READY = (
     " AND NOT EXISTS (SELECT 1 FROM task_dependencies d LEFT JOIN tasks p ON p.id=d.prerequisite_id"
     " WHERE d.task_id=tasks.id AND (p.id IS NULL OR p.status IS NOT 'done'"
     " OR COALESCE(p.outcome,'') NOT IN ('completed','verified')"
-    " OR p.objective_id IS NOT tasks.objective_id OR p.order_ref IS NOT tasks.order_ref))"
+    " OR p.objective_id IS NOT tasks.objective_id OR p.order_ref IS NOT tasks.order_ref"
+    " OR (p.execution_scope='isolated_document' AND NOT " + ISOLATED_PROOF_PRESENT + ")))"
 )
 
 # Activités de l'entreprise (modèle divisionnel avec services partagés). Les tâches sans activité sont « transverses ».
@@ -556,7 +570,8 @@ class DB:
         marks = ",".join("?" for _ in ids)
         rows = self.q(
             "SELECT d.task_id,d.prerequisite_id,p.status,p.outcome,"
-            " (p.id IS NOT NULL AND p.objective_id IS t.objective_id AND p.order_ref IS t.order_ref) AS same_scope"
+            " (p.id IS NOT NULL AND p.objective_id IS t.objective_id AND p.order_ref IS t.order_ref) AS same_scope,"
+            " (p.execution_scope!='isolated_document' OR " + ISOLATED_PROOF_PRESENT + ") AS proof_present"
             " FROM task_dependencies d JOIN tasks t ON t.id=d.task_id LEFT JOIN tasks p ON p.id=d.prerequisite_id"
             f" WHERE d.task_id IN ({marks}) ORDER BY d.task_id,d.prerequisite_id", tuple(ids))
         groups = {}
@@ -564,7 +579,7 @@ class DB:
             if not row["same_scope"]:
                 state = "absent ou hors périmètre"
             elif row["status"] == "done" and row["outcome"] in ("completed", "verified"):
-                state = "satisfait"
+                state = "satisfait" if row["proof_present"] else "non satisfait : manifeste absent ou invalide"
             else:
                 state = "non satisfait : " + row["status"] + ("/" + row["outcome"] if row["outcome"] else "")
             groups.setdefault(row["task_id"], []).append(f"#{row['prerequisite_id']} [{state}]")
