@@ -219,6 +219,10 @@ class Studio:
             return self._cycle_locked()
 
     def _cycle_locked(self) -> dict:
+        from .parallel_incident import stopped_stats
+        stopped = stopped_stats(self.db)
+        if stopped is not None:
+            return stopped
         backup.daily(self.cfg, self.db)
         day = iso()[:10]
         if self.db.kv_get("cache_purged_on") != day:           # bibliothèque de recherches : 30 jours de rétention
@@ -252,6 +256,10 @@ class Studio:
         return stats
 
     def _cycle(self) -> dict:
+        from .parallel_incident import stopped_stats, begin_batch, finish_batch
+        stopped = stopped_stats(self.db)
+        if stopped is not None:
+            return stopped
         stats = {"ran": 0, "paused": None, "reviews": 0, "error": None}
         self.db.kv_set("last_cycle_at", iso())
         try:
@@ -280,8 +288,12 @@ class Studio:
                 pair = eligible_pair(nxt)
                 if pair:
                     tried.update(t["id"] for t in pair)
+                    marker = begin_batch(self.db, pair)
                     results = run_pair(self.cfg, self.db, pair, self.isolated_worker_factory,
                                        forbidden_client=self.llm)
+                    # Le marqueur précède même la construction des clients ; un
+                    # crash ou une exception non gérée le laisse en place.
+                    cleared = finish_batch(self.db, pair, marker, results)
                     # Le lot est entièrement rejoint avant tout autre lancement.
                     stats["ran"] += sum(status not in (None, "skipped") for status, error in results)
                     errors = [error for status, error in results if error is not None]
@@ -295,8 +307,9 @@ class Studio:
                             stats["error"] = "Lot documentaire interrompu ; vérifier les tâches et le fournisseur avant reprise."
                             self.db.log("systeme", "error", stats["error"])
                         break
-                    if any(status in ("blocked", "failed", "pending") for status, error in results):
-                        stats["error"] = "Lot documentaire interrompu ; vérifier les tâches avant reprise."
+                    if not cleared:
+                        stats["error"] = "Lot documentaire arrêté durablement ; arbitrage requis avant reprise."
+                        self.db.log("systeme", "error", stats["error"])
                         break
                     continue
             t = nxt[0]

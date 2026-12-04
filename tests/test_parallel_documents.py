@@ -57,6 +57,8 @@ class ParallelDocumentsTest(Base):
         stats = self.cycle(factory)
         self.assertEqual(stats["ran"],2)
         self.assertIsNone(stats["error"])
+        from ai_studio.parallel_incident import KEY
+        self.assertIsNone(self.db.kv_get(KEY))
         self.assertEqual(peak,2)
         self.assertCountEqual(seen,[a,b])
         for tid in (a,b):
@@ -235,3 +237,81 @@ class ParallelDocumentsTest(Base):
         self.assertGreater(row["reserved_usd"],0)
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],1)
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations WHERE state='settled'")[0],1)
+
+    def test_incident_survives_new_studio_and_disabled_flags(self):
+        from ai_studio.parallel_incident import KEY
+        from ai_studio.db import DB
+        a,b=self.task("recherche"),self.task("atelier")
+        client=FakeLLM([])
+        self.assertIsNotNone(self.cycle(lambda tid:client)["error"])
+        marker=self.db.kv_get(KEY)
+        self.assertTrue(marker)
+        self.cfg.data["runtime"].update(isolated_documents_enabled=False,parallel_documents_enabled=False)
+        legacy=self.db.add_task("Historique","atelier",priority=1)
+        other=DB(self.cfg.db_path)
+        try:
+            studio=Studio(self.cfg,other,client)
+            studio.recover()
+            with patch.object(studio,"schedule_reviews") as reviews, patch("ai_studio.orchestrator.commerce.sync_all") as sync:
+                stats=studio.cycle()
+            self.assertIsNotNone(stats["error"])
+            reviews.assert_not_called()
+            sync.assert_not_called()
+            self.assertEqual(other.kv_get(KEY),marker)
+            self.assertEqual(other.task(legacy)["attempts"],0)
+        finally:
+            other.conn.close()
+        self.assertEqual(client.calls,[])
+
+    def test_crash_after_marker_before_claim_blocks_next_cycle(self):
+        from ai_studio.parallel_incident import KEY
+        a,b=self.task("recherche"),self.task("atelier")
+        def crash(*args,**kw):
+            self.assertTrue(self.db.kv_get(KEY))
+            raise RuntimeError("Panne fictive")
+        with patch("ai_studio.parallel_documents.run_pair",side_effect=crash):
+            with self.assertRaisesRegex(RuntimeError,"Panne fictive"):
+                self.cycle(lambda tid:self.fail("Client interdit"))
+        self.assertTrue(self.db.kv_get(KEY))
+        self.assertEqual(self.db.task(a)["attempts"],0)
+        self.assertEqual(self.db.task(b)["attempts"],0)
+        self.assertIsNotNone(self.cycle(lambda tid:self.fail("Reprise interdite"))["error"])
+
+    def test_partial_pair_does_not_clear_marker(self):
+        from ai_studio.parallel_incident import KEY
+        a,b=self.task("recherche"),self.task("atelier")
+        def factory(tid):
+            return FakeLLM([[tu("complete_task",{"result":"Brouillon fictif","outcome":"partial"})]],
+                           usage={"input_tokens":100,"output_tokens":50})
+        stats=self.cycle(factory)
+        self.assertIsNotNone(stats["error"])
+        self.assertTrue(self.db.kv_get(KEY))
+        for tid in (a,b):
+            self.assertEqual(self.db.task(tid)["outcome"],"partial")
+        self.assertIsNotNone(self.cycle(lambda tid:self.fail("Reprise interdite"))["error"])
+
+    def test_marker_insert_failure_prevents_client_construction(self):
+        import sqlite3
+        from ai_studio.parallel_incident import KEY
+        a,b=self.task("recherche"),self.task("atelier")
+        self.db.run("CREATE TRIGGER fictive_batch_failure BEFORE INSERT ON kv "
+                    "WHEN NEW.k='parallel_document_batch:v1:unresolved' "
+                    "BEGIN SELECT RAISE(ABORT,'fictif'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.cycle(lambda tid:self.fail("Aucun client avant marqueur durable"))
+        self.assertIsNone(self.db.kv_get(KEY))
+        self.assertEqual(self.db.task(a)["attempts"],0)
+        self.assertEqual(self.db.task(b)["attempts"],0)
+        self.assertFalse(self.db.conn.in_transaction)
+
+    def test_unknown_marker_blocks_general_cycle_even_without_parallel_flags(self):
+        from ai_studio.parallel_incident import KEY
+        self.db.kv_set(KEY,"")
+        self.cfg.data["runtime"].update(isolated_documents_enabled=False,parallel_documents_enabled=False)
+        tid=self.db.add_task("Historique","atelier")
+        llm=FakeLLM([])
+        stats=self.cycle(lambda tid:self.fail("Aucun départ"),llm)
+        self.assertIsNotNone(stats["error"])
+        self.assertEqual(self.db.kv_get(KEY),"")
+        self.assertEqual(self.db.task(tid)["attempts"],0)
+        self.assertEqual(llm.calls,[])
