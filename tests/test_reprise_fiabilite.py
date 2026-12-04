@@ -190,5 +190,25 @@ class EngineRobustnessTest(Base):
         self.assertEqual(self.db.task(tid)["result"], "Résultat.")
 
 
+class PdfWithoutConfigTest(Base):
+    def test_root_without_config_is_a_clean_refusal(self):
+        """Les services démo (devis, factures) appellent le PDF sans configuration : refus net, pas de plantage."""
+        import os
+        import tempfile
+        from pathlib import Path
+        from ai_studio import pdf
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "doc.html"
+            src.write_text("<html><head></head><body>Devis fictif</body></html>", encoding="utf-8")
+            env = {k: v for k, v in os.environ.items() if k != "PDF_NO_SANDBOX"}
+            with unittest.mock.patch.object(pdf, "find_browser", return_value="/bin/navigateur-fictif"), \
+                    unittest.mock.patch.object(pdf.os, "geteuid", create=True, return_value=0), \
+                    unittest.mock.patch.dict(os.environ, env, clear=True), \
+                    unittest.mock.patch.object(pdf.subprocess, "run") as run:
+                with self.assertRaises(pdf.PdfError):
+                    pdf.html_to_pdf(None, src, Path(tmp) / "doc.pdf")
+            run.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
