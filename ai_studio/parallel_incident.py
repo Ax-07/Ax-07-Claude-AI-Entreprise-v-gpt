@@ -181,7 +181,7 @@ def inspect_repair_candidate(cfg, db):
         return _inspect_repair_locked(cfg, db)
 
 
-def _inspect_repair_locked(cfg, db, *, verify_files=True):
+def _inspect_repair_locked(cfg, db, *, verify_files=True, prepared=None):
     """Sous les trois verrous ; verify_files=False réservé à la revérification SQL."""
     from .isolated_evidence import load_verified
     from .workspace_io import ISOLATED_AGENTS
@@ -210,7 +210,8 @@ def _inspect_repair_locked(cfg, db, *, verify_files=True):
     obj = db.one("SELECT status,project_manager,owner_check FROM objectives WHERE id=?", (oid,))
     if not obj or obj["status"] != "active" or obj["project_manager"] != "chef_projet" or obj["owner_check"] is not None:
         reasons.append("Objectif actif piloté, sans décision propriétaire préalable, requis.")
-    if db.kv_get(repair_key(oid)) is not None:
+    existing = db.kv_get(repair_key(oid))
+    if existing is not None and (prepared is None or json.loads(existing) != prepared):
         reasons.append("Une correction est déjà préparée pour cet objectif.")
     if db.one("SELECT 1 FROM approvals a JOIN tasks t ON (t.id=a.task_id OR t.id=a.review_task) "
               "WHERE t.objective_id=? LIMIT 1", (oid,)):
@@ -241,6 +242,8 @@ def _inspect_repair_locked(cfg, db, *, verify_files=True):
         others = db.q("SELECT id,status,outcome FROM tasks WHERE objective_id=? "
                       "AND execution_scope='isolated_document' AND id!=? ORDER BY id", (oid, tid))
         for other in others:
+            if prepared is not None and other["id"] == prepared["replacement_task_id"]:
+                continue
             if other["status"] != "done" or other["outcome"] not in ("completed", "verified"):
                 reasons.append(f"Autre production #{other['id']} non terminée avec succès.")
                 continue
@@ -249,7 +252,7 @@ def _inspect_repair_locked(cfg, db, *, verify_files=True):
                     load_verified(cfg, db, other["id"], oid)
                 except (ValueError, OSError, RuntimeError):
                     reasons.append(f"Autre production #{other['id']} non attestée.")
-        if db.open_task_count() >= int(cfg["runtime"]["max_open_tasks"]):
+        if db.open_task_count() + (0 if prepared is not None else 1) > int(cfg["runtime"]["max_open_tasks"]):
             reasons.append("Limite de tâches ouvertes atteinte.")
         candidate = {"task_id": tid, "attempt": item["attempt"], "objective_id": oid,
                      "agent": row["agent"], "execution_scope": "isolated_document"}
@@ -289,6 +292,7 @@ def prepare_repair(cfg, db, incident_digest):
                     or _inspect_repair_locked(cfg, db, verify_files=False) != plan):
                 raise ValueError("Périmètre modifié pendant la préparation ; actualiser.")
             original = db.task(candidate["task_id"])
+            remaining = _repair_remaining_micros(cfg, db, original)
             stamp = iso()
             # Ne pas appeler add_task : cette méthode valide et commit seule.
             # Copier uniquement le périmètre et la consigne originale, pas le
@@ -307,6 +311,7 @@ def prepare_repair(cfg, db, incident_digest):
                        "original_sha256":_digest(dict(original)),
                        "replacement_task_id":replacement_id,
                        "replacement_sha256":_digest(dict(db.task(replacement_id))),
+                       "prepared_limit_micros":max(0, remaining),
                        "prepared_at":stamp}
             db.conn.execute("INSERT INTO kv(k,v) VALUES (?,?)",
                             (repair_key(oid),json.dumps(receipt,sort_keys=True)))
@@ -315,6 +320,126 @@ def prepare_repair(cfg, db, incident_digest):
                              f"Correction #{replacement_id} préparée pour #{original['id']} ; bloquée, aucune exécution autorisée.",
                              replacement_id))
         return receipt
+
+
+def _repair_remaining_micros(cfg, db, original):
+    """Le plafond est estimé, arrondi prudemment comme BudgetGuard."""
+    from .llm import BudgetGuard, _booked_micros, _micros, ROUND_FLOOR
+    from .isolated_provider import _positive_number
+    guard = BudgetGuard(cfg, db)
+    caps = [cfg.get("budget", k) for k in ("daily_usd", "monthly_usd", "per_task_usd")]
+    caps += [cfg.get("missions", "max_usd_per_mission"), guard._task_cap(original["id"])]
+    if not all(_positive_number(cap) for cap in caps):
+        raise ValueError("Plafonds explicites positifs requis.")
+    # Ne pas donner un deuxième budget par tâche au remplacement. En cas de
+    # divergence entre le résumé de tâche et le registre, retenir le plus élevé.
+    spent = max(_booked_micros(original["cost_usd"]), _booked_micros(db.task_cost(original["id"])))
+    task_left = _micros(caps[-1], ROUND_FLOOR) - spent
+    return min(task_left, *(left for left, _ in guard._limits(original["id"])))
+
+
+def _prepared_repair(db, objective_id):
+    raw = db.kv_get(repair_key(objective_id))
+    try:
+        record = json.loads(raw)
+        if (type(record) is not dict or set(record) != {
+                "version", "state", "objective_id", "batch_id", "incident_digest",
+                "original_task_id", "original_attempt", "original_sha256",
+                "replacement_task_id", "replacement_sha256", "prepared_limit_micros", "prepared_at"}
+                or type(record["version"]) is not int or record["version"] != 1
+                or record["state"] != "prepared"
+                or type(record["objective_id"]) is not int or record["objective_id"] != objective_id
+                or any(type(record[k]) is not int or not 0 < record[k] < 2**63
+                       for k in ("original_task_id", "original_attempt", "replacement_task_id"))
+                or record["replacement_task_id"] <= record["original_task_id"]
+                or type(record["prepared_limit_micros"]) is not int or record["prepared_limit_micros"] < 0
+                or type(record["prepared_at"]) is not str
+                or any(type(record[k]) is not str or not re.fullmatch(r"[0-9a-f]{64}", record[k])
+                       for k in ("incident_digest", "original_sha256", "replacement_sha256"))
+                or type(record["batch_id"]) is not str or not re.fullmatch(r"[0-9a-f]{32}", record["batch_id"])):
+            raise ValueError()
+    except (ValueError, TypeError, KeyError) as exc:
+        raise ValueError("Reçu préparatoire absent, incompatible ou déjà autorisé.") from exc
+    return record
+
+
+def _repair_authorization_plan(cfg, db, record, *, verify_files=True):
+    if cfg.get("runtime", "isolated_repair_enabled", default=False) is not True:
+        raise ValueError("Autorisation corrective désactivée.")
+    plan = _inspect_repair_locked(cfg, db, verify_files=verify_files, prepared=record)
+    if (not plan["eligible"] or plan["incident_digest"] != record["incident_digest"]
+            or plan["batch_id"] != record["batch_id"]
+            or plan["candidate"]["task_id"] != record["original_task_id"]
+            or plan["candidate"]["attempt"] != record["original_attempt"]
+            or plan["candidate"]["objective_id"] != record["objective_id"]):
+        raise ValueError("Incident ou périmètre divergent : " + " ".join(plan["reasons"]))
+    original = db.task(record["original_task_id"])
+    replacement = db.task(record["replacement_task_id"])
+    if (not original or not replacement or _digest(dict(original)) != record["original_sha256"]
+            or _digest(dict(replacement)) != record["replacement_sha256"]
+            or replacement["status"] != "blocked" or replacement["attempts"] != 0
+            or replacement["outcome"] is not None or replacement["result"] is not None
+            or replacement["cost_usd"] != 0
+            or replacement["execution_scope"] != "isolated_document"
+            or replacement["order_ref"] is not None
+            or any(replacement[k] != original[k] for k in
+                   ("agent", "description", "objective_id", "created_by", "activity", "parent_id", "depth", "priority"))):
+        raise ValueError("Identité de la correction préparée divergente.")
+    tid = replacement["id"]
+    if any(db.one(sql, (tid,)) for sql in (
+            "SELECT 1 FROM costs WHERE task_id=?",
+            "SELECT 1 FROM budget_operations WHERE task_id=?",
+            "SELECT 1 FROM budget_reservations WHERE task_id=?",
+            "SELECT 1 FROM tasks WHERE parent_id=?",
+            "SELECT 1 FROM task_dependencies WHERE task_id=?",
+            "SELECT 1 FROM task_dependencies WHERE prerequisite_id=?",
+            "SELECT 1 FROM kv WHERE k GLOB ('isolated_manifest:v1:' || ? || ':*')",
+            "SELECT 1 FROM kv WHERE k GLOB ('isolated_partial:v1:' || ? || ':*')",
+    )):
+        raise ValueError("Historique ou dépendance de la correction : autorisation refusée.")
+    remaining = min(record["prepared_limit_micros"], _repair_remaining_micros(cfg, db, original))
+    if remaining <= 0:
+        raise ValueError("Aucun reliquat budgétaire estimé pour la correction.")
+    return remaining
+
+
+def authorize_repair(cfg, db, objective_id, prepared_digest):
+    """Figer une autorisation interne bornée. Aucun droit d'exécution à ce stade.
+
+    La tâche reste bloquée et le marqueur original intact. Le futur exécuteur
+    devra consommer ce reçu et imposer sa limite avant chaque réservation.
+    """
+    if (type(objective_id) is not int or not 0 < objective_id < 2**63
+            or type(prepared_digest) is not str or not re.fullmatch(r"[0-9a-f]{64}", prepared_digest)):
+        raise ValueError("Objectif et empreinte préparatoire exacts requis.")
+    from .missions import _isolated_closure_snapshot
+    with _resolution_gates(cfg):
+        if db.conn.in_transaction:
+            raise RuntimeError("Transaction d'autorisation déjà ouverte.")
+        raw = db.kv_get(repair_key(objective_id))
+        record = _prepared_repair(db, objective_id)
+        if _digest(record) != prepared_digest:
+            raise ValueError("Reçu préparatoire périmé.")
+        production = _isolated_closure_snapshot(db, objective_id)
+        remaining = _repair_authorization_plan(cfg, db, record)
+        with db.conn:
+            db.conn.execute("BEGIN IMMEDIATE")
+            if (db.kv_get(repair_key(objective_id)) != raw
+                    or _isolated_closure_snapshot(db, objective_id) != production
+                    or _repair_authorization_plan(cfg, db, record, verify_files=False) != remaining):
+                raise ValueError("Périmètre ou budget modifié pendant l'autorisation.")
+            stamp = iso()
+            authorized = {**record, "state":"authorized", "prepared_digest":prepared_digest,
+                          "authorized_at":stamp, "authorized_limit_micros":remaining}
+            cur = db.conn.execute("UPDATE kv SET v=? WHERE k=? AND v=?",
+                                  (json.dumps(authorized,sort_keys=True),repair_key(objective_id),raw))
+            if cur.rowcount != 1:
+                raise RuntimeError("Autorisation corrective divergente.")
+            db.conn.execute("INSERT INTO events(ts,agent,kind,message,task_id) VALUES (?,?,?,?,?)",
+                            (stamp,"systeme","decision",
+                             f"Autorisation corrective bornée à {remaining} micro-USD ; tâche toujours bloquée.",
+                             record["replacement_task_id"]))
+        return authorized
 
 
 def resolve_incident(cfg, db, body):

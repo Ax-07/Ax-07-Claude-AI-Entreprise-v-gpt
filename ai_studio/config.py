@@ -69,6 +69,7 @@ DEFAULTS: dict = {
         "isolated_documents_enabled": False,   # candidat : aucun port de délégation public
         "parallel_documents_enabled": False,   # banc interne, fournisseur injecté explicitement
         "parallel_provider_clients_enabled": False,  # préparation explicite ; ne raccorde pas encore le moteur
+        "isolated_repair_enabled": False,  # autorisation interne ; aucune exécution raccordée
         "max_steps_per_task": 8,
         "max_output_tokens": 6000,
         "max_open_tasks": 30,

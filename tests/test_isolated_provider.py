@@ -403,6 +403,62 @@ class IsolatedProviderTest(Base):
         self.assertFalse(self.db.conn.in_transaction)
         self.send.assert_not_called()
 
+    def test_repair_authorization_opt_in_and_residual_budget(self):
+        from ai_studio.parallel_incident import KEY, _digest, inspect_repair_candidate, prepare_repair, authorize_repair
+        a,b,oid,path=self._repair_candidate_fixture()
+        self.cfg.data["budget"].update(per_task_usd=0.15,daily_usd=2,monthly_usd=20)
+        self.cfg.data["missions"]["max_usd_per_mission"]=3
+        self.db.add_cost("recherche",a,"fictif",0,0,0,0.04)
+        self.db.set_task(a,cost_usd=0.04)
+        receipt=prepare_repair(self.cfg,self.db,inspect_repair_candidate(self.cfg,self.db)["incident_digest"])
+        from ai_studio.llm import BudgetGuard
+        expected=min(left for left,_ in BudgetGuard(self.cfg,self.db)._limits(a))
+        self.assertEqual(receipt["prepared_limit_micros"],expected)
+        marker=self.db.kv_get(KEY)
+        with self.assertRaisesRegex(ValueError,"désactivée"):
+            authorize_repair(self.cfg,self.db,oid,_digest(receipt))
+        self.cfg.data["runtime"]["isolated_repair_enabled"]=True
+        self.cfg.data["budget"]["per_task_usd"]=0.3
+        authorized=authorize_repair(self.cfg,self.db,oid,_digest(receipt))
+        self.assertEqual(authorized["authorized_limit_micros"],expected)
+        self.assertEqual(authorized["state"],"authorized")
+        row=self.db.task(receipt["replacement_task_id"])
+        self.assertEqual((row["status"],row["attempts"],row["cost_usd"]),("blocked",0,0))
+        self.assertIsNone(self.db.claim_task(row["id"],0))
+        self.assertEqual(self.db.kv_get(KEY),marker)
+        with self.assertRaises(ValueError):
+            authorize_repair(self.cfg,self.db,oid,_digest(receipt))
+        self.assertIsNotNone(self.native_cycle()["error"])
+        self.send.assert_not_called()
+
+    def test_repair_authorization_refuses_exhausted_budget_and_stale_receipt(self):
+        from ai_studio.parallel_incident import _digest, inspect_repair_candidate, prepare_repair, authorize_repair, repair_key
+        a,b,oid,path=self._repair_candidate_fixture()
+        receipt=prepare_repair(self.cfg,self.db,inspect_repair_candidate(self.cfg,self.db)["incident_digest"])
+        self.cfg.data["runtime"]["isolated_repair_enabled"]=True
+        raw=self.db.kv_get(repair_key(oid))
+        with self.assertRaises(ValueError):
+            authorize_repair(self.cfg,self.db,oid,"0"*64)
+        self.db.add_cost("recherche",a,"fictif",0,0,0,self.cfg["budget"]["daily_usd"])
+        with self.assertRaisesRegex(ValueError,"reliquat"):
+            authorize_repair(self.cfg,self.db,oid,_digest(receipt))
+        self.assertEqual(self.db.kv_get(repair_key(oid)),raw)
+        self.send.assert_not_called()
+
+    def test_repair_authorization_refuses_changed_replacement_or_sibling(self):
+        from ai_studio.parallel_incident import _digest, inspect_repair_candidate, prepare_repair, authorize_repair
+        a,b,oid,path=self._repair_candidate_fixture()
+        receipt=prepare_repair(self.cfg,self.db,inspect_repair_candidate(self.cfg,self.db)["incident_digest"])
+        self.cfg.data["runtime"]["isolated_repair_enabled"]=True
+        path.write_text("Modifié",encoding="utf-8")
+        with self.assertRaises(ValueError):
+            authorize_repair(self.cfg,self.db,oid,_digest(receipt))
+        path.write_text("Document fictif",encoding="utf-8")
+        self.db.run("UPDATE tasks SET description='Autre consigne' WHERE id=?",(receipt["replacement_task_id"],))
+        with self.assertRaisesRegex(ValueError,"Identité"):
+            authorize_repair(self.cfg,self.db,oid,_digest(receipt))
+        self.send.assert_not_called()
+
     def test_native_single_preparation_failure_owner_resolution(self):
         from ai_studio.parallel_incident import KEY, inspect_incident, resolve_incident
         a,b=self.native_tasks()
