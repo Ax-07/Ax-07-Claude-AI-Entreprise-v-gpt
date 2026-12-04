@@ -1,10 +1,10 @@
-# Tests automatiques (audit QA-01) : push main, pull_request et déclenchement manuel, Windows et Linux.
+# Tests automatiques (audit QA-01) : push main/intégration V3, pull_request et déclenchement manuel, Windows et Linux.
 # Aucun secret n'est utilisé : les tests emploient un faux modèle, un faux Stripe, un faux SMTP et un serveur local.
 name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, integration-command-hq-v3]
   pull_request:
   workflow_dispatch:
 
