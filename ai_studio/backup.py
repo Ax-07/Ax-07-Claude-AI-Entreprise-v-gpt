@@ -742,6 +742,12 @@ def _restore(cfg, name: str, force: bool) -> dict:
         raise BackupError(f"Sauvegarde {name} non restaurable : " + " ; ".join(problems))
     db_path = Path(cfg.db_path)
     _require_no_sqlite_sidecars(db_path)
+    _require_no_sqlite_sidecars(src / "studio.db")
+    from .incident_maintenance import require_safe_restore as require_incident_restore, IncidentMaintenanceRefused
+    try:
+        require_incident_restore(db_path, src / "studio.db")
+    except IncidentMaintenanceRefused as exc:
+        raise BackupError(str(exc)) from exc
     if ms.present(cfg):
         manifest_preview = json.loads((src / "manifeste.json").read_text(encoding="utf-8"))
         if ms.ARCHIVE not in manifest_preview["files"]:

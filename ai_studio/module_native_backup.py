@@ -579,6 +579,11 @@ def restore_missing(cfg, name, expected_digest, *, confirmed=False):
     if confirmed is not True:
         _fail("Confirmation propriétaire requise.")
     with _offline(cfg) as common:
+        from .incident_maintenance import require_no_incident, IncidentMaintenanceRefused
+        try:
+            require_no_incident(common)
+        except IncidentMaintenanceRefused as exc:
+            raise CoordinationError(str(exc)) from exc
         root = _root(cfg)/_name(name)
         manifest = _verify(cfg, root, expected_digest)
         if _common_hash(common) != manifest["common"]:

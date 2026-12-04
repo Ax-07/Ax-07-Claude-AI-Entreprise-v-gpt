@@ -22,6 +22,47 @@ class FullBackupTest(Base):
         self.frozen = freeze(self.cfg, "livraisons/rapport.md")            # pièce jointe validée (coffre)
         self.db.add_objective("Objectif d'origine")
 
+    def test_restore_refuses_live_incident_even_with_force(self):
+        from ai_studio.parallel_incident import KEY
+        backup.make_backup(self.cfg,self.db,"avant")
+        self.db.kv_set(KEY,"")
+        self.report.write_text("Preuve actuelle",encoding="utf-8")
+        self.db.conn.close()
+        try:
+            with self.assertRaisesRegex(backup.BackupError,"Incident documentaire"):
+                backup.restore(self.cfg,"avant",force=True)
+        finally:
+            self.db=DB(self.cfg.db_path)
+        self.assertEqual(self.db.kv_get(KEY),"")
+        self.assertEqual(self.report.read_text(encoding="utf-8"),"Preuve actuelle")
+
+    def test_backup_of_incident_allowed_but_restore_refused(self):
+        from ai_studio.parallel_incident import KEY
+        self.db.kv_set(KEY,"incident fictif")
+        backup.make_backup(self.cfg,self.db,"incident")
+        self.assertEqual(backup.verify(self.cfg,"incident"),[])
+        self.db.run("DELETE FROM kv WHERE k=?",(KEY,))
+        self.db.conn.close()
+        try:
+            with self.assertRaisesRegex(backup.BackupError,"Incident documentaire"):
+                backup.restore(self.cfg,"incident",force=True)
+        finally:
+            self.db=DB(self.cfg.db_path)
+        self.assertIsNone(self.db.kv_get(KEY))
+
+    def test_restore_refuses_rollback_of_resolution_or_manifest(self):
+        backup.make_backup(self.cfg,self.db,"avant")
+        for key in ("parallel_document_batch:v1:resolution:fictif","isolated_manifest:v1:99:1"):
+            self.db.kv_set(key,"preuve fictive")
+            self.db.conn.close()
+            try:
+                with self.assertRaisesRegex(backup.BackupError,"Historique des preuves documentaires"):
+                    backup.restore(self.cfg,"avant",force=True)
+            finally:
+                self.db=DB(self.cfg.db_path)
+            self.assertEqual(self.db.kv_get(key),"preuve fictive")
+            self.db.run("DELETE FROM kv WHERE k=?",(key,))
+
     def test_backup_contains_everything_with_manifest(self):
         d = backup.make_backup(self.cfg, self.db, "sauv")
         m = json.loads((d / "manifeste.json").read_text(encoding="utf-8"))

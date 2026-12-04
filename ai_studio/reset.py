@@ -14,6 +14,14 @@ from pathlib import Path
 
 
 def fresh_start(cfg, db, agent_memory: bool = False, all_prospects: bool = False) -> dict:
+    from .incident_maintenance import destructive_gate
+    with destructive_gate(cfg, db):
+        if db.one("SELECT 1 FROM tasks WHERE status='running' LIMIT 1"):
+            raise ValueError("Tâche en cours : remise à zéro refusée.")
+        return _fresh_start(cfg, db, agent_memory, all_prospects)
+
+
+def _fresh_start(cfg, db, agent_memory, all_prospects):
     from .backup import make_backup
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
     saved = make_backup(cfg, db, f"{stamp}_avant-remise-a-zero")
@@ -70,6 +78,12 @@ def delete_mission(cfg, db, kind: str, mid: int) -> dict:
     """Supprime une mission et tout ce qui s'y rattache (tâches, validations, journal), après une sauvegarde.
     Conservés : coûts (le budget reste exact), bibliothèque de recherches, mémoire des agents, fichiers de travail.
     Refusé si un agent travaille dessus en ce moment, et pour une commande réellement payée."""
+    from .incident_maintenance import destructive_gate
+    with destructive_gate(cfg, db):
+        return _delete_mission(cfg, db, kind, mid)
+
+
+def _delete_mission(cfg, db, kind, mid):
     from .backup import make_backup
     if kind not in ("objectif", "commande"):
         raise ValueError("Type de mission inconnu")
