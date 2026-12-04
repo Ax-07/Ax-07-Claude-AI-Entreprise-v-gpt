@@ -276,6 +276,72 @@ class IsolatedProviderTest(Base):
         self.assertTrue(self.db.kv_get(KEY))
         self.send.assert_called_once()
 
+    def _repair_candidate_fixture(self, reason="explicit_partial"):
+        from ai_studio.parallel_incident import begin_batch
+        from ai_studio.isolated_evidence import capture, finish_partial, finish_with_manifest
+        a,b=self.native_tasks()
+        self.db.run("UPDATE tasks SET description=? WHERE id=?",("Note fictive, faits complets.",a))
+        oid=self.db.task(a)["objective_id"]
+        begin_batch(self.db,[self.db.task(a),self.db.task(b)])
+        for tid in (a,b):
+            self.assertIsNotNone(self.db.claim_task(tid,0))
+        self.assertTrue(finish_partial(self.db,a,oid,1,"Brouillon",0,reason=reason))
+        rel=f"travaux-isoles/tache-{b}/note.md"
+        path=self.cfg.workspace/rel
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_text("Document fictif",encoding="utf-8")
+        manifest=capture(self.cfg,self.db,b,oid,[rel])
+        finish_with_manifest(self.cfg,self.db,b,oid,1,manifest,"Document fictif",0)
+        return a,b,oid,path
+
+    def test_repair_candidate_is_read_only_and_preserves_stop(self):
+        from ai_studio.parallel_incident import KEY, inspect_repair_candidate, inspect_incident
+        from ai_studio import missions
+        a,b,oid,path=self._repair_candidate_fixture()
+        before=[tuple(r) for r in self.db.q("SELECT * FROM tasks ORDER BY id")]
+        kv=[tuple(r) for r in self.db.q("SELECT * FROM kv ORDER BY k")]
+        diagnostic=inspect_incident(self.cfg,self.db)
+        plan=inspect_repair_candidate(self.cfg,self.db)
+        self.assertTrue(plan["eligible"],plan)
+        self.assertEqual(plan["incident_digest"],diagnostic["digest"])
+        self.assertEqual(plan["candidate"],{"task_id":a,"attempt":1,"objective_id":oid,
+                                           "agent":"recherche","execution_scope":"isolated_document"})
+        self.assertEqual([tuple(r) for r in self.db.q("SELECT * FROM tasks ORDER BY id")],before)
+        self.assertEqual([tuple(r) for r in self.db.q("SELECT * FROM kv ORDER BY k")],kv)
+        self.assertTrue(self.db.kv_get(KEY))
+        self.assertIn("refusée",missions.verify(self.cfg,self.db,"objectif",oid,"ok"))
+        self.assertIsNotNone(self.native_cycle()["error"])
+        self.send.assert_not_called()
+
+    def test_repair_candidate_refuses_budget_and_historical_unknown(self):
+        from ai_studio.parallel_incident import inspect_repair_candidate
+        from ai_studio.isolated_evidence import partial_key
+        a,b,oid,path=self._repair_candidate_fixture("task_budget")
+        self.assertFalse(inspect_repair_candidate(self.cfg,self.db)["eligible"])
+        self.db.run("DELETE FROM kv WHERE k=?",(partial_key(a,1),))
+        result=inspect_repair_candidate(self.cfg,self.db)
+        self.assertFalse(result["eligible"])
+        self.assertIsNone(result["candidate"])
+        self.send.assert_not_called()
+
+    def test_repair_candidate_refuses_modified_sibling_proof(self):
+        from ai_studio.parallel_incident import inspect_repair_candidate
+        a,b,oid,path=self._repair_candidate_fixture()
+        path.write_text("Contenu modifié",encoding="utf-8")
+        result=inspect_repair_candidate(self.cfg,self.db)
+        self.assertFalse(result["eligible"],result)
+        self.assertTrue(any("non vérifiable" in reason for reason in result["reasons"]))
+        self.send.assert_not_called()
+
+    def test_repair_candidate_refuses_dependency(self):
+        from ai_studio.parallel_incident import inspect_repair_candidate
+        a,b,oid,path=self._repair_candidate_fixture()
+        self.db.add_task("Suite fictive","atelier",objective_id=oid,created_by="chef_projet",depends_on=[a])
+        result=inspect_repair_candidate(self.cfg,self.db)
+        self.assertFalse(result["eligible"],result)
+        self.assertTrue(any("Dépendance" in reason for reason in result["reasons"]))
+        self.send.assert_not_called()
+
     def test_native_single_preparation_failure_owner_resolution(self):
         from ai_studio.parallel_incident import KEY, inspect_incident, resolve_incident
         a,b=self.native_tasks()

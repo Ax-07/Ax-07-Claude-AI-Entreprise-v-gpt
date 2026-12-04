@@ -167,6 +167,87 @@ def inspect_incident(cfg, db):
                 "can_resolve": not reasons, "reasons": reasons}
 
 
+def inspect_repair_candidate(cfg, db):
+    """Préqualification documentaire en lecture seule, sans autorisation ni réservation.
+
+    Une candidature ne libère jamais le lot et ne permet ni de rejouer une
+    tâche, ni d'exclure un résultat partiel de la clôture de mission.
+    """
+    from .isolated_evidence import load_verified
+    from .workspace_io import ISOLATED_AGENTS
+    with _resolution_gates(cfg):
+        snapshot = _snapshot(db)
+        if snapshot is None:
+            return {"eligible": False, "reasons": ["Aucun incident documentaire à examiner."]}
+        reasons = _assessment(cfg, db, snapshot)
+        record = json.loads(db.kv_get(KEY))  # validé par _snapshot
+        expected = {item["id"]: item["attempt"] for item in record["tasks"]}
+        tasks = snapshot["tasks"]
+        partial = [t for t in tasks if t["status"] == "done" and t["outcome"] == "partial"]
+        if len(partial) != 1:
+            reasons.append("Une seule tâche partielle est admissible dans ce premier périmètre.")
+        if any(t["status"] != "done" or t["attempt"] != expected[t["id"]]
+               or t["outcome"] not in ("completed", "verified", "partial") for t in tasks):
+            reasons.append("Toutes les tentatives du lot doivent être terminées et identifiées.")
+        if any(t.get("partial_reason") != "explicit_partial" or t["proof_sha256"] is not None
+               for t in partial):
+            reasons.append("Cause partielle non admissible : déclaration explicite sans preuve requise.")
+        if (any(cfg.get("runtime", flag, default=False) is not True for flag in
+                ("isolated_documents_enabled", "parallel_documents_enabled", "parallel_provider_clients_enabled"))
+                or cfg.get("runtime", "selected_text_enabled", default=False) is not False
+                or cfg.get("provider", default="auto") not in ("openai", "anthropic")):
+            reasons.append("Configuration native documentaire explicite requise.")
+        oid = tasks[0]["objective_id"]
+        obj = db.one("SELECT status,project_manager,owner_check FROM objectives WHERE id=?", (oid,))
+        if not obj or obj["status"] != "active" or obj["project_manager"] != "chef_projet" or obj["owner_check"] is not None:
+            reasons.append("Objectif actif piloté, sans décision propriétaire préalable, requis.")
+        if db.one("SELECT 1 FROM approvals a JOIN tasks t ON (t.id=a.task_id OR t.id=a.review_task) "
+                  "WHERE t.objective_id=? LIMIT 1", (oid,)):
+            reasons.append("Historique de validation dans la mission : arbitrage nécessaire.")
+        if db.one("SELECT 1 FROM tasks WHERE objective_id=? AND order_ref IS NOT NULL LIMIT 1", (oid,)):
+            reasons.append("Commande rattachée à la mission : arbitrage nécessaire.")
+        candidate = None
+        if len(partial) == 1:
+            item = partial[0]
+            tid = item["id"]
+            row = db.task(tid)
+            if (row["agent"] not in ISOLATED_AGENTS or row["created_by"] not in ("pdg", "chef_projet")
+                    or not (row["description"] or "").strip()):
+                reasons.append("Producteur documentaire autorisé et consigne originale non vide requis.")
+            if db.one("SELECT 1 FROM task_dependencies WHERE task_id=? OR prerequisite_id=? LIMIT 1", (tid, tid)):
+                reasons.append("Dépendance de la tâche partielle : replanification préalable requise.")
+            if db.one("SELECT 1 FROM tasks WHERE parent_id=? LIMIT 1", (tid,)):
+                reasons.append("Sous-tâche existante : arbitrage nécessaire.")
+            if any(db.one(sql, (oid,)) for sql in (
+                "SELECT 1 FROM sales s JOIN tasks t ON t.id=s.task_id WHERE t.objective_id=? LIMIT 1",
+                "SELECT 1 FROM inbox i JOIN tasks t ON t.id=i.task_id WHERE t.objective_id=? LIMIT 1",
+                "SELECT 1 FROM videos v JOIN tasks t ON t.id=v.task_id WHERE t.objective_id=? LIMIT 1",
+                "SELECT 1 FROM web_cache w JOIN tasks t ON t.id=w.task_id WHERE t.objective_id=? LIMIT 1",
+            )):
+                reasons.append("Historique externe dans la mission : arbitrage nécessaire.")
+            # Toutes les autres productions de la mission doivent déjà être
+            # attestées. Ne pas traiter une chaîne d'échecs comme un seul échec.
+            others = db.q("SELECT id,status,outcome FROM tasks WHERE objective_id=? "
+                          "AND execution_scope='isolated_document' AND id!=? ORDER BY id", (oid, tid))
+            for other in others:
+                if other["status"] != "done" or other["outcome"] not in ("completed", "verified"):
+                    reasons.append(f"Autre production #{other['id']} non terminée avec succès.")
+                    continue
+                try:
+                    load_verified(cfg, db, other["id"], oid)
+                except (ValueError, OSError, RuntimeError):
+                    reasons.append(f"Autre production #{other['id']} non attestée.")
+            if db.open_task_count() >= int(cfg["runtime"]["max_open_tasks"]):
+                reasons.append("Limite de tâches ouvertes atteinte.")
+            candidate = {"task_id": tid, "attempt": item["attempt"], "objective_id": oid,
+                         "agent": row["agent"], "execution_scope": "isolated_document"}
+        if _snapshot(db) != snapshot:
+            raise ValueError("État modifié pendant le contrôle ; actualiser.")
+        return {"eligible": not reasons and candidate is not None, "batch_id": snapshot["batch_id"],
+                "incident_digest": _digest(snapshot), "candidate": candidate if not reasons else None,
+                "reasons": reasons}
+
+
 def resolve_incident(cfg, db, body):
     """Décision propriétaire : libérer le cycle, jamais rejouer le lot."""
     if (type(body) is not dict or set(body) != {"confirm","digest","note"}
