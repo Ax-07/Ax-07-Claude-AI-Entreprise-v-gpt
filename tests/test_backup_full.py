@@ -66,7 +66,10 @@ class FullBackupTest(Base):
     def _document_proof(self):
         from ai_studio.isolated_evidence import manifest_key
         import hashlib
+        from ai_studio import missions
         oid=self.db.add_objective("Fictif")
+        pm=missions.assign_pm(self.db,"objectif",oid)
+        self.db.set_task(pm,status="done",outcome="completed")
         tid=self.db.add_task("Document fictif","atelier",objective_id=oid,
                              created_by="chef_projet",execution_scope="isolated_document")
         self.db.set_task(tid,status="done",attempts=1,outcome="completed")
@@ -188,6 +191,88 @@ class FullBackupTest(Base):
         finally:
             self.db=DB(self.cfg.db_path)
         self.assertFalse((Path(self.cfg.data_dir)/"recuperations-documentaires").exists())
+
+    def _reintegrate_fixture(self):
+        from ai_studio.document_recovery import recover_copy
+        path,tid,rel=self._recover_fixture()
+        self.db.conn.close()
+        try:
+            result=recover_copy(self.cfg,"preuve",tid,rel,confirmed=True)
+        finally:
+            self.db=DB(self.cfg.db_path)
+        return path,tid,rel,Path(result["directory"])
+
+    def test_reintegration_preserves_original_and_incident(self):
+        from ai_studio.document_recovery import reintegrate_copy
+        from ai_studio.parallel_incident import KEY
+        path,tid,rel,folder=self._reintegrate_fixture()
+        path.write_bytes(b"erreur")
+        self.db.kv_set(KEY,"incident fictif")
+        before=list(self.db.conn.iterdump())
+        self.db.conn.close()
+        try:
+            result=reintegrate_copy(self.cfg,folder.name,confirmed=True)
+            again=reintegrate_copy(self.cfg,folder.name,confirmed=True)
+        finally:
+            self.db=DB(self.cfg.db_path)
+        self.assertEqual(result["status"],"restored")
+        self.assertEqual(again["status"],"already_verified")
+        self.assertEqual(path.read_bytes(),b"preuve")
+        operation=Path(result["directory"])
+        self.assertEqual((operation/"original").read_bytes(),b"erreur")
+        self.assertTrue((operation/"preparation.json").is_file())
+        self.assertTrue(json.loads((operation/"recu.json").read_text(encoding="utf-8"))["restored"])
+        self.assertEqual(list(self.db.conn.iterdump()),before)
+
+    def test_reintegration_missing_original(self):
+        from ai_studio.document_recovery import reintegrate_copy
+        path,tid,rel,folder=self._reintegrate_fixture()
+        path.unlink()
+        self.db.conn.close()
+        try:
+            result=reintegrate_copy(self.cfg,folder.name,confirmed=True)
+        finally:
+            self.db=DB(self.cfg.db_path)
+        self.assertEqual(path.read_bytes(),b"preuve")
+        self.assertFalse((Path(result["directory"])/"original").exists())
+
+    def test_reintegration_refuses_modified_copy_and_unconfirmed_operation(self):
+        from ai_studio.document_recovery import reintegrate_copy, RecoveryRefused
+        path,tid,rel,folder=self._reintegrate_fixture()
+        path.write_bytes(b"erreur")
+        (folder/"fichier"/"note.md").write_bytes(b"fausse")
+        self.db.conn.close()
+        try:
+            for confirmed in (False,True):
+                with self.assertRaises(RecoveryRefused):
+                    reintegrate_copy(self.cfg,folder.name,confirmed=confirmed)
+        finally:
+            self.db=DB(self.cfg.db_path)
+        self.assertEqual(path.read_bytes(),b"erreur")
+        self.assertEqual(list(folder.glob("reintegration-*")),[])
+
+    def test_reintegration_interruption_preserves_old_file_and_preparation(self):
+        from unittest.mock import patch
+        from ai_studio.document_recovery import reintegrate_copy, RecoveryRefused
+        path,tid,rel,folder=self._reintegrate_fixture()
+        path.write_bytes(b"erreur")
+        self.db.conn.close()
+        real_replace=os.replace
+        def fail_replace(src,dst):
+            if Path(dst)==path:
+                raise OSError("Interruption fictive")
+            return real_replace(src,dst)
+        try:
+            with patch("ai_studio.workspace_io.os.replace",side_effect=fail_replace):
+                with self.assertRaises(RecoveryRefused):
+                    reintegrate_copy(self.cfg,folder.name,confirmed=True)
+        finally:
+            self.db=DB(self.cfg.db_path)
+        self.assertEqual(path.read_bytes(),b"erreur")
+        operation=next(folder.glob("reintegration-*"))
+        self.assertEqual((operation/"original").read_bytes(),b"erreur")
+        self.assertTrue((operation/"preparation.json").exists())
+        self.assertFalse((operation/"recu.json").exists())
 
     def test_backup_contains_everything_with_manifest(self):
         d = backup.make_backup(self.cfg, self.db, "sauv")

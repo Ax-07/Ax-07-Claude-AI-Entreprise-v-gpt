@@ -1,4 +1,4 @@
-"""Récupération propriétaire en quarantaine, jamais dans le workspace actif."""
+"""Récupération propriétaire en quarantaine puis réintégration explicite hors ligne."""
 from __future__ import annotations
 
 import hashlib
@@ -146,3 +146,142 @@ def _recover_locked(cfg,name,tid,relative_path):
         os.fsync(fh.fileno())
     os.replace(tmp,dest / "recu.json")
     return {"directory":str(dest),"copy":str(target),"sha256":item["sha256"],"restored":False}
+
+
+def _receipt(path, body):
+    """Publication atomique d'un reçu neuf ; aucun reçu existant n'est écrasé."""
+    tmp = path.with_name(path.name + ".en-cours")
+    if path.exists() or path.is_symlink():
+        raise RecoveryRefused("Reçu déjà présent.")
+    with tmp.open("x", encoding="utf-8") as fh:
+        json.dump(body, fh, ensure_ascii=False, sort_keys=True)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+
+
+def _file_identity(path):
+    from .isolated_evidence import MAX_FILE_BYTES
+    info = _regular(path).stat()
+    if not 0 <= info.st_size <= MAX_FILE_BYTES:
+        raise RecoveryRefused("Fichier hors limite de récupération.")
+    digest = backup._sha256(path)
+    after = _regular(path).stat()
+    if (info.st_ino, info.st_size, info.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
+        raise RecoveryRefused("Fichier modifié pendant la lecture.")
+    return {"size":info.st_size,"sha256":digest}
+
+
+def _copy_verified(source, target, expected, *, mode="xb"):
+    from .isolated_evidence import MAX_FILE_BYTES
+    h = hashlib.sha256()
+    size = 0
+    with _regular(source).open("rb") as src, target.open(mode) as dst:
+        while True:
+            block = src.read(1024 * 1024)
+            if not block:
+                break
+            size += len(block)
+            if size > min(MAX_FILE_BYTES,expected["size"]):
+                raise RecoveryRefused("Copie hors limite.")
+            h.update(block)
+            dst.write(block)
+        dst.flush()
+        os.fsync(dst.fileno())
+    if {"size":size,"sha256":h.hexdigest()} != expected or _file_identity(target) != expected:
+        raise RecoveryRefused("Copie divergente.")
+
+
+def reintegrate_copy(cfg, recovery_id, *, confirmed=False):
+    """Réintégration d'un seul fichier prouvé ; jamais de levée d'incident.
+
+    Le reçu de préparation et l'ancienne version sont conservés avant le
+    remplacement atomique. Une interruption laisse un dossier d'arbitrage.
+    """
+    import re
+    if confirmed is not True:
+        raise RecoveryRefused("Confirmation propriétaire explicite requise.")
+    if type(recovery_id) is not str or not re.fullmatch(r"tache-[1-9][0-9]{0,18}-essai-[1-9][0-9]{0,18}-[0-9a-f]{32}", recovery_id):
+        raise RecoveryRefused("Identifiant de récupération invalide.")
+    try:
+        with acquire(cfg.db_path, exclusive=True), backup._operation_lock(backup.backup_dir(cfg)):
+            if journal_path(cfg.db_path).exists():
+                raise RecoveryRefused("Restauration P0 interrompue.")
+            return _reintegrate_locked(cfg,recovery_id)
+    except (MaintenanceBusy, backup.BackupError, sqlite3.Error, OSError, KeyError, TypeError, RuntimeError) as exc:
+        raise RecoveryRefused("Réintégration refusée : conserver les copies et examiner les preuves.") from exc
+
+
+def _reintegrate_locked(cfg,recovery_id):
+    import re
+    from .isolated_evidence import MAX_FILE_BYTES, EXTENSIONS
+    from .workspace_io import write_gate, atomic_output
+    data = Path(cfg.data_dir).resolve()
+    workspace = Path(cfg.workspace).resolve()
+    base = data / "recuperations-documentaires"
+    if base == workspace or workspace in base.parents or base in workspace.parents:
+        raise RecoveryRefused("Quarantaine et workspace doivent être distincts.")
+    folder = base / recovery_id
+    receipt_path = folder / "recu.json"
+    no_alias(data,receipt_path)
+    if _regular(receipt_path).stat().st_size > 64 * 1024:
+        raise RecoveryRefused("Reçu hors limite.")
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    tid, attempt = (int(recovery_id.split("-")[i]) for i in (1,3))
+    if (type(receipt) is not dict or receipt.get("version") != 1
+            or receipt.get("kind") != "document-recovery-copy" or receipt.get("restored") is not False
+            or type(receipt.get("task_id")) is not int or receipt["task_id"] != tid
+            or type(receipt.get("attempt")) is not int or receipt["attempt"] != attempt):
+        raise RecoveryRefused("Reçu de récupération invalide.")
+    with closing(_readonly(Path(cfg.db_path))) as live:
+        row, key, raw = _manifest(live,tid)
+        if (row[1] != attempt or row[0] != receipt.get("objective_id")
+                or hashlib.sha256(raw.encode("utf-8")).hexdigest() != receipt.get("manifest_sha256")):
+            raise RecoveryRefused("La preuve actuelle a changé.")
+        manifest = json.loads(raw)
+    item = receipt["file"]
+    if (type(manifest) is not dict or manifest.get("version") != 1
+            or manifest.get("task_id") != tid or manifest.get("attempt") != attempt
+            or manifest.get("objective_id") != row[0] or type(manifest.get("files")) is not list
+            or type(item) is not dict or set(item) != {"path","size","sha256"}
+            or manifest["files"].count(item) != 1 or type(item["size"]) is not int
+            or not 0 < item["size"] <= MAX_FILE_BYTES or type(item["sha256"]) is not str
+            or not re.fullmatch(r"[0-9a-f]{64}",item["sha256"])):
+        raise RecoveryRefused("Fichier non prouvé.")
+    rel = _paths(tid,[item["path"]])[0]
+    filename = Path(rel).name
+    if Path(rel).suffix.lower() not in EXTENSIONS or receipt.get("copy") != "fichier/"+filename:
+        raise RecoveryRefused("Chemin de copie invalide.")
+    source = folder / "fichier" / filename
+    no_alias(data,source)
+    expected = {"size":item["size"],"sha256":item["sha256"]}
+    if _file_identity(source) != expected:
+        raise RecoveryRefused("Copie récupérée modifiée.")
+    dest = workspace.joinpath(*rel.split("/"))
+    with write_gate(cfg,tid):
+        no_alias(workspace,dest)
+        if dest.resolve() != dest:
+            raise RecoveryRefused("Alias de destination.")
+        previous = _file_identity(dest) if dest.exists() else None
+        if previous == expected:
+            return {"status":"already_verified","path":rel,"directory":None}
+        operation = folder / ("reintegration-" + uuid4().hex)
+        operation.mkdir(exist_ok=False)
+        if previous is not None:
+            _copy_verified(dest,operation / "original",previous)
+        plan = {"version":1,"kind":"document-reintegration","task_id":tid,"attempt":attempt,
+                "manifest_sha256":receipt["manifest_sha256"],"path":rel,"previous":previous,
+                "expected":expected,"prepared_at":iso()}
+        _receipt(operation / "preparation.json",plan)
+        dest.parent.mkdir(parents=True,exist_ok=True)
+        no_alias(workspace,dest)
+        # atomic_output ne publie qu'après la dernière comparaison de l'ancien.
+        with atomic_output(dest) as tmp:
+            _copy_verified(source,tmp,expected,mode="wb")
+            no_alias(workspace,dest)
+            if (_file_identity(dest) if dest.exists() else None) != previous:
+                raise RecoveryRefused("Original modifié pendant la préparation.")
+        if _file_identity(dest) != expected:
+            raise RecoveryRefused("Vérification après publication divergente.")
+        _receipt(operation / "recu.json",{**plan,"completed_at":iso(),"restored":True})
+        return {"status":"restored","path":rel,"directory":str(operation)}

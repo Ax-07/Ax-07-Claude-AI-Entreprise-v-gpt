@@ -82,6 +82,8 @@ class ResetTest(Base):
         from ai_studio import missions
         from ai_studio.server import set_objective, ApiError
         oid=self.db.add_objective("Document fictif")
+        pm=missions.assign_pm(self.db,"objectif",oid)
+        self.db.set_task(pm,status="done",outcome="completed")
         tid=self.db.add_task("Note fictive","atelier",objective_id=oid,
                              created_by="chef_projet",execution_scope="isolated_document")
         self.db.set_task(tid,status="done",attempts=1,outcome="completed")
@@ -106,6 +108,8 @@ class ResetTest(Base):
     def test_isolated_archive_refuses_open_approval(self):
         from ai_studio import missions
         oid=self.db.add_objective("Fictif")
+        pm=missions.assign_pm(self.db,"objectif",oid)
+        self.db.set_task(pm,status="done",outcome="completed")
         tid=self.db.add_task("Note fictive","atelier",objective_id=oid,
                              created_by="chef_projet",execution_scope="isolated_document")
         self.db.add_approval("atelier",tid,"decision",{"question":"Fictif"},"Test")
