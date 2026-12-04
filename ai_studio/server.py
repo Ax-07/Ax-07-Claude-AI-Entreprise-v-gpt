@@ -864,24 +864,15 @@ def set_objective(cfg, db, oid: int, body: dict) -> dict:
 
 
 def retry_task(cfg, db, task_id: int) -> dict:
+    from .task_retry import retry_legacy, RetryRefused
     if cfg.get("runtime", "selected_text_enabled", default=False) is True:
         raise ApiError(403, "Relance historique interdite en mode individuel")
-    # La reprise historique remet attempts à zéro : elle ne peut pas
-    # garantir l'identité des preuves ni la réconciliation d'une tâche isolée.
-    if db.conn.in_transaction:
-        raise ApiError(409, "Transaction de relance déjà ouverte")
-    with db.conn:
-        db.conn.execute("BEGIN IMMEDIATE")
-        row = db.task(task_id)
-        if row and row["execution_scope"] == "isolated_document":
-            raise ApiError(409, "Relance isolée interdite par ce port historique : arbitrage et reprise contrôlée requis.")
-        n = db.conn.execute(
-            "UPDATE tasks SET status='pending', attempts=0 WHERE id=? AND status IN ('failed','blocked') "
-            "AND execution_scope='legacy' "
-            "AND NOT EXISTS (SELECT 1 FROM budget_operations o WHERE o.task_id=tasks.id "
-            "AND o.operation_key LIKE 'selected-text:v1:%')", (task_id,)).rowcount
-        if not n:
-            raise ApiError(400, "Seules les tâches en échec ou bloquées peuvent être relancées")
+    try:
+        n = retry_legacy(cfg, db, task_id)
+    except RetryRefused as exc:
+        raise ApiError(409, str(exc)) from None
+    if not n:
+        raise ApiError(400, "Seules les tâches en échec ou bloquées peuvent être relancées")
     db.log("proprietaire", "task", f"Tâche #{task_id} relancée")
     return {"ok": True}
 

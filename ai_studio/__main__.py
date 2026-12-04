@@ -221,15 +221,8 @@ def cmd_decide(cfg, db, a, approve):
 
 
 def cmd_relancer(cfg, db, a):
-    if cfg.get("runtime", "selected_text_enabled", default=False) is True:
-        raise RuntimeError("Relance historique interdite en mode individuel.")
-    safe = (" AND NOT EXISTS (SELECT 1 FROM budget_operations o WHERE o.task_id=tasks.id "
-            "AND o.operation_key LIKE 'selected-text:v1:%')")
-    if a.id:
-        n = db.conn.execute("UPDATE tasks SET status='pending', attempts=0 WHERE id=? AND status IN ('failed','blocked')" + safe, (a.id,)).rowcount
-    else:
-        n = db.conn.execute("UPDATE tasks SET status='pending', attempts=0 WHERE status IN ('failed','blocked')" + safe).rowcount
-    db.conn.commit()
+    from .task_retry import retry_legacy
+    n = retry_legacy(cfg, db, a.id)
     _out(f"{n} tâche(s) remise(s) en attente.")
 
 
