@@ -67,6 +67,13 @@ def checkout(kind: str) -> dict:
                 head_tree = git("rev-parse", f"{head}^{{tree}}")
                 result["head_tree"] = head_tree
                 require(tree == head_tree, "Arbre de test différent de la tête : revue d'intégration requise")
+    elif kind == "p4":
+        # Aucun build P4 hors PR interne autorisée ou push de l'intégration.
+        # L'empreinte doit être celle de l'événement, jamais une branche flottante.
+        require(event == "push" and os.environ.get("GITHUB_REF") == "refs/heads/integration-command-hq-v3"
+                and actual == expected and os.environ.get("COMMANDHQ_HEAD_SHA") == expected,
+                "P4 : référence hôte du push divergente")
+        result["integration"] = True
     else:
         require(kind == "source" and actual == expected, "Référence de test divergente")
     print("COMMANDHQ CHECKOUT " + json.dumps(result, sort_keys=True))
