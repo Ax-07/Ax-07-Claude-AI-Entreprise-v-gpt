@@ -192,6 +192,13 @@ def _finish_objective_checked(cfg, db, mid, summary, *, owner=False, note=""):
     la clôture du producteur suit l'ordre inverse (fichier, puis SQLite).
     """
     snapshot = _isolated_closure_snapshot(db, mid)
+    from .parallel_incident import load_substitution, KEY
+    try:
+        substitution = load_substitution(db, mid)
+    except ValueError:
+        return "Clôture refusée : reçu de substitution invalide."
+    if substitution is not None and db.kv_get(KEY) is not None:
+        return "Clôture refusée : incident correctif encore actif."
     if snapshot:
         if cfg is None:
             return "Clôture refusée : contrôle matériel des tâches isolées requis."
@@ -199,6 +206,10 @@ def _finish_objective_checked(cfg, db, mid, summary, *, owner=False, note=""):
             return "Clôture refusée : une opération financière de la mission reste à réconcilier."
         from .isolated_evidence import load_verified
         for tid, status, outcome, attempt, raw in snapshot:
+            if substitution is not None and tid == substitution["original_task_id"]:
+                # Le reçu rattache cette tentative partielle au correcteur,
+                # lequel doit lui-même passer le contrôle matériel ci-dessous.
+                continue
             if status != "done" or outcome not in ("completed", "verified") or not raw:
                 return f"Clôture refusée : tâche isolée #{tid} sans réussite matérielle attestée."
             try:
@@ -209,7 +220,12 @@ def _finish_objective_checked(cfg, db, mid, summary, *, owner=False, note=""):
         raise RuntimeError("Transaction de clôture de mission déjà ouverte.")
     with db.conn:
         db.conn.execute("BEGIN IMMEDIATE")
-        if _isolated_closure_snapshot(db, mid) != snapshot:
+        try:
+            fresh_substitution = load_substitution(db, mid)
+        except ValueError:
+            return "Clôture refusée : reçu de substitution invalide."
+        if (_isolated_closure_snapshot(db, mid) != snapshot or fresh_substitution != substitution
+                or (substitution is not None and db.kv_get(KEY) is not None)):
             return "Clôture refusée : état des tâches isolées modifié pendant le contrôle."
         current = detail(db, "objectif", mid)
         if current["archived"]:

@@ -475,6 +475,15 @@ def get_task_result(ctx: ToolContext, task_id: int) -> str:
                     f"- {f['path']} ({f['size']} octets, SHA-256 {f['sha256']})" for f in manifest["files"])
             except (ValueError, OSError, RuntimeError):
                 proof = "\nPreuve matérielle invalide ou inaccessible : ne pas exploiter ce résultat."
+        from ..parallel_incident import load_substitution
+        try:
+            substitution = load_substitution(ctx.db,t["objective_id"])
+            if substitution and substitution["original_task_id"] == t["id"]:
+                proof += (f"\nRésultat partiel historique remplacé matériellement par la tâche "
+                          f"#{substitution['replacement_task_id']}. Relire et consolider uniquement les fichiers attestés "
+                          "du remplacement ; aucune validation de fond.")
+        except ValueError:
+            proof += "\nReçu de substitution invalide : ne pas exploiter ce résultat."
         return (f"#{t['id']} [{t['status']}] {t['title']} ({t['agent']}) — mode documentaire isolé\n"
                 f"Consigne : {t['description'] or '—'}\nRésultat : {t['result'] or '(pas encore de résultat)'}" + proof)
     # La nouvelle lecture de consigne est limitée au même dossier ou aux rôles de contrôle.

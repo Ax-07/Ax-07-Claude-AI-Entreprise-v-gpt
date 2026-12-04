@@ -86,8 +86,8 @@ def _digest(value):
                                      separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
-def _snapshot(db):
-    raw = db.kv_get(KEY)
+def _snapshot(db, *, marker=None):
+    raw = db.kv_get(KEY) if marker is None else marker
     if raw is None:
         return None
     try:
@@ -626,6 +626,126 @@ def execute_repair(cfg, db, historical, objective_id, authorized_digest):
         # Le marqueur reste présent. Ni finish_batch ni résolution automatique.
         return {"task_id":tid,"status":status,"error":error is not None,
                 "general_cycle_blocked":db.kv_get(KEY) is not None}
+
+
+def substitution_key(objective_id):
+    return f"isolated_repair:v1:substitution:{objective_id}"
+
+
+def _substitution_identity(db, objective_id):
+    """Identité durable, sans accès aux fichiers ni changement de statut."""
+    from .isolated_evidence import manifest_key, partial_diagnostic
+    from .llm import _booked_micros
+    try:
+        record = json.loads(db.kv_get(repair_key(objective_id)))
+        tid = record["replacement_task_id"]
+        replacement = db.task(tid)
+        if repair_budget_record(db,replacement) != record or record["state"] != "authorized":
+            raise ValueError()
+        ticket = json.loads(db.kv_get(repair_execution_key(objective_id)))
+        if (type(ticket) is not dict or set(ticket) != {
+                "version","authorized_digest","original_marker","marker_sha256","token_sha256",
+                "task_id","attempt","pending_sha256","pending_updated_at","started_at"}
+                or ticket["version"] != 1 or ticket["authorized_digest"] != _digest(record)
+                or ticket["task_id"] != tid or ticket["attempt"] != 1
+                or type(ticket["original_marker"]) is not str
+                or replacement["status"] != "done" or replacement["attempts"] != 1
+                or replacement["outcome"] not in ("completed","verified")):
+            raise ValueError()
+        original = db.task(record["original_task_id"])
+        diagnostic = partial_diagnostic(db,original["id"],objective_id,original["attempts"])
+        if not diagnostic or diagnostic["reason"] != "explicit_partial":
+            raise ValueError()
+        raw = db.kv_get(manifest_key(tid,1))
+        if not raw:
+            raise ValueError()
+        spent = max(_booked_micros(replacement["cost_usd"]),_booked_micros(db.task_cost(tid)))
+        if spent > record["authorized_limit_micros"]:
+            raise ValueError()
+        for candidate in (original["id"],tid):
+            if (db.one("SELECT 1 FROM task_dependencies WHERE task_id=? OR prerequisite_id=? LIMIT 1",(candidate,candidate))
+                    or db.one("SELECT 1 FROM tasks WHERE parent_id=? LIMIT 1",(candidate,))
+                    or db.one("SELECT 1 FROM approvals WHERE task_id=? OR review_task=? LIMIT 1",(candidate,candidate))):
+                raise ValueError()
+        return {"version":1,"objective_id":objective_id,"original_task_id":original["id"],
+                "original_attempt":original["attempts"],"original_sha256":_digest(dict(original)),
+                "diagnostic_sha256":_digest(diagnostic),"replacement_task_id":tid,"replacement_attempt":1,
+                "replacement_sha256":_digest({**dict(replacement),"outcome":"completed"}),
+                "manifest_sha256":_digest(raw),"authorized_sha256":_digest(record),
+                "execution_sha256":_digest(ticket),"cost_micros":spent}
+    except (ValueError,TypeError,KeyError,IndexError) as exc:
+        raise ValueError("Substitution documentaire non attestable.") from exc
+
+
+def load_substitution(db, objective_id):
+    """Le reçu ne dispense jamais du contrôle matériel du nouveau livrable."""
+    raw = db.kv_get(substitution_key(objective_id))
+    if raw is None:
+        return None
+    try:
+        receipt = json.loads(raw)
+        if type(receipt) is not dict or type(receipt.get("attested_at")) is not str:
+            raise ValueError()
+        if {k:v for k,v in receipt.items() if k != "attested_at"} != _substitution_identity(db,objective_id):
+            raise ValueError()
+    except (ValueError,TypeError,KeyError) as exc:
+        raise ValueError("Reçu de substitution divergent.") from exc
+    return receipt
+
+
+def attest_repair(cfg, db, objective_id, authorized_digest):
+    """Attester la substitution matérielle, sans lever le blocage général."""
+    from .isolated_evidence import load_verified
+    from .missions import _isolated_closure_snapshot
+    if (type(objective_id) is not int or not 0 < objective_id < 2**63
+            or type(authorized_digest) is not str or not re.fullmatch(r"[0-9a-f]{64}",authorized_digest)):
+        raise ValueError("Objectif et empreinte d'autorisation exacts requis.")
+    with _resolution_gates(cfg):
+        if cfg.get("runtime","isolated_repair_enabled",default=False) is not True:
+            raise ValueError("Substitution corrective désactivée.")
+        if db.conn.in_transaction or db.kv_get(substitution_key(objective_id)) is not None:
+            raise ValueError("Substitution déjà attestée ou transaction ouverte.")
+        identity = _substitution_identity(db,objective_id)
+        if identity["authorized_sha256"] != authorized_digest:
+            raise ValueError("Autorisation corrective divergente.")
+        record = json.loads(db.kv_get(repair_key(objective_id)))
+        ticket = json.loads(db.kv_get(repair_execution_key(objective_id)))
+        snapshot = _snapshot(db)
+        tid = identity["replacement_task_id"]
+        obj = db.one("SELECT status,project_manager,owner_check FROM objectives WHERE id=?",(objective_id,))
+        if (not obj or tuple(obj) != ("active","chef_projet",None)
+                or snapshot is None or snapshot["marker_sha256"] != ticket["marker_sha256"]
+                or len(snapshot["tasks"]) != 1 or snapshot["tasks"][0]["id"] != tid
+                or snapshot["tasks"][0]["attempt"] != 1 or snapshot["tasks"][0]["outcome"] != "completed"
+                or _assessment(cfg,db,snapshot)):
+            raise ValueError("Lot correctif non stabilisé ou preuve invalide.")
+        original_snapshot = _snapshot(db,marker=ticket["original_marker"])
+        if (_digest(original_snapshot) != record["incident_digest"]
+                or original_snapshot["batch_id"] != record["batch_id"]
+                or _assessment(cfg,db,original_snapshot)):
+            raise ValueError("Lot original divergent.")
+        production = _isolated_closure_snapshot(db,objective_id)
+        for task_id,status,outcome,attempt,raw in production:
+            if task_id == identity["original_task_id"]:
+                continue
+            if status != "done" or outcome not in ("completed","verified") or not raw:
+                raise ValueError("Autre production non attestée.")
+            load_verified(cfg,db,task_id,objective_id)
+        with db.conn:
+            db.conn.execute("BEGIN IMMEDIATE")
+            if (_snapshot(db) != snapshot or _snapshot(db,marker=ticket["original_marker"]) != original_snapshot
+                    or _isolated_closure_snapshot(db,objective_id) != production
+                    or _substitution_identity(db,objective_id) != identity
+                    or tuple(db.one("SELECT status,project_manager,owner_check FROM objectives WHERE id=?",
+                                    (objective_id,)) or ()) != ("active","chef_projet",None)):
+                raise ValueError("Périmètre modifié pendant l'attestation.")
+            receipt = {**identity,"attested_at":iso()}
+            db.conn.execute("INSERT INTO kv(k,v) VALUES (?,?)",
+                            (substitution_key(objective_id),json.dumps(receipt,sort_keys=True)))
+            db.conn.execute("INSERT INTO events(ts,agent,kind,message,task_id) VALUES (?,?,?,?,?)",
+                            (receipt["attested_at"],"systeme","mission",
+                             f"Substitution matérielle #{identity['original_task_id']} → #{tid} attestée ; historique conservé.",tid))
+        return receipt
 
 
 def resolve_incident(cfg, db, body):

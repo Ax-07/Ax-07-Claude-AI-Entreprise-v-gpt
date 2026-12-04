@@ -566,6 +566,81 @@ class IsolatedProviderTest(Base):
         self.assertEqual(self.db.task(other)["attempts"],0)
         self.send.assert_called_once()
 
+    def _completed_repair_fixture(self):
+        from ai_studio.parallel_incident import _digest, execute_repair
+        from test_core import tu
+        a,oid,authorized=self._authorized_repair_budget_fixture()
+        tid=authorized["replacement_task_id"]
+        rel=f"travaux-isoles/tache-{tid}/note.md"
+        self.send.side_effect=None
+        self.send.return_value={"content":[tu("write_file",{"path":rel,"content":"Correction fictive"}),
+                                           tu("complete_task",{"result":"Correction fictive","deliverables":[rel]})],
+                                "stop_reason":"tool_use","usage":{"input_tokens":100,"output_tokens":50}}
+        result=execute_repair(self.cfg,self.db,AnthropicClient(),oid,_digest(authorized))
+        self.assertEqual(result["status"],"done",result)
+        self.assertFalse(result["error"],result)
+        return a,oid,authorized,self.cfg.workspace/rel
+
+    def test_attested_repair_closure_preserves_original_and_owner_review(self):
+        from ai_studio.parallel_incident import KEY, _digest, attest_repair, load_substitution, inspect_incident, resolve_incident
+        from ai_studio import missions
+        from ai_studio.db import DB
+        a,oid,authorized,path=self._completed_repair_fixture()
+        tid=authorized["replacement_task_id"]
+        old=dict(self.db.task(a))
+        receipt=attest_repair(self.cfg,self.db,oid,_digest(authorized))
+        self.assertEqual(receipt["replacement_task_id"],tid)
+        self.assertEqual(load_substitution(self.db,oid),receipt)
+        self.assertIsNotNone(self.db.kv_get(KEY))
+        self.assertIn("refusée",missions.close(self.db,"objectif",oid,"Dossier fictif",cfg=self.cfg))
+        with self.assertRaises(ValueError):
+            attest_repair(self.cfg,self.db,oid,_digest(authorized))
+        incident=inspect_incident(self.cfg,self.db)
+        resolve_incident(self.cfg,self.db,{"confirm":True,"digest":incident["digest"],
+                                            "note":"Recette fictive : substitution attestée."})
+        self.assertIn("refusée",missions.verify(self.cfg,self.db,"objectif",oid,"ok"))
+        self.assertIn("clôturée",missions.close(self.db,"objectif",oid,"Dossier fictif corrigé",cfg=self.cfg))
+        self.assertIn("terminée",missions.verify(self.cfg,self.db,"objectif",oid,"ok"))
+        self.assertEqual(dict(self.db.task(a)),old)
+        self.assertEqual(self.db.task(tid)["outcome"],"verified")
+        other=DB(self.cfg.db_path)
+        try:
+            self.assertEqual(load_substitution(other,oid),receipt)
+        finally:
+            other.conn.close()
+        self.send.assert_called_once()
+
+    def test_attestation_refuses_changed_replacement_and_original_sibling(self):
+        from ai_studio.parallel_incident import _digest, attest_repair, substitution_key
+        a,oid,authorized,path=self._completed_repair_fixture()
+        path.write_text("Modifié",encoding="utf-8")
+        with self.assertRaises(ValueError):
+            attest_repair(self.cfg,self.db,oid,_digest(authorized))
+        path.write_text("Correction fictive",encoding="utf-8")
+        sibling=self.cfg.workspace/f"travaux-isoles/tache-{a+1}/note.md"
+        sibling.write_text("Altéré",encoding="utf-8")
+        with self.assertRaises(ValueError):
+            attest_repair(self.cfg,self.db,oid,_digest(authorized))
+        self.assertIsNone(self.db.kv_get(substitution_key(oid)))
+        self.send.assert_called_once()
+
+    def test_substitution_does_not_bypass_material_recheck(self):
+        from ai_studio.parallel_incident import _digest, attest_repair, inspect_incident, resolve_incident, substitution_key
+        from ai_studio import missions
+        import json
+        a,oid,authorized,path=self._completed_repair_fixture()
+        receipt=attest_repair(self.cfg,self.db,oid,_digest(authorized))
+        incident=inspect_incident(self.cfg,self.db)
+        resolve_incident(self.cfg,self.db,{"confirm":True,"digest":incident["digest"],
+                                            "note":"Recette fictive : substitution attestée."})
+        path.write_text("Altéré",encoding="utf-8")
+        self.assertIn("refusée",missions.close(self.db,"objectif",oid,"Dossier fictif",cfg=self.cfg))
+        path.write_text("Correction fictive",encoding="utf-8")
+        self.db.kv_set(substitution_key(oid),json.dumps({**receipt,"original_task_id":999}))
+        self.assertIn("refusée",missions.close(self.db,"objectif",oid,"Dossier fictif",cfg=self.cfg))
+        self.assertEqual(self.db.task(a)["outcome"],"partial")
+        self.send.assert_called_once()
+
     def test_execute_repair_refuses_stale_or_disabled_without_consumption(self):
         from ai_studio.parallel_incident import KEY, _digest, execute_repair, repair_execution_key
         a,oid,authorized=self._authorized_repair_budget_fixture()
