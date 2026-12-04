@@ -64,7 +64,8 @@ def _worker(cfg, snapshot, client, batch):
         db = DB(cfg.db_path)
         try:
             # Chaque worker dispose de sa connexion et de ses réservations financières.
-            status = run_task(cfg, db, client, BudgetGuard(cfg, db), snapshot, batch=batch)
+            guard = BudgetGuard(cfg, db, batch_marker=batch.marker)
+            status = run_task(cfg, db, client, guard, snapshot, batch=batch)
             if status in ("blocked", "failed", "pending"):
                 batch.stop()
             return status

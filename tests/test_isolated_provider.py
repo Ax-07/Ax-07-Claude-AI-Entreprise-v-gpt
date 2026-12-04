@@ -404,3 +404,82 @@ class IsolatedProviderTest(Base):
             mail_watch.watch(self.cfg,lambda:self.db,connect=lambda:self.fail("IMAP interdit"),stop=stop,max_loops=1)
         sync.assert_not_called()
         self.send.assert_not_called()
+
+
+    def test_incident_financial_gate_refuses_llm_and_fixed_before_reservation(self):
+        from ai_studio.llm import BudgetExceeded
+        from ai_studio.parallel_incident import KEY
+        model=models_for(self.cfg)["default"]
+        self.db.kv_set(KEY,"")
+        with self.assertRaises(BudgetExceeded):
+            self.guard.reserve("pdg",None,model,"Fictif",[],[],1024)
+        for label in ("openai:tts","brave-search","p2-simulation"):
+            with self.assertRaises(BudgetExceeded):
+                self.guard.reserve_fixed("pdg",None,label,0.001)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations")[0],0)
+        self.assertFalse(self.db.conn.in_transaction)
+        self.send.assert_not_called()
+
+    def test_active_fixed_reservation_defers_marker_until_settlement(self):
+        from ai_studio.parallel_incident import KEY, begin_batch
+        from ai_studio.process_lock import MaintenanceBusy
+        ids=self.native_tasks()
+        rid=self.guard.reserve_fixed("pdg",None,"fictif",0.001)
+        try:
+            with self.assertRaises(MaintenanceBusy):
+                begin_batch(self.db,[self.db.task(tid) for tid in ids])
+            self.assertIsNone(self.db.kv_get(KEY))
+        finally:
+            self.guard.release(rid)
+        self.assertTrue(begin_batch(self.db,[self.db.task(tid) for tid in ids]))
+        self.send.assert_not_called()
+
+    def test_batch_financial_admission_matches_task_and_disallows_fixed(self):
+        from ai_studio.llm import BudgetGuard, BudgetExceeded
+        from ai_studio.parallel_incident import KEY, begin_batch
+        a,b=self.native_tasks()
+        marker=begin_batch(self.db,[self.db.task(a)])
+        task=self.db.task(a)
+        self.assertIsNotNone(self.db.claim_task(a,task["attempts"]))
+        guard=BudgetGuard(self.cfg,self.db,batch_marker=marker)
+        model=models_for(self.cfg)["default"]
+        agent=task["agent"]
+        with self.assertRaises(BudgetExceeded):
+            guard.reserve(agent,b,model,"Fictif",[],[],1024)
+        with self.assertRaises(BudgetExceeded):
+            guard.reserve_fixed(agent,a,"fictif",0.001)
+        with self.assertRaises(BudgetExceeded):
+            self.guard.reserve(agent,a,model,"Fictif",[],[],1024)
+        rid,_=guard.reserve(agent,a,model,"Fictif",[],[],1024)
+        guard.release(rid)
+        self.db.kv_set(KEY,"marqueur divergent")
+        with self.assertRaises(BudgetExceeded):
+            guard.reserve(agent,a,model,"Fictif",[],[],1024)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)
+        self.send.assert_not_called()
+
+    def test_incident_leaves_external_approval_unmodified(self):
+        from ai_studio import approvals
+        from ai_studio.parallel_incident import KEY
+        aid=self.db.add_approval("ventes",None,"stripe_payment_link",{"product_name":"Fictif"},"Test")
+        before=dict(self.db.approval(aid))
+        self.db.kv_set(KEY,"incident fictif")
+        with patch.dict(approvals.EXECUTORS,{"stripe_payment_link":lambda *args:self.fail("Appel externe interdit")}):
+            with self.assertRaises(approvals.NotReady):
+                approvals.decide(self.cfg,self.db,aid,True)
+            with self.assertRaises(approvals.NotReady):
+                approvals.execute(self.cfg,self.db,aid,"stripe_payment_link",{"product_name":"Fictif"})
+            self.assertEqual(approvals.reconcile(self.cfg,self.db),{"stuck":0,"resolved":0,"waiting":0})
+        self.assertEqual(dict(self.db.approval(aid)),before)
+        self.send.assert_not_called()
+
+    def test_incident_allows_release_of_preexisting_reservation(self):
+        from ai_studio.parallel_incident import KEY
+        rid=self.guard.reserve_fixed("pdg",None,"fictif",0.001)
+        # Simulation d'un marqueur restauré alors qu'une dépense reste active.
+        self.db.kv_set(KEY,"incident fictif")
+        self.guard.release(rid)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)
+        self.assertEqual(self.db.kv_get(KEY),"incident fictif")
+        self.send.assert_not_called()

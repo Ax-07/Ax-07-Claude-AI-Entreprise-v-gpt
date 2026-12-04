@@ -12,7 +12,8 @@ import uuid
 from email.message import EmailMessage
 
 from .db import iso
-from .process_lock import approval_gate, MaintenanceBusy
+from .process_lock import approval_gate, task_gate, MaintenanceBusy
+from .parallel_incident import KEY as INCIDENT_KEY
 from .tools.business import stripe_request
 
 
@@ -255,7 +256,9 @@ def _authorized(row, payload):
 def execute(cfg, db, approval_id: int, action: str, payload: dict) -> tuple[str, str]:
     """Seul un reçu de décision correspondant exactement à la demande permet un appel externe."""
     try:
-        with approval_gate(cfg.db_path):
+        with task_gate(cfg.db_path), approval_gate(cfg.db_path):
+            if db.kv_get(INCIDENT_KEY) is not None:
+                raise NotReady("Incident documentaire non résolu : exécution externe suspendue.")
             return _execute(cfg, db, approval_id, action, payload)
     except MaintenanceBusy as exc:
         raise NotReady("Une autre décision ou reprise est en cours.") from exc
@@ -353,7 +356,9 @@ def sent_copy_exists(message_id: str, connect=None) -> bool | None:
 
 def reconcile(cfg, db, sent_lookup=sent_copy_exists) -> dict:
     try:
-        with approval_gate(cfg.db_path):
+        with task_gate(cfg.db_path), approval_gate(cfg.db_path):
+            if db.kv_get(INCIDENT_KEY) is not None:
+                return {"stuck": 0, "resolved": 0, "waiting": 0}
             return _reconcile(cfg, db, sent_lookup)
     except MaintenanceBusy:
         return {"stuck": 0, "resolved": 0, "waiting": 0}
@@ -443,7 +448,11 @@ def decide(cfg, db, approval_id: int, approve: bool, note: str = "", edits: dict
     if type(approve) is not bool or type(override_legal) is not bool:
         raise ValueError("Décision humaine explicite requise.")
     try:
-        with approval_gate(cfg.db_path):
+        with task_gate(cfg.db_path), approval_gate(cfg.db_path):
+            row = db.approval(approval_id)
+            if (approve and row is not None and row["action"] in EXTERNAL_ACTIONS
+                    and db.kv_get(INCIDENT_KEY) is not None):
+                raise NotReady("Incident documentaire non résolu : validation externe suspendue.")
             return _decide(cfg, db, approval_id, approve, note, edits, override_legal)
     except MaintenanceBusy as exc:
         raise NotReady("Une autre décision ou reprise est en cours.") from exc
