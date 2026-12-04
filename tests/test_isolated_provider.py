@@ -459,6 +459,76 @@ class IsolatedProviderTest(Base):
             authorize_repair(self.cfg,self.db,oid,_digest(receipt))
         self.send.assert_not_called()
 
+    def _authorized_repair_budget_fixture(self):
+        from ai_studio.parallel_incident import _digest, inspect_repair_candidate, prepare_repair, authorize_repair
+        a,b,oid,path=self._repair_candidate_fixture()
+        self.cfg.data["budget"].update(per_task_usd=0.15,daily_usd=2,monthly_usd=20)
+        self.cfg.data["missions"]["max_usd_per_mission"]=3
+        self.db.add_cost("recherche",a,"fictif",0,0,0,0.04)
+        self.db.set_task(a,cost_usd=0.04)
+        receipt=prepare_repair(self.cfg,self.db,inspect_repair_candidate(self.cfg,self.db)["incident_digest"])
+        self.cfg.data["runtime"]["isolated_repair_enabled"]=True
+        authorized=authorize_repair(self.cfg,self.db,oid,_digest(receipt))
+        return a,oid,authorized
+
+    def test_repair_budget_limit_tracks_costs_and_configuration(self):
+        from ai_studio.llm import BudgetGuard, _micros, ROUND_FLOOR
+        from ai_studio.db import DB
+        a,oid,authorized=self._authorized_repair_budget_fixture()
+        tid=authorized["replacement_task_id"]
+        limit=authorized["authorized_limit_micros"]
+        self.assertGreater(limit,0)
+        self.db.add_cost("recherche",tid,"fictif",0,0,0,0.01)
+        other=DB(self.cfg.db_path)
+        try:
+            guard=BudgetGuard(self.cfg,other)
+            def remaining():
+                return next(left for left,reason in guard._limits(tid) if reason=="Plafond correctif estimé atteint")
+            self.assertEqual(remaining(),limit-10000)
+            self.cfg.data["budget"]["per_task_usd"]=0.3
+            self.assertEqual(remaining(),limit-10000)
+            self.cfg.data["budget"]["per_task_usd"]=0.045
+            expected=min(limit,_micros(guard._task_cap(a),ROUND_FLOOR)-40000)-10000
+            self.assertEqual(remaining(),expected)
+            self.cfg.data["runtime"]["isolated_repair_enabled"]=False
+            self.assertLessEqual(remaining(),0)
+        finally:
+            other.conn.close()
+        self.send.assert_not_called()
+
+    def test_repair_authorization_cannot_reserve_even_after_incident_resolution(self):
+        from ai_studio.llm import BudgetGuard, BudgetExceeded
+        from ai_studio.parallel_incident import inspect_incident, resolve_incident
+        a,oid,authorized=self._authorized_repair_budget_fixture()
+        tid=authorized["replacement_task_id"]
+        incident=inspect_incident(self.cfg,self.db)
+        resolve_incident(self.cfg,self.db,{"confirm":True,"digest":incident["digest"],
+                                            "note":"Essai fictif, aucune correction lancée."})
+        guard=BudgetGuard(self.cfg,self.db)
+        model=models_for(self.cfg)["default"]
+        with self.assertRaisesRegex(BudgetExceeded,"non admise"):
+            guard.reserve("recherche",tid,model,"Fictif",[],[],1024)
+        with self.assertRaisesRegex(BudgetExceeded,"non admise"):
+            guard.reserve_fixed("recherche",tid,"fictif",0.001)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)
+        self.send.assert_not_called()
+
+    def test_repair_financial_link_fails_closed_if_receipt_or_binding_changed(self):
+        import json
+        from ai_studio.llm import BudgetGuard, BudgetExceeded
+        from ai_studio.parallel_incident import repair_key, repair_task_key
+        a,oid,authorized=self._authorized_repair_budget_fixture()
+        tid=authorized["replacement_task_id"]
+        guard=BudgetGuard(self.cfg,self.db)
+        self.db.kv_set(repair_key(oid),json.dumps({**authorized,"authorized_limit_micros":authorized["prepared_limit_micros"]+1}))
+        with self.assertRaises(BudgetExceeded):
+            guard._limits(tid)
+        self.db.kv_set(repair_key(oid),json.dumps(authorized))
+        self.db.run("DELETE FROM kv WHERE k=?",(repair_task_key(tid),))
+        with self.assertRaises(BudgetExceeded):
+            guard._limits(tid)
+        self.send.assert_not_called()
+
     def test_native_single_preparation_failure_owner_resolution(self):
         from ai_studio.parallel_incident import KEY, inspect_incident, resolve_incident
         a,b=self.native_tasks()

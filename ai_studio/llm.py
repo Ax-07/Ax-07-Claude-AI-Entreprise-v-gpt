@@ -283,7 +283,16 @@ class BudgetGuard:
 
     def _check_incident(self, agent, task_id, *, allow_batch=False):
         """Sous BEGIN IMMEDIATE : seules les tentatives du lot peuvent réserver un LLM."""
-        from .parallel_incident import KEY
+        from .parallel_incident import KEY, repair_budget_record
+        task = self.db.task(task_id) if task_id is not None else None
+        try:
+            repair = repair_budget_record(self.db, task)
+        except ValueError as exc:
+            raise BudgetExceeded(str(exc)) from exc
+        # Préparation et autorisation financière ne valent pas admission
+        # d'exécution. Le futur exécuteur devra consommer un reçu distinct.
+        if repair is not None:
+            raise BudgetExceeded("Correction non admise à l'exécution.")
         marker = self.db.kv_get(KEY)
         if marker is None and self._batch_marker is None:
             return
@@ -350,6 +359,25 @@ class BudgetGuard:
             limits.append((_micros(cap, ROUND_FLOOR) - _booked_micros(self.db.task_cost(task_id))
                            - _booked_micros(self._held("AND task_id=?", (task_id,))),
                            f"Plafond par tâche atteint ({cap} $)"))
+            from .parallel_incident import repair_budget_record
+            try:
+                repair = repair_budget_record(self.db, task)
+            except ValueError as exc:
+                raise BudgetExceeded(str(exc)) from exc
+            if repair is not None:
+                authorized = repair.get("authorized_limit_micros",0)
+                if self.cfg.get("runtime","isolated_repair_enabled",default=False) is not True:
+                    authorized = 0
+                original = self.db.task(repair["original_task_id"])
+                original_spent = max(_booked_micros(original["cost_usd"]),
+                                     _booked_micros(self.db.task_cost(original["id"])))
+                original_left = (_micros(self._task_cap(original["id"]), ROUND_FLOOR)
+                                 - original_spent - _booked_micros(self._held("AND task_id=?", (original["id"],))))
+                corrective_spent = max(_booked_micros(task["cost_usd"]),
+                                       _booked_micros(self.db.task_cost(task_id)))
+                limits.append((min(authorized, original_left) - corrective_spent
+                               - _booked_micros(self._held("AND task_id=?", (task_id,))),
+                               "Plafond correctif estimé atteint"))
             from .missions import mission_of, mission_cost
             mission = mission_of(task)
             mission_cap = self.cfg.get("missions", "max_usd_per_mission", default=3.0)

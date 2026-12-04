@@ -315,6 +315,8 @@ def prepare_repair(cfg, db, incident_digest):
                        "prepared_at":stamp}
             db.conn.execute("INSERT INTO kv(k,v) VALUES (?,?)",
                             (repair_key(oid),json.dumps(receipt,sort_keys=True)))
+            db.conn.execute("INSERT INTO kv(k,v) VALUES (?,?)",
+                            (repair_task_key(replacement_id),str(oid)))
             db.conn.execute("INSERT INTO events(ts,agent,kind,message,task_id) VALUES (?,?,?,?,?)",
                             (stamp,"systeme","decision",
                              f"Correction #{replacement_id} préparée pour #{original['id']} ; bloquée, aucune exécution autorisée.",
@@ -338,10 +340,8 @@ def _repair_remaining_micros(cfg, db, original):
     return min(task_left, *(left for left, _ in guard._limits(original["id"])))
 
 
-def _prepared_repair(db, objective_id):
-    raw = db.kv_get(repair_key(objective_id))
+def _validate_prepared_repair(record, objective_id):
     try:
-        record = json.loads(raw)
         if (type(record) is not dict or set(record) != {
                 "version", "state", "objective_id", "batch_id", "incident_digest",
                 "original_task_id", "original_attempt", "original_sha256",
@@ -360,6 +360,66 @@ def _prepared_repair(db, objective_id):
             raise ValueError()
     except (ValueError, TypeError, KeyError) as exc:
         raise ValueError("Reçu préparatoire absent, incompatible ou déjà autorisé.") from exc
+    return record
+
+
+def _prepared_repair(db, objective_id):
+    try:
+        record = json.loads(db.kv_get(repair_key(objective_id)))
+    except (ValueError, TypeError) as exc:
+        raise ValueError("Reçu préparatoire absent ou invalide.") from exc
+    return _validate_prepared_repair(record, objective_id)
+
+
+def repair_task_key(task_id):
+    return f"isolated_repair:v1:task:{task_id}"
+
+
+def repair_budget_record(db, task):
+    """Lire le lien financier interne, sans fichier ni acquisition de verrou.
+
+    Le lien par identifiant de tâche protège aussi contre un déplacement de
+    mission. Un reçu ancien non indexé ne devient jamais une autorisation.
+    """
+    if task is None:
+        return None
+    tid, oid = task["id"], task["objective_id"]
+    binding = db.kv_get(repair_task_key(tid))
+    raw = db.kv_get(repair_key(oid)) if oid is not None else None
+    if binding is None and raw is None:
+        return None
+    try:
+        record = json.loads(raw)
+        if type(record) is not dict:
+            raise ValueError()
+        if binding is None and record.get("replacement_task_id") != tid:
+            return None
+        if binding != str(oid) or record.get("replacement_task_id") != tid:
+            raise ValueError()
+        state = record.get("state")
+        if state == "prepared":
+            _validate_prepared_repair(record, oid)
+        elif state == "authorized":
+            prepared = {k:v for k,v in record.items()
+                        if k not in ("prepared_digest","authorized_at","authorized_limit_micros")}
+            prepared["state"] = "prepared"
+            _validate_prepared_repair(prepared, oid)
+            if (record.get("prepared_digest") != _digest(prepared)
+                    or type(record.get("authorized_at")) is not str
+                    or type(record.get("authorized_limit_micros")) is not int
+                    or not 0 < record["authorized_limit_micros"] <= prepared["prepared_limit_micros"]):
+                raise ValueError()
+        else:
+            raise ValueError()
+        original = db.task(record["original_task_id"])
+        if (not original or _digest(dict(original)) != record["original_sha256"]
+                or original["objective_id"] != oid or original["outcome"] != "partial"
+                or original["status"] != "done" or original["attempts"] != record["original_attempt"]
+                or task["execution_scope"] != "isolated_document" or task["order_ref"] is not None
+                or any(task[k] != original[k] for k in ("agent","description","created_by","activity","parent_id","depth","priority"))):
+            raise ValueError()
+    except (ValueError, TypeError, KeyError) as exc:
+        raise ValueError("Lien financier correctif divergent : arbitrage requis.") from exc
     return record
 
 
@@ -386,6 +446,8 @@ def _repair_authorization_plan(cfg, db, record, *, verify_files=True):
                    ("agent", "description", "objective_id", "created_by", "activity", "parent_id", "depth", "priority"))):
         raise ValueError("Identité de la correction préparée divergente.")
     tid = replacement["id"]
+    if repair_budget_record(db, replacement) != record:
+        raise ValueError("Lien financier préparatoire absent ou divergent.")
     if any(db.one(sql, (tid,)) for sql in (
             "SELECT 1 FROM costs WHERE task_id=?",
             "SELECT 1 FROM budget_operations WHERE task_id=?",
