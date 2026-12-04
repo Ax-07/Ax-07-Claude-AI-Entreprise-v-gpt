@@ -97,7 +97,16 @@ class SelectedModeEngineTest(Base):
             self.assertEqual(Studio(self.cfg, self.db, fake).run_selected_text(tid, confirmation=body), "blocked")
             self.assertEqual(complete.call_count, 1)
         self.cfg.data["runtime"]["selected_text_enabled"] = False
-        cli.cmd_relancer(self.cfg, self.db, Namespace(id=tid))
+        from ai_studio.server import retry_task, ApiError
+        before = dict(self.db.task(tid))
+        with patch.object(cli, "_out") as output:
+            cli.cmd_relancer(self.cfg, self.db, Namespace(id=tid))
+            output.assert_called_once_with("0 tâche(s) remise(s) en attente.")
+        with self.assertRaises(ApiError) as refusal:
+            retry_task(self.cfg, self.db, tid)
+        self.assertEqual(refusal.exception.status, 400)
+        self.assertEqual(dict(self.db.task(tid)), before)
+        self.assertFalse(self.db.conn.in_transaction)
         self.assertEqual(self.db.task(tid)["status"], "blocked")
         self.db.set_task(tid, status="pending", attempts=0)
         self.assertEqual(run_task(self.cfg, self.db, fake, self.guard, self.db.task(tid)), "skipped")

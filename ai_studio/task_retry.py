@@ -21,6 +21,12 @@ def retry_legacy(cfg, db, task_id=None):
             row = db.task(task_id)
             if row is not None and row["execution_scope"] == "isolated_document":
                 raise RetryRefused("Relance isolée interdite par ce port historique : arbitrage et reprise contrôlée requis.")
+            # Une tâche individuelle déjà engagée reste exclue définitivement de ce port.
+            # Préserver le contrat historique : zéro tâche modifiée, même si son coût
+            # est incertain. Le contrôle global d'incident reste prioritaire.
+            if db.one("SELECT 1 FROM budget_operations WHERE task_id=? "
+                      "AND operation_key LIKE 'selected-text:v1:%'", (task_id,)):
+                return 0
             if db.one("SELECT 1 FROM budget_operations WHERE task_id=? AND state IN ('active','uncertain')", (task_id,)) or db.one(
                     "SELECT 1 FROM budget_reservations WHERE task_id=?", (task_id,)):
                 raise RetryRefused("Dépense non résolue : réconciliation préalable requise.")

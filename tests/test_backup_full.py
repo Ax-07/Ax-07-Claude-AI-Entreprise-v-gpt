@@ -259,7 +259,9 @@ class FullBackupTest(Base):
         self.db.conn.close()
         real_replace=os.replace
         def fail_replace(src,dst):
-            if Path(dst)==path:
+            # Windows peut présenter le même dossier avec un alias de chemin.
+            # Comparer l'identité du fichier existant, pas son orthographe.
+            if Path(dst).exists() and os.path.samefile(dst,path):
                 raise OSError("Interruption fictive")
             return real_replace(src,dst)
         try:

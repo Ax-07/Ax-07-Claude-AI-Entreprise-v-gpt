@@ -12,8 +12,12 @@ concurrency:
 jobs:
   targeted:
     if: github.ref == 'refs/heads/developpement-documentaire-rapide'
-    name: Tests ciblés · Linux Python 3.11
-    runs-on: ubuntu-latest
+    name: Tests ciblés · ${{ matrix.os }} Python 3.11
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     env:
       PYTHONIOENCODING: utf-8
@@ -28,11 +32,15 @@ jobs:
       - name: Compilation
         run: python -m compileall -q ai_studio tests
       - name: Recette ciblée sans test ignoré
+        shell: bash
         run: |
           python - <<'PY'
           import sys, unittest
           sys.path.insert(0, "tests")
-          modules = ["test_isolated_provider","test_isolated_evidence","test_isolated_mission_closure","test_parallel_documents","test_task_concurrency","test_task_dependencies","test_missions","test_mission_operations","test_reset","test_backup_full","test_maintenance","test_module_coordination","test_module_recovery","test_server","test_commerce","test_stripe_sync","test_inbox_recovery","test_mail_watch","test_approval_authorization"]
+          modules = ["test_isolated_provider","test_isolated_evidence","test_isolated_mission_closure","test_parallel_documents","test_task_concurrency","test_task_dependencies","test_missions","test_mission_operations","test_reset","test_backup_full","test_maintenance","test_module_coordination","test_module_recovery","test_server","test_commerce","test_stripe_sync","test_inbox_recovery","test_mail_watch","test_approval_authorization","test_selected_mode"]
+          # Windows : seulement les deux suites qui couvrent les divergences de la recette finale.
+          if sys.platform == "win32":
+              modules = ["test_selected_mode","test_backup_full"]
           loader = unittest.TestLoader()
           suites = [loader.loadTestsFromName(m) for m in modules]
           for name, suite in zip(modules, suites):
