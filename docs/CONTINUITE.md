@@ -615,3 +615,13 @@ CI 47285894655 / c8c2db7 (708) : 9/9 success ; 4 248 exécutions socle. Le palie
 ## 04/12/2026 — correction du banc unitaire (742)
 
 CI 47301821151 / fe1e678 : 3 jobs infrastructure réussis, six socles exécutés avec 740 succès et deux assertions identiques en échec (stats ran=2 au lieu de 1). Cause probable confirmée par lecture du flux : wake_pm crée une tâche de suivi historique après réussite ; le cycle dispose encore d'un deuxième créneau. Les deux tests unitaires Anthropic/OpenAI limitent maintenant le cycle à un créneau, vérifient le suivi PM pending/attempts=0 et l'absence d'appel au client historique. Aucun changement de production ni suppression de test ; 742 attendus. La correction est à qualifier avant intégration des candidats descendants (à reporter sans réécriture des branches existantes). Aucun appel fournisseur réel, aucun budget/flag modifié, aucune fusion main.
+
+
+## 04/12/2026 — candidat OpenAI parallèle et garde des accès directs
+
+CI 47288676408 / 1a86066 (714) : six socles et deux exécutables réussis, Chromium annulé pendant FFmpeg puis relancé seul ; branche intégration inchangée. Candidat distinct au-dessus de fe1e678 (742 non qualifié) : quatre tests supplémentaires (746 attendus), dont deux transports OpenAI fictifs simultanés avec double barrière, réservations actives et preuves relues. Le marqueur est posé sous task_gate exclusif ; runner et chat prennent le verrou partagé avant acquisition/écriture et refusent le marqueur non résolu, sauf worker portant le marqueur et l'identité de la tentative. La veille IMAP évite une nouvelle connexion si marqueur présent au contrôle et vérifie sous verrou partagé avant sync_inbox ; une connexion IDLE déjà ouverte peut rester ouverte, aucun arrêt forcé du réseau. Les autres ports commerciaux, modules, TTS et opérations propriétaires restent à auditer : pas de garantie globale contre toute activité externe. Verrous coopératifs uniquement. Aucun test applicatif exécuté ici, aucun fournisseur réel, aucune modification des flags ou budgets, aucune fusion main.
+
+
+## 04/12/2026 — intégration du palier 746 après correctif
+
+CI 47306599841 / 49bfe80 : 9/9 success, 4 452 exécutions socle. Fusion de qualification (parents 49bfe80 et 801bcd4) sur integration-command-hq-v3 uniquement ; conservation des deux historiques, report intégral du correctif des deux tests unitaires et des quatre tests du candidat 746. Aucun changement de production par rapport au candidat 746, aucune réécriture, aucun appel fournisseur réel, aucune modification de budget/flags, aucune fusion main. Attendre la qualification complète avant le palier 751.

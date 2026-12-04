@@ -295,7 +295,12 @@ class Studio:
                     pair = (nxt[0],)
                 if pair:
                     tried.update(t["id"] for t in pair)
-                    marker = begin_batch(self.db, pair)
+                    from .process_lock import MaintenanceBusy
+                    try:
+                        marker = begin_batch(self.db, pair)
+                    except MaintenanceBusy:
+                        stats["error"] = "Accès direct actif ; préparation du lot différée."
+                        break
                     if native:
                         from .isolated_provider import prepare_provider_batch, ensure_batch_config
                         try:

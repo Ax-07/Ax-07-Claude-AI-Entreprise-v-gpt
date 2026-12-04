@@ -36,10 +36,11 @@ class BatchControl:
     réservation déjà admise avant stop est un appel autorisé en cours ;
     aucun nouvel appel n'est admis après le point de linéarisation de stop.
     """
-    def __init__(self, admission_check=None):
+    def __init__(self, admission_check=None, *, marker=None):
         self._lock = Lock()
         self._stopped = False
         self._admission_check = admission_check
+        self.marker = marker
 
     def stop(self):
         with self._lock:
@@ -94,7 +95,8 @@ def run_pair(cfg, db, pair, factory, *, forbidden_client=None, admission_check=N
     except Exception as exc:
         return [(None, exc), ("skipped", None)]
     results = []
-    batch = BatchControl(admission_check)
+    from .parallel_incident import KEY
+    batch = BatchControl(admission_check, marker=db.kv_get(KEY))
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="studio-doc") as pool:
         futures = [pool.submit(_worker, cfg, dict(t), c, batch) for t, c in zip(pair, clients)]
         for future in futures:
@@ -114,7 +116,8 @@ def run_single(cfg, db, task, client, *, forbidden_client=None, admission_check=
             or client is forbidden_client or not callable(getattr(client, "complete", None))
             or not callable(admission_check)):
         raise ValueError("Exécution native unitaire non autorisée.")
-    batch = BatchControl(admission_check)
+    from .parallel_incident import KEY
+    batch = BatchControl(admission_check, marker=db.kv_get(KEY))
     try:
         admission_check()
         return [(_worker(cfg, dict(task), client, batch), None)]

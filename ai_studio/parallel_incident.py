@@ -33,7 +33,8 @@ def begin_batch(db, pair):
                          "tasks": [{"id": t["id"], "attempt": t["attempts"] + 1,
                                     "objective_id": t["objective_id"]} for t in pair]},
                         sort_keys=True, separators=(",", ":"))
-    with db.conn:
+    from .process_lock import task_gate
+    with task_gate(db.path, exclusive=True), db.conn:
         db.conn.execute("BEGIN IMMEDIATE")
         db.conn.execute("INSERT INTO kv(k,v) VALUES (?,?)", (KEY, record))
     return record
