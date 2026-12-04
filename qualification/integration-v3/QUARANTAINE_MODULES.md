@@ -18,11 +18,11 @@ Exclu : `studio/tests/test_studio_ci_guard.py`, qui teste un outil propre à la 
 - un test est ignoré pour une autre raison qu'une exclusion de plateforme.
 
 Une entrée peut être conditionnelle : `{"cause": …, "si": ["windows", "sans:tzdata"]}`. Conditions :
-`windows`, `posix`, `root`, `sans:<module>`. Hors de ses conditions, le test doit réussir.
+`windows`, `posix`, `root`, `sans:<module>`, `avec:<module>`. Hors de ses conditions, le test doit réussir.
 
 ## État au 04/12/2026
 
-484 tests : 347 obligatoires, 137 en quarantaine (dont 4 conditionnelles).
+484 tests : 347 obligatoires, 137 en quarantaine (dont 5 conditionnelles).
 
 | Tests | Cause | Traitement prévu |
 | --- | --- | --- |

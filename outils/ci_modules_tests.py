@@ -9,7 +9,7 @@ Cliquet (qualification/integration-v3/quarantaine-modules.json) :
 - un test hors quarantaine doit réussir ;
 - un test en quarantaine doit encore échouer : s'il réussit, la commande échoue pour qu'il soit retiré
   (la quarantaine ne peut que diminuer) ;
-- une entrée peut ne valoir que sous conditions (« windows », « posix », « root », « sans:<module> ») ;
+- une entrée peut ne valoir que sous conditions (« windows », « posix », « root », « sans:<module> », « avec:<module> ») ;
   hors de ces conditions, le test doit réussir.
 
     python -m outils.ci_modules_tests            # local
@@ -57,6 +57,8 @@ def _holds(condition: str) -> bool:
         return hasattr(os, "geteuid") and os.geteuid() == 0
     if condition.startswith("sans:"):
         return importlib.util.find_spec(condition[5:]) is None
+    if condition.startswith("avec:"):
+        return importlib.util.find_spec(condition[5:]) is not None
     raise ValueError(f"Condition de quarantaine inconnue : {condition}")
 
 
