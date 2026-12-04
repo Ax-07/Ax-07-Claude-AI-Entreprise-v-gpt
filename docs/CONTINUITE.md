@@ -625,3 +625,13 @@ CI 47288676408 / 1a86066 (714) : six socles et deux exécutables réussis, Chrom
 ## 04/12/2026 — intégration du palier 746 après correctif
 
 CI 47306599841 / 49bfe80 : 9/9 success, 4 452 exécutions socle. Fusion de qualification (parents 49bfe80 et 801bcd4) sur integration-command-hq-v3 uniquement ; conservation des deux historiques, report intégral du correctif des deux tests unitaires et des quatre tests du candidat 746. Aucun changement de production par rapport au candidat 746, aucune réécriture, aucun appel fournisseur réel, aucune modification de budget/flags, aucune fusion main. Attendre la qualification complète avant le palier 751.
+
+
+## 04/12/2026 — candidat garde financière et validations externes
+
+CI 47288676408 / 1a86066 (714) : 9/9 success après relance Chromium. CI 47293397433 / 76d8b47 (721) lancée. Candidat distinct au-dessus de 801bcd4 (746 non qualifié) : BudgetGuard vérifie le marqueur dans BEGIN IMMEDIATE avant toute réservation LLM ou fixe ; seul le worker avec marqueur concordant, tâche isolée acquise et tentative exacte peut réserver un LLM. Aucune réserve fixe pendant incident, y compris TTS ou P2 utilisant ce registre ; règlement/libération et réconciliation financière restent possibles. Pose du marqueur sous task_gate ET finance_gate exclusifs, donc report si appel coopératif actif. Validations externes positives et execute suspendus avant mutation sous task_gate partagé et approval_gate ; réconciliation automatique des actions externes suspendue. Refus et décisions internes non interdits par le marqueur. Cinq tests supplémentaires (751 attendus). Limites : cache TTS sans nouvelle dépense non bloqué, transport externe direct hors BudgetGuard/approvals, synchronisations commerciales directes et relances CLI restent à auditer ; les verrous restent coopératifs. Aucun test applicatif exécuté dans cette intervention, aucun appel fournisseur réel, aucune modification de budget ni flags, aucune fusion main.
+
+
+## 04/12/2026 — intégration du palier 751
+
+CI 47310873382 / 54304d1 (746) : 9/9 success, 4 476 exécutions socle. Fusion de qualification (parents 54304d1 et 60f32da) sur integration-command-hq-v3 uniquement ; conservation des historiques, du correctif unitaire et des cinq tests financiers/commerciaux. Aucun changement de production par rapport au candidat 751, aucune réécriture, aucun appel fournisseur réel, aucune modification de budget/flags, aucune fusion main. Attendre la qualification complète avant le palier 755.

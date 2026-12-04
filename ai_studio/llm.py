@@ -275,9 +275,35 @@ class BudgetGuard:
     Le registre ne constitue pas une facture fournisseur.
     """
 
-    def __init__(self, cfg, db):
+    def __init__(self, cfg, db, *, batch_marker=None):
         self.cfg, self.db = cfg, db
         self._handles = {}
+        # Interne au worker documentaire, jamais une autorisation fournie par HTTP.
+        self._batch_marker = batch_marker
+
+    def _check_incident(self, agent, task_id, *, allow_batch=False):
+        """Sous BEGIN IMMEDIATE : seules les tentatives du lot peuvent réserver un LLM."""
+        from .parallel_incident import KEY
+        marker = self.db.kv_get(KEY)
+        if marker is None and self._batch_marker is None:
+            return
+        if marker is not None and allow_batch and marker == self._batch_marker:
+            row = self.db.task(task_id) if task_id is not None else None
+            if (row is not None and row["agent"] == agent and row["status"] == "running"
+                    and row["execution_scope"] == "isolated_document" and row["order_ref"] is None):
+                try:
+                    record = json.loads(marker)
+                    version = record["version"]
+                    tasks = record["tasks"]
+                    identity = {"id": row["id"], "attempt": row["attempts"],
+                                "objective_id": row["objective_id"]}
+                    if (type(version) is int and version in (1, 2)
+                            and type(tasks) is list and len(tasks) == (2 if version == 1 else 1)
+                            and identity in tasks):
+                        return
+                except (ValueError, KeyError, TypeError):
+                    pass
+        raise BudgetExceeded("Incident documentaire non résolu ou admission de lot périmée.")
 
     def _held(self, where: str = "", params: tuple = ()) -> float:
         return float(self.db.one(f"SELECT COALESCE(SUM(usd),0) FROM budget_reservations WHERE 1=1 {where}",
@@ -469,6 +495,7 @@ class BudgetGuard:
             return _micros(usd)
 
         with self._reservation() as (conn, handle):
+            self._check_incident(agent, task_id, allow_batch=True)
             self._check_searches(searches)
             left, reason = min(self._limits(task_id), key=lambda item: item[0])
             if owner_limit_micros is not None and owner_limit_micros < left:
@@ -499,6 +526,7 @@ class BudgetGuard:
         if model == "brave-search" and searches != 1:
             raise ValueError("Une recherche Brave doit réserver exactement une unité.")
         with self._reservation() as (conn, handle):
+            self._check_incident(agent, task_id)
             self._check_searches(searches)
             left, reason = min(self._limits(task_id), key=lambda item: item[0])
             if left < amount:
