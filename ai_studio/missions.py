@@ -242,8 +242,15 @@ def verify(cfg, db, kind: str, mid: int, verdict: str, note: str = "") -> str:
         return f"{r['title']} supprimée : {r['tasks']} tâche(s), {r['approvals']} validation(s). Sauvegarde faite avant."
     m = detail(db, kind, mid)
     note = (note or "").strip()
+    isolated = kind == "objectif" and db.one("SELECT 1 FROM tasks WHERE objective_id=? AND execution_scope='isolated_document'", (mid,))
     if verdict == "archive":
+        if isolated:
+            from .incident_maintenance import destructive_gate
+            with destructive_gate(cfg, db):
+                return archive(db, kind, mid, m["title"], note)
         return archive(db, kind, mid, m["title"], note)
+    if isolated and m["archived"]:
+        raise ValueError("Mission documentaire archivée : créer une nouvelle mission sans réactiver les preuves.")
     if verdict not in ("ok", "issue"):
         raise ValueError("Verdict inconnu")
     if verdict == "issue" and len(note) < 5:
@@ -291,7 +298,17 @@ def archive(db, kind: str, mid: int, title: str, note: str = "") -> str:
     # doivent devenir visibles ensemble. Conserver les preuves des tâches bloquées.
     with db.conn:
         db.conn.execute("BEGIN IMMEDIATE")
+        from .parallel_incident import KEY
+        if db.kv_get(KEY) is not None:
+            raise ValueError("Incident documentaire non résolu : archivage suspendu.")
         if kind == "objectif":
+            if db.one("SELECT 1 FROM tasks WHERE objective_id=? AND execution_scope='isolated_document'", (mid,)):
+                if (db.one("SELECT 1 FROM tasks WHERE objective_id=? AND status='running'", (mid,))
+                        or _isolated_finance_unresolved(db, mid)):
+                    raise ValueError("Mission documentaire active ou dépense non résolue : archivage refusé.")
+                if db.one("SELECT 1 FROM approvals a JOIN tasks t ON t.id=a.task_id WHERE t.objective_id=? "
+                          "AND a.status IN ('pending','review','processing','uncertain')", (mid,)):
+                    raise ValueError("Validation non résolue : archivage documentaire refusé.")
             db.conn.execute("UPDATE objectives SET status='archived', owner_note=?, checked_at=? WHERE id=?", (note or None, iso(), mid))
             col = "objective_id"
         else:

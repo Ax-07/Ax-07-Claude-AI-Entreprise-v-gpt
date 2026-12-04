@@ -63,6 +63,56 @@ class FullBackupTest(Base):
             self.assertEqual(self.db.kv_get(key),"preuve fictive")
             self.db.run("DELETE FROM kv WHERE k=?",(key,))
 
+    def _document_proof(self):
+        from ai_studio.isolated_evidence import manifest_key
+        import hashlib
+        oid=self.db.add_objective("Fictif")
+        tid=self.db.add_task("Document fictif","atelier",objective_id=oid,
+                             created_by="chef_projet",execution_scope="isolated_document")
+        self.db.set_task(tid,status="done",attempts=1,outcome="completed")
+        rel=f"travaux-isoles/tache-{tid}/note.md"
+        path=self.cfg.workspace/rel
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"preuve")
+        m={"version":1,"task_id":tid,"objective_id":oid,"attempt":1,
+           "files":[{"path":rel,"size":6,"sha256":hashlib.sha256(b"preuve").hexdigest()}]}
+        self.db.kv_set(manifest_key(tid,1),json.dumps(m))
+        return path
+
+    def test_document_backup_checks_proof_bytes_without_restore(self):
+        path=self._document_proof()
+        backup.make_backup(self.cfg,self.db,"preuve")
+        path.write_bytes(b"modifie")
+        self.assertEqual(backup.inspect_document_backup(self.cfg,"preuve"),{"manifests":1,"files":1})
+        self.assertEqual(path.read_bytes(),b"modifie")
+
+    def test_document_backup_refuses_incoherent_bytes_even_with_valid_bundle(self):
+        path=self._document_proof()
+        path.write_bytes(b"erreur")
+        backup.make_backup(self.cfg,self.db,"divergente")
+        self.assertEqual(backup.verify(self.cfg,"divergente"),[])
+        with self.assertRaisesRegex(backup.BackupError,"Preuves documentaires"):
+            backup.inspect_document_backup(self.cfg,"divergente")
+        self.db.conn.close()
+        try:
+            with self.assertRaisesRegex(backup.BackupError,"Preuves documentaires"):
+                backup.restore(self.cfg,"divergente",force=True)
+        finally:
+            self.db=DB(self.cfg.db_path)
+        self.assertEqual(path.read_bytes(),b"erreur")
+
+    def test_incident_backup_is_not_overwritten_or_pruned(self):
+        from ai_studio.parallel_incident import KEY
+        self.db.kv_set(KEY,"")
+        protected=backup.make_backup(self.cfg,self.db,"2026-01-01")
+        with self.assertRaises(backup.BackupError):
+            backup.make_backup(self.cfg,self.db,"2026-01-01")
+        self.db.run("DELETE FROM kv WHERE k=?",(KEY,))
+        self.cfg.data["backup"]["keep"]=1
+        backup.make_backup(self.cfg,self.db,"2026-01-02")
+        self.assertTrue(protected.is_dir())
+        self.assertEqual(backup.verify_dir(protected),[])
+
     def test_backup_contains_everything_with_manifest(self):
         d = backup.make_backup(self.cfg, self.db, "sauv")
         m = json.loads((d / "manifeste.json").read_text(encoding="utf-8"))

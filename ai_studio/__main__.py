@@ -766,6 +766,7 @@ def main(argv=None):
     sub.add_parser("recuperer-restauration")
     s = sub.add_parser("restaurer"); s.add_argument("nom"); s.add_argument("--forcer", action="store_true", help="même si le moteur semble tourner")
     s = sub.add_parser("verifier-sauvegarde"); s.add_argument("nom", nargs="?")
+    s = sub.add_parser("verifier-preuves-sauvegarde"); s.add_argument("nom")
     s = sub.add_parser("demarrage-auto"); s.add_argument("--retirer", action="store_true")
     sub.add_parser("video"); sub.add_parser("video-essai"); sub.add_parser("installer-ffmpeg")
     s = sub.add_parser("video-nouvelle"); s.add_argument("chaine"); s.add_argument("-s", "--sujet")
@@ -790,6 +791,15 @@ def main(argv=None):
         from .backup import make_offline_backup
         try:
             _out(f"Sauvegarde hors ligne créée : {make_offline_backup(cfg)}")
+        except Exception as e:
+            _out(f"Erreur : {e}")
+            sys.exit(1)
+        return
+    if a.cmd == "verifier-preuves-sauvegarde":
+        from .backup import inspect_document_backup
+        try:
+            report = inspect_document_backup(cfg, a.nom)
+            _out(f"Preuves documentaires vérifiées : {report['manifests']} manifeste(s), {report['files']} fichier(s). Aucun fichier restauré.")
         except Exception as e:
             _out(f"Erreur : {e}")
             sys.exit(1)

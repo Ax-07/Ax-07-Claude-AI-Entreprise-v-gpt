@@ -852,8 +852,11 @@ def set_objective(cfg, db, oid: int, body: dict) -> dict:
         raise ApiError(409, "Transaction d'objectif déjà ouverte")
     with db.conn:
         db.conn.execute("BEGIN IMMEDIATE")
-        if not db.one("SELECT id FROM objectives WHERE id=?", (oid,)):
+        row = db.one("SELECT id,status FROM objectives WHERE id=?", (oid,))
+        if not row:
             raise ApiError(404, "Objectif introuvable")
+        if row["status"] == "archived" and db.one("SELECT 1 FROM tasks WHERE objective_id=? AND execution_scope='isolated_document'", (oid,)):
+            raise ApiError(409, "Mission documentaire archivée : nouvelle mission requise.")
         if st == "done" and db.one("SELECT 1 FROM tasks WHERE objective_id=? AND execution_scope='isolated_document' LIMIT 1", (oid,)):
             raise ApiError(409, "Objectif documentaire isolé : utiliser la clôture du chef de projet puis la vérification du propriétaire.")
         db.conn.execute("UPDATE objectives SET status=? WHERE id=?", (st, oid))

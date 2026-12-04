@@ -18,6 +18,10 @@ def fresh_start(cfg, db, agent_memory: bool = False, all_prospects: bool = False
     with destructive_gate(cfg, db):
         if db.one("SELECT 1 FROM tasks WHERE status='running' LIMIT 1"):
             raise ValueError("Tâche en cours : remise à zéro refusée.")
+        if (db.one("SELECT 1 FROM tasks WHERE execution_scope='isolated_document' LIMIT 1")
+                or db.one("SELECT 1 FROM kv WHERE k GLOB 'isolated_manifest:v1:*' "
+                          "OR k GLOB 'parallel_document_batch:v1:resolution:*' LIMIT 1")):
+            raise ValueError("Historique documentaire présent : archiver les missions sans remise à zéro.")
         return _fresh_start(cfg, db, agent_memory, all_prospects)
 
 
@@ -101,6 +105,8 @@ def _delete_mission(cfg, db, kind, mid):
         if row["livemode"]:
             raise ValueError("Commande réellement payée : elle ne peut pas être supprimée (archive-la).")
         title = f"Commande d'essai n°{mid}"
+    if db.one(f"SELECT 1 FROM tasks WHERE {col}=? AND execution_scope='isolated_document'", (mid,)):
+        raise ValueError("Mission documentaire isolée : archiver sans supprimer les preuves.")
     if db.one(f"SELECT 1 FROM tasks WHERE {col}=? AND status='running'", (mid,)):
         raise ValueError("Un agent travaille sur cette mission en ce moment : attends la fin de sa tâche (ou arrête le "
                          "moteur), puis recommence.")
