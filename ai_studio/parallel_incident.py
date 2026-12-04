@@ -26,9 +26,10 @@ def stopped_stats(db):
 
 
 def begin_batch(db, pair):
-    if db.conn.in_transaction or len(pair) != 2 or pair[0]["id"] == pair[1]["id"]:
+    if (db.conn.in_transaction or len(pair) not in (1, 2)
+            or len({t["id"] for t in pair}) != len(pair)):
         raise RuntimeError("Préparation du marqueur de lot invalide.")
-    record = json.dumps({"version": 1, "id": uuid4().hex, "started_at": iso(),
+    record = json.dumps({"version": 1 if len(pair) == 2 else 2, "id": uuid4().hex, "started_at": iso(),
                          "tasks": [{"id": t["id"], "attempt": t["attempts"] + 1,
                                     "objective_id": t["objective_id"]} for t in pair]},
                         sort_keys=True, separators=(",", ":"))
@@ -45,7 +46,8 @@ def finish_batch(db, pair, marker, results):
     restantes sont conservés pour examen. La vérification matérielle a eu lieu
     dans le runner ; on exige ici la trace durable de la tentative exacte.
     """
-    if len(results) != 2 or any(status != "done" or error is not None for status, error in results):
+    if (len(pair) not in (1, 2) or len(results) != len(pair)
+            or any(status != "done" or error is not None for status, error in results)):
         return False
     if db.conn.in_transaction:
         raise RuntimeError("Transaction de clôture de lot déjà ouverte.")
@@ -90,16 +92,17 @@ def _snapshot(db):
     try:
         record = json.loads(raw)
         if (type(record) is not dict or set(record) != {"version","id","started_at","tasks"}
-                or type(record["version"]) is not int or record["version"] != 1
+                or type(record["version"]) is not int or record["version"] not in (1, 2)
                 or type(record["id"]) is not str or not re.fullmatch(r"[0-9a-f]{32}", record["id"])
                 or type(record["started_at"]) is not str or len(record["started_at"]) > 64
-                or type(record["tasks"]) is not list or len(record["tasks"]) != 2):
+                or type(record["tasks"]) is not list
+                or len(record["tasks"]) != (2 if record["version"] == 1 else 1)):
             raise ValueError()
         for item in record["tasks"]:
             if (type(item) is not dict or set(item) != {"id","attempt","objective_id"}
                     or any(type(n) is not int or not 0 < n < 2**63 for n in item.values())):
                 raise ValueError()
-        if (record["tasks"][0]["id"] == record["tasks"][1]["id"]
+        if len(record["tasks"]) == 2 and (record["tasks"][0]["id"] == record["tasks"][1]["id"]
                 or record["tasks"][0]["objective_id"] != record["tasks"][1]["objective_id"]):
             raise ValueError()
     except (ValueError, TypeError, KeyError) as exc:

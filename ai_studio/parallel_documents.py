@@ -10,6 +10,12 @@ from .runner import run_task
 from .workspace_io import ISOLATED_AGENTS
 
 
+def eligible_single(t):
+    return (t["execution_scope"] == "isolated_document" and t["agent"] in ISOLATED_AGENTS
+            and t["status"] == "pending" and t["order_ref"] is None
+            and t["objective_id"] is not None and t["created_by"] in ("pdg", "chef_projet"))
+
+
 def eligible_pair(rows):
     """Respecter strictement les deux premières places, sans chercher plus loin."""
     if len(rows) < 2:
@@ -18,9 +24,7 @@ def eligible_pair(rows):
     if (a["id"] == b["id"] or a["agent"] == b["agent"]
             or a["objective_id"] != b["objective_id"] or a["objective_id"] is None):
         return ()
-    if any(t["execution_scope"] != "isolated_document" or t["agent"] not in ISOLATED_AGENTS
-           or t["status"] != "pending" or t["order_ref"] is not None
-           or t["created_by"] not in ("pdg", "chef_projet") for t in (a, b)):
+    if not all(eligible_single(t) for t in (a, b)):
         return ()
     return a, b
 
@@ -99,3 +103,20 @@ def run_pair(cfg, db, pair, factory, *, forbidden_client=None, admission_check=N
             except Exception as exc:
                 results.append((None, exc))
     return results
+
+
+
+def run_single(cfg, db, task, client, *, forbidden_client=None, admission_check=None):
+    """Voie native unitaire explicite ; même worker isolé, sans client historique."""
+    if (any(cfg.get("runtime", flag, default=False) is not True for flag in
+            ("isolated_documents_enabled", "parallel_documents_enabled", "parallel_provider_clients_enabled"))
+            or not eligible_single(task) or db.path == ":memory:"
+            or client is forbidden_client or not callable(getattr(client, "complete", None))
+            or not callable(admission_check)):
+        raise ValueError("Exécution native unitaire non autorisée.")
+    batch = BatchControl(admission_check)
+    try:
+        admission_check()
+        return [(_worker(cfg, dict(task), client, batch), None)]
+    except Exception as exc:
+        return [(None, exc)]

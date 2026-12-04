@@ -165,13 +165,41 @@ class IsolatedProviderTest(Base):
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations WHERE state='settled'")[0],2)
 
-    def test_native_incomplete_pair_has_no_sequential_fallback(self):
+    def test_native_single_uses_isolated_client_and_reservation(self):
+        import json
+        import re
+        from ai_studio.db import DB
+        from ai_studio.parallel_incident import KEY
+        from test_core import tu
         a,b=self.native_tasks()
         self.db.set_task(b,status="blocked")
-        stats=self.native_cycle()
-        self.assertIn("aucun repli",stats["error"])
-        self.assertEqual(self.db.task(a)["attempts"],0)
-        self.send.assert_not_called()
+        def fake_send(url,body,headers,timeout):
+            root=re.search(r"travaux-isoles/tache-[0-9]+",body["system"][0]["text"]).group()
+            self.assertEqual(root,f"travaux-isoles/tache-{a}")
+            db=DB(self.cfg.db_path)
+            try:
+                marker=json.loads(db.kv_get(KEY))
+                self.assertEqual(marker["version"],2)
+                self.assertEqual([t["id"] for t in marker["tasks"]],[a])
+                self.assertTrue(db.one("SELECT 1 FROM budget_operations WHERE task_id=? AND state='active'",(a,)))
+            finally:
+                db.conn.close()
+            rel=root+"/note.md"
+            return {"content":[tu("write_file",{"path":rel,"content":"Fictif"}),
+                                tu("complete_task",{"result":"Fictif","deliverables":[rel]})],
+                    "stop_reason":"tool_use","usage":{"input_tokens":100,"output_tokens":50}}
+        self.send.side_effect=fake_send
+        historical=AnthropicClient()
+        with patch.object(historical,"complete",side_effect=AssertionError("Client historique interdit")):
+            stats=self.native_cycle(historical)
+        self.assertIsNone(stats["error"],stats)
+        self.assertEqual(stats["ran"],1)
+        self.send.assert_called_once()
+        self.assertEqual(self.db.task(a)["outcome"],"completed")
+        self.assertEqual(self.db.task(b)["attempts"],0)
+        self.assertTrue((self.cfg.workspace/f"travaux-isoles/tache-{a}/note.md").is_file())
+        self.assertIsNone(self.db.kv_get(KEY))
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)
 
     def test_native_mixed_factory_or_disabled_flag_refused(self):
         a,b=self.native_tasks()
@@ -223,3 +251,67 @@ class IsolatedProviderTest(Base):
                 prepare_provider_batch(self.cfg,historical)
             self.cfg.data[section][key]=old
         self.send.assert_not_called()
+
+
+
+    def test_native_single_one_slot_no_second_claim(self):
+        from ai_studio.parallel_incident import KEY
+        from test_core import tu
+        a,b=self.native_tasks()
+        self.cfg.data["runtime"]["max_tasks_per_cycle"]=1
+        self.send.side_effect=None
+        self.send.return_value={"content":[tu("complete_task",{"result":"Brouillon","outcome":"partial"})],
+                                "stop_reason":"tool_use","usage":{"input_tokens":100,"output_tokens":50}}
+        stats=self.native_cycle()
+        self.assertIsNotNone(stats["error"])
+        self.assertEqual(self.db.task(a)["attempts"],1)
+        self.assertEqual(self.db.task(b)["attempts"],0)
+        self.assertTrue(self.db.kv_get(KEY))
+        self.send.assert_called_once()
+
+    def test_native_single_preparation_failure_owner_resolution(self):
+        from ai_studio.parallel_incident import KEY, inspect_incident, resolve_incident
+        a,b=self.native_tasks()
+        self.db.set_task(b,status="blocked")
+        self.cfg.data["prices"].pop(models_for(self.cfg)["default"])
+        self.assertIsNotNone(self.native_cycle()["error"])
+        self.send.assert_not_called()
+        self.assertEqual(self.db.task(a)["attempts"],0)
+        self.assertTrue(self.db.kv_get(KEY))
+        self.assertIsNotNone(self.native_cycle()["error"])
+        incident=inspect_incident(self.cfg,self.db)
+        self.assertTrue(incident["can_resolve"],incident)
+        self.assertEqual([t["id"] for t in incident["tasks"]],[a])
+        receipt=resolve_incident(self.cfg,self.db,{"confirm":True,"digest":incident["digest"],
+                                                 "note":"Incident fictif contrôlé"})
+        self.assertEqual(receipt["quarantined"],[a])
+        self.assertEqual(self.db.task(a)["status"],"blocked")
+        self.assertIsNone(self.db.kv_get(KEY))
+
+    def test_native_single_openai_adapter(self):
+        import json
+        import re
+        from ai_studio.parallel_incident import KEY
+        a,b=self.native_tasks()
+        self.db.set_task(b,status="blocked")
+        self.cfg.data["provider"]="openai"
+        historical=OpenAIClient(reasoning_effort=self.cfg.get("openai","reasoning_effort",default="none"))
+        def fake_send(url,body,headers,timeout):
+            root=re.search(r"travaux-isoles/tache-[0-9]+",body["messages"][0]["content"]).group()
+            self.assertEqual(root,f"travaux-isoles/tache-{a}")
+            self.assertTrue(self.db.kv_get(KEY))
+            self.assertTrue(self.db.one("SELECT 1 FROM budget_operations WHERE task_id=? AND state='active'",(a,)))
+            rel=root+"/note.md"
+            calls=[{"id":str(i),"type":"function","function":{"name":name,"arguments":json.dumps(args)}}
+                   for i,(name,args) in enumerate((("write_file",{"path":rel,"content":"Fictif"}),
+                       ("complete_task",{"result":"Fictif","deliverables":[rel]})))]
+            return {"choices":[{"message":{"tool_calls":calls},"finish_reason":"tool_calls"}],
+                    "usage":{"prompt_tokens":100,"completion_tokens":50}}
+        self.send.side_effect=fake_send
+        stats=self.native_cycle(historical)
+        self.assertIsNone(stats["error"],stats)
+        self.assertEqual(stats["ran"],1)
+        self.send.assert_called_once()
+        self.assertEqual(self.db.task(a)["outcome"],"completed")
+        self.assertIsNone(self.db.kv_get(KEY))
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)

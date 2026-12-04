@@ -287,9 +287,12 @@ class Studio:
             nxt = [t for t in self.db.next_tasks(50, include_isolated=isolated_enabled) if t["id"] not in tried]
             if not nxt:
                 break
-            if parallel and limit - len(tried) >= 2:
-                from .parallel_documents import eligible_pair, run_pair
-                pair = eligible_pair(nxt)
+            if parallel:
+                from .parallel_documents import eligible_pair, eligible_single, run_pair, run_single
+                pair = eligible_pair(nxt) if limit - len(tried) >= 2 else ()
+                if native and not pair and eligible_single(nxt[0]):
+                    # Une admission unitaire explicite, jamais un repli vers le runner historique.
+                    pair = (nxt[0],)
                 if pair:
                     tried.update(t["id"] for t in pair)
                     marker = begin_batch(self.db, pair)
@@ -299,12 +302,16 @@ class Studio:
                             if (self.db.one("SELECT 1 FROM budget_operations WHERE state IN ('active','uncertain') LIMIT 1")
                                     or self.db.one("SELECT 1 FROM budget_reservations LIMIT 1")):
                                 raise ValueError("Réconciliation préalable requise.")
-                            batch_cfg, clients = prepare_provider_batch(self.cfg, self.llm)
+                            batch_cfg, clients = prepare_provider_batch(self.cfg, self.llm, count=len(pair))
                             ensure_batch_config(self.cfg, batch_cfg)
-                            by_id = dict(zip((t["id"] for t in pair), clients))
-                            results = run_pair(batch_cfg, self.db, pair, by_id.__getitem__,
-                                               forbidden_client=self.llm,
-                                               admission_check=lambda: ensure_batch_config(self.cfg, batch_cfg))
+                            admission = lambda: ensure_batch_config(self.cfg, batch_cfg)
+                            if len(pair) == 1:
+                                results = run_single(batch_cfg, self.db, pair[0], clients[0],
+                                                     forbidden_client=self.llm, admission_check=admission)
+                            else:
+                                by_id = dict(zip((t["id"] for t in pair), clients))
+                                results = run_pair(batch_cfg, self.db, pair, by_id.__getitem__,
+                                                   forbidden_client=self.llm, admission_check=admission)
                         except Exception:
                             # Ne pas publier les détails du client/secret ; le marqueur
                             # reste en place même si aucun appel n'a été admis.
@@ -337,7 +344,7 @@ class Studio:
                     continue
             t = nxt[0]
             if native and t["execution_scope"] == "isolated_document":
-                stats["error"] = "Lot natif incomplet : deux tâches isolées compatibles et deux places requises ; aucun repli séquentiel."
+                stats["error"] = "Tâche isolée non admissible au mode natif ; aucun repli historique."
                 break
             tried.add(t["id"])
             try:

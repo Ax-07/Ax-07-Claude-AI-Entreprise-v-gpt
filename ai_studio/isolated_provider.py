@@ -44,14 +44,16 @@ def _check_prices(cfg, provider):
         raise ValueError("Tarif de recherche invalide.")
 
 
-def prepare_provider_batch(cfg, historical):
-    """Retourner (configuration de lot, deux clients distincts), sans transport.
+def prepare_provider_batch(cfg, historical, *, count=2):
+    """Retourner (configuration de lot, un ou deux clients distincts), sans transport.
 
     Exige fournisseur explicite, adaptateur historique natif, identité et
     paramètres concordants. Pas de partage de transport injecté ; les
     constructeurs natifs n'effectuent aucun appel. Aucun secret n'est renvoyé
     dans un message ou journal. Ne pas sérialiser les objets clients.
     """
+    if type(count) is not int or count not in (1, 2):
+        raise ValueError("Nombre de clients natifs invalide.")
     snapshot = Config(deepcopy(cfg.data), cfg.root)
     for flag in ("isolated_documents_enabled", "parallel_documents_enabled",
                  "parallel_provider_clients_enabled"):
@@ -71,8 +73,8 @@ def prepare_provider_batch(cfg, historical):
             raise ValueError("Plafond financier explicite positif requis.")
     if not _positive_number(snapshot.get("missions", "max_usd_per_mission")):
         raise ValueError("Plafond de mission explicite positif requis.")
-    clients = tuple(create_llm(snapshot) for _ in range(2))
-    if clients[0] is clients[1] or any(c is historical for c in clients):
+    clients = tuple(create_llm(snapshot) for _ in range(count))
+    if len({id(c) for c in clients}) != count or any(c is historical for c in clients):
         raise ValueError("Clients fournisseurs distincts requis.")
     for client in clients:
         if (type(client) is not expected or client.provider != provider
