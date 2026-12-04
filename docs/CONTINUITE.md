@@ -1,5 +1,20 @@
 # Résumé de continuité
 
+## Reprise par Claude — 04/12/2026
+
+Le propriétaire confie la suite du développement à Claude. Contexte confirmé : application en développement, aucun vrai client, clé Stripe de test ; tous les modules (`automation`, `business`, `multimedia`, `studio`, modes parallèle et isolé) seront intégrés à terme ; objectif final : l'application sur `main` (chaîne de PR existante : `integration-command-hq-v3` → `refonte-ux-ui-v2` (#9) → `main` (#1)).
+
+Audit complet du commit `b2e8ff5` : https://claude.ai/artifact/Hcv4JMBVUsphJkEv6L5hmM
+
+Lot 1 « fiabilité du socle » (branche `reprise/fiabilite-socle`, PR vers `integration-command-hq-v3`) :
+- Contenu externe (SEC-03) : les blocs d'outils serveur (`server_tool_use`, `*_tool_result` : recherche web Anthropic) marquent la tâche comme exposée ; une tâche exposée transmet ce marquage (`UNTRUSTED_ORIGIN`) aux tâches qu'elle crée par `delegate_task`, `launch_mission` et `assign_project_manager` (hors mode documentaire isolé, sans mémoire).
+- Surcharge du fournisseur : HTTP 529 relancé deux fois (3 s puis 10 s), puis refus certain (tâche reprise au cycle suivant, aucune dépense incertaine). 500, 503, coupures et délais restent sans rejeu et « incertains ».
+- Moteur : une exception imprévue dans une tâche la bloque (effets à vérifier) sans arrêter le cycle ; une exception hors tâche est journalisée et le moteur réessaie 10 min plus tard. Journaux sans message d'exception.
+- Budget : réservation refusée (erreur de configuration) pour un modèle absent de `prices`.
+- 14 tests (`tests/test_reprise_fiabilite.py`) ; CI socle : 821 tests attendus.
+
+Suite prévue : rapatrier dans `tests/` les tests des modules aujourd'hui portés par 4 branches épinglées par la CI (ne pas supprimer `integration-studio-arrangement`, `integration-automation-builder`, `integration-video-cloud`, `integration-business-management`), lint en CI, découpage de `server._dispatch`, page d'état lisible.
+
 ## Point de reprise actuel — 02/12/2026
 
 Le moteur v0.1 et les chiffres antérieurs ci-dessous sont un journal historique, non l'état actuel. Command HQ V3 : 14 rôles dans ROLES (5 Direction, 3 Commerce, 4 Production, 2 Tech & Données) ; valeurs de référence 20 USD/mois, 0,65 USD/jour, 0,15 USD/tâche générale et 30 recherches web/jour, dérogations de rôle documentées dans le README. Les valeurs d'un profil privé ne sont pas connues ici. Python 3.10/3.11/3.13 testés, recette Windows recommandée Python 3.11, verrou crypto et tzdata de recette, FFmpeg/FFprobe. Pas de démarrage 24/7 dans le profil fictif.
