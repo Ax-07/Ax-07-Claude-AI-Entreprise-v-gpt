@@ -504,6 +504,130 @@ def authorize_repair(cfg, db, objective_id, prepared_digest):
         return authorized
 
 
+def repair_execution_key(objective_id):
+    return f"isolated_repair:v1:execution:{objective_id}"
+
+
+def check_repair_admission(cfg, db, task, record, marker, token, *, running):
+    """Contrôle SQL avant acquisition et avant chaque réservation du correcteur."""
+    import hmac
+    denied = "Correction non admise à l'exécution."
+    if (record.get("state") != "authorized"
+            or cfg.get("runtime","isolated_repair_enabled",default=False) is not True
+            or any(cfg.get("runtime",f,default=False) is not True for f in
+                   ("isolated_documents_enabled","parallel_documents_enabled","parallel_provider_clients_enabled"))
+            or cfg.get("runtime","selected_text_enabled",default=False) is not False
+            or type(token) is not str or not re.fullmatch(r"[0-9a-f]{64}",token)
+            or type(marker) is not str or db.kv_get(KEY) != marker):
+        raise ValueError(denied)
+    try:
+        ticket = json.loads(db.kv_get(repair_execution_key(task["objective_id"])))
+        if (type(ticket) is not dict or set(ticket) != {
+                "version","authorized_digest","original_marker","marker_sha256","token_sha256",
+                "task_id","attempt","pending_sha256","pending_updated_at","started_at"}
+                or type(ticket["version"]) is not int or ticket["version"] != 1
+                or ticket["authorized_digest"] != _digest(record)
+                or ticket["marker_sha256"] != _digest(marker)
+                or not hmac.compare_digest(ticket["token_sha256"], _digest(token))
+                or ticket["task_id"] != task["id"] or ticket["attempt"] != 1
+                or task["status"] != ("running" if running else "pending")
+                or task["attempts"] != (1 if running else 0)
+                or _digest({**dict(task),"status":"pending","attempts":0,
+                            "updated_at":ticket["pending_updated_at"]}) != ticket["pending_sha256"]):
+            raise ValueError()
+        batch = json.loads(marker)
+        if batch["version"] != 2 or batch["tasks"] != [
+                {"id":task["id"],"attempt":1,"objective_id":task["objective_id"]}]:
+            raise ValueError()
+        obj = db.one("SELECT status,project_manager,owner_check FROM objectives WHERE id=?", (task["objective_id"],))
+        if not obj or (obj["status"],obj["project_manager"],obj["owner_check"]) != ("active","chef_projet",None):
+            raise ValueError()
+        if db.one("SELECT 1 FROM budget_operations WHERE state='uncertain' LIMIT 1"):
+            raise ValueError()
+        if db.one("SELECT 1 FROM budget_operations WHERE state='active' AND task_id IS NOT ? LIMIT 1",(task["id"],)):
+            raise ValueError()
+        if db.one("SELECT 1 FROM budget_reservations WHERE task_id IS NOT ? LIMIT 1",(task["id"],)):
+            raise ValueError()
+    except (ValueError,TypeError,KeyError) as exc:
+        raise ValueError(denied) from exc
+
+
+def execute_repair(cfg, db, historical, objective_id, authorized_digest):
+    """Voie interne unitaire, sans cycle général ni services périodiques.
+
+    Consomme l'autorisation une seule fois avant le départ. Le marqueur
+    initial est conservé dans le ticket ; le nouveau marqueur reste posé,
+    même après réussite, jusqu'à une décision de substitution distincte.
+    """
+    import secrets
+    from .process_lock import execution_mode_gate, scheduler_gate, task_gate, finance_gate
+    from .isolated_provider import prepare_provider_batch, ensure_batch_config
+    from .parallel_documents import run_single
+    from .missions import _isolated_closure_snapshot
+    if (type(objective_id) is not int or not 0 < objective_id < 2**63
+            or type(authorized_digest) is not str or not re.fullmatch(r"[0-9a-f]{64}",authorized_digest)):
+        raise ValueError("Objectif et empreinte d'autorisation exacts requis.")
+    if db.path == ":memory:" or db.conn.in_transaction:
+        raise ValueError("Base durable hors transaction requise.")
+    with execution_mode_gate(cfg.db_path), scheduler_gate(cfg.db_path):
+        with task_gate(cfg.db_path,exclusive=True), finance_gate(cfg.db_path,exclusive=True):
+            if db.kv_get(repair_execution_key(objective_id)) is not None:
+                raise ValueError("Autorisation corrective déjà consommée ; aucun rejeu.")
+            raw = db.kv_get(repair_key(objective_id))
+            try:
+                tid = json.loads(raw)["replacement_task_id"]
+            except (TypeError,ValueError,KeyError) as exc:
+                raise ValueError("Autorisation corrective absente.") from exc
+            record = repair_budget_record(db,db.task(tid))
+            if not record or record["state"] != "authorized" or _digest(record) != authorized_digest:
+                raise ValueError("Autorisation corrective divergente.")
+            production = _isolated_closure_snapshot(db,objective_id)
+            remaining = _repair_authorization_plan(cfg,db,record)
+            remaining = min(remaining,record["authorized_limit_micros"])
+            if remaining <= 0:
+                raise ValueError("Reliquat correctif épuisé.")
+            batch_cfg,clients = prepare_provider_batch(cfg,historical,count=1)
+            ensure_batch_config(cfg,batch_cfg)
+            original_marker = db.kv_get(KEY)
+            stamp = iso()
+            marker = json.dumps({"version":2,"id":uuid4().hex,"started_at":stamp,
+                                 "tasks":[{"id":tid,"attempt":1,"objective_id":objective_id}]},
+                                sort_keys=True,separators=(",",":"))
+            token = secrets.token_hex(32)
+            with db.conn:
+                db.conn.execute("BEGIN IMMEDIATE")
+                if (db.kv_get(repair_key(objective_id)) != raw or db.kv_get(KEY) != original_marker
+                        or _isolated_closure_snapshot(db,objective_id) != production
+                        or min(_repair_authorization_plan(cfg,db,record,verify_files=False),
+                               record["authorized_limit_micros"]) != remaining
+                        or db.kv_get(repair_execution_key(objective_id)) is not None):
+                    raise ValueError("Périmètre correctif modifié avant départ.")
+                cur = db.conn.execute("UPDATE tasks SET status='pending',updated_at=? "
+                                      "WHERE id=? AND status='blocked' AND attempts=0", (stamp,tid))
+                if cur.rowcount != 1:
+                    raise RuntimeError("Départ correctif divergent.")
+                pending = dict(db.task(tid))
+                ticket = {"version":1,"authorized_digest":authorized_digest,"original_marker":original_marker,
+                          "marker_sha256":_digest(marker),"token_sha256":_digest(token),
+                          "task_id":tid,"attempt":1,"pending_sha256":_digest(pending),
+                          "pending_updated_at":stamp,"started_at":stamp}
+                db.conn.execute("INSERT INTO kv(k,v) VALUES (?,?)",
+                                (repair_execution_key(objective_id),json.dumps(ticket,sort_keys=True)))
+                cur = db.conn.execute("UPDATE kv SET v=? WHERE k=? AND v=?",(marker,KEY,original_marker))
+                if cur.rowcount != 1:
+                    raise RuntimeError("Marqueur correctif divergent.")
+                db.conn.execute("INSERT INTO events(ts,agent,kind,message,task_id) VALUES (?,?,?,?,?)",
+                                (stamp,"systeme","decision","Autorisation corrective consommée ; cycle général arrêté.",tid))
+        # Ne jamais retenir les verrous exclusifs pendant les réservations du worker.
+        results = run_single(batch_cfg,db,pending,clients[0],forbidden_client=historical,
+                             admission_check=lambda: ensure_batch_config(cfg,batch_cfg),
+                             repair_token=token)
+        status,error = results[0]
+        # Le marqueur reste présent. Ni finish_batch ni résolution automatique.
+        return {"task_id":tid,"status":status,"error":error is not None,
+                "general_cycle_blocked":db.kv_get(KEY) is not None}
+
+
 def resolve_incident(cfg, db, body):
     """Décision propriétaire : libérer le cycle, jamais rejouer le lot."""
     if (type(body) is not dict or set(body) != {"confirm","digest","note"}

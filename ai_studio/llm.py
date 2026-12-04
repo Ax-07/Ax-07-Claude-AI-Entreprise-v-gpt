@@ -275,24 +275,29 @@ class BudgetGuard:
     Le registre ne constitue pas une facture fournisseur.
     """
 
-    def __init__(self, cfg, db, *, batch_marker=None):
+    def __init__(self, cfg, db, *, batch_marker=None, repair_token=None):
         self.cfg, self.db = cfg, db
         self._handles = {}
         # Interne au worker documentaire, jamais une autorisation fournie par HTTP.
         self._batch_marker = batch_marker
+        self._repair_token = repair_token
 
     def _check_incident(self, agent, task_id, *, allow_batch=False):
         """Sous BEGIN IMMEDIATE : seules les tentatives du lot peuvent réserver un LLM."""
-        from .parallel_incident import KEY, repair_budget_record
+        from .parallel_incident import KEY, repair_budget_record, check_repair_admission
         task = self.db.task(task_id) if task_id is not None else None
         try:
             repair = repair_budget_record(self.db, task)
         except ValueError as exc:
             raise BudgetExceeded(str(exc)) from exc
-        # Préparation et autorisation financière ne valent pas admission
-        # d'exécution. Le futur exécuteur devra consommer un reçu distinct.
         if repair is not None:
-            raise BudgetExceeded("Correction non admise à l'exécution.")
+            if not allow_batch or task["agent"] != agent:
+                raise BudgetExceeded("Correction non admise à l'exécution.")
+            try:
+                check_repair_admission(self.cfg,self.db,task,repair,self._batch_marker,
+                                       self._repair_token,running=True)
+            except ValueError as exc:
+                raise BudgetExceeded(str(exc)) from exc
         marker = self.db.kv_get(KEY)
         if marker is None and self._batch_marker is None:
             return

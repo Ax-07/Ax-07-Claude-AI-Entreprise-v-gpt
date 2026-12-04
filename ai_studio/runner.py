@@ -253,8 +253,16 @@ def run_task(cfg, db, llm, guard, task, *, text_only=False, confirmation=None, b
             stack.enter_context(task_gate(cfg.db_path))
         except MaintenanceBusy:
             return "skipped"
-        from .parallel_incident import KEY
+        from .parallel_incident import KEY, repair_budget_record, check_repair_admission
         marker = db.kv_get(KEY)
+        current = db.task(task["id"])
+        try:
+            repair = repair_budget_record(db,current)
+            if repair is not None:
+                check_repair_admission(cfg,db,current,repair,getattr(batch,"marker",None),
+                                       getattr(batch,"repair_token",None),running=False)
+        except ValueError:
+            return "skipped"
         if marker is not None:
             if batch is None or getattr(batch, "marker", None) != marker:
                 return "skipped"

@@ -529,6 +529,80 @@ class IsolatedProviderTest(Base):
             guard._limits(tid)
         self.send.assert_not_called()
 
+    def test_execute_repair_native_single_and_no_replay(self):
+        import json
+        from ai_studio.parallel_incident import KEY, _digest, execute_repair, repair_execution_key
+        from ai_studio.isolated_evidence import load_verified
+        from ai_studio import missions
+        from test_core import tu
+        a,oid,authorized=self._authorized_repair_budget_fixture()
+        tid=authorized["replacement_task_id"]
+        old=dict(self.db.task(a))
+        marker=self.db.kv_get(KEY)
+        other=self.db.add_task("Autre mission fictive","pdg")
+        def fake_send(url,body,headers,timeout):
+            self.assertIn(f"travaux-isoles/tache-{tid}/",body["system"][0]["text"])
+            self.assertEqual(self.db.task(tid)["status"],"running")
+            self.assertEqual(self.db.task(other)["attempts"],0)
+            rel=f"travaux-isoles/tache-{tid}/note.md"
+            return {"content":[tu("write_file",{"path":rel,"content":"Correction fictive"}),
+                                tu("complete_task",{"result":"Correction fictive","outcome":"completed","deliverables":[rel]})],
+                    "stop_reason":"tool_use","usage":{"input_tokens":100,"output_tokens":50}}
+        self.send.side_effect=fake_send
+        result=execute_repair(self.cfg,self.db,AnthropicClient(),oid,_digest(authorized))
+        self.assertEqual(result,{"task_id":tid,"status":"done","error":False,"general_cycle_blocked":True})
+        self.assertEqual(self.db.task(tid)["outcome"],"completed")
+        load_verified(self.cfg,self.db,tid,oid)
+        self.assertEqual(dict(self.db.task(a)),old)
+        self.assertEqual(json.loads(self.db.kv_get(repair_execution_key(oid)))["original_marker"],marker)
+        self.assertIsNotNone(self.db.kv_get(KEY))
+        self.assertNotEqual(self.db.kv_get(KEY),marker)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)
+        self.assertLessEqual(self.db.task_cost(tid)*1000000,authorized["authorized_limit_micros"])
+        self.assertIn("refusée",missions.verify(self.cfg,self.db,"objectif",oid,"ok"))
+        with self.assertRaisesRegex(ValueError,"consommée"):
+            execute_repair(self.cfg,self.db,AnthropicClient(),oid,_digest(authorized))
+        self.assertIsNotNone(self.native_cycle()["error"])
+        self.assertEqual(self.db.task(other)["attempts"],0)
+        self.send.assert_called_once()
+
+    def test_execute_repair_refuses_stale_or_disabled_without_consumption(self):
+        from ai_studio.parallel_incident import KEY, _digest, execute_repair, repair_execution_key
+        a,oid,authorized=self._authorized_repair_budget_fixture()
+        marker=self.db.kv_get(KEY)
+        with self.assertRaises(ValueError):
+            execute_repair(self.cfg,self.db,AnthropicClient(),oid,"0"*64)
+        self.cfg.data["runtime"]["isolated_repair_enabled"]=False
+        with self.assertRaises(ValueError):
+            execute_repair(self.cfg,self.db,AnthropicClient(),oid,_digest(authorized))
+        self.assertIsNone(self.db.kv_get(repair_execution_key(oid)))
+        self.assertEqual(self.db.kv_get(KEY),marker)
+        self.assertEqual(self.db.task(authorized["replacement_task_id"])["status"],"blocked")
+        self.send.assert_not_called()
+
+    def test_execute_repair_interrupted_before_worker_no_implicit_replay(self):
+        from ai_studio.parallel_incident import KEY, _digest, execute_repair, repair_execution_key
+        from ai_studio.llm import BudgetGuard, BudgetExceeded
+        from ai_studio.runner import run_task
+        from ai_studio.parallel_documents import BatchControl
+        a,oid,authorized=self._authorized_repair_budget_fixture()
+        tid=authorized["replacement_task_id"]
+        with patch("ai_studio.parallel_documents.run_single",side_effect=RuntimeError("Panne fictive")):
+            with self.assertRaisesRegex(RuntimeError,"Panne"):
+                execute_repair(self.cfg,self.db,AnthropicClient(),oid,_digest(authorized))
+        self.assertIsNotNone(self.db.kv_get(repair_execution_key(oid)))
+        marker=self.db.kv_get(KEY)
+        guard=BudgetGuard(self.cfg,self.db,batch_marker=marker)
+        batch=BatchControl(marker=marker)
+        self.assertEqual(run_task(self.cfg,self.db,AnthropicClient(),guard,self.db.task(tid),batch=batch),"skipped")
+        self.assertEqual(self.db.task(tid)["attempts"],0)
+        with self.assertRaises(BudgetExceeded):
+            guard.reserve("recherche",tid,models_for(self.cfg)["default"],"Fictif",[],[],1024)
+        with self.assertRaisesRegex(ValueError,"consommée"):
+            execute_repair(self.cfg,self.db,AnthropicClient(),oid,_digest(authorized))
+        self.assertIsNotNone(self.native_cycle()["error"])
+        self.send.assert_not_called()
+
     def test_native_single_preparation_failure_owner_resolution(self):
         from ai_studio.parallel_incident import KEY, inspect_incident, resolve_incident
         a,b=self.native_tasks()

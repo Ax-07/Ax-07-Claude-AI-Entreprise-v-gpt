@@ -36,11 +36,12 @@ class BatchControl:
     réservation déjà admise avant stop est un appel autorisé en cours ;
     aucun nouvel appel n'est admis après le point de linéarisation de stop.
     """
-    def __init__(self, admission_check=None, *, marker=None):
+    def __init__(self, admission_check=None, *, marker=None, repair_token=None):
         self._lock = Lock()
         self._stopped = False
         self._admission_check = admission_check
         self.marker = marker
+        self.repair_token = repair_token
 
     def stop(self):
         with self._lock:
@@ -64,7 +65,7 @@ def _worker(cfg, snapshot, client, batch):
         db = DB(cfg.db_path)
         try:
             # Chaque worker dispose de sa connexion et de ses réservations financières.
-            guard = BudgetGuard(cfg, db, batch_marker=batch.marker)
+            guard = BudgetGuard(cfg, db, batch_marker=batch.marker, repair_token=batch.repair_token)
             status = run_task(cfg, db, client, guard, snapshot, batch=batch)
             if status in ("blocked", "failed", "pending"):
                 batch.stop()
@@ -109,7 +110,7 @@ def run_pair(cfg, db, pair, factory, *, forbidden_client=None, admission_check=N
 
 
 
-def run_single(cfg, db, task, client, *, forbidden_client=None, admission_check=None):
+def run_single(cfg, db, task, client, *, forbidden_client=None, admission_check=None, repair_token=None):
     """Voie native unitaire explicite ; même worker isolé, sans client historique."""
     if (any(cfg.get("runtime", flag, default=False) is not True for flag in
             ("isolated_documents_enabled", "parallel_documents_enabled", "parallel_provider_clients_enabled"))
@@ -118,7 +119,7 @@ def run_single(cfg, db, task, client, *, forbidden_client=None, admission_check=
             or not callable(admission_check)):
         raise ValueError("Exécution native unitaire non autorisée.")
     from .parallel_incident import KEY
-    batch = BatchControl(admission_check, marker=db.kv_get(KEY))
+    batch = BatchControl(admission_check, marker=db.kv_get(KEY), repair_token=repair_token)
     try:
         admission_check()
         return [(_worker(cfg, dict(task), client, batch), None)]
