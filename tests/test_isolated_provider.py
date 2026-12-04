@@ -630,6 +630,8 @@ class IsolatedProviderTest(Base):
                                      ("complete_task",{"result":"Mission confiée au chef de projet."})])
                 if phase=="delegation":
                     self.assertIn("delegate_task",names)
+                    self.assertIn("une planification correctement déléguée est completed",system)
+                    self.assertIn("close_mission concerne la mission globale",system)
                     calls=[("delegate_task",{"agent":agent,"title":"Note "+agent,
                             "description":"Rédiger une note interne à partir de ces faits fictifs complets.",
                             "execution_scope":"isolated_document"})
@@ -637,6 +639,12 @@ class IsolatedProviderTest(Base):
                     return response(calls+[("complete_task",{"result":"Deux travaux documentaires délégués."})])
                 if phase=="production":
                     self.assertIsNotNone(match)
+                    self.assertIn("Le moteur calcule la preuve pendant cet appel",system)
+                    self.assertIn("Son absence avant cet appel ne justifie pas outcome=partial",system)
+                    specs=[t if provider=="anthropic" else t["function"] for t in body["tools"]]
+                    complete=next(t for t in specs if t["name"]=="complete_task")
+                    self.assertIn("Le moteur calcule la preuve pendant cet appel",complete["description"])
+                    self.assertIn("Clôture la tâche actuelle",complete["description"])
                     self.assertNotIn("delegate_task",names)
                     self.assertNotIn("send_email",names)
                     root=match.group()
@@ -648,7 +656,9 @@ class IsolatedProviderTest(Base):
                     self.assertIn(tid,[t["id"] for t in marker["tasks"]])
                     self.assertTrue(observer.one("SELECT 1 FROM budget_operations WHERE task_id=? AND state='active'",(tid,)))
                     if partial:
-                        return response([("complete_task",{"result":"Résultat fictif incomplet.","outcome":"partial"})])
+                        return response([("write_file",{"path":root+"/brouillon.md","content":"Brouillon incomplet."}),
+                                         ("complete_task",{"result":"Résultat fictif incomplet.","outcome":"partial",
+                                                           "deliverables":[root+"/brouillon.md"]})])
                     both.wait()
                     self.assertEqual(observer.one("SELECT COUNT(*) FROM budget_operations WHERE state='active'")[0],2)
                     both.wait()
@@ -702,6 +712,10 @@ class IsolatedProviderTest(Base):
                 self.assertIsNotNone(stats["error"],stats)
                 self.assertTrue(self.db.kv_get(KEY))
                 self.assertEqual(self.db.task(ids[0])["outcome"],"partial")
+                self.assertTrue((self.cfg.workspace/isolated_root(ids[0])/"brouillon.md").is_file())
+                with self.assertRaises(ValueError):
+                    load_verified(self.cfg,self.db,ids[0],oid)
+                self.assertIsNone(self.db.kv_get(f"isolated_manifest:v1:{ids[0]}:1"))
                 self.assertEqual(self.db.task(ids[1])["attempts"],0)
                 count=self.send.call_count
                 marker=self.db.kv_get(KEY)

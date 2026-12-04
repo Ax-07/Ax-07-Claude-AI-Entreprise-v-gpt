@@ -15,8 +15,11 @@ from ..db import iso
 # ---------------------------------------------------------------- tâche
 @tool("complete_task",
       "Termine la tâche en cours avec un résultat clair et exploitable (livrable, conclusions, prochaines étapes). "
-      "Appelle cet outil une seule fois avec un résultat valide. Si le travail demandé est incomplet ou non exécuté, indique outcome=partial. "
-      "En mode documentaire isolé, outcome=completed exige deliverables : 1 à 20 chemins exacts de fichiers non vides dans ton dossier.",
+      "Clôture la tâche actuelle, pas nécessairement toute la mission. Indique outcome=completed si cette tâche est achevée ; "
+      "outcome=partial si son travail demandé reste incomplet ou non exécuté. "
+      "En mode documentaire isolé, outcome=completed exige deliverables : 1 à 20 chemins exacts de fichiers non vides dans ton dossier. "
+      "Le moteur calcule la preuve pendant cet appel ; son absence avant cet appel ne justifie pas outcome=partial. "
+      "En cas de refus, corrige le problème avant un nouvel appel ; après une clôture acceptée, ne rappelle pas cet outil.",
       {"result": {"type": "string", "description": "Résultat de la tâche."},
        "outcome": {"type": "string", "enum": ["completed", "partial"]},
        "deliverables": {"type": "array", "items": {"type": "string"}, "description": "Chemins exacts des fichiers isolés produits."}}, ["result", "outcome"])

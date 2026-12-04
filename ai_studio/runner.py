@@ -335,7 +335,11 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
                    "Aucune recherche réseau, aucun envoi, aucune publication, aucune validation, aucune délégation. "
                    "Utilise uniquement les éléments de la consigne ; ne prétends pas avoir vérifié une source externe. "
                    "Termine avec complete_task, résultat et limites, et deliverables contenant les chemins exacts des fichiers produits. "
-                   "La réussite exige une preuve calculée par le moteur ; outcome=partial si incomplet."}]
+                   "Si le travail demandé est terminé et les fichiers enregistrés, appelle complete_task avec outcome=completed. "
+                   "Le moteur calcule la preuve pendant cet appel ; tu ne dois ni la calculer ni l’obtenir avant. "
+                   "Son absence avant cet appel ne justifie pas outcome=partial. "
+                   "Si l’outil refuse la preuve, corrige les fichiers ou chemins indiqués avant de réessayer, dans les limites autorisées. "
+                   "Utilise outcome=partial si le travail demandé reste réellement incomplet."}]
         brief = f"Tâche #{task['id']} : {task['title']}\n\n{task['description'] or ''}"
         if instruction:
             brief += "\n\nConsigne durable du propriétaire (sans élargir les droits) : " + instruction
