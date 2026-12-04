@@ -208,6 +208,14 @@ class Studio:
     def cycle(self) -> dict:
         if self.cfg.get("runtime", "selected_text_enabled", default=False) is True:
             raise RuntimeError("Cycle général interdit en mode individuel.")
+        # Les opérations correctives possèdent leurs propres verrous.
+        # Ne pas conserver scheduler_gate pendant leur acquisition.
+        from .parallel_incident import KEY, repair_cycle
+        if (self.cfg.get("runtime","isolated_repair_enabled",default=False) is True
+                and self.isolated_worker_factory is None and self.db.kv_get(KEY) is not None):
+            repaired = repair_cycle(self.cfg,self.db,self.llm)
+            if repaired is not None:
+                return repaired  # aucun service périodique ni autre tâche dans ce cycle
         from contextlib import ExitStack
         from .process_lock import execution_mode_gate, scheduler_gate, MaintenanceBusy
         with ExitStack() as stack:

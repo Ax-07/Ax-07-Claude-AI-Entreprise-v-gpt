@@ -641,6 +641,69 @@ class IsolatedProviderTest(Base):
         self.assertEqual(self.db.task(a)["outcome"],"partial")
         self.send.assert_called_once()
 
+    def test_resume_repair_rechecks_documents_and_is_single_use(self):
+        from ai_studio.parallel_incident import KEY, _digest, attest_repair, resume_repaired_mission, repair_resume_key
+        a,oid,authorized,path=self._completed_repair_fixture()
+        receipt=attest_repair(self.cfg,self.db,oid,_digest(authorized))
+        marker=self.db.kv_get(KEY)
+        path.write_text("Altéré",encoding="utf-8")
+        with self.assertRaises(ValueError):
+            resume_repaired_mission(self.cfg,self.db,oid,_digest(receipt))
+        self.assertEqual(self.db.kv_get(KEY),marker)
+        self.assertIsNone(self.db.kv_get(repair_resume_key(oid)))
+        path.write_text("Correction fictive",encoding="utf-8")
+        resumed=resume_repaired_mission(self.cfg,self.db,oid,_digest(receipt))
+        self.assertIsNone(self.db.kv_get(KEY))
+        self.assertEqual(resumed["task_ids"],[a+1,authorized["replacement_task_id"]])
+        pm=self.db.task(resumed["pm_task_id"])
+        self.assertEqual((pm["status"],pm["attempts"]),("pending",0))
+        self.assertIn("Correction matérielle attestée",pm["description"])
+        self.assertEqual(self.db.task(a)["outcome"],"partial")
+        self.assertIsNone(self.db.one("SELECT owner_check FROM objectives WHERE id=?",(oid,))[0])
+        with self.assertRaises(ValueError):
+            resume_repaired_mission(self.cfg,self.db,oid,_digest(receipt))
+        self.send.assert_called_once()
+
+    def test_native_cycle_automatically_repairs_only_fresh_eligible_incident(self):
+        from ai_studio.parallel_incident import KEY, repair_resume_key, load_substitution
+        from test_core import tu
+        import re
+        a,b,oid,path=self._repair_candidate_fixture()
+        other=self.db.add_task("Autre tâche fictive","pdg")
+        self.cfg.data["runtime"]["isolated_repair_enabled"]=True
+        def fake_send(url,body,headers,timeout):
+            root=re.search(r"travaux-isoles/tache-[0-9]+",body["system"][0]["text"]).group()
+            rel=root+"/note.md"
+            return {"content":[tu("write_file",{"path":rel,"content":"Correction fictive"}),
+                                tu("complete_task",{"result":"Correction fictive","deliverables":[rel]})],
+                    "stop_reason":"tool_use","usage":{"input_tokens":100,"output_tokens":50}}
+        self.send.side_effect=fake_send
+        with patch("ai_studio.commerce.sync_all",side_effect=AssertionError("Service externe interdit")):
+            stats=self.native_cycle()
+        self.assertTrue(stats.get("repair_resumed"),stats)
+        self.assertEqual(stats["ran"],1)
+        self.assertIsNone(stats["error"])
+        self.assertIsNone(self.db.kv_get(KEY))
+        self.assertIsNotNone(self.db.kv_get(repair_resume_key(oid)))
+        self.assertEqual(load_substitution(self.db,oid)["original_task_id"],a)
+        self.assertEqual(self.db.task(other)["attempts"],0)
+        self.send.assert_called_once()
+
+    def test_native_cycle_failed_correction_never_retries(self):
+        from ai_studio.parallel_incident import KEY, repair_execution_key, repair_resume_key
+        from test_core import tu
+        a,b,oid,path=self._repair_candidate_fixture()
+        self.cfg.data["runtime"]["isolated_repair_enabled"]=True
+        self.send.return_value={"content":[tu("complete_task",{"result":"Toujours incomplet","outcome":"partial"})],
+                                "stop_reason":"tool_use","usage":{"input_tokens":100,"output_tokens":50}}
+        stats=self.native_cycle()
+        self.assertIsNotNone(stats["error"])
+        self.assertIsNotNone(self.db.kv_get(KEY))
+        self.assertIsNotNone(self.db.kv_get(repair_execution_key(oid)))
+        self.assertIsNone(self.db.kv_get(repair_resume_key(oid)))
+        self.assertIsNotNone(self.native_cycle()["error"])
+        self.send.assert_called_once()
+
     def test_execute_repair_refuses_stale_or_disabled_without_consumption(self):
         from ai_studio.parallel_incident import KEY, _digest, execute_repair, repair_execution_key
         a,oid,authorized=self._authorized_repair_budget_fixture()

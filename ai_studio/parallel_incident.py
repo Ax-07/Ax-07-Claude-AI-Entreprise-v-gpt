@@ -59,6 +59,10 @@ def finish_batch(db, pair, marker, results):
         from .isolated_evidence import manifest_key
         for t in pair:
             row = db.task(t["id"])
+            # Une correction passe par le reçu de substitution et sa reprise,
+            # jamais par la clôture ordinaire du lot.
+            if row and db.kv_get(repair_task_key(row["id"])) is not None:
+                return False
             attempt = t["attempts"] + 1
             if (not row or row["execution_scope"] != "isolated_document"
                     or row["objective_id"] != t["objective_id"] or row["order_ref"] is not None
@@ -746,6 +750,133 @@ def attest_repair(cfg, db, objective_id, authorized_digest):
                             (receipt["attested_at"],"systeme","mission",
                              f"Substitution matérielle #{identity['original_task_id']} → #{tid} attestée ; historique conservé.",tid))
         return receipt
+
+
+def repair_resume_key(objective_id):
+    return f"isolated_repair:v1:resume:{objective_id}"
+
+
+def _repair_resume_plan(cfg, db, objective_id, receipt_digest, *, verify_files=True):
+    from .missions import _isolated_closure_snapshot
+    from .isolated_evidence import load_verified
+    if cfg.get("runtime","isolated_repair_enabled",default=False) is not True:
+        raise ValueError("Reprise corrective désactivée.")
+    receipt = load_substitution(db,objective_id)
+    if not receipt or _digest(receipt) != receipt_digest or db.kv_get(repair_resume_key(objective_id)) is not None:
+        raise ValueError("Substitution absente, divergente ou déjà utilisée.")
+    ticket = json.loads(db.kv_get(repair_execution_key(objective_id)))
+    record = json.loads(db.kv_get(repair_key(objective_id)))
+    snapshot = _snapshot(db)
+    if (snapshot is None or snapshot["marker_sha256"] != ticket["marker_sha256"]
+            or len(snapshot["tasks"]) != 1
+            or snapshot["tasks"][0]["id"] != receipt["replacement_task_id"]
+            or snapshot["tasks"][0]["status"] != "done"
+            or snapshot["tasks"][0]["outcome"] != "completed"
+            or _assessment(cfg,db,snapshot,verify_files=verify_files)):
+        raise ValueError("Correction non stabilisée.")
+    original = _snapshot(db,marker=ticket["original_marker"])
+    if (_digest(original) != record["incident_digest"]
+            or _assessment(cfg,db,original,verify_files=verify_files)):
+        raise ValueError("Lot original divergent.")
+    obj = db.one("SELECT status,project_manager,owner_check FROM objectives WHERE id=?",(objective_id,))
+    if not obj or tuple(obj) != ("active","chef_projet",None):
+        raise ValueError("Mission non admissible à la reprise.")
+    if db.one("SELECT 1 FROM approvals a JOIN tasks t ON (t.id=a.task_id OR t.id=a.review_task) "
+              "WHERE t.objective_id=? LIMIT 1",(objective_id,)):
+        raise ValueError("Historique de validation : arbitrage nécessaire.")
+    if db.one("SELECT 1 FROM tasks WHERE objective_id=? AND order_ref IS NOT NULL LIMIT 1",(objective_id,)):
+        raise ValueError("Commande rattachée : arbitrage nécessaire.")
+    opened = db.q("SELECT * FROM tasks WHERE objective_id=? AND status IN ('pending','running','blocked') ORDER BY id",
+                  (objective_id,))
+    if (len(opened) != 1 or opened[0]["agent"] != "chef_projet" or opened[0]["status"] != "pending"
+            or opened[0]["execution_scope"] != "legacy" or opened[0]["created_by"] != "systeme"
+            or opened[0]["attempts"] != 0):
+        raise ValueError("Un seul suivi vierge du chef de projet est requis.")
+    production = _isolated_closure_snapshot(db,objective_id)
+    ids = []
+    for tid,status,outcome,attempt,raw in production:
+        if tid == receipt["original_task_id"]:
+            continue
+        if status != "done" or outcome not in ("completed","verified") or not raw:
+            raise ValueError("Autre production non attestée.")
+        if verify_files:
+            load_verified(cfg,db,tid,objective_id)
+        ids.append(tid)
+    if receipt["replacement_task_id"] not in ids:
+        raise ValueError("Remplacement absent du dossier.")
+    from .llm import BudgetGuard
+    BudgetGuard(cfg,db).check(opened[0]["id"])
+    return {"snapshot":snapshot,"original":original,"production":production,"receipt":receipt,
+            "pm":dict(opened[0]),"task_ids":ids}
+
+
+def resume_repaired_mission(cfg, db, objective_id, receipt_digest):
+    """Lever le seul arrêt correctif attesté et réveiller le suivi existant.
+
+    Aucun appel fournisseur, aucune clôture ni validation de fond ici.
+    """
+    if (type(objective_id) is not int or not 0 < objective_id < 2**63
+            or type(receipt_digest) is not str or not re.fullmatch(r"[0-9a-f]{64}",receipt_digest)):
+        raise ValueError("Objectif et empreinte de substitution exacts requis.")
+    with _resolution_gates(cfg):
+        if db.conn.in_transaction:
+            raise RuntimeError("Transaction de reprise déjà ouverte.")
+        plan = _repair_resume_plan(cfg,db,objective_id,receipt_digest)
+        marker = db.kv_get(KEY)
+        with db.conn:
+            db.conn.execute("BEGIN IMMEDIATE")
+            if db.kv_get(KEY) != marker or _repair_resume_plan(
+                    cfg,db,objective_id,receipt_digest,verify_files=False) != plan:
+                raise ValueError("Périmètre modifié pendant la reprise.")
+            stamp = iso()
+            pm = plan["pm"]
+            receipt = plan["receipt"]
+            message = (f"\n\nCorrection matérielle attestée : la tâche partielle #{receipt['original_task_id']} "
+                       f"reste historique ; remplacement #{receipt['replacement_task_id']}. "
+                       f"Relis et consolide les livrables attestés des tâches {', '.join(map(str,plan['task_ids']))}. "
+                       "Vérifie le reçu de consolidation, expose les limites et clôture seulement si le travail "
+                       "est conforme. La validation propriétaire reste distincte. Ne relance pas le producteur partiel.")
+            cur = db.conn.execute("UPDATE tasks SET description=?,updated_at=? WHERE id=? AND status='pending' AND attempts=0",
+                                  (pm["description"]+message,stamp,pm["id"]))
+            if cur.rowcount != 1:
+                raise RuntimeError("Suivi correctif divergent.")
+            resumed = {"version":1,"objective_id":objective_id,"substitution_sha256":receipt_digest,
+                       "batch_id":plan["snapshot"]["batch_id"],"incident_digest":_digest(plan["snapshot"]),
+                       "pm_task_id":pm["id"],"task_ids":plan["task_ids"],"resumed_at":stamp}
+            db.conn.execute("INSERT INTO kv(k,v) VALUES (?,?)",
+                            (repair_resume_key(objective_id),json.dumps(resumed,sort_keys=True)))
+            db.conn.execute("INSERT INTO events(ts,agent,kind,message,task_id) VALUES (?,?,?,?,?)",
+                            (stamp,"systeme","mission","Reprise documentaire attestée ; suivi à exécuter au cycle suivant.",pm["id"]))
+            if db.conn.execute("DELETE FROM kv WHERE k=? AND v=?",(KEY,marker)).rowcount != 1:
+                raise RuntimeError("Levée du marqueur correctif divergente.")
+        return resumed
+
+
+def repair_cycle(cfg, db, historical):
+    """Un seul parcours neuf, jamais reprise automatique après interruption."""
+    stats = stopped_stats(db)
+    if stats is None or cfg.get("runtime","isolated_repair_enabled",default=False) is not True:
+        return stats
+    try:
+        plan = inspect_repair_candidate(cfg,db)
+        if not plan["eligible"]:
+            return stats
+        prepared = prepare_repair(cfg,db,plan["incident_digest"])
+        oid = prepared["objective_id"]
+        authorized = authorize_repair(cfg,db,oid,_digest(prepared))
+        result = execute_repair(cfg,db,historical,oid,_digest(authorized))
+        stats["ran"] = int(result["status"] not in (None,"skipped"))
+        if result["error"] or result["status"] != "done":
+            return stats
+        receipt = attest_repair(cfg,db,oid,_digest(authorized))
+        resume_repaired_mission(cfg,db,oid,_digest(receipt))
+    except Exception:
+        # Aucun détail fournisseur/secret, aucun second départ. Un reçu déjà
+        # préparé ou consommé rend le prochain passage inéligible.
+        return stats
+    stats["error"] = None
+    stats["repair_resumed"] = True
+    return stats
 
 
 def resolve_incident(cfg, db, body):
