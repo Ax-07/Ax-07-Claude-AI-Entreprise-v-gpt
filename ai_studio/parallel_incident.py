@@ -108,7 +108,7 @@ def _snapshot(db):
             raise ValueError()
     except (ValueError, TypeError, KeyError) as exc:
         raise ValueError("Marqueur inconnu ou invalide : maintenance requise.") from exc
-    from .isolated_evidence import manifest_key
+    from .isolated_evidence import manifest_key, partial_diagnostic
     tasks = []
     for item in record["tasks"]:
         row = db.task(item["id"])
@@ -119,9 +119,14 @@ def _snapshot(db):
                 or not db.one("SELECT 1 FROM objectives WHERE id=?", (item["objective_id"],))):
             raise ValueError("Identité ou état des tâches du lot divergent : maintenance requise.")
         proof = db.kv_get(manifest_key(row["id"],row["attempts"]))
-        tasks.append({"id": row["id"], "objective_id": row["objective_id"],
-                      "attempt": row["attempts"], "status": row["status"], "outcome": row["outcome"],
-                      "row_sha256": _digest(dict(row)), "proof_sha256": _digest(proof) if proof is not None else None})
+        item_snapshot = {"id": row["id"], "objective_id": row["objective_id"],
+                         "attempt": row["attempts"], "status": row["status"], "outcome": row["outcome"],
+                         "row_sha256": _digest(dict(row)), "proof_sha256": _digest(proof) if proof is not None else None}
+        diagnostic = partial_diagnostic(db, row["id"], row["objective_id"], row["attempts"])
+        if diagnostic is not None:
+            item_snapshot["partial_reason"] = diagnostic["reason"]
+            item_snapshot["partial_sha256"] = _digest(diagnostic)
+        tasks.append(item_snapshot)
     # Politique prudente : aucune réserve active/incertaine du moteur entier.
     operations = [tuple(r) for r in db.q("SELECT reservation_id,state FROM budget_operations "
                                          "WHERE state IN ('active','uncertain') ORDER BY reservation_id")]
@@ -155,7 +160,7 @@ def inspect_incident(cfg, db):
         if _snapshot(db) != snapshot:
             raise ValueError("État modifié pendant le contrôle ; actualiser.")
         return {"blocked": True, "batch_id": snapshot["batch_id"], "digest": _digest(snapshot),
-                "tasks": [{k:v for k,v in item.items() if k not in ("row_sha256","proof_sha256")}
+                "tasks": [{k:v for k,v in item.items() if k not in ("row_sha256","proof_sha256","partial_sha256")}
                           for item in snapshot["tasks"]],
                 "financial_operations": len(snapshot["operations"]),
                 "financial_reservations": len(snapshot["reservations"]),

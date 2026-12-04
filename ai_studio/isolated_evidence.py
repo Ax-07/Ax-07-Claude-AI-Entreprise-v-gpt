@@ -205,13 +205,44 @@ def finish_with_manifest(cfg, db, task_id, objective_id, attempt, manifest, resu
     return actual
 
 
-def finish_partial(db, task_id, objective_id, attempt, result, cost):
+PARTIAL_REASONS = frozenset(("explicit_partial", "step_limit", "missing_explicit_completion",
+                             "proof_invalid", "task_budget", "execution_incomplete", "unknown"))
+
+
+def partial_key(task_id, attempt):
+    return f"isolated_partial:v1:{task_id}:{attempt}"
+
+
+def partial_diagnostic(db, task_id, objective_id, attempt):
+    """Diagnostic moteur, jamais une preuve de réussite ni une autorisation."""
+    raw = db.kv_get(partial_key(task_id, attempt))
+    if raw is None:
+        return None  # Les anciennes tentatives n'ont pas de diagnostic structuré.
+    try:
+        record = json.loads(raw)
+        if (type(record) is not dict or set(record) != {"version", "task_id", "objective_id", "attempt", "reason"}
+                or any(type(record[k]) is not int for k in ("version", "task_id", "objective_id", "attempt"))
+                or record["version"] != 1 or record["task_id"] != task_id
+                or record["objective_id"] != objective_id or record["attempt"] != attempt
+                or type(record["reason"]) is not str or record["reason"] not in PARTIAL_REASONS):
+            raise ValueError()
+        row = _identity(db, task_id, objective_id, ("done",))
+        if row["attempts"] != attempt or row["outcome"] != "partial" or db.kv_get(manifest_key(task_id, attempt)) is not None:
+            raise ValueError()
+    except (ValueError, TypeError, KeyError) as exc:
+        raise ValueError("Diagnostic partiel divergent : examen requis.") from exc
+    return record
+
+
+def finish_partial(db, task_id, objective_id, attempt, result, cost, *, reason="unknown"):
     """Clôture partielle conditionnelle, sans preuve et sans écrasement.
 
     Si une décision concurrente a changé l'état, l'appelant doit arrêter
     le lot ; ne jamais restaurer arbitrairement l'ancien état.
     """
     from .db import iso
+    if type(reason) is not str or reason not in PARTIAL_REASONS:
+        raise ValueError("Cause de clôture partielle inconnue.")
     if db.conn.in_transaction:
         raise RuntimeError("Transaction de clôture partielle déjà ouverte.")
     with db.conn:
@@ -224,7 +255,15 @@ def finish_partial(db, task_id, objective_id, attempt, result, cost):
             "AND o.status='active' AND COALESCE(o.project_manager,'')<>'') "
             "AND NOT EXISTS (SELECT 1 FROM kv WHERE k=?)",
             (result, cost, iso(), task_id, objective_id, attempt, manifest_key(task_id, attempt)))
-        return cur.rowcount == 1
+        if cur.rowcount != 1:
+            return False
+        # INSERT strict et même transaction que l'état terminal : aucune
+        # adoption ou réécriture rétroactive d'un diagnostic.
+        record = {"version": 1, "task_id": task_id, "objective_id": objective_id,
+                  "attempt": attempt, "reason": reason}
+        db.conn.execute("INSERT INTO kv(k,v) VALUES (?,?)",
+                        (partial_key(task_id, attempt), json.dumps(record, sort_keys=True)))
+        return True
 
 
 def load_verified(cfg, db, task_id, objective_id):

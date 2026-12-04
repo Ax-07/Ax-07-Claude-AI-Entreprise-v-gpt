@@ -142,6 +142,40 @@ class IsolatedEvidenceTest(Base):
         self.assertEqual(self.db.task(self.tid)["status"],"running")
         self.assertIsNone(self.db.kv_get(evidence.manifest_key(self.tid,1)))
 
+    def test_partial_diagnostic_is_durable_and_not_a_proof(self):
+        from ai_studio.db import DB
+        self.assertTrue(evidence.finish_partial(self.db,self.tid,self.oid,1,"Brouillon",0,
+                                                reason="explicit_partial"))
+        other=DB(self.cfg.db_path)
+        try:
+            self.assertEqual(evidence.partial_diagnostic(other,self.tid,self.oid,1),
+                             {"version":1,"task_id":self.tid,"objective_id":self.oid,
+                              "attempt":1,"reason":"explicit_partial"})
+            self.assertIsNone(other.kv_get(evidence.manifest_key(self.tid,1)))
+            with self.assertRaises(ValueError):
+                evidence.load_verified(self.cfg,other,self.tid,self.oid)
+            self.assertFalse(evidence.finish_partial(other,self.tid,self.oid,1,"Autre",0,
+                                                     reason="task_budget"))
+            self.assertEqual(evidence.partial_diagnostic(other,self.tid,self.oid,1)["reason"],
+                             "explicit_partial")
+        finally:
+            other.conn.close()
+
+    def test_partial_diagnostic_failure_rolls_back_terminal_state(self):
+        import sqlite3
+        self.db.run("CREATE TRIGGER fictive_partial_failure BEFORE INSERT ON kv "
+                    "WHEN NEW.k LIKE 'isolated_partial:v1:%' BEGIN SELECT RAISE(ABORT,'fictif'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            evidence.finish_partial(self.db,self.tid,self.oid,1,"Brouillon",0,reason="proof_invalid")
+        self.assertEqual(self.db.task(self.tid)["status"],"running")
+        self.assertIsNone(self.db.kv_get(evidence.partial_key(self.tid,1)))
+        self.assertFalse(self.db.conn.in_transaction)
+
+    def test_historical_partial_without_diagnostic_not_adopted(self):
+        self.done("partial")
+        self.assertIsNone(evidence.partial_diagnostic(self.db,self.tid,self.oid,1))
+        self.assertIsNone(self.db.kv_get(evidence.partial_key(self.tid,1)))
+
     def test_windows_cross_stat_ctime_difference_is_not_a_content_change(self):
         from types import SimpleNamespace
         import stat

@@ -472,8 +472,14 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
             db.log(role.name, "budget", f"Tâche #{task['id']} suspendue : {e}", task["id"])
             return "blocked"
         if "par tâche" in str(e):
-            db.set_task(task["id"], status="done", outcome="partial", cost_usd=cost,
-                        result=(last_text or "") + f"\n\n[Arrêt : {e}. Résultat partiel.]")
+            result = (last_text or "") + f"\n\n[Arrêt : {e}. Résultat partiel.]"
+            if isolated:
+                from .isolated_evidence import finish_partial
+                if not finish_partial(db, task["id"], task["objective_id"], ctx.claimed_attempt,
+                                      result, cost, reason="task_budget"):
+                    return "blocked"
+            else:
+                db.set_task(task["id"], status="done", outcome="partial", cost_usd=cost, result=result)
             db.log(role.name, "budget", f"Tâche #{task['id']} arrêtée : {e}", task["id"])
             return "done"
         db.set_task(task["id"], status="pending", cost_usd=cost, attempts=task["attempts"])
@@ -524,18 +530,23 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
                    else "\n\n[Arrêt : limite d'étapes atteinte. Résultat partiel.]")
     if isolated:
         from .isolated_evidence import finish_with_manifest, finish_partial
+        partial_reason = ("step_limit" if forced else "explicit_partial" if ctx.partial
+                          else "execution_incomplete")
         if outcome == "completed":
             try:
                 finish_with_manifest(cfg, db, task["id"], task["objective_id"], ctx.claimed_attempt,
                                      ctx.isolated_manifest, result, cost)
             except ValueError:
                 outcome = "partial"
+                partial_reason = "proof_invalid"
                 result += "\n\n[Preuve matérielle absente, périmée ou modifiée : résultat non validé.]"
         elif outcome == "answered":
             outcome = "partial"
+            partial_reason = "missing_explicit_completion"
             result += "\n\n[Clôture documentaire sans preuve : résultat incomplet.]"
         if outcome == "partial":
-            if not finish_partial(db, task["id"], task["objective_id"], ctx.claimed_attempt, result, cost):
+            if not finish_partial(db, task["id"], task["objective_id"], ctx.claimed_attempt, result, cost,
+                                  reason=partial_reason):
                 if batch is not None:
                     batch.stop()
                 db.log(role.name, "error", f"Tâche #{task['id']} : clôture partielle divergente, état conservé.", task["id"])

@@ -728,6 +728,7 @@ class IsolatedProviderTest(Base):
                 self.assertEqual(self.db.kv_get(KEY),marker)
                 incident=inspect_incident(self.cfg,self.db)
                 self.assertTrue(incident["can_resolve"],incident)
+                self.assertEqual(incident["tasks"][0]["partial_reason"],"explicit_partial")
                 resolve_incident(self.cfg,self.db,{"confirm":True,"digest":incident["digest"],
                     "note":"Recette fictive : résultat partiel examiné, mission à archiver."})
                 self.assertIsNone(self.db.kv_get(KEY))
