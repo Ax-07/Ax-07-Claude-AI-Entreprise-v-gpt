@@ -185,6 +185,39 @@ def inspect_repair_candidate(cfg, db):
         return _inspect_repair_locked(cfg, db)
 
 
+def _repair_scope_digest(db, objective_id):
+    """Figer la demande et les consignes durables pendant le parcours correctif."""
+    obj = db.one("SELECT text,activity FROM objectives WHERE id=?", (objective_id,))
+    if obj is None:
+        raise ValueError("Objectif correctif introuvable.")
+    return _digest({"objective":dict(obj),
+                    "instruction":db.kv_get(f"mission_instruction:objectif:{objective_id}"),
+                    "anchor":db.kv_get(f"mission_instruction_anchor:objectif:{objective_id}")})
+
+
+def _check_repair_scope(db, record):
+    if _repair_scope_digest(db,record["objective_id"]) != record["scope_sha256"]:
+        raise ValueError("Consigne ou périmètre correctif modifié : arbitrage nécessaire.")
+
+
+def _repair_followup_ready(db, objective_id, replacement_id=None):
+    """Refuser avant dépense les autres travaux ouverts incompatibles avec la reprise."""
+    opened = [r for r in db.q("SELECT * FROM tasks WHERE objective_id=? "
+                              "AND status IN ('pending','running','blocked') ORDER BY id",(objective_id,))
+              if r["id"] != replacement_id]
+    # Le worker crée un suivi si aucun n'existe. Un suivi existant doit être
+    # celui que le moteur peut compléter sans déplacer de dépendances.
+    if not opened:
+        return True
+    if len(opened) != 1:
+        return False
+    pm = opened[0]
+    return (pm["agent"] == "chef_projet" and pm["status"] == "pending"
+            and pm["execution_scope"] == "legacy" and pm["created_by"] == "systeme"
+            and pm["attempts"] == 0 and not db.one(
+                "SELECT 1 FROM task_dependencies WHERE task_id=? LIMIT 1",(pm["id"],)))
+
+
 def _inspect_repair_locked(cfg, db, *, verify_files=True, prepared=None):
     """Sous les trois verrous ; verify_files=False réservé à la revérification SQL."""
     from .isolated_evidence import load_verified
@@ -214,6 +247,8 @@ def _inspect_repair_locked(cfg, db, *, verify_files=True, prepared=None):
     obj = db.one("SELECT status,project_manager,owner_check FROM objectives WHERE id=?", (oid,))
     if not obj or obj["status"] != "active" or obj["project_manager"] != "chef_projet" or obj["owner_check"] is not None:
         reasons.append("Objectif actif piloté, sans décision propriétaire préalable, requis.")
+    if not _repair_followup_ready(db,oid,prepared["replacement_task_id"] if prepared is not None else None):
+        reasons.append("Travaux ouverts incompatibles avec le suivi correctif.")
     existing = db.kv_get(repair_key(oid))
     if existing is not None and (prepared is None or json.loads(existing) != prepared):
         reasons.append("Une correction est déjà préparée pour cet objectif.")
@@ -316,6 +351,7 @@ def prepare_repair(cfg, db, incident_digest):
                        "replacement_task_id":replacement_id,
                        "replacement_sha256":_digest(dict(db.task(replacement_id))),
                        "prepared_limit_micros":max(0, remaining),
+                       "scope_sha256":_repair_scope_digest(db,oid),
                        "prepared_at":stamp}
             db.conn.execute("INSERT INTO kv(k,v) VALUES (?,?)",
                             (repair_key(oid),json.dumps(receipt,sort_keys=True)))
@@ -349,7 +385,8 @@ def _validate_prepared_repair(record, objective_id):
         if (type(record) is not dict or set(record) != {
                 "version", "state", "objective_id", "batch_id", "incident_digest",
                 "original_task_id", "original_attempt", "original_sha256",
-                "replacement_task_id", "replacement_sha256", "prepared_limit_micros", "prepared_at"}
+                "replacement_task_id", "replacement_sha256", "prepared_limit_micros",
+                "scope_sha256", "prepared_at"}
                 or type(record["version"]) is not int or record["version"] != 1
                 or record["state"] != "prepared"
                 or type(record["objective_id"]) is not int or record["objective_id"] != objective_id
@@ -359,7 +396,7 @@ def _validate_prepared_repair(record, objective_id):
                 or type(record["prepared_limit_micros"]) is not int or record["prepared_limit_micros"] < 0
                 or type(record["prepared_at"]) is not str
                 or any(type(record[k]) is not str or not re.fullmatch(r"[0-9a-f]{64}", record[k])
-                       for k in ("incident_digest", "original_sha256", "replacement_sha256"))
+                       for k in ("incident_digest", "original_sha256", "replacement_sha256","scope_sha256"))
                 or type(record["batch_id"]) is not str or not re.fullmatch(r"[0-9a-f]{32}", record["batch_id"])):
             raise ValueError()
     except (ValueError, TypeError, KeyError) as exc:
@@ -430,6 +467,7 @@ def repair_budget_record(db, task):
 def _repair_authorization_plan(cfg, db, record, *, verify_files=True):
     if cfg.get("runtime", "isolated_repair_enabled", default=False) is not True:
         raise ValueError("Autorisation corrective désactivée.")
+    _check_repair_scope(db,record)
     plan = _inspect_repair_locked(cfg, db, verify_files=verify_files, prepared=record)
     if (not plan["eligible"] or plan["incident_digest"] != record["incident_digest"]
             or plan["batch_id"] != record["batch_id"]
@@ -538,6 +576,9 @@ def check_repair_admission(cfg, db, task, record, marker, token, *, running):
                 or task["attempts"] != (1 if running else 0)
                 or _digest({**dict(task),"status":"pending","attempts":0,
                             "updated_at":ticket["pending_updated_at"]}) != ticket["pending_sha256"]):
+            raise ValueError()
+        _check_repair_scope(db,record)
+        if not _repair_followup_ready(db,task["objective_id"],task["id"]):
             raise ValueError()
         batch = json.loads(marker)
         if batch["version"] != 2 or batch["tasks"] != [
@@ -713,6 +754,7 @@ def attest_repair(cfg, db, objective_id, authorized_digest):
         if identity["authorized_sha256"] != authorized_digest:
             raise ValueError("Autorisation corrective divergente.")
         record = json.loads(db.kv_get(repair_key(objective_id)))
+        _check_repair_scope(db,record)
         ticket = json.loads(db.kv_get(repair_execution_key(objective_id)))
         snapshot = _snapshot(db)
         tid = identity["replacement_task_id"]
@@ -743,6 +785,7 @@ def attest_repair(cfg, db, objective_id, authorized_digest):
                     or tuple(db.one("SELECT status,project_manager,owner_check FROM objectives WHERE id=?",
                                     (objective_id,)) or ()) != ("active","chef_projet",None)):
                 raise ValueError("Périmètre modifié pendant l'attestation.")
+            _check_repair_scope(db,record)
             receipt = {**identity,"attested_at":iso()}
             db.conn.execute("INSERT INTO kv(k,v) VALUES (?,?)",
                             (substitution_key(objective_id),json.dumps(receipt,sort_keys=True)))
@@ -766,6 +809,7 @@ def _repair_resume_plan(cfg, db, objective_id, receipt_digest, *, verify_files=T
         raise ValueError("Substitution absente, divergente ou déjà utilisée.")
     ticket = json.loads(db.kv_get(repair_execution_key(objective_id)))
     record = json.loads(db.kv_get(repair_key(objective_id)))
+    _check_repair_scope(db,record)
     snapshot = _snapshot(db)
     if (snapshot is None or snapshot["marker_sha256"] != ticket["marker_sha256"]
             or len(snapshot["tasks"]) != 1
@@ -790,7 +834,7 @@ def _repair_resume_plan(cfg, db, objective_id, receipt_digest, *, verify_files=T
                   (objective_id,))
     if (len(opened) != 1 or opened[0]["agent"] != "chef_projet" or opened[0]["status"] != "pending"
             or opened[0]["execution_scope"] != "legacy" or opened[0]["created_by"] != "systeme"
-            or opened[0]["attempts"] != 0):
+            or opened[0]["attempts"] != 0 or not _repair_followup_ready(db,objective_id)):
         raise ValueError("Un seul suivi vierge du chef de projet est requis.")
     production = _isolated_closure_snapshot(db,objective_id)
     ids = []

@@ -741,6 +741,44 @@ class IsolatedProviderTest(Base):
         self.assertIsNotNone(self.native_cycle()["error"])
         self.send.assert_not_called()
 
+    def test_repair_preflight_refuses_incompatible_open_work(self):
+        from ai_studio.parallel_incident import KEY, inspect_repair_candidate, repair_key
+        a,b,oid,path=self._repair_candidate_fixture()
+        self.cfg.data["runtime"]["isolated_repair_enabled"]=True
+        self.db.add_task("Autre travail fictif","marketing",objective_id=oid,created_by="chef_projet")
+        before=[tuple(r) for r in self.db.q("SELECT * FROM tasks ORDER BY id")]
+        plan=inspect_repair_candidate(self.cfg,self.db)
+        self.assertFalse(plan["eligible"],plan)
+        self.assertTrue(any("Travaux ouverts" in reason for reason in plan["reasons"]))
+        self.assertIsNotNone(self.native_cycle()["error"])
+        self.assertEqual([tuple(r) for r in self.db.q("SELECT * FROM tasks ORDER BY id")],before)
+        self.assertIsNone(self.db.kv_get(repair_key(oid)))
+        self.assertIsNotNone(self.db.kv_get(KEY))
+        self.send.assert_not_called()
+
+    def test_repair_execution_refuses_changed_owner_instruction(self):
+        from ai_studio.parallel_incident import KEY, _digest, execute_repair, repair_execution_key
+        from ai_studio.missions import instruction_key
+        a,oid,authorized=self._authorized_repair_budget_fixture()
+        self.db.kv_set(instruction_key("objectif",oid),"Nouvelle consigne fictive.")
+        marker=self.db.kv_get(KEY)
+        with self.assertRaisesRegex(ValueError,"périmètre"):
+            execute_repair(self.cfg,self.db,AnthropicClient(),oid,_digest(authorized))
+        self.assertIsNone(self.db.kv_get(repair_execution_key(oid)))
+        self.assertEqual(self.db.kv_get(KEY),marker)
+        self.send.assert_not_called()
+
+    def test_repair_attestation_refuses_scope_change_after_transport(self):
+        from ai_studio.parallel_incident import KEY, _digest, attest_repair, substitution_key
+        from ai_studio.missions import instruction_key
+        a,oid,authorized,path=self._completed_repair_fixture()
+        self.db.kv_set(instruction_key("objectif",oid),"Nouvelle consigne fictive.")
+        with self.assertRaisesRegex(ValueError,"périmètre"):
+            attest_repair(self.cfg,self.db,oid,_digest(authorized))
+        self.assertIsNone(self.db.kv_get(substitution_key(oid)))
+        self.assertIsNotNone(self.db.kv_get(KEY))
+        self.send.assert_called_once()
+
     def test_native_single_preparation_failure_owner_resolution(self):
         from ai_studio.parallel_incident import KEY, inspect_incident, resolve_incident
         a,b=self.native_tasks()
