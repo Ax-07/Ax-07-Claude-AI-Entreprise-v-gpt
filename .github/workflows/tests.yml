@@ -19,7 +19,7 @@ jobs:
   tests:
     name: ${{ matrix.os }} · Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -82,6 +82,8 @@ jobs:
         run: python -m compileall -q ai_studio tests
       - name: Tests socle (821 sans exclusion, dont scénarios de mission documentaire de bout en bout)
         run: python -m outils.ci_socle_tests --expected 821
+      - name: Tests propres aux modules sur le code intégré (cliquet de quarantaine, tests_modules/)
+        run: python -m outils.ci_modules_tests --strict
       - name: Source native studio (lecture seule)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
         with:

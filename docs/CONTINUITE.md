@@ -13,7 +13,9 @@ Lot 1 « fiabilité du socle » (branche `reprise/fiabilite-socle`, PR vers `int
 - Budget : réservation refusée (erreur de configuration) pour un modèle absent de `prices`.
 - 14 tests (`tests/test_reprise_fiabilite.py`) ; CI socle : 821 tests attendus.
 
-Suite prévue : rapatrier dans `tests/` les tests des modules aujourd'hui portés par 4 branches épinglées par la CI (ne pas supprimer `integration-studio-arrangement`, `integration-automation-builder`, `integration-video-cloud`, `integration-business-management`), lint en CI, découpage de `server._dispatch`, page d'état lisible.
+Lot 2 « tests des modules » (branche `reprise/tests-modules`) : les 57 fichiers de tests propres à `studio`, `automation`, `multimedia` et `business` sont importés depuis les 4 commits épinglés dans `tests_modules/` et tournent désormais contre le code intégré (`python -m outils.ci_modules_tests`, étape CI `--strict`, délai des jobs porté à 25 min). 424 tests : 297 obligatoires, 127 en quarantaine avec leur cause (`tests_modules/quarantaine.json`, catégories dans `tests_modules/README.md`). Cliquet : régression ou guérison non déclarée = CI en échec. `test_studio_ci_guard.py` (outil propre à la branche Studio) n'est pas importé. Les recettes `.native-p2` restent en place tant que la quarantaine n'est pas vidée.
+
+Suite prévue : vider la quarantaine par catégorie (CRM, harnais Studio et session, adoption Automation/Creative), puis retirer de la CI les recettes `.native-p2` qui chargent les sources épinglées ; d'ici là, ne pas supprimer `integration-studio-arrangement`, `integration-automation-builder`, `integration-video-cloud`, `integration-business-management`. Ensuite : lint en CI, découpage de `server._dispatch`, page d'état lisible.
 
 ## Point de reprise actuel — 02/12/2026
 
