@@ -767,6 +767,8 @@ def main(argv=None):
     s = sub.add_parser("restaurer"); s.add_argument("nom"); s.add_argument("--forcer", action="store_true", help="même si le moteur semble tourner")
     s = sub.add_parser("verifier-sauvegarde"); s.add_argument("nom", nargs="?")
     s = sub.add_parser("verifier-preuves-sauvegarde"); s.add_argument("nom")
+    s = sub.add_parser("recuperer-livrable"); s.add_argument("nom"); s.add_argument("tache",type=int)
+    s.add_argument("fichier"); s.add_argument("--confirmer",action="store_true")
     s = sub.add_parser("demarrage-auto"); s.add_argument("--retirer", action="store_true")
     sub.add_parser("video"); sub.add_parser("video-essai"); sub.add_parser("installer-ffmpeg")
     s = sub.add_parser("video-nouvelle"); s.add_argument("chaine"); s.add_argument("-s", "--sujet")
@@ -791,6 +793,15 @@ def main(argv=None):
         from .backup import make_offline_backup
         try:
             _out(f"Sauvegarde hors ligne créée : {make_offline_backup(cfg)}")
+        except Exception as e:
+            _out(f"Erreur : {e}")
+            sys.exit(1)
+        return
+    if a.cmd == "recuperer-livrable":
+        from .document_recovery import recover_copy
+        try:
+            report = recover_copy(cfg,a.nom,a.tache,a.fichier,confirmed=a.confirmer)
+            _out(f"Copie de récupération vérifiée : {report['copy']} (SHA-256 : {report['sha256']}). Aucun fichier actif restauré.")
         except Exception as e:
             _out(f"Erreur : {e}")
             sys.exit(1)
