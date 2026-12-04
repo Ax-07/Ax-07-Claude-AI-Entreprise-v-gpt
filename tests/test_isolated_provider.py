@@ -572,3 +572,200 @@ class IsolatedProviderTest(Base):
         self.assertTrue(commerce.sync_stripe(self.cfg,self.db,request=request)["complete"])
         self.assertTrue(begin_batch(self.db,[self.db.task(tid) for tid in ids]))
         self.send.assert_not_called()
+
+
+    def _documentary_mission_e2e(self,provider,*,partial=False):
+        """Vrais cycles, vrais outils et adaptateurs ; seuls les modèles sont scriptés."""
+        import hashlib
+        import json
+        import re
+        import zipfile
+        from contextlib import ExitStack
+        from threading import Barrier, Lock
+        from ai_studio import missions, backup
+        from ai_studio.db import DB
+        from ai_studio.orchestrator import Studio
+        from ai_studio.parallel_incident import KEY, inspect_incident, resolve_incident
+        from ai_studio.isolated_evidence import load_verified
+        from ai_studio.workspace_io import isolated_root
+
+        self.cfg.data["provider"]=provider
+        self.cfg.data["runtime"].update(max_tasks_per_cycle=1,max_output_tokens=1024)
+        self.cfg.data["server_tools"]["web_search"]["enabled"]=False
+        self.cfg.data["server_tools"]["web_fetch"]["enabled"]=False
+        historical=AnthropicClient() if provider=="anthropic" else OpenAIClient(
+            reasoning_effort=self.cfg.get("openai","reasoning_effort",default="none"))
+        oid=self.db.add_objective("Recette fictive : produire deux notes documentaires internes.")
+        studio=Studio(self.cfg,self.db,historical)
+        both=Barrier(2,timeout=20)
+        lock=Lock()
+        seen=[]
+        phase="pdg"
+        receipt_id=None
+
+        def response(calls):
+            if provider=="anthropic":
+                return {"content":[{"type":"tool_use","id":f"call-{i}","name":name,"input":args}
+                                   for i,(name,args) in enumerate(calls)],
+                        "stop_reason":"tool_use","usage":{"input_tokens":100,"output_tokens":50}}
+            return {"choices":[{"message":{"tool_calls":[
+                    {"id":f"call-{i}","type":"function","function":{"name":name,"arguments":json.dumps(args)}}
+                    for i,(name,args) in enumerate(calls)]},"finish_reason":"tool_calls"}],
+                    "usage":{"prompt_tokens":100,"completion_tokens":50}}
+
+        def fake_send(url,body,headers,timeout):
+            nonlocal receipt_id
+            system=body["system"][0]["text"] if provider=="anthropic" else body["messages"][0]["content"]
+            names={t.get("name") for t in body["tools"]} if provider=="anthropic" else {
+                t["function"]["name"] for t in body["tools"]}
+            match=re.search(r"travaux-isoles/tache-[0-9]+",system)
+            with lock:
+                seen.append(phase)
+            observer=DB(self.cfg.db_path)
+            try:
+                if phase=="pdg":
+                    self.assertIn("assign_project_manager",names)
+                    self.assertIsNone(observer.kv_get(KEY))
+                    return response([("assign_project_manager",{"kind":"objectif","id":oid,"brief":"Deux notes internes indépendantes."}),
+                                     ("complete_task",{"result":"Mission confiée au chef de projet."})])
+                if phase=="delegation":
+                    self.assertIn("delegate_task",names)
+                    calls=[("delegate_task",{"agent":agent,"title":"Note "+agent,
+                            "description":"Rédiger une note interne à partir de ces faits fictifs complets.",
+                            "execution_scope":"isolated_document"})
+                           for agent in ("recherche","atelier")]
+                    return response(calls+[("complete_task",{"result":"Deux travaux documentaires délégués."})])
+                if phase=="production":
+                    self.assertIsNotNone(match)
+                    self.assertNotIn("delegate_task",names)
+                    self.assertNotIn("send_email",names)
+                    root=match.group()
+                    tid=int(root.rsplit("-",1)[1])
+                    row=observer.task(tid)
+                    self.assertEqual(row["objective_id"],oid)
+                    self.assertEqual(row["status"],"running")
+                    marker=json.loads(observer.kv_get(KEY))
+                    self.assertIn(tid,[t["id"] for t in marker["tasks"]])
+                    self.assertTrue(observer.one("SELECT 1 FROM budget_operations WHERE task_id=? AND state='active'",(tid,)))
+                    if partial:
+                        return response([("complete_task",{"result":"Résultat fictif incomplet.","outcome":"partial"})])
+                    both.wait()
+                    self.assertEqual(observer.one("SELECT COUNT(*) FROM budget_operations WHERE state='active'")[0],2)
+                    both.wait()
+                    rel=root+"/note.md"
+                    return response([("write_file",{"path":rel,"content":"Note fictive "+row["agent"]}),
+                                     ("complete_task",{"result":"Note produite.","deliverables":[rel]})])
+                if phase=="controle":
+                    ids=[r[0] for r in observer.q("SELECT id FROM tasks WHERE objective_id=? AND execution_scope='isolated_document' ORDER BY id",(oid,))]
+                    self.assertEqual(len(ids),2)
+                    self.assertTrue({"get_task_result","consolidate_isolated","verify_isolated_consolidation","close_mission"}<=names)
+                    row=observer.one("SELECT v FROM kv WHERE k GLOB 'isolated_consolidation:v1:*'")
+                    if row is None:
+                        return response([("get_task_result",{"task_id":tid}) for tid in ids]+
+                                        [("consolidate_isolated",{"task_ids":ids})])
+                    receipt=json.loads(row[0])
+                    receipt_id=receipt["manifest_sha256"]
+                    messages=json.dumps(body["messages"],ensure_ascii=False)
+                    self.assertIn("Archive interne vérifiée",messages)
+                    self.assertIn("Fichiers attestés",messages)
+                    return response([("verify_isolated_consolidation",{"receipt_id":receipt_id}),
+                                     ("close_mission",{"summary":"Les deux notes internes fictives sont produites et consolidées dans une archive vérifiée."}),
+                                     ("complete_task",{"result":"Clôture documentaire soumise au propriétaire."})])
+                self.fail("Appel fournisseur hors scénario : "+phase)
+            finally:
+                observer.conn.close()
+
+        self.send.side_effect=fake_send
+        # Les services périodiques sans rapport avec la mission sont neutralisés.
+        # Le planificateur, le runner, les outils, la comptabilité et les preuves restent réels.
+        with ExitStack() as stack:
+            for name in ("backup.daily","commerce.sync_all","prospects.due_followups",
+                         "aftercare.due","reports.run_monthly","audit.run_weekly",
+                         "security.check","notify.check"):
+                stack.enter_context(patch("ai_studio."+name,return_value=None))
+            stack.enter_context(patch("socket.socket.connect",side_effect=AssertionError("Réseau réel interdit")))
+            def cycle(expected):
+                stats=studio.cycle()
+                self.assertEqual(stats["ran"],expected,stats)
+                self.assertIsNone(stats["error"],stats)
+                self.assertIsNone(stats["paused"],stats)
+            cycle(1)
+            self.assertEqual(self.db.one("SELECT project_manager FROM objectives WHERE id=?",(oid,))[0],"chef_projet")
+            phase="delegation"
+            cycle(1)
+            ids=[r[0] for r in self.db.q("SELECT id FROM tasks WHERE objective_id=? AND execution_scope='isolated_document' ORDER BY id",(oid,))]
+            self.assertEqual(len(ids),2)
+            self.assertTrue(all(self.db.task(tid)["attempts"]==0 for tid in ids))
+            phase="production"
+            if partial:
+                stats=studio.cycle()
+                self.assertIsNotNone(stats["error"],stats)
+                self.assertTrue(self.db.kv_get(KEY))
+                self.assertEqual(self.db.task(ids[0])["outcome"],"partial")
+                self.assertEqual(self.db.task(ids[1])["attempts"],0)
+                count=self.send.call_count
+                marker=self.db.kv_get(KEY)
+                self.db.conn.close()
+                self.db=DB(self.cfg.db_path)
+                studio=Studio(self.cfg,self.db,historical)
+                studio.recover()
+                self.assertIsNotNone(studio.cycle()["error"])
+                self.assertEqual(self.send.call_count,count)
+                self.assertEqual(self.db.kv_get(KEY),marker)
+                incident=inspect_incident(self.cfg,self.db)
+                self.assertTrue(incident["can_resolve"],incident)
+                resolve_incident(self.cfg,self.db,{"confirm":True,"digest":incident["digest"],
+                    "note":"Recette fictive : résultat partiel examiné, mission à archiver."})
+                self.assertIsNone(self.db.kv_get(KEY))
+                self.assertIn("refusée",missions.verify(self.cfg,self.db,"objectif",oid,"ok"))
+                self.assertIn("archivée",missions.verify(self.cfg,self.db,"objectif",oid,"archive","Recette interrompue"))
+                self.assertEqual(self.db.task(ids[1])["attempts"],0)
+                self.assertEqual(self.send.call_count,count)
+            else:
+                self.cfg.data["runtime"]["max_tasks_per_cycle"]=2
+                cycle(2)
+                self.assertIsNone(self.db.kv_get(KEY))
+                for tid in ids:
+                    self.assertEqual(self.db.task(tid)["outcome"],"completed")
+                    load_verified(self.cfg,self.db,tid,oid)
+                self.assertEqual(self.db.one("SELECT COUNT(*) FROM tasks WHERE objective_id=? AND agent='chef_projet' AND status='pending'",(oid,))[0],1)
+                self.assertIn("refusée",missions.verify(self.cfg,self.db,"objectif",oid,"ok"))
+                phase="controle"
+                self.cfg.data["runtime"]["max_tasks_per_cycle"]=1
+                cycle(1)
+                self.assertIsNotNone(receipt_id)
+                objective=self.db.one("SELECT status,owner_check FROM objectives WHERE id=?",(oid,))
+                self.assertEqual(objective["status"],"done")
+                self.assertIsNone(objective["owner_check"])
+                receipt=json.loads(self.db.kv_get("isolated_consolidation:v1:"+receipt_id))
+                archive=self.cfg.workspace/receipt["path"]
+                self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(),receipt["archive_sha256"])
+                with zipfile.ZipFile(archive) as z:
+                    self.assertIsNone(z.testzip())
+                self.assertEqual(len(receipt["manifest"]["files"]),2)
+                self.assertIn("confirmée",missions.verify(self.cfg,self.db,"objectif",oid,"ok"))
+                self.assertTrue(all(self.db.task(tid)["outcome"]=="verified" for tid in ids))
+                self.assertIn("archivée",missions.verify(self.cfg,self.db,"objectif",oid,"archive","Recette fictive terminée"))
+                phase="fini"
+                cycle(0)
+                self.assertTrue(archive.is_file())
+                saved=backup.make_backup(self.cfg,self.db,"autonomie-fictive")
+                self.assertEqual(backup.inspect_document_backup(self.cfg,saved.name),{"manifests":2,"files":2})
+                self.assertCountEqual(seen,["pdg","delegation","production","production","controle","controle"])
+            self.assertEqual(self.db.one("SELECT status FROM objectives WHERE id=?",(oid,))[0],"archived")
+            self.assertFalse(self.db.pending_approvals())
+            self.assertEqual(self.db.one("SELECT COUNT(*) FROM sales")[0],0)
+            self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)
+            self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations WHERE state IN ('active','uncertain')")[0],0)
+            self.assertGreater(self.db.task_cost(ids[0]),0)
+            self.assertLessEqual(missions.mission_cost(self.db,"objectif",oid),self.cfg.get("missions","max_usd_per_mission"))
+            self.assertLessEqual(self.db.spent("day"),self.cfg.get("budget","daily_usd"))
+
+    def test_documentary_mission_e2e_anthropic(self):
+        self._documentary_mission_e2e("anthropic")
+
+    def test_documentary_mission_e2e_openai(self):
+        self._documentary_mission_e2e("openai")
+
+    def test_documentary_mission_e2e_partial_restart_and_archive(self):
+        self._documentary_mission_e2e("anthropic",partial=True)
