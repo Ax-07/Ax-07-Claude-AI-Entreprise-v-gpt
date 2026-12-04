@@ -173,6 +173,8 @@ class IsolatedProviderTest(Base):
         from test_core import tu
         a,b=self.native_tasks()
         self.db.set_task(b,status="blocked")
+        # Un seul créneau : le suivi PM créé par wake_pm doit rester en attente.
+        self.cfg.data["runtime"]["max_tasks_per_cycle"]=1
         def fake_send(url,body,headers,timeout):
             root=re.search(r"travaux-isoles/tache-[0-9]+",body["system"][0]["text"]).group()
             self.assertEqual(root,f"travaux-isoles/tache-{a}")
@@ -190,11 +192,16 @@ class IsolatedProviderTest(Base):
                     "stop_reason":"tool_use","usage":{"input_tokens":100,"output_tokens":50}}
         self.send.side_effect=fake_send
         historical=AnthropicClient()
-        with patch.object(historical,"complete",side_effect=AssertionError("Client historique interdit")):
+        with patch.object(historical,"complete",side_effect=AssertionError("Client historique interdit")) as legacy:
             stats=self.native_cycle(historical)
+            legacy.assert_not_called()
         self.assertIsNone(stats["error"],stats)
         self.assertEqual(stats["ran"],1)
         self.send.assert_called_once()
+        pm=self.db.one("SELECT status,attempts FROM tasks WHERE agent='chef_projet' AND status='pending' AND objective_id=?",
+                       (self.db.task(a)["objective_id"],))
+        self.assertIsNotNone(pm)
+        self.assertEqual(pm["attempts"],0)
         self.assertEqual(self.db.task(a)["outcome"],"completed")
         self.assertEqual(self.db.task(b)["attempts"],0)
         self.assertTrue((self.cfg.workspace/f"travaux-isoles/tache-{a}/note.md").is_file())
@@ -294,6 +301,8 @@ class IsolatedProviderTest(Base):
         from ai_studio.parallel_incident import KEY
         a,b=self.native_tasks()
         self.db.set_task(b,status="blocked")
+        # Un seul créneau : le suivi PM créé par wake_pm doit rester en attente.
+        self.cfg.data["runtime"]["max_tasks_per_cycle"]=1
         self.cfg.data["provider"]="openai"
         historical=OpenAIClient(reasoning_effort=self.cfg.get("openai","reasoning_effort",default="none"))
         def fake_send(url,body,headers,timeout):
@@ -308,10 +317,16 @@ class IsolatedProviderTest(Base):
             return {"choices":[{"message":{"tool_calls":calls},"finish_reason":"tool_calls"}],
                     "usage":{"prompt_tokens":100,"completion_tokens":50}}
         self.send.side_effect=fake_send
-        stats=self.native_cycle(historical)
+        with patch.object(historical,"complete",side_effect=AssertionError("Client historique interdit")) as legacy:
+            stats=self.native_cycle(historical)
+            legacy.assert_not_called()
         self.assertIsNone(stats["error"],stats)
         self.assertEqual(stats["ran"],1)
         self.send.assert_called_once()
+        pm=self.db.one("SELECT status,attempts FROM tasks WHERE agent='chef_projet' AND status='pending' AND objective_id=?",
+                       (self.db.task(a)["objective_id"],))
+        self.assertIsNotNone(pm)
+        self.assertEqual(pm["attempts"],0)
         self.assertEqual(self.db.task(a)["outcome"],"completed")
         self.assertIsNone(self.db.kv_get(KEY))
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)
