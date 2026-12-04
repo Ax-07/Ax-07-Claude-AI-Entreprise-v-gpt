@@ -342,6 +342,67 @@ class IsolatedProviderTest(Base):
         self.assertTrue(any("Dépendance" in reason for reason in result["reasons"]))
         self.send.assert_not_called()
 
+    def test_prepare_repair_creates_one_blocked_task_without_replaying(self):
+        from ai_studio.parallel_incident import KEY, inspect_repair_candidate, prepare_repair, repair_key
+        from ai_studio.db import DB
+        from ai_studio import missions
+        import json
+        a,b,oid,path=self._repair_candidate_fixture()
+        original=dict(self.db.task(a))
+        sibling=dict(self.db.task(b))
+        marker=self.db.kv_get(KEY)
+        plan=inspect_repair_candidate(self.cfg,self.db)
+        receipt=prepare_repair(self.cfg,self.db,plan["incident_digest"])
+        tid=receipt["replacement_task_id"]
+        row=self.db.task(tid)
+        self.assertEqual((row["status"],row["attempts"],row["outcome"],row["cost_usd"]),
+                         ("blocked",0,None,0))
+        self.assertIsNone(row["result"])
+        self.assertEqual((row["description"],row["agent"],row["objective_id"],row["execution_scope"]),
+                         (original["description"],original["agent"],oid,"isolated_document"))
+        self.assertEqual(dict(self.db.task(a)),original)
+        self.assertEqual(dict(self.db.task(b)),sibling)
+        self.assertEqual(self.db.kv_get(KEY),marker)
+        self.assertIsNone(self.db.claim_task(tid,0))
+        self.assertIn("refusée",missions.verify(self.cfg,self.db,"objectif",oid,"ok"))
+        other=DB(self.cfg.db_path)
+        try:
+            self.assertEqual(json.loads(other.kv_get(repair_key(oid))),receipt)
+            self.assertFalse(inspect_repair_candidate(self.cfg,other)["eligible"])
+            with self.assertRaises(ValueError):
+                prepare_repair(self.cfg,other,plan["incident_digest"])
+        finally:
+            other.conn.close()
+        self.assertIsNotNone(self.native_cycle()["error"])
+        self.send.assert_not_called()
+
+    def test_prepare_repair_refuses_stale_digest_without_creation(self):
+        from ai_studio.parallel_incident import prepare_repair, repair_key
+        a,b,oid,path=self._repair_candidate_fixture()
+        count=self.db.one("SELECT COUNT(*) FROM tasks")[0]
+        with self.assertRaises(ValueError):
+            prepare_repair(self.cfg,self.db,"0"*64)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM tasks")[0],count)
+        self.assertIsNone(self.db.kv_get(repair_key(oid)))
+        self.send.assert_not_called()
+
+    def test_prepare_repair_rolls_back_task_if_receipt_insert_fails(self):
+        import sqlite3
+        from ai_studio.parallel_incident import KEY, inspect_repair_candidate, prepare_repair, repair_key
+        a,b,oid,path=self._repair_candidate_fixture()
+        before=[tuple(r) for r in self.db.q("SELECT * FROM tasks ORDER BY id")]
+        marker=self.db.kv_get(KEY)
+        plan=inspect_repair_candidate(self.cfg,self.db)
+        self.db.run("CREATE TRIGGER repair_failure BEFORE INSERT ON kv "
+                    "WHEN NEW.k LIKE 'isolated_repair:v1:%' BEGIN SELECT RAISE(ABORT,'fictif'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            prepare_repair(self.cfg,self.db,plan["incident_digest"])
+        self.assertEqual([tuple(r) for r in self.db.q("SELECT * FROM tasks ORDER BY id")],before)
+        self.assertIsNone(self.db.kv_get(repair_key(oid)))
+        self.assertEqual(self.db.kv_get(KEY),marker)
+        self.assertFalse(self.db.conn.in_transaction)
+        self.send.assert_not_called()
+
     def test_native_single_preparation_failure_owner_resolution(self):
         from ai_studio.parallel_incident import KEY, inspect_incident, resolve_incident
         a,b=self.native_tasks()
