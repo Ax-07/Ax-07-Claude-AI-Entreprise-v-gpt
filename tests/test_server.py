@@ -948,3 +948,101 @@ class IsolatedOwnerGuardTest(ServerBase):
         self.assertEqual(self.post(f"/api/tasks/{tid}/retry",{})[0],200)
         self.assertEqual(self.db.task(tid)["status"],"pending")
         self.assertEqual(self.db.task(tid)["attempts"],0)
+
+class ParallelIncidentOwnerTest(ServerBase):
+    def incident(self):
+        from ai_studio import missions
+        from ai_studio.parallel_incident import begin_batch
+        oid=self.db.add_objective("Incident documentaire fictif")
+        missions.assign_pm(self.db,"objectif",oid)
+        ids=[self.db.add_task("Document fictif",agent,objective_id=oid,
+                              created_by="chef_projet",execution_scope="isolated_document")
+             for agent in ("atelier","recherche")]
+        begin_batch(self.db,[self.db.task(tid) for tid in ids])
+        return ids
+
+    def inspect(self):
+        st,data,_=self.req("GET","/api/parallel-incident")
+        self.assertEqual(st,200)
+        return data
+
+    def resolve(self,digest,**changes):
+        body={"confirm":True,"digest":digest,"note":"Examen fictif des deux tâches et des coûts."}
+        body.update(changes)
+        return self.req("POST","/api/parallel-incident/resolve",body,
+                        {"X-AI-Studio":"1","Origin":f"http://127.0.0.1:{self.port}"})
+
+    def test_owner_resolution_quarantines_pending_and_records_receipt(self):
+        from ai_studio.parallel_incident import KEY
+        a,b=self.incident()
+        self.db.set_task(a,status="blocked",attempts=1,result="Brouillon à conserver")
+        snapshot=self.inspect()
+        self.assertTrue(snapshot["can_resolve"])
+        self.assertEqual(self.resolve(snapshot["digest"])[0],200)
+        self.assertIsNone(self.db.kv_get(KEY))
+        self.assertEqual(self.db.task(a)["result"],"Brouillon à conserver")
+        self.assertEqual(self.db.task(a)["attempts"],1)
+        self.assertEqual(self.db.task(b)["status"],"blocked")
+        self.assertEqual(self.db.task(b)["attempts"],0)
+        self.assertTrue(self.db.kv_get("parallel_document_batch:v1:resolution:"+snapshot["batch_id"]))
+        self.assertFalse(self.inspect()["blocked"])
+        self.assertEqual(self.resolve(snapshot["digest"])[0],409)
+
+    def test_resolution_requires_session_origin_confirmation_and_current_digest(self):
+        from ai_studio.parallel_incident import KEY
+        a,b=self.incident()
+        snapshot=self.inspect()
+        self.assertEqual(self.req("GET","/api/parallel-incident",session=False)[0],401)
+        self.assertEqual(self.post("/api/parallel-incident/resolve",{"confirm":True,"digest":snapshot["digest"],
+                                                                   "note":"Examen fictif complet."})[0],403)
+        self.assertEqual(self.resolve(snapshot["digest"],confirm=False)[0],409)
+        self.db.set_task(a,result="État changé")
+        self.assertEqual(self.resolve(snapshot["digest"])[0],409)
+        self.assertTrue(self.db.kv_get(KEY))
+
+    def test_finance_and_running_task_refuse_resolution(self):
+        from ai_studio.parallel_incident import KEY
+        a,b=self.incident()
+        self.db.run("INSERT INTO budget_operations(reservation_id,agent,task_id,model,reserved_usd,state,updated_at) "
+                    "VALUES (99,'atelier',?,'fictif',0.01,'uncertain','2026-01-01')",(a,))
+        snapshot=self.inspect()
+        self.assertFalse(snapshot["can_resolve"])
+        self.assertEqual(self.resolve(snapshot["digest"])[0],409)
+        self.db.run("UPDATE budget_operations SET state='released' WHERE reservation_id=99")
+        self.db.set_task(a,status="running",attempts=1)
+        snapshot=self.inspect()
+        self.assertFalse(snapshot["can_resolve"])
+        self.assertEqual(self.resolve(snapshot["digest"])[0],409)
+        self.assertTrue(self.db.kv_get(KEY))
+
+    def test_missing_success_proof_or_malformed_marker_refuses_resolution(self):
+        from ai_studio.parallel_incident import KEY
+        a,b=self.incident()
+        self.db.set_task(a,status="done",outcome="completed",attempts=1)
+        snapshot=self.inspect()
+        self.assertFalse(snapshot["can_resolve"])
+        self.assertEqual(self.resolve(snapshot["digest"])[0],409)
+        self.db.kv_set(KEY,"{}")
+        self.assertEqual(self.req("GET","/api/parallel-incident")[0],409)
+        self.assertEqual(self.resolve(snapshot["digest"])[0],409)
+        self.assertEqual(self.db.kv_get(KEY),"{}")
+
+    def test_active_scheduler_refuses_owner_resolution(self):
+        from ai_studio.process_lock import scheduler_gate
+        self.incident()
+        snapshot=self.inspect()
+        with scheduler_gate(self.cfg.db_path):
+            self.assertEqual(self.resolve(snapshot["digest"])[0],409)
+        self.assertTrue(self.inspect()["blocked"])
+
+    def test_receipt_write_failure_keeps_marker_and_pending_tasks(self):
+        from ai_studio.parallel_incident import KEY
+        a,b=self.incident()
+        snapshot=self.inspect()
+        self.db.run("CREATE TRIGGER fictive_resolution_failure BEFORE INSERT ON kv "
+                    "WHEN NEW.k LIKE 'parallel_document_batch:v1:resolution:%' "
+                    "BEGIN SELECT RAISE(ABORT,'fictif'); END")
+        self.assertEqual(self.resolve(snapshot["digest"])[0],500)
+        self.assertTrue(self.db.kv_get(KEY))
+        for tid in (a,b):
+            self.assertEqual(self.db.task(tid)["status"],"pending")

@@ -1252,6 +1252,13 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                 if demo_path is not None and method=="GET" and parts==["video","voices"]:
                     return self._send(403, {"error":"Consultation fournisseur désactivée en démonstration"})
                 if method == "GET":
+                    if parts == ["parallel-incident"]:
+                        from .parallel_incident import inspect_incident
+                        from .process_lock import MaintenanceBusy
+                        try:
+                            return self._send(200, inspect_incident(cfg, db))
+                        except (ValueError, MaintenanceBusy) as exc:
+                            raise ApiError(409, str(exc)) from None
                     if parts == ["module-finance"]:
                         from .module_authorization import receipt
                         return self._send(200, [receipt(cfg, db, row[0]) for row in db.q(
@@ -1374,6 +1381,15 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                         from .studio.creative_api import owner
                         return owner(self,cfg,db,parts[1])
                     body = self._body()
+                    if parts == ["parallel-incident", "resolve"]:
+                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                            raise ApiError(403, "Origine explicite requise")
+                        from .parallel_incident import resolve_incident
+                        from .process_lock import MaintenanceBusy
+                        try:
+                            return self._send(200, resolve_incident(cfg, db, body))
+                        except (ValueError, MaintenanceBusy) as exc:
+                            raise ApiError(409, str(exc)) from None
                     if parts == ["tasks"] and cfg.get("runtime", "selected_text_enabled", default=False) is True:
                         if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
                             raise ApiError(403, "Origine explicite requise")
