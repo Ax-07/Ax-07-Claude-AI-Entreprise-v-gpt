@@ -1,9 +1,8 @@
-"""Préparation interne d'un lot fournisseur ; aucun appel ni activation du moteur.
+"""Préparation interne d'un lot fournisseur ; les constructeurs n'appellent rien.
 
-Le futur ordonnanceur devra utiliser la configuration copiée pour le runner
-ET BudgetGuard, vérifier les limites actives et disposer d'un arrêt durable
-avant de raccorder cette primitive. Les tarifs configurés ne constituent pas
-une vérification des prix réels du fournisseur.
+Le cycle natif utilise la copie pour le runner ET BudgetGuard, sous marqueur
+durable. Les tarifs configurés ne constituent pas une vérification des prix
+réels du fournisseur. Une modification non coopérative n'est pas couverte.
 """
 from __future__ import annotations
 
@@ -67,6 +66,11 @@ def prepare_provider_batch(cfg, historical):
     if historical.transport is not None:
         raise ValueError("Transport injecté non admissible à la préparation fournisseur native.")
     _check_prices(snapshot, provider)
+    for key in ("daily_usd", "monthly_usd", "per_task_usd"):
+        if not _positive_number(snapshot.get("budget", key)):
+            raise ValueError("Plafond financier explicite positif requis.")
+    if not _positive_number(snapshot.get("missions", "max_usd_per_mission")):
+        raise ValueError("Plafond de mission explicite positif requis.")
     clients = tuple(create_llm(snapshot) for _ in range(2))
     if clients[0] is clients[1] or any(c is historical for c in clients):
         raise ValueError("Clients fournisseurs distincts requis.")
@@ -79,3 +83,8 @@ def prepare_provider_batch(cfg, historical):
                                       or client.reasoning_effort != historical.reasoning_effort):
             raise ValueError("Paramètres OpenAI divergents ; aucune admission.")
     return snapshot, clients
+
+def ensure_batch_config(live, snapshot):
+    """Refuser une nouvelle admission si la configuration en mémoire a changé."""
+    if live.data != snapshot.data or live.db_path != snapshot.db_path or live.workspace != snapshot.workspace:
+        raise RuntimeError("Configuration du lot modifiée ; arrêt avant nouvelle réservation.")

@@ -32,9 +32,10 @@ class BatchControl:
     réservation déjà admise avant stop est un appel autorisé en cours ;
     aucun nouvel appel n'est admis après le point de linéarisation de stop.
     """
-    def __init__(self):
+    def __init__(self, admission_check=None):
         self._lock = Lock()
         self._stopped = False
+        self._admission_check = admission_check
 
     def stop(self):
         with self._lock:
@@ -45,6 +46,8 @@ class BatchControl:
             if self._stopped:
                 return None
             try:
+                if self._admission_check is not None:
+                    self._admission_check()
                 return guard.reserve(*args, **kwargs)
             except BaseException:
                 self._stopped = True
@@ -67,7 +70,7 @@ def _worker(cfg, snapshot, client, batch):
         raise
 
 
-def run_pair(cfg, db, pair, factory, *, forbidden_client=None):
+def run_pair(cfg, db, pair, factory, *, forbidden_client=None, admission_check=None):
     """Appelé sous le scheduler_gate du cycle. Aucun nouveau départ après jointure.
 
     Les deux départs du lot sont autorisés ensemble, jamais un troisième.
@@ -87,7 +90,7 @@ def run_pair(cfg, db, pair, factory, *, forbidden_client=None):
     except Exception as exc:
         return [(None, exc), ("skipped", None)]
     results = []
-    batch = BatchControl()
+    batch = BatchControl(admission_check)
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="studio-doc") as pool:
         futures = [pool.submit(_worker, cfg, dict(t), c, batch) for t, c in zip(pair, clients)]
         for future in futures:

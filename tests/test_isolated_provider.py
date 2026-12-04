@@ -108,3 +108,118 @@ class IsolatedProviderTest(Base):
             with self.assertRaises(ValueError):
                 prepare_provider_batch(self.cfg,historical)
         self.send.assert_not_called()
+
+    def native_tasks(self):
+        from ai_studio import missions
+        oid=self.db.add_objective("Lot natif fictif")
+        pm=missions.assign_pm(self.db,"objectif",oid)
+        self.db.set_task(pm,status="done",outcome="completed")
+        ids=[self.db.add_task("Document fictif",agent,objective_id=oid,
+                              created_by="chef_projet",execution_scope="isolated_document")
+             for agent in ("recherche","atelier")]
+        self.cfg.data["runtime"].update(max_tasks_per_cycle=2,max_output_tokens=1024)
+        return ids
+
+    def native_cycle(self, historical=None, factory=None):
+        from ai_studio.orchestrator import Studio
+        studio=Studio(self.cfg,self.db,historical or AnthropicClient(),isolated_worker_factory=factory)
+        with patch.object(studio,"schedule_reviews",return_value=0):
+            return studio.cycle()
+
+    def test_native_cycle_uses_real_adapters_with_fake_transport_and_reservations(self):
+        import re
+        from threading import Barrier, Lock
+        from ai_studio.db import DB
+        from ai_studio.parallel_incident import KEY
+        from ai_studio.workspace_io import isolated_root
+        from test_core import tu
+        ids=self.native_tasks()
+        both=Barrier(2,timeout=30)
+        lock=Lock()
+        seen=[]
+        def fake_send(url,body,headers,timeout):
+            root=re.search(r"travaux-isoles/tache-[0-9]+",body["system"][0]["text"]).group()
+            tid=int(root.rsplit("-",1)[1])
+            db=DB(self.cfg.db_path)
+            try:
+                self.assertTrue(db.kv_get(KEY))
+                self.assertTrue(db.one("SELECT 1 FROM budget_operations WHERE task_id=? AND state='active'",(tid,)))
+            finally:
+                db.conn.close()
+            with lock:
+                seen.append(tid)
+            both.wait()
+            rel=root+"/note.md"
+            return {"content":[tu("write_file",{"path":rel,"content":"Fictif"}),
+                                tu("complete_task",{"result":"Fictif","deliverables":[rel]})],
+                    "stop_reason":"tool_use","usage":{"input_tokens":100,"output_tokens":50}}
+        self.send.side_effect=fake_send
+        stats=self.native_cycle()
+        self.assertIsNone(stats["error"],stats)
+        self.assertEqual(stats["ran"],2)
+        self.assertCountEqual(seen,ids)
+        self.assertIsNone(self.db.kv_get(KEY))
+        for tid in ids:
+            self.assertEqual(self.db.task(tid)["outcome"],"completed")
+            self.assertTrue((self.cfg.workspace/isolated_root(tid)/"note.md").is_file())
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations WHERE state='settled'")[0],2)
+
+    def test_native_incomplete_pair_has_no_sequential_fallback(self):
+        a,b=self.native_tasks()
+        self.db.set_task(b,status="blocked")
+        stats=self.native_cycle()
+        self.assertIn("aucun repli",stats["error"])
+        self.assertEqual(self.db.task(a)["attempts"],0)
+        self.send.assert_not_called()
+
+    def test_native_mixed_factory_or_disabled_flag_refused(self):
+        a,b=self.native_tasks()
+        self.assertIsNotNone(self.native_cycle(factory=lambda tid:self.fail("Injection interdite"))["error"])
+        self.cfg.data["runtime"]["parallel_documents_enabled"]=False
+        self.assertIsNotNone(self.native_cycle()["error"])
+        self.assertTrue(all(self.db.task(tid)["attempts"]==0 for tid in (a,b)))
+        self.send.assert_not_called()
+
+    def test_native_missing_price_stops_durably_before_claim(self):
+        from ai_studio.parallel_incident import KEY
+        ids=self.native_tasks()
+        self.cfg.data["prices"].pop(models_for(self.cfg)["default"])
+        self.assertIsNotNone(self.native_cycle()["error"])
+        self.assertTrue(self.db.kv_get(KEY))
+        self.assertTrue(all(self.db.task(tid)["attempts"]==0 for tid in ids))
+        self.send.assert_not_called()
+
+    def test_native_unresolved_finance_refuses_before_claim(self):
+        from ai_studio.parallel_incident import KEY
+        ids=self.native_tasks()
+        self.db.run("INSERT INTO budget_operations(reservation_id,agent,task_id,model,reserved_usd,state,updated_at) "
+                    "VALUES (99,'atelier',?,'fictif',0.001,'uncertain','2026-01-01')",(ids[0],))
+        self.assertIsNotNone(self.native_cycle()["error"])
+        self.assertTrue(self.db.kv_get(KEY))
+        self.assertTrue(all(self.db.task(tid)["attempts"]==0 for tid in ids))
+        self.send.assert_not_called()
+
+    def test_snapshot_change_stops_new_reservation(self):
+        from ai_studio.isolated_provider import ensure_batch_config
+        from ai_studio.parallel_documents import BatchControl
+        snapshot,_=prepare_provider_batch(self.cfg,AnthropicClient())
+        batch=BatchControl(lambda:ensure_batch_config(self.cfg,snapshot))
+        self.cfg.data["budget"]["daily_usd"]=0.01
+        with patch.object(self.guard,"reserve") as reserve:
+            with self.assertRaises(RuntimeError):
+                batch.reserve(self.guard)
+            self.assertIsNone(batch.reserve(self.guard))
+            reserve.assert_not_called()
+        self.send.assert_not_called()
+
+    def test_native_requires_explicit_positive_financial_caps(self):
+        historical=AnthropicClient()
+        for section,key in (("budget","daily_usd"),("budget","monthly_usd"),
+                            ("budget","per_task_usd"),("missions","max_usd_per_mission")):
+            old=self.cfg.data[section][key]
+            self.cfg.data[section][key]=0
+            with self.assertRaises(ValueError):
+                prepare_provider_batch(self.cfg,historical)
+            self.cfg.data[section][key]=old
+        self.send.assert_not_called()

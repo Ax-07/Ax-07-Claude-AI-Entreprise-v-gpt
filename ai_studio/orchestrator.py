@@ -271,13 +271,17 @@ class Studio:
             stats["paused"] = str(e)
             return stats
         self._paused_reason = None
+        isolated_enabled = self.cfg.get("runtime", "isolated_documents_enabled", default=False) is True
+        parallel_enabled = self.cfg.get("runtime", "parallel_documents_enabled", default=False) is True
+        native = self.cfg.get("runtime", "parallel_provider_clients_enabled", default=False)
+        if type(native) is not bool or (native and (not isolated_enabled or not parallel_enabled
+                                                    or self.isolated_worker_factory is not None)):
+            stats["error"] = "Configuration parallèle native incohérente ; aucun départ."
+            return stats
         stats["reviews"] = self.schedule_reviews()
         tried: set[int] = set()
         limit = int(self.cfg["runtime"]["max_tasks_per_cycle"])
-        isolated_enabled = self.cfg.get("runtime", "isolated_documents_enabled", default=False) is True
-        parallel = (isolated_enabled
-                    and self.cfg.get("runtime", "parallel_documents_enabled", default=False) is True
-                    and self.isolated_worker_factory is not None)
+        parallel = isolated_enabled and parallel_enabled and (native or self.isolated_worker_factory is not None)
         while len(tried) < limit:
             # Aucun dépassement du nombre de tâches/cycle, aucun saut de priorité.
             nxt = [t for t in self.db.next_tasks(50, include_isolated=isolated_enabled) if t["id"] not in tried]
@@ -289,8 +293,27 @@ class Studio:
                 if pair:
                     tried.update(t["id"] for t in pair)
                     marker = begin_batch(self.db, pair)
-                    results = run_pair(self.cfg, self.db, pair, self.isolated_worker_factory,
-                                       forbidden_client=self.llm)
+                    if native:
+                        from .isolated_provider import prepare_provider_batch, ensure_batch_config
+                        try:
+                            if (self.db.one("SELECT 1 FROM budget_operations WHERE state IN ('active','uncertain') LIMIT 1")
+                                    or self.db.one("SELECT 1 FROM budget_reservations LIMIT 1")):
+                                raise ValueError("Réconciliation préalable requise.")
+                            batch_cfg, clients = prepare_provider_batch(self.cfg, self.llm)
+                            ensure_batch_config(self.cfg, batch_cfg)
+                            by_id = dict(zip((t["id"] for t in pair), clients))
+                            results = run_pair(batch_cfg, self.db, pair, by_id.__getitem__,
+                                               forbidden_client=self.llm,
+                                               admission_check=lambda: ensure_batch_config(self.cfg, batch_cfg))
+                        except Exception:
+                            # Ne pas publier les détails du client/secret ; le marqueur
+                            # reste en place même si aucun appel n'a été admis.
+                            stats["error"] = "Lot fournisseur non résolu ; arbitrage requis avant reprise."
+                            self.db.log("systeme", "error", stats["error"])
+                            break
+                    else:
+                        results = run_pair(self.cfg, self.db, pair, self.isolated_worker_factory,
+                                           forbidden_client=self.llm)
                     # Le marqueur précède même la construction des clients ; un
                     # crash ou une exception non gérée le laisse en place.
                     cleared = finish_batch(self.db, pair, marker, results)
@@ -313,6 +336,9 @@ class Studio:
                         break
                     continue
             t = nxt[0]
+            if native and t["execution_scope"] == "isolated_document":
+                stats["error"] = "Lot natif incomplet : deux tâches isolées compatibles et deux places requises ; aucun repli séquentiel."
+                break
             tried.add(t["id"])
             try:
                 status = run_task(self.cfg, self.db, self.llm, self.guard, t)
