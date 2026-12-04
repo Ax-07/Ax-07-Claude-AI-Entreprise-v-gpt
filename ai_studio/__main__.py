@@ -221,15 +221,8 @@ def cmd_decide(cfg, db, a, approve):
 
 
 def cmd_relancer(cfg, db, a):
-    if cfg.get("runtime", "selected_text_enabled", default=False) is True:
-        raise RuntimeError("Relance historique interdite en mode individuel.")
-    safe = (" AND NOT EXISTS (SELECT 1 FROM budget_operations o WHERE o.task_id=tasks.id "
-            "AND o.operation_key LIKE 'selected-text:v1:%')")
-    if a.id:
-        n = db.conn.execute("UPDATE tasks SET status='pending', attempts=0 WHERE id=? AND status IN ('failed','blocked')" + safe, (a.id,)).rowcount
-    else:
-        n = db.conn.execute("UPDATE tasks SET status='pending', attempts=0 WHERE status IN ('failed','blocked')" + safe).rowcount
-    db.conn.commit()
+    from .task_retry import retry_legacy
+    n = retry_legacy(cfg, db, a.id)
     _out(f"{n} tâche(s) remise(s) en attente.")
 
 
@@ -773,6 +766,9 @@ def main(argv=None):
     sub.add_parser("recuperer-restauration")
     s = sub.add_parser("restaurer"); s.add_argument("nom"); s.add_argument("--forcer", action="store_true", help="même si le moteur semble tourner")
     s = sub.add_parser("verifier-sauvegarde"); s.add_argument("nom", nargs="?")
+    s = sub.add_parser("verifier-preuves-sauvegarde"); s.add_argument("nom")
+    s = sub.add_parser("recuperer-livrable"); s.add_argument("nom"); s.add_argument("tache",type=int)
+    s.add_argument("fichier"); s.add_argument("--confirmer",action="store_true")
     s = sub.add_parser("demarrage-auto"); s.add_argument("--retirer", action="store_true")
     sub.add_parser("video"); sub.add_parser("video-essai"); sub.add_parser("installer-ffmpeg")
     s = sub.add_parser("video-nouvelle"); s.add_argument("chaine"); s.add_argument("-s", "--sujet")
@@ -797,6 +793,24 @@ def main(argv=None):
         from .backup import make_offline_backup
         try:
             _out(f"Sauvegarde hors ligne créée : {make_offline_backup(cfg)}")
+        except Exception as e:
+            _out(f"Erreur : {e}")
+            sys.exit(1)
+        return
+    if a.cmd == "recuperer-livrable":
+        from .document_recovery import recover_copy
+        try:
+            report = recover_copy(cfg,a.nom,a.tache,a.fichier,confirmed=a.confirmer)
+            _out(f"Copie de récupération vérifiée : {report['copy']} (SHA-256 : {report['sha256']}). Aucun fichier actif restauré.")
+        except Exception as e:
+            _out(f"Erreur : {e}")
+            sys.exit(1)
+        return
+    if a.cmd == "verifier-preuves-sauvegarde":
+        from .backup import inspect_document_backup
+        try:
+            report = inspect_document_backup(cfg, a.nom)
+            _out(f"Preuves documentaires vérifiées : {report['manifests']} manifeste(s), {report['files']} fichier(s). Aucun fichier restauré.")
         except Exception as e:
             _out(f"Erreur : {e}")
             sys.exit(1)

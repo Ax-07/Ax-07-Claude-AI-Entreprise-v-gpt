@@ -22,6 +22,173 @@ class FullBackupTest(Base):
         self.frozen = freeze(self.cfg, "livraisons/rapport.md")            # pièce jointe validée (coffre)
         self.db.add_objective("Objectif d'origine")
 
+    def test_restore_refuses_live_incident_even_with_force(self):
+        from ai_studio.parallel_incident import KEY
+        backup.make_backup(self.cfg,self.db,"avant")
+        self.db.kv_set(KEY,"")
+        self.report.write_text("Preuve actuelle",encoding="utf-8")
+        self.db.conn.close()
+        try:
+            with self.assertRaisesRegex(backup.BackupError,"Incident documentaire"):
+                backup.restore(self.cfg,"avant",force=True)
+        finally:
+            self.db=DB(self.cfg.db_path)
+        self.assertEqual(self.db.kv_get(KEY),"")
+        self.assertEqual(self.report.read_text(encoding="utf-8"),"Preuve actuelle")
+
+    def test_backup_of_incident_allowed_but_restore_refused(self):
+        from ai_studio.parallel_incident import KEY
+        self.db.kv_set(KEY,"incident fictif")
+        backup.make_backup(self.cfg,self.db,"incident")
+        self.assertEqual(backup.verify(self.cfg,"incident"),[])
+        self.db.run("DELETE FROM kv WHERE k=?",(KEY,))
+        self.db.conn.close()
+        try:
+            with self.assertRaisesRegex(backup.BackupError,"Incident documentaire"):
+                backup.restore(self.cfg,"incident",force=True)
+        finally:
+            self.db=DB(self.cfg.db_path)
+        self.assertIsNone(self.db.kv_get(KEY))
+
+    def test_restore_refuses_rollback_of_resolution_or_manifest(self):
+        backup.make_backup(self.cfg,self.db,"avant")
+        for key in ("parallel_document_batch:v1:resolution:fictif","isolated_manifest:v1:99:1"):
+            self.db.kv_set(key,"preuve fictive")
+            self.db.conn.close()
+            try:
+                with self.assertRaisesRegex(backup.BackupError,"Historique des preuves documentaires"):
+                    backup.restore(self.cfg,"avant",force=True)
+            finally:
+                self.db=DB(self.cfg.db_path)
+            self.assertEqual(self.db.kv_get(key),"preuve fictive")
+            self.db.run("DELETE FROM kv WHERE k=?",(key,))
+
+    def _document_proof(self):
+        from ai_studio.isolated_evidence import manifest_key
+        import hashlib
+        oid=self.db.add_objective("Fictif")
+        tid=self.db.add_task("Document fictif","atelier",objective_id=oid,
+                             created_by="chef_projet",execution_scope="isolated_document")
+        self.db.set_task(tid,status="done",attempts=1,outcome="completed")
+        rel=f"travaux-isoles/tache-{tid}/note.md"
+        path=self.cfg.workspace/rel
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"preuve")
+        m={"version":1,"task_id":tid,"objective_id":oid,"attempt":1,
+           "files":[{"path":rel,"size":6,"sha256":hashlib.sha256(b"preuve").hexdigest()}]}
+        self.db.kv_set(manifest_key(tid,1),json.dumps(m))
+        return path
+
+    def test_document_backup_checks_proof_bytes_without_restore(self):
+        path=self._document_proof()
+        backup.make_backup(self.cfg,self.db,"preuve")
+        path.write_bytes(b"modifie")
+        self.assertEqual(backup.inspect_document_backup(self.cfg,"preuve"),{"manifests":1,"files":1})
+        self.assertEqual(path.read_bytes(),b"modifie")
+
+    def test_document_backup_refuses_incoherent_bytes_even_with_valid_bundle(self):
+        path=self._document_proof()
+        path.write_bytes(b"erreur")
+        backup.make_backup(self.cfg,self.db,"divergente")
+        self.assertEqual(backup.verify(self.cfg,"divergente"),[])
+        with self.assertRaisesRegex(backup.BackupError,"Preuves documentaires"):
+            backup.inspect_document_backup(self.cfg,"divergente")
+        self.db.conn.close()
+        try:
+            with self.assertRaisesRegex(backup.BackupError,"Preuves documentaires"):
+                backup.restore(self.cfg,"divergente",force=True)
+        finally:
+            self.db=DB(self.cfg.db_path)
+        self.assertEqual(path.read_bytes(),b"erreur")
+
+    def test_incident_backup_is_not_overwritten_or_pruned(self):
+        from ai_studio.parallel_incident import KEY
+        self.db.kv_set(KEY,"")
+        protected=backup.make_backup(self.cfg,self.db,"2026-01-01")
+        with self.assertRaises(backup.BackupError):
+            backup.make_backup(self.cfg,self.db,"2026-01-01")
+        self.db.run("DELETE FROM kv WHERE k=?",(KEY,))
+        self.cfg.data["backup"]["keep"]=1
+        backup.make_backup(self.cfg,self.db,"2026-01-02")
+        self.assertTrue(protected.is_dir())
+        self.assertEqual(backup.verify_dir(protected),[])
+
+    def _recover_fixture(self):
+        path=self._document_proof()
+        tid=int(path.parent.name.split("-")[-1])
+        rel=path.relative_to(self.cfg.workspace).as_posix()
+        backup.make_backup(self.cfg,self.db,"preuve")
+        return path,tid,rel
+
+    def test_recovery_copy_preserves_damaged_original_and_incident(self):
+        from ai_studio.document_recovery import recover_copy
+        from ai_studio.parallel_incident import KEY
+        path,tid,rel=self._recover_fixture()
+        path.write_bytes(b"erreur")
+        self.db.kv_set(KEY,"incident fictif")
+        before=list(self.db.conn.iterdump())
+        self.db.conn.close()
+        try:
+            first=recover_copy(self.cfg,"preuve",tid,rel,confirmed=True)
+            second=recover_copy(self.cfg,"preuve",tid,rel,confirmed=True)
+        finally:
+            self.db=DB(self.cfg.db_path)
+        self.assertNotEqual(first["directory"],second["directory"])
+        self.assertEqual(Path(first["copy"]).read_bytes(),b"preuve")
+        self.assertEqual(Path(second["copy"]).read_bytes(),b"preuve")
+        receipt=json.loads((Path(first["directory"])/"recu.json").read_text(encoding="utf-8"))
+        self.assertFalse(receipt["restored"])
+        self.assertEqual(receipt["file"]["sha256"],first["sha256"])
+        self.assertEqual(path.read_bytes(),b"erreur")
+        self.assertEqual(self.db.kv_get(KEY),"incident fictif")
+        self.assertEqual(list(self.db.conn.iterdump()),before)
+
+    def test_recovery_copy_does_not_restore_missing_original(self):
+        from ai_studio.document_recovery import recover_copy
+        path,tid,rel=self._recover_fixture()
+        path.unlink()
+        self.db.conn.close()
+        try:
+            result=recover_copy(self.cfg,"preuve",tid,rel,confirmed=True)
+        finally:
+            self.db=DB(self.cfg.db_path)
+        self.assertFalse(path.exists())
+        self.assertEqual(Path(result["copy"]).read_bytes(),b"preuve")
+
+    def test_recovery_refuses_without_confirmation_or_with_active_connection(self):
+        from ai_studio.document_recovery import recover_copy, RecoveryRefused
+        path,tid,rel=self._recover_fixture()
+        for confirmation in (False,True):
+            with self.assertRaises(RecoveryRefused):
+                recover_copy(self.cfg,"preuve",tid,rel,confirmed=confirmation)
+        self.assertFalse((Path(self.cfg.data_dir)/"recuperations-documentaires").exists())
+
+    def test_recovery_refuses_divergent_live_manifest(self):
+        from ai_studio.document_recovery import recover_copy, RecoveryRefused
+        from ai_studio.isolated_evidence import manifest_key
+        path,tid,rel=self._recover_fixture()
+        self.db.kv_set(manifest_key(tid,1),"autre preuve")
+        self.db.conn.close()
+        try:
+            with self.assertRaises(RecoveryRefused):
+                recover_copy(self.cfg,"preuve",tid,rel,confirmed=True)
+        finally:
+            self.db=DB(self.cfg.db_path)
+        self.assertFalse((Path(self.cfg.data_dir)/"recuperations-documentaires").exists())
+        self.assertEqual(path.read_bytes(),b"preuve")
+
+    def test_recovery_refuses_unlisted_or_outside_path(self):
+        from ai_studio.document_recovery import recover_copy
+        path,tid,rel=self._recover_fixture()
+        self.db.conn.close()
+        try:
+            for bad in ("../config.json",f"travaux-isoles/tache-{tid}/autre.md"):
+                with self.assertRaises(ValueError):
+                    recover_copy(self.cfg,"preuve",tid,bad,confirmed=True)
+        finally:
+            self.db=DB(self.cfg.db_path)
+        self.assertFalse((Path(self.cfg.data_dir)/"recuperations-documentaires").exists())
+
     def test_backup_contains_everything_with_manifest(self):
         d = backup.make_backup(self.cfg, self.db, "sauv")
         m = json.loads((d / "manifeste.json").read_text(encoding="utf-8"))

@@ -42,5 +42,78 @@ class ResetTest(Base):
         self.assertEqual([r[0] for r in self.db.q("SELECT email FROM prospects")], ["zoe@cafe.fr"])     # « STOP » gardé
 
 
+    def test_incident_refuses_reset_and_delete_before_backup(self):
+        from unittest.mock import patch
+        from ai_studio.parallel_incident import KEY
+        from ai_studio.incident_maintenance import IncidentMaintenanceRefused
+        oid=self.db.add_objective("Fictif")
+        tid=self.db.add_task("Document fictif","atelier",objective_id=oid)
+        proof=self.cfg.workspace/"preuve.md"
+        proof.write_text("Fictif",encoding="utf-8")
+        self.db.kv_set(KEY,"")
+        with patch("ai_studio.backup.make_backup") as save:
+            with self.assertRaises(IncidentMaintenanceRefused):
+                reset.fresh_start(self.cfg,self.db)
+            with self.assertRaises(IncidentMaintenanceRefused):
+                reset.delete_mission(self.cfg,self.db,"objectif",oid)
+            save.assert_not_called()
+        self.assertIsNotNone(self.db.task(tid))
+        self.assertEqual(self.db.kv_get(KEY),"")
+        self.assertEqual(proof.read_text(encoding="utf-8"),"Fictif")
+
+    def test_unresolved_finance_refuses_destructive_maintenance(self):
+        from unittest.mock import patch
+        from ai_studio.incident_maintenance import IncidentMaintenanceRefused
+        oid=self.db.add_objective("Fictif")
+        tid=self.db.add_task("Fictif","atelier",objective_id=oid)
+        self.db.run("INSERT INTO budget_operations(reservation_id,agent,task_id,model,reserved_usd,state,updated_at) "
+                    "VALUES (99,'atelier',?,'fictif',0.001,'uncertain','2026-01-01')",(tid,))
+        with patch("ai_studio.backup.make_backup") as save:
+            with self.assertRaises(IncidentMaintenanceRefused):
+                reset.fresh_start(self.cfg,self.db)
+            with self.assertRaises(IncidentMaintenanceRefused):
+                reset.delete_mission(self.cfg,self.db,"objectif",oid)
+            save.assert_not_called()
+        self.assertIsNotNone(self.db.task(tid))
+        self.assertEqual(self.db.one("SELECT state FROM budget_operations WHERE reservation_id=99")[0],"uncertain")
+
+
+    def test_isolated_mission_archived_without_deleting_evidence(self):
+        from ai_studio import missions
+        from ai_studio.server import set_objective, ApiError
+        oid=self.db.add_objective("Document fictif")
+        tid=self.db.add_task("Note fictive","atelier",objective_id=oid,
+                             created_by="chef_projet",execution_scope="isolated_document")
+        self.db.set_task(tid,status="done",attempts=1,outcome="completed")
+        proof=self.cfg.workspace/"preuve.md"
+        proof.write_text("Fictif",encoding="utf-8")
+        self.db.kv_set(f"isolated_manifest:v1:{tid}:1","preuve fictive")
+        before=dict(self.db.task(tid))
+        with self.assertRaises(ValueError):
+            reset.delete_mission(self.cfg,self.db,"objectif",oid)
+        with self.assertRaises(ValueError):
+            reset.fresh_start(self.cfg,self.db)
+        self.assertIn("archivée",missions.verify(self.cfg,self.db,"objectif",oid,"archive","Essai terminé"))
+        self.assertEqual(self.db.one("SELECT status FROM objectives WHERE id=?",(oid,))[0],"archived")
+        self.assertEqual(dict(self.db.task(tid)),before)
+        self.assertEqual(self.db.kv_get(f"isolated_manifest:v1:{tid}:1"),"preuve fictive")
+        self.assertEqual(proof.read_text(encoding="utf-8"),"Fictif")
+        with self.assertRaises(ApiError):
+            set_objective(self.cfg,self.db,oid,{"status":"active"})
+        with self.assertRaises(ValueError):
+            missions.verify(self.cfg,self.db,"objectif",oid,"issue","Nouvelle demande")
+
+    def test_isolated_archive_refuses_open_approval(self):
+        from ai_studio import missions
+        oid=self.db.add_objective("Fictif")
+        tid=self.db.add_task("Note fictive","atelier",objective_id=oid,
+                             created_by="chef_projet",execution_scope="isolated_document")
+        self.db.add_approval("atelier",tid,"decision",{"question":"Fictif"},"Test")
+        with self.assertRaisesRegex(ValueError,"Validation non résolue"):
+            missions.verify(self.cfg,self.db,"objectif",oid,"archive")
+        self.assertEqual(self.db.task(tid)["status"],"pending")
+        self.assertEqual(self.db.one("SELECT status FROM objectives WHERE id=?",(oid,))[0],"active")
+
+
 if __name__ == "__main__":
     unittest.main()

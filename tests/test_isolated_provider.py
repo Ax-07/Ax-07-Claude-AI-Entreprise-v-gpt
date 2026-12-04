@@ -498,3 +498,77 @@ class IsolatedProviderTest(Base):
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)
         self.assertEqual(self.db.kv_get(KEY),"incident fictif")
         self.send.assert_not_called()
+
+
+    def test_incident_blocks_cli_and_http_retry_without_mutation(self):
+        from types import SimpleNamespace
+        from ai_studio.__main__ import cmd_relancer
+        from ai_studio.server import retry_task, ApiError
+        from ai_studio.task_retry import RetryRefused
+        from ai_studio.parallel_incident import KEY
+        tid=self.db.add_task("Historique fictif","atelier")
+        self.db.set_task(tid,status="failed",attempts=2,result="Preuve fictive")
+        before=dict(self.db.task(tid))
+        self.db.kv_set(KEY,"")
+        for target in (None,tid):
+            with self.assertRaises(RetryRefused):
+                cmd_relancer(self.cfg,self.db,SimpleNamespace(id=target))
+        with self.assertRaises(ApiError):
+            retry_task(self.cfg,self.db,tid)
+        self.assertEqual(dict(self.db.task(tid)),before)
+        self.assertFalse(self.db.conn.in_transaction)
+
+    def test_bulk_retry_excludes_isolated_and_unresolved_cost(self):
+        from types import SimpleNamespace
+        from ai_studio.__main__ import cmd_relancer
+        from ai_studio.task_retry import RetryRefused
+        a,b=self.native_tasks()
+        legacy=self.db.add_task("Historique fictif","atelier")
+        uncertain=self.db.add_task("Dépense fictive","atelier")
+        for tid in (a,b,legacy,uncertain):
+            self.db.set_task(tid,status="blocked",attempts=2,result="Conserver")
+        self.db.run("INSERT INTO budget_operations(reservation_id,agent,task_id,model,reserved_usd,state,updated_at) "
+                    "VALUES (99,'atelier',?,'fictif',0.001,'uncertain','2026-01-01')",(uncertain,))
+        before={tid:dict(self.db.task(tid)) for tid in (a,b,uncertain)}
+        with self.assertRaises(RetryRefused):
+            cmd_relancer(self.cfg,self.db,SimpleNamespace(id=a))
+        with self.assertRaises(RetryRefused):
+            cmd_relancer(self.cfg,self.db,SimpleNamespace(id=uncertain))
+        with patch("ai_studio.__main__._out"):
+            cmd_relancer(self.cfg,self.db,SimpleNamespace(id=None))
+        self.assertEqual(self.db.task(legacy)["status"],"pending")
+        self.assertEqual(self.db.task(legacy)["attempts"],0)
+        for tid,row in before.items():
+            self.assertEqual(dict(self.db.task(tid)),row)
+
+    def test_incident_suspends_direct_sync_without_advancing_cursors(self):
+        from ai_studio import commerce
+        from ai_studio.parallel_incident import KEY
+        self.db.kv_set("stripe_sync_ts","123")
+        self.db.kv_set("inbox_last_uid","42")
+        self.db.kv_set(KEY,"incident fictif")
+        with self.assertRaises(commerce.SyncSuspended):
+            commerce.sync_stripe(self.cfg,self.db,request=lambda *args:self.fail("Stripe interdit"))
+        with self.assertRaises(commerce.SyncSuspended):
+            commerce.sync_inbox(self.cfg,self.db,connect=lambda:self.fail("IMAP interdit"))
+        with self.assertRaises(commerce.SyncSuspended):
+            commerce.process_inbox(self.cfg,self.db)
+        self.assertEqual(commerce.sync_all(self.cfg,self.db),{"paused":True})
+        self.assertEqual(self.db.kv_get("stripe_sync_ts"),"123")
+        self.assertEqual(self.db.kv_get("inbox_last_uid"),"42")
+        self.assertIsNone(self.db.kv_get("sync_stripe_at"))
+        self.assertIsNone(self.db.kv_get("sync_inbox_at"))
+
+    def test_sync_in_progress_defers_batch_marker(self):
+        from ai_studio import commerce
+        from ai_studio.parallel_incident import KEY, begin_batch
+        from ai_studio.process_lock import MaintenanceBusy
+        ids=self.native_tasks()
+        def request(*args):
+            with self.assertRaises(MaintenanceBusy):
+                begin_batch(self.db,[self.db.task(tid) for tid in ids])
+            self.assertIsNone(self.db.kv_get(KEY))
+            return {"data":[],"has_more":False}
+        self.assertTrue(commerce.sync_stripe(self.cfg,self.db,request=request)["complete"])
+        self.assertTrue(begin_batch(self.db,[self.db.task(tid) for tid in ids]))
+        self.send.assert_not_called()
