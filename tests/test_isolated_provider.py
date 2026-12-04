@@ -315,3 +315,92 @@ class IsolatedProviderTest(Base):
         self.assertEqual(self.db.task(a)["outcome"],"completed")
         self.assertIsNone(self.db.kv_get(KEY))
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)
+
+
+    def test_native_openai_pair_overlaps_with_independent_reservations(self):
+        import json
+        import re
+        from threading import Barrier, Lock
+        from ai_studio.db import DB
+        from ai_studio.parallel_incident import KEY
+        from ai_studio.isolated_evidence import load_verified
+        ids=self.native_tasks()
+        self.cfg.data["provider"]="openai"
+        historical=OpenAIClient(reasoning_effort=self.cfg.get("openai","reasoning_effort",default="none"))
+        both=Barrier(2,timeout=30)
+        lock=Lock()
+        seen=[]
+        def fake_send(url,body,headers,timeout):
+            root=re.search(r"travaux-isoles/tache-[0-9]+",body["messages"][0]["content"]).group()
+            tid=int(root.rsplit("-",1)[1])
+            db=DB(self.cfg.db_path)
+            try:
+                marker=json.loads(db.kv_get(KEY))
+                self.assertEqual(marker["version"],1)
+                self.assertCountEqual([t["id"] for t in marker["tasks"]],ids)
+                self.assertTrue(db.one("SELECT 1 FROM budget_operations WHERE task_id=? AND state='active'",(tid,)))
+                with lock:
+                    seen.append(tid)
+                both.wait()
+                self.assertEqual(db.one("SELECT COUNT(*) FROM budget_operations WHERE state='active'")[0],2)
+                both.wait()
+            finally:
+                db.conn.close()
+            rel=root+"/note.md"
+            calls=[{"id":str(i),"type":"function","function":{"name":name,"arguments":json.dumps(args)}}
+                   for i,(name,args) in enumerate((("write_file",{"path":rel,"content":"Fictif"}),
+                       ("complete_task",{"result":"Fictif","deliverables":[rel]})))]
+            return {"choices":[{"message":{"tool_calls":calls},"finish_reason":"tool_calls"}],
+                    "usage":{"prompt_tokens":100,"completion_tokens":50}}
+        self.send.side_effect=fake_send
+        with patch.object(historical,"complete",side_effect=AssertionError("Client historique interdit")):
+            stats=self.native_cycle(historical)
+        self.assertIsNone(stats["error"],stats)
+        self.assertEqual(stats["ran"],2)
+        self.assertCountEqual(seen,ids)
+        self.assertEqual(self.send.call_count,2)
+        for tid in ids:
+            row=self.db.task(tid)
+            self.assertEqual(row["outcome"],"completed")
+            load_verified(self.cfg,self.db,tid,row["objective_id"])
+        self.assertIsNone(self.db.kv_get(KEY))
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_reservations")[0],0)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations WHERE state='settled'")[0],2)
+
+    def test_incident_blocks_direct_runner_and_chat_before_effects(self):
+        from ai_studio import chat
+        from ai_studio.runner import run_task
+        from ai_studio.parallel_incident import KEY
+        ids=self.native_tasks()
+        self.db.kv_set(KEY,"marqueur inconnu")
+        legacy=self.db.add_task("Tâche historique fictive","atelier")
+        historical=AnthropicClient()
+        for tid in [legacy,*ids]:
+            self.assertEqual(run_task(self.cfg,self.db,historical,self.guard,self.db.task(tid)),"skipped")
+            self.assertEqual(self.db.task(tid)["attempts"],0)
+        with patch.object(chat,"LLM_FACTORY",side_effect=AssertionError("Construction interdite")):
+            with self.assertRaises(chat.ChatBusy):
+                chat.send(self.cfg,self.db,"Question fictive")
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM chat")[0],0)
+        self.send.assert_not_called()
+
+    def test_batch_marker_refuses_while_direct_access_holds_task_gate(self):
+        from ai_studio.parallel_incident import KEY, begin_batch
+        from ai_studio.process_lock import task_gate, MaintenanceBusy
+        ids=self.native_tasks()
+        with task_gate(self.cfg.db_path):
+            with self.assertRaises(MaintenanceBusy):
+                begin_batch(self.db,[self.db.task(tid) for tid in ids])
+        self.assertIsNone(self.db.kv_get(KEY))
+        self.send.assert_not_called()
+
+    def test_mail_watch_does_not_connect_during_incident(self):
+        from ai_studio import mail_watch
+        from ai_studio.parallel_incident import KEY
+        from threading import Event
+        self.db.kv_set(KEY,"marqueur inconnu")
+        stop=Event()
+        with patch.object(stop,"wait",return_value=False), patch("ai_studio.commerce.sync_inbox") as sync:
+            mail_watch.watch(self.cfg,lambda:self.db,connect=lambda:self.fail("IMAP interdit"),stop=stop,max_loops=1)
+        sync.assert_not_called()
+        self.send.assert_not_called()

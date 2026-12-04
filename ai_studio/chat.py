@@ -88,12 +88,16 @@ def send(cfg, db, text: str, thread: int | None = None) -> dict:
     # effectuées avant/après celui-ci. Sérialiser le fil entier avec la
     # primitive native, sans bloquer les autres discussions.
     from contextlib import ExitStack
-    from .process_lock import acquire, execution_mode_gate, MaintenanceBusy
+    from .process_lock import acquire, execution_mode_gate, task_gate, MaintenanceBusy
     if cfg.get("runtime", "selected_text_enabled", default=False) is True:
         raise ChatBusy("Discussion générale indisponible en mode individuel.")
     with ExitStack() as stack:
         try:
             stack.enter_context(execution_mode_gate(cfg.db_path))
+            stack.enter_context(task_gate(cfg.db_path))
+            from .parallel_incident import KEY
+            if db.kv_get(KEY) is not None:
+                raise ChatBusy("Incident documentaire non résolu : discussion suspendue.")
             if not thread:
                 thread = new_thread(db)
             thread = int(thread)

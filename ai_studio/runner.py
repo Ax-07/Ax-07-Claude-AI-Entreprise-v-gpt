@@ -253,6 +253,22 @@ def run_task(cfg, db, llm, guard, task, *, text_only=False, confirmation=None, b
             stack.enter_context(task_gate(cfg.db_path))
         except MaintenanceBusy:
             return "skipped"
+        from .parallel_incident import KEY
+        marker = db.kv_get(KEY)
+        if marker is not None:
+            if batch is None or getattr(batch, "marker", None) != marker:
+                return "skipped"
+            import json
+            try:
+                record = json.loads(marker)
+                identity = {"id": task["id"], "attempt": task["attempts"] + 1,
+                            "objective_id": task["objective_id"]}
+                if identity not in record["tasks"]:
+                    return "skipped"
+            except (ValueError, TypeError, KeyError):
+                return "skipped"
+        elif batch is not None and getattr(batch, "marker", None) is not None:
+            return "skipped"
         claimed = db.claim_task(task["id"], task["attempts"])
         if claimed is None:
             return "skipped"
