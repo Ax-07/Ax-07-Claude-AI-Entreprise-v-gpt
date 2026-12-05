@@ -26,8 +26,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "qualification" / "integration-v3"
 FOLDERS = ("automation", "business", "cloud", "studio", "adapted")
-# Garde CI propre à la branche Studio (outil absent de l'hôte intégré) : hors périmètre.
-EXCLUDED = {"test_studio_ci_guard.py"}
+# Fichiers non exécutés, chacun avec sa raison (remplacés par une adaptation, ou hors périmètre).
+EXCLUDED = {
+    "test_studio_ci_guard.py": "garde CI propre à la branche Studio (outil absent de l'hôte intégré)",
+    "test_studio_archive.py": "remplacé par adapted/tests/test_studio_archive_p0.py (fixture P0, 11 cas inchangés)",
+    "test_studio_template_archives.py": "remplacé par adapted/tests/test_studio_template_archives_p0.py (fixture P0)",
+}
 QUARANTINE = BASE / "quarantaine-modules.json"
 # Seules exclusions admises en CI : un test réservé à l'autre système d'exploitation, et sous Windows
 # les liens symboliques ou physiques quand le compte n'a pas le droit d'en créer.
