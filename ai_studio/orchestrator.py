@@ -232,7 +232,13 @@ class Studio:
         stopped = stopped_stats(self.db)
         if stopped is not None:
             return stopped
-        backup.daily(self.cfg, self.db)
+        from . import maintenance_native
+        if maintenance_native.native_stores(self.cfg):
+            # Stores natifs présents : seule la capture coordonnée hors ligne les sauvegarde.
+            if maintenance_native.request(self.cfg, self.db):
+                return {"ran": 0, "paused": None, "reviews": 0, "error": None, "maintenance": True}
+        else:
+            backup.daily(self.cfg, self.db)
         day = iso()[:10]
         if self.db.kv_get("cache_purged_on") != day:           # bibliothèque de recherches : 30 jours de rétention
             self.db.purge_cache(30); self.db.kv_set("cache_purged_on", day)
@@ -399,12 +405,13 @@ class Studio:
                              "avant une relance explicite par le propriétaire.")
         self.db.log("systeme", "error", f"Tâche #{task_id} : erreur interne ({name}), moteur maintenu", task_id)
 
-    def run_forever(self, echo=print) -> None:
+    def run_forever(self, echo=print) -> int:
+        """Boucle du moteur. Retourne 0 (arrêt demandé) ou MAINTENANCE_EXIT (sauvegarde native due)."""
         if self.cfg.get("runtime", "selected_text_enabled", default=False) is True:
             raise RuntimeError("Moteur général interdit en mode individuel.")
         from .process_lock import execution_mode_gate
         with execution_mode_gate(self.cfg.db_path):
-            self._run_forever_locked(echo)
+            return self._run_forever_locked(echo)
 
     def _run_forever_locked(self, echo):
         self.recover()
@@ -417,6 +424,10 @@ class Studio:
         while True:
             try:
                 s = self.cycle()
+                if s.get("maintenance"):
+                    from .maintenance_native import MAINTENANCE_EXIT
+                    echo(f"[{datetime.now():%H:%M:%S}] Arrêt pour la sauvegarde native du jour : le lanceur relance le moteur ensuite.")
+                    return MAINTENANCE_EXIT
                 if s["ran"] or s["reviews"]:
                     echo(f"[{datetime.now():%H:%M:%S}] {s['ran']} tâche(s) exécutée(s), {s['reviews']} revue(s) planifiée(s). "
                          f"Dépense du jour : {self.db.spent('day'):.4f} $")
@@ -431,7 +442,7 @@ class Studio:
                 time.sleep(pause if not s["ran"] else 2)
             except KeyboardInterrupt:
                 echo("Arrêt demandé. À bientôt.")
-                return
+                return 0
             except Exception as e:
                 # Défaut hors tâche (service périodique, base verrouillée…) : journalisé, nouvel essai plus tard.
                 logging.getLogger(__name__).error("Cycle interrompu : %s", type(e).__name__)
