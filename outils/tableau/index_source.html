@@ -1269,7 +1269,7 @@ async function openPipeline(){
 async function openCRM(){
   const epoch=navEpoch, d=await viewApi("/api/business/crm");
   // Vraie base depuis le 05/12/2026 ; « fictif » seulement en démonstration isolée.
-  const DEMO=d.mode==="demofx(",fx=t=>DEMO?t:t.replace(/ (fictive|fictives|fictif|fictifs)(?=[ ?.]|$)/g,")");
+  const DEMO=d.mode==="demo",fx=t=>DEMO?t:t.replace(/ (fictive|fictives|fictif|fictifs)(?=[ ?.]|$)/g,"");
   const alive=()=>PAGE==="crm"&&navEpoch===epoch;
   if(!alive())return;
   const root=h("div",{class:"v2stack"}), status=h("p",{role:"status",class:"small muted"},(DEMO?"Données fictives uniquement — aucun envoi.":"Fiches réelles — le CRM n’envoie rien."));
