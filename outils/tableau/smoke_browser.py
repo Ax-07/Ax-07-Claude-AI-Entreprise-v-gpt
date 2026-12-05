@@ -286,6 +286,13 @@ def main():
                     assert json.loads(row["payload"])["attachment"] == "FAC-000001.pdf"
                 finally:
                     db.conn.close()
+                # Finances : la facture réglée et l'avoir remboursé alimentent le livre des recettes.
+                page.locator('[data-page="analyses"]').click()
+                expect(page.get_by_text("pour ta déclaration URSSAF")).to_be_visible()
+                with page.expect_download() as dl:
+                    page.get_by_role("button", name="Livre des recettes (CSV)").click()
+                ledger = Path(dl.value.path()).read_text(encoding="utf-8-sig")
+                assert "FAC-000001" in ledger and "AV-000001" in ledger, ledger
                 page.locator('[data-page="integrations"]').click()
                 expect(page.locator("#workbody")).to_contain_text("Fournisseur de voix par défaut")
                 expect(page.locator("#workbody")).to_contain_text("Clé absente")

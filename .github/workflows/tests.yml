@@ -81,7 +81,7 @@ jobs:
       - name: Compilation
         run: python -m compileall -q ai_studio tests
       - name: Tests socle (884 sans exclusion, dont scénarios de mission documentaire de bout en bout)
-        run: python -m outils.ci_socle_tests --expected 884
+        run: python -m outils.ci_socle_tests --expected 892
       - name: Toutes les suites des modules sur le code intégré (cliquet de quarantaine, sans Excel)
         run: python -m outils.ci_modules_tests --strict
       - name: Lint (erreurs réelles seulement, ruff épinglé ; Linux, Python 3.11)

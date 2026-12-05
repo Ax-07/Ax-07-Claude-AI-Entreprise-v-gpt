@@ -1625,7 +1625,7 @@ async function openObjectives(){
     h("span",{}, o.text), h("span",{class:"bar"}, h("i",{style:{width:pct(o.tasks_done,o.tasks_total)+"%",background:"linear-gradient(90deg,#6366F1,#22D3EE)"}})), h("span",{class:"small muted"}, `${o.tasks_done} / ${o.tasks_total} tâches terminées`))) : h("div",{class:"empty"},"Aucun objectif.")));
 }
 async function openCosts(){
-  const [c, acts, rep] = await Promise.all([viewApi("/api/costs"), viewApi("/api/activities"), viewApi("/api/report")]), max = Math.max(0.0001, ...c.days.map(d=>d.usd));
+  const [c, acts, rep, rec] = await Promise.all([viewApi("/api/costs"), viewApi("/api/activities"), viewApi("/api/report"), viewApi("/api/finances/receipts")]), max = Math.max(0.0001, ...c.days.map(d=>d.usd));
   const pc = v => v == null ? "—" : Math.round(v) + " %";
   const offTable = h("div",{style:{marginBottom:"18px"}}, h("span",{class:"lab"},`Par offre — ${rep.month} (bilan complet le 1er du mois suivant, dans rapports/)`),
     h("div",{style:{overflowX:"auto",marginTop:"6px"}}, h("table",{}, h("thead",{}, h("tr",{}, ["Offre","Ventes","CA","API / commande","Marge","Délai moyen (promis)","Satisfaction","Prospection"].map(x=>h("th",{},x)))),
@@ -1639,6 +1639,16 @@ async function openCosts(){
         h("td",{class:"muted"}, o.prospects ? `${o.prospects} contacté(s) · réponse ${pc(o.response_pct)} · ${o.clients} client(s)` : "—")))
         : h("tr",{}, h("td",{class:"empty",colspan:"8"},"Aucune offre pour l’instant."))))),
     h("div",{class:"small muted",style:{marginTop:"6px"}}, `Ce mois : CA ${eur(rep.revenue)} · API ${eur(rep.api_month_eur)} · résultat estimé après frais, cotisations et dépenses d’API : ${eur(rep.net_after_all_api)}`));
+  const cents = v => eur((v||0)/100);
+  const csvBtn = h("button",{class:"btn",type:"button",onclick:async()=>{try{const r=await api("GET",`/api/finances/receipts?year=${rec.year}&format=csv`);const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.data),x=>x.charCodeAt(0))],{type:"text/csv"}));const a=h("a",{href:url,download:r.filename});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){toast(e.message,false);}}},"Livre des recettes (CSV)");
+  const recTable = h("div",{style:{marginBottom:"18px"}}, h("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",gap:"8px",flexWrap:"wrap"}}, h("span",{class:"lab"},`Recettes encaissées ${rec.year} — pour ta déclaration URSSAF`), csvBtn),
+    rec.alert ? h("div",{class:"box",style:{borderColor:"#F59E0B",marginTop:"6px"}}, rec.alert) : null,
+    h("div",{style:{overflowX:"auto",marginTop:"6px"}}, h("table",{}, h("thead",{}, h("tr",{}, ["Trimestre","Mois","Factures réglées (HT)","Ventes Stripe","Total encaissé","Cotisations estimées"].map(x=>h("th",{},x)))),
+      h("tbody",{}, rec.quarters.map((qt,i) => { const ms = rec.months.slice(3*i,3*i+3); return h("tr",{},
+        h("td",{}, h("b",{}, qt.quarter)), h("td",{class:"muted"}, ms.map(m => m.month.slice(5)+" : "+cents(m.net_cents)).join(" · ")),
+        h("td",{}, cents(ms.reduce((a,m)=>a+m.invoices_cents,0))), h("td",{}, cents(ms.reduce((a,m)=>a+m.stripe_cents,0))),
+        h("td",{}, h("b",{}, cents(qt.net_cents))), h("td",{class:"muted"}, cents(qt.social_cents))); })))),
+    h("div",{class:"small muted",style:{marginTop:"6px"}}, `Année : ${cents(rec.net_cents)} encaissés · cotisations estimées ${cents(rec.social_cents)} (taux ${(100*rec.social_rate).toLocaleString("fr-FR")} %). ${rec.note}`));
   const ST = {active:"Active", preparation:"En préparation", pause:"En pause"};
   const actTable = h("div",{style:{marginBottom:"18px"}}, h("span",{class:"lab"},"Par activité — pour ajuster le budget sur les coûts réels"),
     h("table",{style:{marginTop:"6px"}}, h("thead",{}, h("tr",{}, ["Activité","État","API (mois)","API (total)","Revenus (mois)","Tâches"].map(x=>h("th",{},x)))),
@@ -1654,7 +1664,7 @@ async function openCosts(){
         h("td",{style:{color:m.margin_eur == null ? "" : m.margin_eur >= 0 ? "#6EE7B7" : "#FCA5A5"}}, m.margin_eur != null ? eur(m.margin_eur) : m.simulated_margin_eur!=null ? eur(m.simulated_margin_eur)+" (simulation)" : "—")))
         : h("tr",{}, h("td",{class:"empty",colspan:"6"},"Aucune mission avec des coûts pour l’instant."))))),
     h("div",{class:"small muted",style:{marginTop:"6px"}}, `Hors mission ce mois (revues quotidiennes, discussions avec le PDG…) : ${money4(c.outside_missions_month_usd)}. Conversion : 1 $ = ${c.usd_to_eur} € (prices.usd_to_eur dans config.json).`));
-  modal("Analyses — offres et coûts", h("div",{}, offTable, actTable, misTable, h("div",{style:{display:"flex",alignItems:"flex-end",gap:"6px",height:"140px",marginBottom:"8px"}}, c.days.length ? c.days.map(d => h("div",{title:`${d.day} : ${money4(d.usd)} · ${d.searches} recherche(s)`,style:{flex:"1",minWidth:"10px",height:Math.max(3,100*d.usd/max)+"%",background:"linear-gradient(180deg,#22D3EE,#6366F1)",borderRadius:"4px 4px 0 0"}})) : h("span",{class:"empty"},"Pas encore de dépense")),
+  modal("Analyses — offres et coûts", h("div",{}, offTable, recTable, actTable, misTable, h("div",{style:{display:"flex",alignItems:"flex-end",gap:"6px",height:"140px",marginBottom:"8px"}}, c.days.length ? c.days.map(d => h("div",{title:`${d.day} : ${money4(d.usd)} · ${d.searches} recherche(s)`,style:{flex:"1",minWidth:"10px",height:Math.max(3,100*d.usd/max)+"%",background:"linear-gradient(180deg,#22D3EE,#6366F1)",borderRadius:"4px 4px 0 0"}})) : h("span",{class:"empty"},"Pas encore de dépense")),
     h("div",{class:"small muted",style:{marginBottom:"14px"}},"14 derniers jours (survole une barre pour le détail)"),
     h("table",{}, h("thead",{}, h("tr",{}, ["Agent","Tokens entrée / sortie (mois)","Coût (mois)"].map(x=>h("th",{},x)))), h("tbody",{}, c.by_agent.map(a => h("tr",{}, h("td",{},a.agent), h("td",{class:"muted"}, `${Math.round((a.input_tokens||0)/1000)}k / ${Math.round((a.output_tokens||0)/1000)}k`), h("td",{}, money4(a.usd))))))));
 }

@@ -56,9 +56,15 @@ def monthly(cfg, db, month: str | None = None) -> dict:
                      "response_pct": round(100 * answered / contacted, 1) if contacted else None,
                      "clients": sum(1 for p in pr if p["status"] == "client")})
     month_usd = db.one("SELECT COALESCE(SUM(usd),0) FROM costs WHERE month=?", (month,))[0]
-    tot_rev = sum(r["revenue"] for r in rows)
-    return {"month": month, "offers": rows, "revenue": round(tot_rev, 2), "api_month_eur": round(month_usd * rate, 2),
-            "net_after_all_api": round(sum(r["net"] for r in rows) - (month_usd * rate - sum(r["api_eur"] for r in rows)), 2),
+    from .business import receipts
+    inv = receipts.entries(db.conn, month + "-01", month + "-31")      # factures réglées hors Stripe (hors taxes)
+    inv_rev = sum(e["net_cents"] for e in inv) / 100
+    invoices = {"revenue": round(inv_rev, 2), "receipts": len(inv), "social": round(inv_rev * social, 2)}
+    tot_rev = sum(r["revenue"] for r in rows) + inv_rev
+    return {"month": month, "offers": rows, "invoices": invoices, "revenue": round(tot_rev, 2),
+            "api_month_eur": round(month_usd * rate, 2),
+            "net_after_all_api": round(sum(r["net"] for r in rows) + inv_rev - invoices["social"]
+                                       - (month_usd * rate - sum(r["api_eur"] for r in rows)), 2),
             "generated_at": iso()}
 
 
@@ -66,7 +72,8 @@ def to_markdown(r: dict) -> str:
     e = lambda v: "—" if v is None else f"{v:,.2f} €".replace(",", " ").replace(".", ",")
     p = lambda v: "—" if v is None else f"{v:.0f} %"
     lines = [f"# Bilan du mois {r['month']}", "",
-             f"- Chiffre d'affaires réel : {e(r['revenue'])}",
+             f"- Chiffre d'affaires réel : {e(r['revenue'])}"
+             + (f" (dont factures réglées hors Stripe : {e(r['invoices']['revenue'])})" if r.get("invoices", {}).get("receipts") else ""),
              f"- Dépenses d'API du mois (toutes activités) : {e(r['api_month_eur'])}",
              f"- Résultat après frais Stripe, cotisations et toutes les dépenses d'API : {e(r['net_after_all_api'])}", "",
              "| Offre | Ventes | CA | API / commande | Marge | Livrées | Délai moyen (promis) | Retards | Satisfaction | Prospects contactés | Taux de réponse | Clients |",

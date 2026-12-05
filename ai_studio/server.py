@@ -127,6 +127,8 @@ def status(cfg, db) -> dict:
     evaluated = verified + rejected + failed
     approval_counts = dict(db.q("SELECT status, COUNT(*) FROM approvals GROUP BY status"))
     real_revenue = db.one("SELECT COALESCE(SUM(amount),0) FROM sales WHERE livemode=1 AND currency=\x27EUR\x27 AND substr(created_at,1,7)=?", (now().strftime("%Y-%m"),))[0]
+    from .business import receipts
+    real_revenue += receipts.month_net_eur(db.conn, now().strftime("%Y-%m"))     # factures réglées hors Stripe
     due = db.one("SELECT COUNT(*) FROM sales WHERE stage=\x27a_livrer\x27 AND livemode=1")[0]
     from .config import test_recipients
     # Score indicatif recalculé à partir des résultats actuels, sans récompenser les envois d'emails.
@@ -1307,6 +1309,18 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                         if m and not _re.fullmatch(r"\d{4}-\d{2}", m):
                             raise ApiError(400, "Mois au format AAAA-MM")
                         return self._send(200, monthly(cfg, db, m))
+                    if parts == ["finances", "receipts"]:
+                        import base64 as _b64
+                        from .business import receipts
+                        year = _query_int(q("year"), now().year)
+                        if not 2000 <= year <= 2100:
+                            raise ApiError(400, "Année invalide")
+                        out = receipts.summary(cfg, db.conn, year)
+                        if q("format") == "csv":
+                            data = receipts.csv_text(out["entries"]).encode("utf-8")
+                            return self._send(200, {"filename": f"livre-des-recettes-{year}.csv",
+                                                    "data": _b64.b64encode(data).decode("ascii")})
+                        return self._send(200, out)
                     if parts[:1] == ["video"]:
                         from . import video_settings as vs
                         try:
