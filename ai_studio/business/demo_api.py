@@ -27,6 +27,110 @@ def fictional_profile(data):
     return data
 
 
+def crm_action(crm, action, body, *, email, profile, source):
+    """Opérations CRM communes à la démonstration et à la vraie base.
+
+    email/profile : validateurs (fictifs .invalid en démonstration, CRM natif sur la vraie base).
+    Renvoie NotImplemented si l'action n'est pas une opération CRM.
+    """
+    if action=="retention_decide":
+        return retention.decide(crm,body.get("id"),body.get("revision"),body.get("category"),body.get("decision"),body.get("reason"))
+    if action=="retention_due":
+        return {"reviews":retention.due(crm)}
+    if action=="retention_list":
+        return {"reviews":retention.listing(crm,body.get("id"))}
+    if action=="rights_page":
+        return rights.page(crm,body.get("id"),body.get("section","contacts"),body.get("after",0),body.get("size",25))
+    if action=="rights_export":
+        return {"data":base64.b64encode(rights.export(crm,body.get("id"))).decode("ascii")}
+    if action=="dossier":
+        return retention.dossier(crm,body.get("id"))
+    if action=="references":
+        return evidence.references(crm,body.get("id"),message_before=body.get("message_before"),document_before=body.get("document_before"))
+    if action=="legal_list":
+        return {"evidence":evidence.listing(crm,body.get("id"))}
+    if action=="legal_review_queue":
+        return {"reviews":evidence.review_queue(crm)}
+    if action=="legal_record":
+        return {"id":evidence.record(crm,body.get("id"),body.get("revision"),purpose=body.get("purpose"),channel=body.get("channel"),basis=body.get("basis"),evidence_ref=body.get("evidence_ref"),review_on=body.get("review_on"))}
+    if action=="legal_withdraw":
+        return {"id":evidence.withdraw(crm,body.get("id"),body.get("revision"),body.get("evidence_id"))}
+    if action=="lookup":
+        entity=body.get("entity")
+        if entity=="contact":
+            row=crm.conn.execute("SELECT id FROM crm_contacts WHERE email=? AND archived=0",(email(body.get("key")),)).fetchone()
+            if not row: raise ValueError("Contact actif introuvable")
+            return {"row":crm._snapshot(row["id"])}
+        if entity=="organization":
+            key=organization_key(clean(body.get("key"),required=True))
+            rows=[dict(r) for r in crm.conn.execute("SELECT * FROM crm_organizations WHERE archived=0") if organization_key(r["name"])==key]
+            if len(rows)!=1: raise ValueError("Entreprise active introuvable ou ambiguë")
+            return {"row":rows[0]}
+        raise ValueError("Invalid lookup entity")
+    if action=="page":
+        return paging.page(crm,body.get("options",{}))
+    if action in ("export_csv_v2","export_xlsx_v2","export_csv_v3","export_xlsx_v3"):
+        engine=exchange_v3 if action.endswith("_v3") else exchange
+        data=engine.export_xlsx(crm) if "xlsx" in action else engine.export_csv(crm)
+        return {"data":base64.b64encode(data).decode("ascii")}
+    if action in ("import_csv_v2","import_xlsx_v2","import_csv_v3","import_xlsx_v3"):
+        encoded=body.get("data")
+        if not isinstance(encoded,str) or len(encoded)>80_000: raise ValueError("Fichier limité à 60 ko")
+        data=base64.b64decode(encoded,validate=True)
+        if "xlsx" in action: data=excel.to_csv(data,columns=3)
+        engine=exchange_v3 if action.endswith("_v3") else exchange
+        return engine.import_csv(crm,data,email,profile)
+    if action=="create":
+        return {"id":crm.contact(email(body.get("email")),body.get("name",""),
+                organization_id=body.get("organization_id"),source=source,profile=profile(body.get("profile")))}
+    if action=="update":
+        args={"name":body.get("name"),"profile":profile(body.get("profile"))}
+        if "organization_id" in body:
+            args["organization_id"]=body["organization_id"]
+        return {"revision":crm.update_contact(body.get("id"),body.get("revision"),**args)}
+    if action=="organization_create":
+        return {"id":crm.organization(body.get("name"),profile(body.get("profile")))}
+    if action=="organization_update":
+        return {"revision":crm.update_organization(body.get("id"),body.get("revision"),name=body.get("name"),
+                profile=profile(body.get("profile")))}
+    if action=="organization_archive":
+        return {"revision":crm.archive_organization(body.get("id"),body.get("revision"))}
+    if action=="organization_history":
+        return {"history":crm.history(body.get("id"),"organization")}
+    if action=="tags":
+        return {"revision":crm.tags(body.get("id"),body.get("revision"),body.get("tags"))}
+    if action=="suppress":
+        crm.suppress(email(body.get("email")))
+        return {"ok":True}
+    if action=="archive":
+        crm.archive(body.get("id"),body.get("revision"))
+        return {"ok":True}
+    if action=="merge":
+        return {"revision":crm.merge(body.get("target"),body.get("target_revision"),body.get("source"),body.get("source_revision"))}
+    if action=="history":
+        return {"history":crm.history(body.get("id"))}
+    if action in ("import_csv","import_xlsx"):
+        encoded=body.get("data")
+        if not isinstance(encoded,str) or len(encoded)>80_000:
+            raise ValueError("Fichier limité à 60 ko")
+        data=base64.b64decode(encoded,validate=True)
+        if action=="import_xlsx":
+            data=excel.to_csv(data)
+        try:
+            reader=csv.reader(io.StringIO(data.decode("utf-8-sig"),newline=""),strict=True)
+            next(reader,None)
+            for row in reader:
+                if not row: raise ValueError("Invalid row")
+                email(row[0])
+            return {"count":crm.import_csv(data)}
+        except csv.Error as e:
+            raise ValueError("CSV invalide") from e
+    if action in ("export_csv","export_xlsx"):
+        data=excel.export_xlsx(crm) if action=="export_xlsx" else crm.export_csv()
+        return {"data":base64.b64encode(data).decode("ascii")}
+    return NotImplemented
+
+
 def dispatch(path, method, query, body, cfg=None):
     db=DB(path)
     try:
@@ -165,101 +269,9 @@ def dispatch(path, method, query, body, cfg=None):
             if action=="pipeline_resolve": return {"revision":p.resolve(body.get("id"),body.get("revision"),body.get("reminder_id"),body.get("state"))}
             if action=="pipeline_link_document": return {"id":p.link_document(body.get("id"),body.get("revision"),body.get("approval_id"))}
             if action=="pipeline_history": return p.history(body.get("entity"),body.get("id"),body.get("after",0))
-        if action=="retention_decide":
-            return retention.decide(crm,body.get("id"),body.get("revision"),body.get("category"),body.get("decision"),body.get("reason"))
-        if action=="retention_due":
-            return {"reviews":retention.due(crm)}
-        if action=="retention_list":
-            return {"reviews":retention.listing(crm,body.get("id"))}
-        if action=="rights_page":
-            return rights.page(crm,body.get("id"),body.get("section","contacts"),body.get("after",0),body.get("size",25))
-        if action=="rights_export":
-            return {"data":base64.b64encode(rights.export(crm,body.get("id"))).decode("ascii")}
-        if action=="dossier":
-            return retention.dossier(crm,body.get("id"))
-        if action=="references":
-            return evidence.references(crm,body.get("id"),message_before=body.get("message_before"),document_before=body.get("document_before"))
-        if action=="legal_list":
-            return {"evidence":evidence.listing(crm,body.get("id"))}
-        if action=="legal_review_queue":
-            return {"reviews":evidence.review_queue(crm)}
-        if action=="legal_record":
-            return {"id":evidence.record(crm,body.get("id"),body.get("revision"),purpose=body.get("purpose"),channel=body.get("channel"),basis=body.get("basis"),evidence_ref=body.get("evidence_ref"),review_on=body.get("review_on"))}
-        if action=="legal_withdraw":
-            return {"id":evidence.withdraw(crm,body.get("id"),body.get("revision"),body.get("evidence_id"))}
-        if action=="lookup":
-            entity=body.get("entity")
-            if entity=="contact":
-                row=crm.conn.execute("SELECT id FROM crm_contacts WHERE email=? AND archived=0",(fictional(body.get("key")),)).fetchone()
-                if not row: raise ValueError("Contact actif introuvable")
-                return {"row":crm._snapshot(row["id"])}
-            if entity=="organization":
-                key=organization_key(clean(body.get("key"),required=True))
-                rows=[dict(r) for r in crm.conn.execute("SELECT * FROM crm_organizations WHERE archived=0") if organization_key(r["name"])==key]
-                if len(rows)!=1: raise ValueError("Entreprise active introuvable ou ambiguë")
-                return {"row":rows[0]}
-            raise ValueError("Invalid lookup entity")
-        if action=="page":
-            return paging.page(crm,body.get("options",{}))
-        if action in ("export_csv_v2","export_xlsx_v2","export_csv_v3","export_xlsx_v3"):
-            engine=exchange_v3 if action.endswith("_v3") else exchange
-            data=engine.export_xlsx(crm) if "xlsx" in action else engine.export_csv(crm)
-            return {"data":base64.b64encode(data).decode("ascii")}
-        if action in ("import_csv_v2","import_xlsx_v2","import_csv_v3","import_xlsx_v3"):
-            encoded=body.get("data")
-            if not isinstance(encoded,str) or len(encoded)>80_000: raise ValueError("Fichier de démonstration limité à 60 ko")
-            data=base64.b64decode(encoded,validate=True)
-            if "xlsx" in action: data=excel.to_csv(data,columns=3)
-            engine=exchange_v3 if action.endswith("_v3") else exchange
-            return engine.import_csv(crm,data,fictional,fictional_profile)
-        if action=="create":
-            return {"id":crm.contact(fictional(body.get("email")),body.get("name",""),
-                    organization_id=body.get("organization_id"),source="demo",profile=fictional_profile(body.get("profile")))}
-        if action=="update":
-            args={"name":body.get("name"),"profile":fictional_profile(body.get("profile"))}
-            if "organization_id" in body:
-                args["organization_id"]=body["organization_id"]
-            return {"revision":crm.update_contact(body.get("id"),body.get("revision"),**args)}
-        if action=="organization_create":
-            return {"id":crm.organization(body.get("name"),fictional_profile(body.get("profile")))}
-        if action=="organization_update":
-            return {"revision":crm.update_organization(body.get("id"),body.get("revision"),name=body.get("name"),
-                    profile=fictional_profile(body.get("profile")))}
-        if action=="organization_archive":
-            return {"revision":crm.archive_organization(body.get("id"),body.get("revision"))}
-        if action=="organization_history":
-            return {"history":crm.history(body.get("id"),"organization")}
-        if action=="tags":
-            return {"revision":crm.tags(body.get("id"),body.get("revision"),body.get("tags"))}
-        if action=="suppress":
-            crm.suppress(fictional(body.get("email")))
-            return {"ok":True}
-        if action=="archive":
-            crm.archive(body.get("id"),body.get("revision"))
-            return {"ok":True}
-        if action=="merge":
-            return {"revision":crm.merge(body.get("target"),body.get("target_revision"),body.get("source"),body.get("source_revision"))}
-        if action=="history":
-            return {"history":crm.history(body.get("id"))}
-        if action in ("import_csv","import_xlsx"):
-            encoded=body.get("data")
-            if not isinstance(encoded,str) or len(encoded)>80_000:
-                raise ValueError("Fichier de démonstration limité à 60 ko")
-            data=base64.b64decode(encoded,validate=True)
-            if action=="import_xlsx":
-                data=excel.to_csv(data)
-            try:
-                reader=csv.reader(io.StringIO(data.decode("utf-8-sig"),newline=""),strict=True)
-                next(reader,None)
-                for row in reader:
-                    if not row: raise ValueError("Invalid row")
-                    fictional(row[0])
-                return {"count":crm.import_csv(data)}
-            except csv.Error as e:
-                raise ValueError("CSV invalide") from e
-        if action in ("export_csv","export_xlsx"):
-            data=excel.export_xlsx(crm) if action=="export_xlsx" else crm.export_csv()
-            return {"data":base64.b64encode(data).decode("ascii")}
+        result=crm_action(crm,action,body,email=fictional,profile=fictional_profile,source="demo")
+        if result is not NotImplemented:
+            return result
         raise ValueError("Opération de démonstration inconnue")
     finally:
         db.conn.close()

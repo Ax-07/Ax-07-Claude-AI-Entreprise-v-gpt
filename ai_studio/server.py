@@ -1200,7 +1200,8 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                 return self._send(503, {"error": "Historique P2 incohérent : intervention propriétaire requise."})
             try:
                 parts = path.split("/")[2:]          # /api/<a>/<b>
-                if path == "/api/business/demo":
+                # En démonstration isolée, le CRM du tableau de bord (/api/business/crm) reste la démo fictive.
+                if path == "/api/business/demo" or (path == "/api/business/crm" and demo_path is not None):
                     if demo_path is None:
                         return self._send(503, {"error":"Démonstration indisponible : utiliser le lanceur local isolé."})
                     from .business.demo_api import dispatch
@@ -1274,6 +1275,10 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                     }
                     if len(parts) == 2 and parts[0] == "sales" and parts[1].isdigit():
                         return self._send(200, order_detail(cfg, db, int(parts[1])))
+                    if parts == ["business", "crm"]:
+                        # CRM sur la vraie base (05/12/2026) ; en démonstration isolée, route servie plus haut.
+                        from .business.owner_crm import board as crm_board
+                        return self._send(200, crm_board(db, q("q") or ""))
                     if parts == ["queue"]:
                         return self._send(200, queue(cfg, db))
                     if parts == ["tasks"]:
@@ -1366,6 +1371,17 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                         from .studio.creative_api import owner
                         return owner(self,cfg,db,parts[1])
                     body = self._body()
+                    if parts == ["business", "crm"]:
+                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                            raise ApiError(403, "Origine explicite requise")
+                        from .business.owner_crm import action as crm_owner_action
+                        from .business.crm import Conflict as CRMConflict
+                        try:
+                            return self._send(200, crm_owner_action(db, body))
+                        except CRMConflict as exc:
+                            raise ApiError(409, str(exc)[:200] or "Conflit : recharger la fiche") from None
+                        except (ValueError, TypeError) as exc:
+                            raise ApiError(400, str(exc)[:200] or "Paramètres CRM refusés") from None
                     if parts == ["parallel-incident", "resolve"]:
                         if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
                             raise ApiError(403, "Origine explicite requise")

@@ -108,9 +108,14 @@ def require_legacy_stop_preserved(live, saved):
         raise CoordinationError("Opposition CRM historique absente.")
 
 
-def guard_shared_restore(cfg, archived_db):
+def guard_shared_restore(cfg, archived_db, *, crm_override=False):
     """Sous verrou P0 exclusif : veto pour Cloud, égalité stricte pour CRM.
     Plus conservateur que le garde CRM natif (aucune divergence acceptée).
+
+    crm_override (restauration forcée, décision du 05/12/2026) : un CRM réel divergent n'interdit plus
+    la restauration ; l'appelant DOIT alors réappliquer toutes les oppositions actuelles à la base
+    restaurée (backup.reapply_oppositions). Retourne True si cette dérogation a été utilisée.
+    Les reçus de facturation et le veto Cloud restent stricts.
     """
     live_path = Path(cfg.db_path)
     root = Path(cfg.data_dir)
@@ -128,11 +133,20 @@ def guard_shared_restore(cfg, archived_db):
                 raise CoordinationError("Reçus de facturation CRM divergents.")
             current = {t for t in _tables(live) if t.lower().startswith("crm_")}
             archived = {t for t in _tables(saved) if t.lower().startswith("crm_")}
-            require_legacy_stop_preserved(live, saved)
+            try:
+                require_legacy_stop_preserved(live, saved)
+            except CoordinationError as exc:
+                if not crm_override:
+                    raise CoordinationError(str(exc) + " (« restaurer --forcer » conserve toutes les "
+                                            "oppositions actuelles).") from None
+                return True
             if not current and not archived:
-                return
+                return False
             if _crm_state(live, current) != _crm_state(saved, archived):
-                raise CoordinationError("Preuves CRM divergentes : restauration refusée.")
+                if not crm_override:
+                    raise CoordinationError("Preuves CRM divergentes : restauration refusée "
+                                            "(« restaurer --forcer » conserve toutes les oppositions actuelles).")
+                return True
             # Identité des références aux services communs, telle que documentée
             # par le garde CRM de la branche métier.
             for table, field, target in (("crm_catalog_items", "offer_id", "offers"),

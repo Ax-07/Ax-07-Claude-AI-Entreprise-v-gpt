@@ -82,7 +82,9 @@ class CoordinationTest(Base):
         self.db.conn.close()
         try:
             with self.assertRaisesRegex(backup.BackupError,"Opposition"):
-                backup.restore(self.cfg,"before-stop",force=True)
+                backup.restore(self.cfg,"before-stop")
+            # Décision du 05/12/2026 : --forcer restaure et réapplique les oppositions actuelles.
+            backup.restore(self.cfg,"before-stop",force=True)
         finally:
             self.db=DB(self.cfg.db_path)
         self.assertEqual(prospects.get(self.db,email)["status"],"stop")
@@ -95,10 +97,17 @@ class CoordinationTest(Base):
         self.db.conn.close()
         try:
             with self.assertRaisesRegex(backup.BackupError, "CRM"):
-                backup.restore(self.cfg, "before", force=True)
+                backup.restore(self.cfg, "before")
         finally:
             self.db = DB(self.cfg.db_path)
         self.assertEqual(self.db.one("SELECT evidence FROM crm_evidence")[0], "fictif nouveau")
+        # Décision du 05/12/2026 : --forcer accepte un CRM divergent (oppositions réappliquées).
+        self.db.conn.close()
+        try:
+            backup.restore(self.cfg, "before", force=True)
+        finally:
+            self.db = DB(self.cfg.db_path)
+        self.assertEqual(self.db.one("SELECT evidence FROM crm_evidence")[0], "fictif")
 
     def test_crm_references_preserved_even_if_crm_tables_identical(self):
         mission = self.db.add_objective("Mission fictive")

@@ -110,7 +110,8 @@ def main():
                     expect(page.locator("#auto-workflow")).to_contain_text("Conception fictive")
                     page.screenshot(path=str(out/"consolidation-automation.png"))
                     for key in ("crm", "pipeline", "commercial", "billing", "support", "marketing"):
-                        with page.expect_response(lambda response: "/api/business/demo" in response.url,
+                        # CRM : /api/business/crm, servi par la démo fictive dans ce lanceur isolé.
+                        with page.expect_response(lambda response: "/api/business/" in response.url,
                                                   timeout=20000) as response:
                             page.locator(f'[data-page="{key}"]').click()
                         assert response.value.ok, f"API fictive {key}: {response.value.status}"
