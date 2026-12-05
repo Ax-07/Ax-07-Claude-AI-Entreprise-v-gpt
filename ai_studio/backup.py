@@ -670,7 +670,7 @@ def daily(cfg, db) -> Path | None:
         return None
     try:
         dest = make_backup(cfg, db, today)
-    except Exception as e:
+    except Exception:
         db.log("systeme", "sauvegarde", "Sauvegarde impossible : vérifier l'état des fichiers et des processus")
         _alert(cfg, db, "Sauvegarde du jour impossible : vérifier le tableau de bord.")
         return None
@@ -680,7 +680,7 @@ def daily(cfg, db) -> Path | None:
         ext = copy_external(cfg, dest)
         if ext:
             db.log("systeme", "sauvegarde", "Copie externe vérifiée")
-    except Exception as e:
+    except Exception:
         db.log("systeme", "sauvegarde", "Copie externe impossible")
         _alert(cfg, db, "Copie externe de la sauvegarde impossible : vérifier la destination.")
     return dest

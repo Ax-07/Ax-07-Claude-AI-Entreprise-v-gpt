@@ -76,7 +76,7 @@ def _post_once(url: str, body: dict, headers: dict, timeout: int, transport=None
         if uncertain:
             reason = "issue financière incertaine ; réconciliation requise"
         raise LLMError(f"API {e.code} : {reason}", status=e.code, uncertain=uncertain) from None
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
         raise LLMError("Réseau ou réponse illisible : issue financière incertaine ; réconciliation requise",
                        uncertain=True) from None
 

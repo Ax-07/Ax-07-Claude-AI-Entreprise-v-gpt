@@ -1,7 +1,6 @@
 """Consolidation de sources fictives, aucune exécution modèle ni publication."""
 import hashlib
 import json
-import os
 import zipfile
 from unittest.mock import patch
 

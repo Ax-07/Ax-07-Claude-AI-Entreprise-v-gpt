@@ -1,9 +1,7 @@
 """P2 autorisations exactes, reçus et coordination : uniquement fixtures."""
-import copy
 import subprocess
 import sys
 import json
-from pathlib import Path
 from unittest.mock import patch
 
 from ai_studio import backup, module_authorization as ma, module_maintenance as mm

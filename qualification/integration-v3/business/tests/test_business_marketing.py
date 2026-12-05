@@ -81,7 +81,7 @@ class MarketingTest(unittest.TestCase):
         eid=evidence.record(self.crm,ids[-1],2,purpose="marketing",channel="email",basis="consent",evidence_ref="fixture",review_on=deadline)
         evidence.record(self.crm,ids[-2],2,purpose="autre",channel="email",basis="consent",evidence_ref="fixture",review_on=deadline)
         self.crm.suppress("m0@example.invalid")
-        b=self.change(s,"brand",self.brand(s),"prepared");c=self.campaign(s,b)
+        b=self.change(s,"brand",self.brand(s),"prepared");self.campaign(s,b)
         a=s.board()["campaigns"][0]["audience"]
         self.assertEqual((a["sample_count"],a["excluded_count"],a["not_excluded_count"],a["declared_evidence_count"]),(205,1,204,1))
         self.assertTrue(a["complete"]);self.assertFalse(a["authorization"])

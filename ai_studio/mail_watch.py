@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import imaplib
 import threading
-import time
 
 IDLE_SECONDS = 25 * 60          # Gmail coupe une attente IDLE au bout d'environ 29 minutes
 

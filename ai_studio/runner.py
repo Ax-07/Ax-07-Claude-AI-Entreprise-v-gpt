@@ -6,7 +6,8 @@ import os
 
 from .agents import ROLES, system_prompt
 from .llm import BudgetExceeded, LLMError, models_for, resolve_provider
-from .tools import REGISTRY, ToolContext, run_tool, run_cached_tool
+from .tools import REGISTRY, ToolContext, run_cached_tool
+from .tools import run_tool  # noqa: F401  (cible de patch des tests : prouve qu'aucun outil n'est exécuté)
 
 
 def _model_for(cfg, role) -> str:

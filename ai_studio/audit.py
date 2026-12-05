@@ -178,7 +178,7 @@ def run_weekly(cfg, db) -> str | None:
     f = cfg.workspace / path
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(to_markdown(d), encoding="utf-8")
-    tid = db.add_task(f"Audit hebdomadaire des agents", "rh",
+    tid = db.add_task("Audit hebdomadaire des agents", "rh",
                       f"Le dossier chiffré de la semaine est prêt : {path}. Lis-le (read_file ; agent_audit pour une autre "
                       "période), puis ajoute à la fin du fichier une section « Analyse » : ce qui fonctionne, les 3 problèmes "
                       "les plus coûteux (en argent, en temps du propriétaire ou en qualité), et AU PLUS 3 recommandations au "

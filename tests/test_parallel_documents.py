@@ -241,7 +241,7 @@ class ParallelDocumentsTest(Base):
     def test_incident_survives_new_studio_and_disabled_flags(self):
         from ai_studio.parallel_incident import KEY
         from ai_studio.db import DB
-        a,b=self.task("recherche"),self.task("atelier")
+        _a,_b=self.task("recherche"),self.task("atelier")
         client=FakeLLM([])
         self.assertIsNotNone(self.cycle(lambda tid:client)["error"])
         marker=self.db.kv_get(KEY)

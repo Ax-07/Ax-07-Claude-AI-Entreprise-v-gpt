@@ -3,7 +3,7 @@ suivante si elle existe) — envoyé seulement après ta validation. Les retours
 un client insatisfait est signalé immédiatement au propriétaire."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from .db import iso, now
 

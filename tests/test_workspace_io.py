@@ -1,6 +1,5 @@
 """Primitives et contrat isolé candidats (pas de worker ni réseau)."""
 import os
-from pathlib import Path
 from unittest.mock import patch
 
 from ai_studio.agents import ROLES

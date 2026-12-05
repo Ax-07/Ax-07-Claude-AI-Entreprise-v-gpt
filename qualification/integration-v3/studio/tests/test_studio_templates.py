@@ -14,7 +14,6 @@ from ai_studio.studio.models import Conflict, StudioError, TICKS
 from ai_studio.studio.repository import Store, EMPTY_LICENSE, uid
 from ai_studio.studio.templates.repository import Catalog
 from ai_studio.studio.templates import repository
-from ai_studio.studio.render.jobs import Queue
 from ai_studio.studio.render.worker import run_one
 import test_studio_render as base
 
@@ -185,7 +184,7 @@ class TemplateRenderTest(base.RealRenderTest):
         t=catalog.capture(p["id"],2,"Audio","autre")
         volume=next(x["key"] for x in t["parameters"] if x["key"].startswith("volume_"))
         c=catalog.create_project(t["template_id"],1,"880 Hz",{"media_"+a["id"]:b["id"],volume:50})
-        job=self.queue.enqueue(c["id"],1,"draft")
+        self.queue.enqueue(c["id"],1,"draft")
         result=run_one(self.cfg,self.queue)
         self.assertEqual(result["status"],"succeeded",str(result))
         output=self.queue.root/result["result"]["filename"]

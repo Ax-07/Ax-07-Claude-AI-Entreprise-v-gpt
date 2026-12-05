@@ -37,7 +37,7 @@ class RetentionTest(unittest.TestCase):
     def test_reference_cursor_and_bare_edge_not_authority(self):
         from ai_studio.db import iso
         a=self.crm.contact("a@example.invalid")
-        b=self.crm.contact("b@example.invalid")
+        self.crm.contact("b@example.invalid")
         self.db.run("INSERT INTO crm_identity_edges VALUES (?,?)",("a@example.invalid","b@example.invalid"))
         for i in range(201):
             self.db.run("INSERT INTO inbox(from_addr,body,recorded_at) VALUES (?,?,?)",("a@example.invalid","fixture",iso()))

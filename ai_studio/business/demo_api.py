@@ -3,7 +3,7 @@ import base64
 import csv
 import io
 from urllib.parse import urlsplit
-from .crm import CRM, Conflict
+from .crm import CRM
 from .crm.store import email_key, clean, organization_key
 from .crm import excel, exchange, exchange_v3, paging, evidence, retention, rights
 from ..db import DB

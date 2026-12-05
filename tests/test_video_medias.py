@@ -11,8 +11,7 @@ import urllib.error
 import zlib
 from pathlib import Path
 
-from test_core import Base
-from test_video import CHANNEL, HAS_FFMPEG, VideoBase, fake_voice, storyboard
+from test_video import HAS_FFMPEG, VideoBase, fake_voice, storyboard
 
 from ai_studio import approvals, captures, medias, tts, video
 from ai_studio.tools import run_tool

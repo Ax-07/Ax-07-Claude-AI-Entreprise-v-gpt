@@ -1,6 +1,5 @@
 """Owner-session Creative API facade, simulation ONLY. No dormant HTTPS import."""
 from contextlib import contextmanager, ExitStack
-from dataclasses import asdict
 from time import monotonic, sleep
 import hashlib
 import json
@@ -12,7 +11,7 @@ import tempfile
 from uuid import UUID
 
 from .catalog import list_models, estimate_local, VERSION, IMAGE_VERSION, IMAGE_MODEL, IMAGE_SIZES, is_image, is_audio, is_local_fixture, AUDIO_VERSION, AUDIO_MODELS, AUDIO_REFERENCES, AUDIO_RATE, TRANSCRIPT_VERSION, TRANSCRIPT_MODEL, is_transcript, is_elevenlabs_fixture
-from .contracts import Conflict, InvalidRequest, PaidDisabled, Request, State
+from .contracts import Conflict, InvalidRequest, PaidDisabled, Request
 from .locking import operation_lock
 from .media import MAX_FILE, TOKEN, _root, _tool, media_filename, media_content_type
 from .repository import Repository

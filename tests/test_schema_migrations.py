@@ -1,5 +1,4 @@
 """R09 : bases temporaires fictives, aucune configuration métier ni appel externe."""
-import os
 import sqlite3
 import subprocess
 import sys

@@ -5,7 +5,6 @@ import unittest
 import subprocess
 import sys
 import hashlib
-from unittest.mock import patch
 
 from ai_studio import auth
 from ai_studio.config import load_config

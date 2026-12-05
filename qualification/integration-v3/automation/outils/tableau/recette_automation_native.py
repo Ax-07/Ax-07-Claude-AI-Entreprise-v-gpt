@@ -4,7 +4,6 @@ The real native coordinator is not patched, and its V9 refusal must remain.
 The P2 fixture carrier is in a separate disposable profile, never a renamed
 Automation store; the actual native source fixture remains intact.
 """
-import os
 import subprocess
 import sys
 from pathlib import Path

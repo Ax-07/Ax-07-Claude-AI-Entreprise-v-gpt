@@ -265,7 +265,6 @@ class MissionOperationsTest(Base):
 
     def test_pdf_geometry_compatibility_fallback(self):
         from ai_studio.pdf_reader import inspect, PdfReadError
-        from pathlib import Path
         p = self.cfg.workspace / "test.pdf"
         p.write_bytes(b"%PDF-1.4\n")
         xml = b'<html><body><doc><page width="595" height="842"><word xMin="20" yMin="25" xMax="50" yMax="40">Bonjour</word></page></doc></body></html>'

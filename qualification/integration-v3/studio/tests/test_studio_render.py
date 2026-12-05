@@ -6,7 +6,6 @@ import math
 import os
 import subprocess
 import tempfile
-import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -150,7 +149,7 @@ class QueueTest(unittest.TestCase):
         self.assertFalse(temp.exists())
 
     def test_reject_corrupt_source_before_ffmpeg(self):
-        j=self.enqueue()
+        self.enqueue()
         blob=self.store.blobs/(self.a["sha256"]+".wav")
         blob.write_bytes(b"0123456789")
         with patch.object(worker,"run_process") as run:
@@ -313,7 +312,7 @@ class RealRenderTest(unittest.TestCase):
         hidden=self.video("red")
         p=self.project([track("video",v,duration=2),
                         track("overlay",hidden,duration=2,hidden=True)],[v,hidden])
-        job=self.queue.enqueue(p["id"],2,"standard")
+        self.queue.enqueue(p["id"],2,"standard")
         result=worker.run_one(self.cfg,self.queue)
         self.assertEqual(result["status"],"succeeded",str(result))
         output=self.queue.root/result["result"]["filename"]

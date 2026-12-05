@@ -8,7 +8,6 @@ import base64
 import hashlib
 import json
 import os
-import stat
 import tempfile
 import uuid
 from pathlib import Path
@@ -117,7 +116,7 @@ def _read(path):
         _private(path)
         _envelope_format(data)
         return data
-    except (OSError, ImportError, ValueError) as exc:
+    except (OSError, ImportError, ValueError):
         raise StudioError("Pièce chiffrée indisponible ou divergente") from None
 
 
@@ -132,7 +131,7 @@ def _aes(key):
     try:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         return AESGCM(key)
-    except (ImportError, OSError, ValueError) as exc:
+    except (ImportError, OSError, ValueError):
         raise StudioError("Chiffrement authentifié indisponible") from None
 
 

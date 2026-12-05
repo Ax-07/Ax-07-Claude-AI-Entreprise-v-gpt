@@ -452,7 +452,6 @@ def _freeze(cfg, stores):
             # La version Studio qualifiée exige la barrière P0 partagée sur
             # Store, import, worker et exports. Nous détenons déjà P0 exclusif :
             # appeler Store(cfg) ici serait une acquisition récursive interdite.
-            from .studio.cooperation import access
             stack.enter_context(_freeze_sqlite(source/"projects.sqlite3"))
             if mc._exists(source/"exports.sqlite3"):
                 stack.enter_context(_freeze_sqlite(source/"exports.sqlite3"))

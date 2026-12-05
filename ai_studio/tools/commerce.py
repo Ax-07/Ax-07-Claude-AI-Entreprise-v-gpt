@@ -101,7 +101,6 @@ def propose_page(ctx: ToolContext, file: str, page_path: str, title: str, reason
 def save_offer(ctx: ToolContext, name: str, price_eur: float, summary: str, deliverable: str, delay_hours: int,
                producer: str = "atelier", required_info: str = "", activity: str = "", next_offer: str = "") -> str:
     from ..activities import exists
-    from ..db import iso
     activity = activity.strip() or (ctx.task["activity"] if ctx.task is not None and ctx.task["activity"] else "services")
     if not exists(ctx.db, activity):
         return "Activité inconnue (list_activities)."
@@ -383,7 +382,7 @@ def deliver_order(ctx: ToolContext, order: int, attachment: str, subject: str, b
         return "Cette commande est déjà livrée."
     if not s["customer_email"]:
         return "Email du client inconnu : impossible de livrer par email. Signale-le dans le résultat de ta tâche."
-    from ..outgoing import OutgoingError, check_recipient, freeze, sha256_file
+    from ..outgoing import OutgoingError, check_recipient, freeze
     from ..business.suppression import host_blocked
     try:
         check_recipient(ctx.cfg, s["customer_email"])

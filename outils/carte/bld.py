@@ -1,4 +1,4 @@
-import math, json, random
+import math, random
 DARK = (8, 11, 30)
 
 def hx(c): c = c.lstrip("#"); return tuple(int(c[i:i+2], 16) for i in (0, 2, 4))
@@ -172,7 +172,7 @@ class S:
     def quad(s, a, b, t0, t1, za, zb): return [s.fpt(a, b, t0, za), s.fpt(a, b, t1, za), s.fpt(a, b, t1, zb), s.fpt(a, b, t0, zb)]
     def qpath(s, qs): return "".join("M" + " L".join("%.1f %.1f" % pt for pt in q) + "Z" for q in qs)
     def face_detail(s, style, a, b, z0, z1, k, col):
-        L = math.hypot(b[0]-a[0], b[1]-a[1]); H = z1 - z0
+        L = math.hypot(b[0]-a[0], b[1]-a[1])
         dim = .55 + .45*(k+1)/2
         if style == "office":
             nc = max(1, int(L / 6.5)); bright, mid = [], []

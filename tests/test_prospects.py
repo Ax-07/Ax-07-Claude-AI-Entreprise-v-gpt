@@ -1,5 +1,4 @@
 """Fichier prospects : enregistrement, garde-fous d'envoi, relance unique, réponses, opposition (sans coût, sans réseau)."""
-import json
 import os
 import unittest
 import unittest.mock

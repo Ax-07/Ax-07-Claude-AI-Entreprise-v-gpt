@@ -6,7 +6,6 @@ Chaque lancement crée un nouveau répertoire temporaire, non réutilisé.
 from contextlib import closing
 from pathlib import Path
 import argparse
-import io
 import json
 import os
 import subprocess
@@ -65,7 +64,7 @@ def prepare():
             raise RuntimeError("FFmpeg et FFprobe réels requis ; voir RECETTE_LOCALE.md")
         subprocess.run([tools[name],"-version"],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=20)
     (cfg.workspace/"rapport-demo.txt").write_text("Données de démonstration fictives uniquement.",encoding="utf-8")
-    with closing(DB(cfg.db_path).conn) as conn:
+    with closing(DB(cfg.db_path).conn):
         pass
     db=DB(cfg.db_path)
     try:

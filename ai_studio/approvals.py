@@ -216,7 +216,7 @@ def _mark_executed(cfg, db, approval_id: int, action: str, payload: dict, res: s
                     payload=json.dumps(payload, ensure_ascii=False))
     try:
         _after_success(cfg, db, action, payload)
-    except Exception as e:
+    except Exception:
         db.log("systeme", "erreur", f"Demande #{approval_id} exécutée, mais sa suite locale a échoué")
 
 

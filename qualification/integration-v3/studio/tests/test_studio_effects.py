@@ -1,7 +1,5 @@
 """F1 : contrat strict, révisions et rendu réel de propriétés avancées."""
 import copy
-from pathlib import Path
-import tempfile
 import unittest
 
 from ai_studio.studio.models import StudioError, TICKS, validate
@@ -78,7 +76,7 @@ class EffectsRenderTest(base.RealRenderTest):
         return self.store.change(p["id"],p["revision"],"save",doc)
 
     def render(self,p):
-        job=self.queue.enqueue(p["id"],p["revision"],"draft")
+        self.queue.enqueue(p["id"],p["revision"],"draft")
         result=base.worker.run_one(self.cfg,self.queue)
         self.assertEqual(result["status"],"succeeded",str(result))
         self.assertEqual(result["progress"],100)

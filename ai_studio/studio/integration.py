@@ -126,7 +126,6 @@ def _approved_source(cfg,db,ref,*,transfer=False):
     Ne retourne jamais le chemin ni les octets et n'accorde aucune licence Studio.
     La v2 du registre P2 ne contient pas de service de transfert de médias.
     """
-    from .. import medias
     from ..module_maintenance import module_access
     from .provenance import validate_source
     require(isinstance(ref,dict) and ref.get("kind")=="socle_image","Utiliser le port Creative distinct")

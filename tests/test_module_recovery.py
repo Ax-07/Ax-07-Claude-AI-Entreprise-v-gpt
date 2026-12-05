@@ -1,12 +1,10 @@
 """Témoin P2 et capture multibase fictive : aucune donnée réelle."""
 import json
 import shutil
-import sqlite3
 import subprocess
 import sys
-from pathlib import Path
 
-from ai_studio import backup, module_authorization as ma, module_snapshot as ms, module_witness as mw
+from ai_studio import backup, module_snapshot as ms, module_witness as mw
 from ai_studio.db import DB
 from ai_studio.module_maintenance import module_access
 from test_core import Base

@@ -2,7 +2,6 @@ import unittest
 from datetime import date,timedelta
 from unittest.mock import patch
 from ai_studio.business.pipeline import Pipeline
-from ai_studio.business import pipeline_analytics as analytics
 from ai_studio.business.crm import CRM
 from ai_studio.db import DB
 from test_business_pipeline import fixture
@@ -20,9 +19,9 @@ class AnalyticsTest(unittest.TestCase):
         with patch("ai_studio.business.pipeline.iso",return_value="2025-01-10T12:00:00+00:00"):
             a=p.create(cid,1,1,fixture())
             b=p.create(cid,1,1,fixture())
-            c=p.create(cid,2,1,fixture())
+            p.create(cid,2,1,fixture())
         with patch("ai_studio.business.pipeline.iso",return_value="2025-02-10T12:00:00+00:00"):
-            d=p.create(cid,1,1,fixture())
+            p.create(cid,1,1,fixture())
             p.move(a,1,2,1)
             p.move(a,2,1,1)
             p.move(a,3,2,1)

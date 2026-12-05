@@ -10,7 +10,7 @@ import unittest
 from ai_studio.db import DB, iso, now
 from ai_studio.llm import BudgetExceeded, BudgetGuard, MIN_OUTPUT_TOKENS, compute_cost, estimate_input_tokens
 from ai_studio.runner import run_task
-from test_core import Base, FakeLLM, tu
+from test_core import Base
 
 MODEL = "claude-sonnet-5-5"          # 2 $ / 10 $ par million : 6 000 tokens de sortie = 0,06 $
 
@@ -91,7 +91,7 @@ class BudgetTest(Base):
 
     def test_concurrent_threads_never_exceed_cap(self):
         self.spend(0.40)
-        errors, spent = [], []
+        errors, _spent = [], []
         def worker():
             db = DB(self.cfg.db_path)
             g, llm = BudgetGuard(self.cfg, db), GreedyLLM()

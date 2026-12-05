@@ -3,9 +3,7 @@ import sys
 import sqlite3
 import unittest
 from unittest.mock import patch
-from pathlib import Path
 from ai_studio.db import DB
-from ai_studio.business.crm import CRM
 from ai_studio.business.suppression import send_gate
 from ai_studio.business.restore_guard import check
 import test_business_crm

@@ -2,7 +2,7 @@
 par le propriétaire (« terminée pour de bon » ou « à reprendre »)."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from .db import iso, now
 
@@ -617,7 +617,7 @@ def relaunch_mission(db, kind: str, mid: int, request: str = "") -> int | None:
                            "Un avis juridique qui ajoute des conditions non imposées par la loi n'est pas un blocage : "
                            "tranche toi-même.",
                            priority=1, created_by="systeme", **kw)
-    return db.add_task(f"Relance : la mission n'avance plus"[:120], PM,
+    return db.add_task("Relance : la mission n'avance plus"[:120], PM,
                        (f"CONSIGNE DE RELANCE : {request}\n\n" if request else "") +
                        "Toutes les tâches de ta mission sont terminées mais elle n'est ni close ni livrée, et rien n'attend le "
                        "propriétaire. Lance mission_status puis : soit tu lances l'étape qui manque pour atteindre le résultat "

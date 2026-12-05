@@ -15,7 +15,7 @@ from ai_studio.studio.repository import Store, uid, EMPTY_LICENSE
 from ai_studio.studio.arrangement.repository import Arrangement
 from ai_studio.studio.arrangement.analysis import workspace
 from ai_studio.studio.arrangement.edits import build_edits
-from ai_studio.studio.arrangement import analysis, audit
+from ai_studio.studio.arrangement import analysis
 from test_studio_arrangement import FakeProvider, apply_process
 from test_studio_templates import grant
 import test_studio_render as base
@@ -65,7 +65,7 @@ class H2Test(base.RealRenderTest):
         service.approve(*self.decision(q))
         applied=service.apply(*self.decision(q))["project"]
         self.assertEqual(applied["document"],q["after"])
-        job=self.queue.enqueue(p["id"],3,"draft")
+        self.queue.enqueue(p["id"],3,"draft")
         result=base.worker.run_one(self.cfg,self.queue)
         self.assertEqual(result["status"],"succeeded",str(result))
         output=self.queue.root/result["result"]["filename"]

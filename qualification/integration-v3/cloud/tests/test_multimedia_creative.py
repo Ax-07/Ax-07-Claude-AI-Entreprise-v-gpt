@@ -6,8 +6,6 @@ import json
 import os
 import subprocess
 import threading
-from pathlib import Path
-import unittest
 from unittest.mock import patch
 
 from test_server import ServerBase

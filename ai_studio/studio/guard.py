@@ -2,7 +2,7 @@
 from contextlib import contextmanager
 import re
 import sqlite3
-from .models import Conflict, StudioError
+from .models import Conflict
 from .security import checked, directory, sync_dir
 from .repository import uid
 

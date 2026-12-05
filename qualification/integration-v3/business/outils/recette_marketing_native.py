@@ -8,7 +8,6 @@ import sys
 import tempfile
 import unittest
 import wave
-import os
 import shutil
 from contextlib import closing
 import sqlite3

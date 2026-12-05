@@ -1,6 +1,5 @@
 """Offline phase B tests, including competing independent Python processes."""
 import copy
-import json
 import sqlite3
 import subprocess
 import sys

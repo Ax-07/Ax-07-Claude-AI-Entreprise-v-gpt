@@ -45,7 +45,7 @@ def check_timeline(page, cfg, out: Path):
     page.get_by_label("Nouvelle piste").select_option("audio")
     page.get_by_role("button",name="Ajouter une piste").click()
     doc = saved(6)
-    a1 = doc["tracks"][1]["id"]
+    doc["tracks"][1]["id"]
     page.get_by_label("Nouvelle piste").select_option("video")
     page.get_by_role("button",name="Ajouter une piste").click()
     doc = saved(7)

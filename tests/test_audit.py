@@ -1,5 +1,4 @@
 """Auditeur RH : dossier chiffré, revue hebdomadaire, consignes permanentes validées par le propriétaire."""
-import json
 import unittest
 
 from test_core import Base, FakeLLM

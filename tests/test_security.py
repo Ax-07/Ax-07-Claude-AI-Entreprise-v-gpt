@@ -2,10 +2,9 @@
 import os
 import unittest
 import unittest.mock
-from datetime import timedelta
 
-from ai_studio import notify, security
-from ai_studio.db import iso, now
+from ai_studio import security
+from ai_studio.db import iso
 from ai_studio.tools import ToolContext, run_tool
 from test_maintenance import Base
 

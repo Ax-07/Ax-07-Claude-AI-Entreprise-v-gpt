@@ -680,7 +680,6 @@ class MaquetteTest(ServerBase):
         self.assertEqual(st, 400)
 
     def test_insights_are_real(self):
-        from ai_studio.db import iso
         t = self.db.add_task("A", "data"); self.db.set_task(t, status="done")
         t2 = self.db.add_task("B", "data"); self.db.set_task(t2, status="failed")
         self.db.add_cost("data", t, "gpt-6-luna", 10, 10, 0, 0.02)

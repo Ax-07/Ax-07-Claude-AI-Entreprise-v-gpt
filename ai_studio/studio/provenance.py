@@ -1,7 +1,7 @@
 """Provenance des médias transférés et versions locales des droits, sans droits implicites."""
 import json
 import re
-from .models import fields, ident, integer, label, require, Conflict, Missing
+from .models import fields, ident, integer, label, require, Conflict
 from .repository import asset_license,license_document,stamp,EMPTY_LICENSE
 
 SHA=re.compile(r"[0-9a-f]{64}\Z")

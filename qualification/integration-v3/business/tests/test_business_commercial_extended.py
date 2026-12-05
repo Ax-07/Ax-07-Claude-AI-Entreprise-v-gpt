@@ -1,6 +1,5 @@
 import unittest
 import sqlite3
-from datetime import date,timedelta
 from ai_studio.business.commercial import Commercial
 from ai_studio.business import deliverable_review,quote_pdf
 from ai_studio.business.crm import CRM,Conflict

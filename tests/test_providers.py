@@ -159,7 +159,7 @@ class TestBrave(Base):
         calls = []
         ctx = ToolContext(self.cfg, self.db, "recherche", self.db.task(self.db.add_task("t", "recherche")), [])
         with unittest.mock.patch.object(core_tools, "brave_request", lambda p: calls.append(p) or fake):
-            first = run_tool("brave_search", ctx, {"query": "Boulangeries  Lyon"})
+            run_tool("brave_search", ctx, {"query": "Boulangeries  Lyon"})
             again = run_tool("brave_search", ctx, {"query": "boulangeries lyon"})          # même requête, autre casse
             other = run_tool("brave_search", ctx, {"query": "boulangeries lyon", "country": "BE"})
         self.assertEqual(len(calls), 2)                                    # la 2e est resservie par la bibliothèque
@@ -263,7 +263,7 @@ class TestOpenAIErrors(Base):
                 raise LLMError("API 529 : surchargé", status=529)
         st = Studio(self.cfg, self.db, Boom())
         self.db.add_task("A", "data")
-        s = st.cycle()
+        st.cycle()
         self.assertEqual(Boom.n, 1)
         self.assertEqual(self.db.task(1)["status"], "pending")
         st.cycle()

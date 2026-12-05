@@ -416,7 +416,7 @@ def list_tasks(ctx: ToolContext, status: str = "", agent: str = "", limit: int =
     sql, params = ("SELECT t.id, t.agent, t.status, t.priority, t.title, t.execution_scope, substr(COALESCE(t.result,''),1,300) AS r, "
                    "(SELECT COALESCE(SUM(c.usd),0) FROM costs c WHERE c.task_id=t.id) AS cost FROM tasks t WHERE 1=1"), []
     # Ne pas exposer les titres/résultats isolés hors du contexte de contrôle.
-    from ..workspace_io import REVIEWERS, may_review_isolated
+    from ..workspace_io import REVIEWERS
     current = ctx.db.task(ctx.task["id"]) if ctx.task is not None else None
     if (ctx.agent in REVIEWERS and current and current["agent"] == ctx.agent
             and current["status"] == "running" and current["execution_scope"] == "legacy"
@@ -449,7 +449,7 @@ def consolidate_isolated(ctx: ToolContext, task_ids) -> str:
     from ..isolated_consolidation import consolidate
     try:
         receipt = consolidate(ctx, task_ids, durable=True)
-    except (ValueError, OSError, RuntimeError) as exc:
+    except (ValueError, OSError, RuntimeError):
         return "Refusé : consolidation non confirmée ; vérifie les sources et les éventuelles archives sans reçu."
     return (f"Archive interne vérifiée : {receipt['path']}\n"
             f"Identifiant du reçu : {receipt['manifest_sha256']}\n"

@@ -1,7 +1,6 @@
 """Recettes P2 v2 sur le socle réel temporaire ; aucun transport externe."""
 import subprocess
 import sys
-import unittest
 from unittest.mock import patch
 
 from ai_studio.db import DB
