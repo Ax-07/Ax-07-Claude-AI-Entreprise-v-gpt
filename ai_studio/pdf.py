@@ -225,7 +225,8 @@ def html_to_pdf(cfg, src: Path, dest: Path, timeout: int = 120) -> Path:
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         # Chrome refuse de tourner en root avec son bac à sable. On ne le désactive plus en silence (audit SEC-07) :
         # il faut l'autoriser explicitement (conteneur dédié), sinon lancer le programme avec un compte ordinaire.
-        if not (cfg.get("delivery", "pdf_no_sandbox", default=False) or os.environ.get("PDF_NO_SANDBOX") == "1"):
+        allowed = cfg is not None and cfg.get("delivery", "pdf_no_sandbox", default=False)   # cfg absent : services démo
+        if not (allowed or os.environ.get("PDF_NO_SANDBOX") == "1"):
             tmp.unlink(missing_ok=True); shutil.rmtree(profile, ignore_errors=True)
             raise PdfError("le programme tourne en administrateur (root) : le navigateur ne peut pas utiliser son bac à "
                            "sable. Lance-le avec un compte ordinaire, ou autorise explicitement delivery.pdf_no_sandbox.")

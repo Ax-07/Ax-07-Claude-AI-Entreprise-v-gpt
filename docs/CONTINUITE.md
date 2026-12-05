@@ -13,7 +13,9 @@ Lot 1 « fiabilité du socle » (branche `reprise/fiabilite-socle`, PR vers `int
 - Budget : réservation refusée (erreur de configuration) pour un modèle absent de `prices`.
 - 14 tests (`tests/test_reprise_fiabilite.py`) ; CI socle : 821 tests attendus.
 
-Suite prévue : rapatrier dans `tests/` les tests des modules aujourd'hui portés par 4 branches épinglées par la CI (ne pas supprimer `integration-studio-arrangement`, `integration-automation-builder`, `integration-video-cloud`, `integration-business-management`), lint en CI, découpage de `server._dispatch`, page d'état lisible.
+Lot 2 « tests des modules » (branche `reprise/tests-modules`) : `python -m outils.ci_modules_tests` exécute toutes les suites conservées dans `qualification/integration-v3/{automation,business,cloud,studio,adapted}/tests/` contre le code intégré (avant : 125 tests sélectionnés seulement, et `recette_native_p2` charge les sources épinglées). 484 tests : 347 obligatoires, 137 en quarantaine avec leur cause (`qualification/integration-v3/quarantaine-modules.json`, détail dans `QUARANTAINE_MODULES.md`). Cliquet : régression ou guérison non déclarée = CI en échec. Étape CI `--strict`, délai des jobs porté à 25 min. Corrigé au passage : `pdf.html_to_pdf` plantait sans configuration en root (devis et factures démo). Défaut réel relevé : sous Windows, le planificateur Automation exige le paquet `tzdata`.
+
+Suite prévue : vider la quarantaine par catégorie (CRM, harnais Studio et session, adoption Automation/Creative), puis retirer de la CI les recettes `.native-p2` qui chargent les sources épinglées ; d'ici là, ne pas supprimer `integration-studio-arrangement`, `integration-automation-builder`, `integration-video-cloud`, `integration-business-management`. Ensuite : lint en CI, découpage de `server._dispatch`, page d'état lisible.
 
 ## Point de reprise actuel — 02/12/2026
 
