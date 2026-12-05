@@ -65,6 +65,25 @@ def freeze(cfg, rel: str) -> dict:
     return {"attachment": rel, "attachment_sha256": digest, "attachment_size": dest.stat().st_size}
 
 
+def freeze_bytes(cfg, filename: str, data: bytes) -> dict:
+    """Met un document généré par l'application (devis, facture, avoir) directement au coffre, en lecture seule.
+    Même format que freeze() : l'envoi relira et revérifiera l'empreinte avant toute connexion."""
+    name = Path(filename).name
+    if not name or name != filename or not data:
+        raise OutgoingError("document à joindre invalide")
+    digest = hashlib.sha256(data).hexdigest()
+    dest = frozen_dir(cfg) / digest / name
+    if not (dest.is_file() and sha256_file(dest) == digest):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_name(dest.name + ".tmp")
+        tmp.write_bytes(data)
+        if dest.exists():
+            os.chmod(dest, stat.S_IWRITE | stat.S_IREAD)
+        os.replace(tmp, dest)
+        os.chmod(dest, stat.S_IREAD)
+    return {"attachment": name, "attachment_sha256": digest, "attachment_size": len(data)}
+
+
 def frozen_path(cfg, payload: dict) -> Path:
     """Copie figée de la pièce jointe, après vérification de son empreinte. Lève OutgoingError sinon."""
     rel, digest = payload.get("attachment"), payload.get("attachment_sha256")

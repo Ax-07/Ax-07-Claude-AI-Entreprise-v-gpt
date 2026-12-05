@@ -97,7 +97,9 @@ def render_html(html,cfg=None):
         src.write_text(html,encoding="utf-8")
         try:
             pdf.html_to_pdf(cfg,src,dest)
-        except (pdf.PdfError,OSError) as exc:
+        except pdf.PdfError as exc:
+            raise ValueError("Génération PDF locale indisponible : "+str(exc)[:200]) from exc
+        except OSError as exc:
             raise ValueError("Génération PDF locale indisponible") from exc
         raw=dest.read_bytes()
         if not raw.startswith(b"%PDF-") or len(raw)>8_000_000 or pdf.page_count(dest)<1:
