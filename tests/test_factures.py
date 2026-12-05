@@ -14,7 +14,8 @@ PROFIL = {"name": "Jean Dupont", "siret": "12345678900012", "address": "1 rue de
 TODAY = date.today().isoformat()
 
 
-class Factures(Base):
+class _Preparation(Base):
+    """Profil légal complet, client ACME et offre approuvée ; aucun test ici."""
     def setUp(self):
         super().setUp()
         lp.save(self.cfg, PROFIL)
@@ -49,6 +50,9 @@ class Factures(Base):
     def issue(self, inv):
         return self.act(action="invoice_issue", id=inv["id"], revision=inv["revision"], digest=inv["digest"], confirm=True)
 
+
+
+class Factures(_Preparation):
     def test_devis_accepte_requis_et_une_seule_facture_active(self):
         q = self.quote(accept=False)
         with self.assertRaisesRegex(ValueError, "accepté"):
@@ -127,7 +131,7 @@ class Factures(Base):
         self.issue(self.draft(self.quote()))                       # FAC-000002, après la sauvegarde
         self.db.conn.close()
         try:
-            with self.assertRaisesRegex(backup.BackupError, "Factures émises après la sauvegarde"):
+            with self.assertRaisesRegex(backup.BackupError, "émis après la sauvegarde"):
                 backup.restore(self.cfg, "avec-une", force=True)
         finally:
             self.db = DB(self.cfg.db_path)
@@ -141,3 +145,89 @@ class Factures(Base):
         finally:
             self.db = DB(self.cfg.db_path)
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM crm_invoices WHERE issue_seq IS NOT NULL")[0], 2)
+
+
+class Avoirs(_Preparation):
+    """Avoirs (05/12/2026) : série AV continue, plafond, immuabilité, remboursement, effet sur le règlement."""
+    def issue_credit(self, inv, cents, reason="Erreur de quantité"):
+        fresh = next(i for i in self.act(action="commercial_board")["invoices"] if i["id"] == inv["id"])
+        return self.act(action="credit_issue", id=fresh["id"], revision=fresh["revision"], digest=fresh["digest"],
+                        amount_cents=cents, reason=reason, confirm=True)
+
+    def fresh(self, inv):
+        return next(i for i in self.act(action="commercial_board")["invoices"] if i["id"] == inv["id"])
+
+    def test_avoirs_partiels_numerotes_et_plafonnes(self):
+        inv = self.issue(self.draft(self.quote()))
+        first = self.issue_credit(inv, 20000)
+        self.assertEqual((first["number"], first["data"]["invoice_number"], first["data"]["full"]), ("AV-000001", "FAC-000001", False))
+        second = self.issue_credit(inv, 100000)
+        self.assertEqual(second["number"], "AV-000002")
+        self.assertEqual(self.fresh(inv)["due_cents"], 0)
+        with self.assertRaisesRegex(ValueError, "entièrement couverte"):
+            self.issue_credit(inv, 1)
+        with self.assertRaisesRegex(ValueError, "rien à régler"):
+            f = self.fresh(inv)
+            self.act(action="invoice_paid", id=f["id"], revision=f["revision"], paid_on=TODAY, method="virement", confirm=True)
+
+    def test_montant_et_motif_controles(self):
+        inv = self.issue(self.draft(self.quote()))
+        for cents, reason in ((0, "x"), (120001, "x"), (100, "")):
+            with self.subTest(cents=cents, reason=reason), self.assertRaises(ValueError):
+                self.issue_credit(inv, cents, reason)
+        draft = self.draft(self.quote())
+        with self.assertRaisesRegex(ValueError, "émise"):
+            self.act(action="credit_issue", id=draft["id"], revision=draft["revision"], digest=draft["digest"],
+                     amount_cents=100, reason="x", confirm=True)
+
+    def test_reglement_tient_compte_des_avoirs_et_remboursement(self):
+        inv = self.issue(self.draft(self.quote()))
+        note = self.issue_credit(inv, 20000)
+        with self.assertRaisesRegex(ValueError, "facture réglée"):
+            self.act(action="credit_refund", id=note["id"], refunded_on=TODAY, method="virement", confirm=True)
+        f = self.fresh(inv)
+        paid = self.act(action="invoice_paid", id=f["id"], revision=f["revision"], paid_on=TODAY, method="virement", confirm=True)
+        self.assertEqual(paid["paid_cents"], 100000)
+        later = self.issue_credit(inv, 10000, "Geste commercial")
+        refunded = self.act(action="credit_refund", id=later["id"], refunded_on=TODAY, method="virement", confirm=True)
+        self.assertTrue(refunded["refunded"])
+        with self.assertRaisesRegex(ValueError, "non remboursé"):
+            self.act(action="credit_refund", id=later["id"], refunded_on=TODAY, method="carte", confirm=True)
+
+    def test_avoir_immuable_et_sequence_continue(self):
+        inv = self.issue(self.draft(self.quote()))
+        note = self.issue_credit(inv, 5000)
+        for sql in ("UPDATE crm_credit_notes SET amount_cents=1 WHERE id=?", "DELETE FROM crm_credit_notes WHERE id=?"):
+            with self.subTest(sql=sql), self.assertRaises(sqlite3.IntegrityError):
+                self.db.conn.execute(sql, (note["id"],))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.conn.execute("INSERT INTO crm_credit_notes(invoice_id,credit_seq,amount_cents,payload,digest,issued_at) "
+                                 "VALUES (?,5,1,'{}','x','t')", (inv["id"],))
+        self.db.conn.rollback()
+
+    def test_tva_repartie_si_assujetti(self):
+        from ai_studio.business.invoices import split
+        self.assertEqual(split(12000, 10000, 2000), (10000, 2000))
+        self.assertEqual(split(100, 10000, 2000), (83, 17))
+        self.assertEqual(split(5000, 5000, 0), (5000, 0))
+
+    def test_pdf_avoir(self):
+        if hasattr(os, "geteuid") and os.geteuid() == 0 and os.environ.get("PDF_NO_SANDBOX") != "1":
+            self.skipTest("lancé en root sans PDF_NO_SANDBOX=1")
+        note = self.issue_credit(self.issue(self.draft(self.quote())), 20000)
+        pdf = self.act(action="credit_pdf", id=note["id"])
+        self.assertEqual(pdf["filename"], "AV-000001.pdf")
+        self.assertTrue(base64.b64decode(pdf["data"]).startswith(b"%PDF-"))
+
+    def test_restauration_forcee_protege_les_avoirs(self):
+        from ai_studio import backup
+        from ai_studio.db import DB
+        inv = self.issue(self.draft(self.quote()))
+        backup.make_backup(self.cfg, self.db, "avant-avoir")
+        self.issue_credit(inv, 5000)
+        self.db.conn.close()
+        try:
+            with self.assertRaisesRegex(backup.BackupError, "émis après la sauvegarde"):
+                backup.restore(self.cfg, "avant-avoir", force=True)
+        finally:
+            self.db = DB(self.cfg.db_path)

@@ -4,7 +4,7 @@ Même interface que la démonstration (`demo_api.commercial_action`), en mode r�
 vrais clients du CRM, numéros DEV-000001 continus, mentions légales du profil (Paramètres) figées
 dans chaque version, TVA à 0 % imposée en franchise. Aucun envoi au client : le PDF se télécharge.
 Factures (05/12/2026) : depuis un devis accepté, numéros FAC-000001 continus attribués à l'émission
-(`invoices.py`) ; le règlement reçu hors application s'enregistre à la main. Pas de livrable ni de mission.
+(`invoices.py`) ; le règlement reçu hors application s'enregistre à la main ; avoirs AV continus. Pas de livrable ni de mission.
 """
 import base64
 from . import legal_profile
@@ -25,6 +25,9 @@ INVOICE_FIELDS = {
     "invoice_paid": {"action", "id", "revision", "paid_on", "method", "confirm"},
     "invoice_pdf": {"action", "id"},
     "invoice_history": {"action", "id"},
+    "credit_issue": {"action", "id", "revision", "digest", "amount_cents", "reason", "confirm"},
+    "credit_refund": {"action", "id", "refunded_on", "method", "confirm"},
+    "credit_pdf": {"action", "id"},
 }
 
 
@@ -43,7 +46,15 @@ def invoice_action(cfg, c, body):
         return inv.mark_paid(body["id"], body["revision"], body["paid_on"], body["method"], body["confirm"])
     if name == "invoice_history":
         return {"history": inv.history(body["id"])}
+    if name == "credit_issue":
+        return inv.issue_credit(body["id"], body["revision"], body["digest"], body["amount_cents"], body["reason"], body["confirm"])
+    if name == "credit_refund":
+        return inv.mark_refunded(body["id"], body["refunded_on"], body["method"], body["confirm"])
     from . import invoice_pdf
+    if name == "credit_pdf":
+        note = inv.credit(body["id"])
+        raw = invoice_pdf.render_credit(note, cfg)
+        return {"data": base64.b64encode(raw).decode("ascii"), "filename": note["number"] + ".pdf"}
     document = inv.get(body["id"])
     raw = invoice_pdf.render(document, cfg)
     return {"data": base64.b64encode(raw).decode("ascii"), "filename": document["number"] + ".pdf"}

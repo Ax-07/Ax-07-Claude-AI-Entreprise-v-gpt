@@ -5,7 +5,10 @@
   continue et chronologique, sans trou (les brouillons annulés ne sont jamais numérotés).
 - À l'émission, la date, l'échéance et les mentions légales du profil (Paramètres) sont figées.
   Une facture émise ne peut plus être modifiée ni supprimée (déclencheurs SQLite) ; seul le
-  règlement (date, montant, moyen) s'enregistre ensuite, une fois. Correction : avoir (à venir).
+  règlement (date, montant, moyen) s'enregistre ensuite, une fois.
+- Correction : avoir (AV-000001, série continue distincte, numéro attribué à l'émission), total ou
+  partiel, motif obligatoire, cumul plafonné au montant de la facture, immuable ; remboursement
+  enregistrable une fois si la facture était réglée. Aucun remboursement n'est déclenché.
 """
 import json
 from datetime import date, timedelta
@@ -49,11 +52,37 @@ TRIGGERS = (
     BEGIN SELECT RAISE(ABORT,'Numérotation de facture non continue'); END""",
     "CREATE TRIGGER IF NOT EXISTS crm_invoices_born_draft BEFORE INSERT ON crm_invoices WHEN NEW.state<>'draft' "
     "OR NEW.issue_seq IS NOT NULL BEGIN SELECT RAISE(ABORT,'Une facture naît en brouillon'); END",
+    """CREATE TABLE IF NOT EXISTS crm_credit_notes(id INTEGER PRIMARY KEY,invoice_id INTEGER NOT NULL REFERENCES crm_invoices(id),
+    credit_seq INTEGER NOT NULL UNIQUE,amount_cents INTEGER NOT NULL CHECK(amount_cents>0),payload TEXT NOT NULL,digest TEXT NOT NULL,
+    issued_at TEXT NOT NULL,refunded_on TEXT,refund_method TEXT)""",
+    "CREATE TRIGGER IF NOT EXISTS crm_credit_notes_no_delete BEFORE DELETE ON crm_credit_notes "
+    "BEGIN SELECT RAISE(ABORT,'Avoir immuable'); END",
+    """CREATE TRIGGER IF NOT EXISTS crm_credit_notes_frozen BEFORE UPDATE ON crm_credit_notes WHEN
+    NEW.invoice_id<>OLD.invoice_id OR NEW.credit_seq<>OLD.credit_seq OR NEW.amount_cents<>OLD.amount_cents
+    OR NEW.payload<>OLD.payload OR NEW.digest<>OLD.digest OR NEW.issued_at<>OLD.issued_at
+    OR (OLD.refunded_on IS NOT NULL AND (NEW.refunded_on IS NOT OLD.refunded_on OR NEW.refund_method IS NOT OLD.refund_method))
+    BEGIN SELECT RAISE(ABORT,'Avoir immuable'); END""",
+    """CREATE TRIGGER IF NOT EXISTS crm_credit_notes_sequence BEFORE INSERT ON crm_credit_notes
+    WHEN NEW.credit_seq<>(SELECT COALESCE(MAX(credit_seq),0)+1 FROM crm_credit_notes)
+    BEGIN SELECT RAISE(ABORT,'Numérotation des avoirs non continue'); END""",
 )
 
 
 def number(seq):
     return f"FAC-{seq:06d}"
+
+
+def credit_number(seq):
+    return f"AV-{seq:06d}"
+
+
+def split(amount, net, tax):
+    """Répartit un montant TTC entre HT et TVA dans la proportion de la facture (centimes entiers)."""
+    total = net + tax
+    if not total:
+        return 0, 0
+    part_tax = (amount * tax * 2 + total) // (total * 2)       # arrondi au centime le plus proche
+    return amount - part_tax, part_tax
 
 
 class Invoices:
@@ -75,7 +104,70 @@ class Invoices:
         check_digest(r["digest"], fingerprint(r["data"]))
         r["number"] = number(r["issue_seq"]) if r["issue_seq"] else None
         r["paid"] = r["paid_on"] is not None
+        r["credits"] = [self.credit(c[0]) for c in self.conn.execute(
+            "SELECT id FROM crm_credit_notes WHERE invoice_id=? ORDER BY credit_seq", (r["id"],))]
+        r["credited_cents"] = sum(c["amount_cents"] for c in r["credits"])
+        r["due_cents"] = r["data"]["total_cents"] - r["credited_cents"]
         return r
+
+    def credit(self, cid):
+        r = self.conn.execute("SELECT * FROM crm_credit_notes WHERE id=?", (integer(cid),)).fetchone()
+        if not r:
+            raise Conflict("Avoir inconnu")
+        r = dict(r)
+        r["data"] = json.loads(r.pop("payload"))
+        check_digest(r["digest"], fingerprint(r["data"]))
+        r["number"] = credit_number(r["credit_seq"])
+        r["refunded"] = r["refunded_on"] is not None
+        return r
+
+    def issue_credit(self, iid, revision, digest, amount_cents, reason, confirm):
+        """Avoir total ou partiel sur une facture émise ; numéro AV suivant, mentions du moment figées."""
+        confirmed(confirm)
+        from . import legal_profile
+        from .crm.store import clean
+        reason = clean(reason, 300, True)
+        with self.c.crm.transaction():
+            inv = self.get(iid)
+            check_digest(digest, inv["digest"])
+            if inv["state"] != "issued" or inv["revision"] != integer(revision):
+                raise Conflict("Facture émise et à jour requise")
+            amount = integer(amount_cents, 1, inv["due_cents"]) if inv["due_cents"] > 0 else None
+            if amount is None:
+                raise Conflict("Facture déjà entièrement couverte par des avoirs")
+            d = inv["data"]
+            net, tax = split(amount, d["net_cents"], d["tax_cents"])
+            today = date.today().isoformat()
+            data = {"invoice_id": inv["id"], "invoice_number": inv["number"], "invoice_issued_on": d["issued_on"],
+                    "customer": d["customer"], "client_type": d["client_type"], "currency": d["currency"],
+                    "reason": reason, "issued_on": today, "net_cents": net, "tax_cents": tax, "total_cents": amount,
+                    "full": amount == d["total_cents"],
+                    "seller": {"vat_exempt": d["seller"]["vat_exempt"],
+                               "mentions": legal_profile.mentions(self.c.legal, document="facture", client=d["client_type"])[:5]}}
+            seq = self.conn.execute("SELECT COALESCE(MAX(credit_seq),0)+1 FROM crm_credit_notes").fetchone()[0]
+            dg = fingerprint(data)
+            cid = self.conn.execute("INSERT INTO crm_credit_notes(invoice_id,credit_seq,amount_cents,payload,digest,issued_at) "
+                                    "VALUES (?,?,?,?,?,?)", (inv["id"], seq, amount, canonical(data), dg, iso())).lastrowid
+            self.conn.execute("UPDATE crm_invoices SET revision=revision+1 WHERE id=?", (inv["id"],))
+            self.event(inv["id"], inv["revision"] + 1, "credit:" + credit_number(seq), dg)
+            return self.credit(cid)
+
+    def mark_refunded(self, cid, refunded_on, method, confirm):
+        """Enregistre un remboursement fait hors application, si la facture avait été réglée."""
+        confirmed(confirm)
+        if method not in METHODS:
+            raise ValueError("Moyen de remboursement inconnu")
+        with self.c.crm.transaction():
+            note = self.credit(cid)
+            inv = self.get(note["invoice_id"])
+            if note["refunded"] or not inv["paid"]:
+                raise Conflict("Remboursement : avoir non remboursé sur une facture réglée requis")
+            when = day(refunded_on)
+            if when > date.today().isoformat():
+                raise ValueError("Date de remboursement dans le futur")
+            self.conn.execute("UPDATE crm_credit_notes SET refunded_on=?,refund_method=? WHERE id=?", (when, method, note["id"]))
+            self.event(inv["id"], inv["revision"], "refund:" + note["number"], note["digest"])
+            return self.credit(note["id"])
 
     def event(self, iid, revision, name, digest):
         self.conn.execute("INSERT INTO crm_invoice_history(invoice_id,revision,event,digest,created_at) VALUES (?,?,?,?,?)",
@@ -147,11 +239,13 @@ class Invoices:
             inv = self.get(iid)
             if inv["state"] != "issued" or inv["paid"] or inv["revision"] != integer(revision):
                 raise Conflict("Facture émise, non réglée et à jour requise")
+            if inv["due_cents"] <= 0:
+                raise Conflict("Facture entièrement couverte par des avoirs : rien à régler")
             paid = day(paid_on)
             if paid > date.today().isoformat():
                 raise ValueError("Date de règlement dans le futur")
             self.conn.execute("UPDATE crm_invoices SET paid_on=?,paid_cents=?,payment_method=?,revision=revision+1 WHERE id=?",
-                              (paid, inv["data"]["total_cents"], method, inv["id"]))
+                              (paid, inv["due_cents"], method, inv["id"]))
             self.event(inv["id"], inv["revision"] + 1, "paid:" + method, inv["digest"])
             return self.get(inv["id"])
 
