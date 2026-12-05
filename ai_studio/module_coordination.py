@@ -108,6 +108,19 @@ def require_legacy_stop_preserved(live, saved):
         raise CoordinationError("Opposition CRM historique absente.")
 
 
+def issued_invoices(conn):
+    """Factures réelles émises (numéro, empreinte) : pièces comptables qu'aucune restauration ne doit perdre."""
+    if conn is None or "crm_invoices" not in _tables(conn):
+        return set()
+    return set(conn.execute("SELECT issue_seq,digest FROM crm_invoices WHERE issue_seq IS NOT NULL"))
+
+
+def _require_invoices_preserved(live, saved):
+    if not issued_invoices(live) <= issued_invoices(saved):
+        raise CoordinationError("Factures émises après la sauvegarde : restauration refusée, même forcée "
+                                "(leurs numéros seraient réattribués).")
+
+
 def guard_shared_restore(cfg, archived_db, *, crm_override=False):
     """Sous verrou P0 exclusif : veto pour Cloud, égalité stricte pour CRM.
     Plus conservateur que le garde CRM natif (aucune divergence acceptée).
@@ -133,6 +146,7 @@ def guard_shared_restore(cfg, archived_db, *, crm_override=False):
                 raise CoordinationError("Reçus de facturation CRM divergents.")
             current = {t for t in _tables(live) if t.lower().startswith("crm_")}
             archived = {t for t in _tables(saved) if t.lower().startswith("crm_")}
+            _require_invoices_preserved(live, saved)
             try:
                 require_legacy_stop_preserved(live, saved)
             except CoordinationError as exc:
