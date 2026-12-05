@@ -1,4 +1,11 @@
-"""Demo-only commercial documents. No payment, sales ledger, delivery or agent execution."""
+"""Documents commerciaux : catalogue d'offres et devis. Aucun paiement, encaissement, livraison ni agent.
+
+Deux modes :
+- démonstration isolée (défaut) : base fictive, numéros DEV-DEMO, conversion en commande fictive ;
+- réel (owner_legal = profil légal complet, 05/12/2026) : vrais clients du CRM, numéros DEV-000001
+  continus (aucune suppression possible), mentions légales figées dans chaque version, TVA à 0 %
+  imposée en franchise, PDF sans mention fictive. Pas de conversion en commande à ce stade.
+"""
 import hashlib
 import json
 import re
@@ -69,10 +76,18 @@ def offer_fields(data):
             "price_cents":cents(data["price_cents"]),"tax_bps":bps(data["tax_bps"]),"agent":data["agent"],
             "delay_hours":integer(data["delay_hours"],1,87600),"currency":"EUR",**pricing.extras(data)}
 
+QUOTE_LIMIT={"demo":200,"owner":100000}
+
+
 class Commercial:
-    def __init__(self,db,crm):
+    def __init__(self,db,crm,*,owner_legal=None):
         self.db=db;self.crm=crm;self.conn=crm.conn
-        if db.kv_get("crm_demo_initialized")!="1" or self.conn.execute("SELECT 1 FROM crm_contacts WHERE email NOT LIKE '%.invalid'").fetchone():
+        self.legal=owner_legal
+        self.mode="owner" if owner_legal is not None else "demo"
+        if self.mode=="owner":
+            if not isinstance(owner_legal,dict): raise ValueError("Profil légal invalide")
+            if db.kv_get("crm_demo_initialized")=="1": raise ValueError("Base de démonstration : mode réel interdit")
+        elif db.kv_get("crm_demo_initialized")!="1" or self.conn.execute("SELECT 1 FROM crm_contacts WHERE email NOT LIKE '%.invalid'").fetchone():
             raise ValueError("Base de démonstration fictive obligatoire")
         with crm.transaction():
             for sql in DDL: self.conn.execute(sql)
@@ -157,9 +172,10 @@ class Commercial:
                 if self.conn.execute("SELECT 1 FROM crm_catalog_items WHERE reference=?",(reference,)).fetchone(): raise Conflict("Référence existante")
                 # Reuse the legacy offer identity. Never activate or project an approved price into legacy commerce.
                 stamp=iso()
-                name="DEMO-"+reference
+                name=("CATALOGUE-" if self.mode=="owner" else "DEMO-")+reference
+                summary,author=(("Identité catalogue devis","owner-catalog") if self.mode=="owner" else ("Identité catalogue démo","owner-demo"))
                 if self.conn.execute("SELECT 1 FROM offers WHERE name=? COLLATE NOCASE",(name,)).fetchone(): raise Conflict("Identité offre existante")
-                oid=self.conn.execute("INSERT INTO offers(name,price_eur,summary,status,created_by,created_at,updated_at) VALUES (?,0,'Identité catalogue démo','draft','owner-demo',?,?)",(name,stamp,stamp)).lastrowid
+                oid=self.conn.execute("INSERT INTO offers(name,price_eur,summary,status,created_by,created_at,updated_at) VALUES (?,0,?,'draft',?,?,?)",(name,summary,author,stamp,stamp)).lastrowid
             if self.conn.execute("SELECT 1 FROM crm_catalog_items WHERE reference=?",(reference,)).fetchone(): raise Conflict("Référence existante")
             self.conn.execute("INSERT INTO crm_catalog_items(offer_id,reference,revision) VALUES (?,?,1)",(oid,reference))
             rev=1
@@ -196,15 +212,21 @@ class Commercial:
         r=self.get("crm_quotes","id",qid)
         r["version"]=self.read_version("crm_quote_versions",r.pop("version_id"))
         if r["version"]["quote_id"]!=qid: raise Conflict("Version devis étrangère")
-        r["number"]=f"DEV-DEMO-{qid:06d}"
+        r["number"]=f"DEV-{qid:06d}" if self.mode=="owner" else f"DEV-DEMO-{qid:06d}"
         return r
 
     def snapshot_quote(self,cid,contact_revision,data):
-        required={"lines","valid_until","terms","delivery","fee_cents","fee_tax_bps"}
+        required={"lines","valid_until","terms","delivery","fee_cents","fee_tax_bps"}|({"client_type"} if self.mode=="owner" else set())
         if not isinstance(data,dict) or not required<=set(data) or set(data)-required-{"opportunity","fee_cost_cents"}: raise ValueError("Champs devis invalides")
         c=self.crm._active(integer(cid),integer(contact_revision))
-        if not c["email"].endswith(".invalid"): raise ValueError("Client fictif requis")
-        org=self.crm._org_snapshot(c["organization_id"])["name"] if c["organization_id"] else ""
+        organization=self.crm._org_snapshot(c["organization_id"]) if c["organization_id"] else None
+        org=organization["name"] if organization else ""
+        if self.mode=="demo":
+            if not c["email"].endswith(".invalid"): raise ValueError("Client fictif requis")
+        else:
+            seller=self.seller(data["client_type"])
+            address=(organization or {}).get("professional_address") or c.get("professional_address") or ""
+            if not address: raise ValueError("Adresse du client requise : compléter la fiche CRM (contact ou entreprise)")
         today=date.today().isoformat()
         valid=day(data["valid_until"])
         if valid<today: raise ValueError("Validité dépassée")
@@ -228,10 +250,26 @@ class Commercial:
         net=sum(x["net_cents"] for x in lines)+fee;tax=sum(x["tax_cents"] for x in lines)+fee_tax
         fee_cost=pricing.optional_cost(data.get("fee_cost_cents",0 if not fee else None))
         costs=[r["estimated_cost_cents"] for r in lines]+[fee_cost]
-        return {"opportunity":opportunity,"fee_cost_cents":fee_cost,**pricing.estimate(net,None if None in costs else sum(costs)),
-                "customer":{"id":cid,"name":c["name"],"email":c["email"],"organization":org},"currency":"EUR","issued_on":today,
+        customer={"id":cid,"name":c["name"],"email":c["email"],"organization":org}
+        extra={}
+        if self.mode=="owner":
+            if seller["vat_exempt"] and (fee_rate or any(x["tax_bps"] for x in lines)):
+                raise ValueError("Franchise de TVA : taux de TVA à 0 % attendu sur toutes les lignes et les frais")
+            customer["address"]=address
+            extra={"seller":seller}
+        return {**extra,"opportunity":opportunity,"fee_cost_cents":fee_cost,**pricing.estimate(net,None if None in costs else sum(costs)),
+                "customer":customer,"currency":"EUR","issued_on":today,
                 "valid_until":valid,"terms":clean(data["terms"],1000),"delivery":clean(data["delivery"],300),
                 "lines":lines,"fee_cents":fee,"fee_tax_bps":fee_rate,"fee_tax_cents":fee_tax,"net_cents":net,"tax_cents":tax,"total_cents":net+tax}
+
+    def seller(self,client_type):
+        """Mentions légales figées dans la version du devis (profil légal du moment)."""
+        from . import legal_profile
+        if client_type not in ("pro","particulier"): raise ValueError("Type de client : pro ou particulier")
+        # La validité figure en date explicite sur le devis (champ valid_until) : pas de durée en doublon.
+        mentions=[m for m in legal_profile.mentions(self.legal,document="devis",client=client_type) if not m.startswith("Devis valable")]
+        return {"client_type":client_type,"vat_exempt":self.legal["vat_exempt"],"mentions":mentions,
+                "validity_days":self.legal["quote_validity_days"]}
 
     def opportunity_reference(self,cid,reference):
         if reference is None: return None
@@ -250,7 +288,7 @@ class Commercial:
                 if q["state"]!="draft" or q["revision"]!=integer(revision) or q["contact_id"]!=cid: raise Conflict("Devis non modifiable ou périmé")
                 rev=revision+1
             else:
-                if self.conn.execute("SELECT count(*) FROM crm_quotes").fetchone()[0]>=200: raise Conflict("Limite devis")
+                if self.conn.execute("SELECT count(*) FROM crm_quotes").fetchone()[0]>=QUOTE_LIMIT[self.mode]: raise Conflict("Limite devis")
                 qid=self.conn.execute("INSERT INTO crm_quotes(contact_id,revision,state) VALUES (?,1,'draft')",(integer(cid),)).lastrowid
                 rev=1
             snap=self.snapshot_quote(cid,contact_revision,data)
@@ -276,6 +314,7 @@ class Commercial:
             return self.quote(qid)
 
     def convert(self,qid,revision,digest,confirm):
+        if self.mode=="owner": raise ValueError("Commande réelle depuis un devis : pas encore disponible")
         confirmed(confirm)
         integer(revision)
         with self.crm.transaction():
@@ -328,9 +367,12 @@ class Commercial:
 
     def board(self):
         with self.crm.transaction():
-            return {"mode":"demo","authorization":False,"currency":"EUR","kinds":list(KINDS),"agents":sorted(ROLES),
+            owner=self.mode=="owner"
+            return {"mode":self.mode,"authorization":False,"currency":"EUR","kinds":list(KINDS),"agents":sorted(ROLES),
+                "vat_exempt":self.legal["vat_exempt"] if owner else None,
+                "clientele":self.legal["clientele"] if owner else None,
                 "opportunities":[dict(r) for r in self.conn.execute("SELECT o.id,o.revision,o.title,o.contact_id FROM crm_opportunities o JOIN crm_pipeline_stages s ON s.id=o.stage_id WHERE s.kind='open' ORDER BY o.id")] if self.conn.execute("SELECT 1 FROM sqlite_master WHERE name='crm_opportunities' AND type='table'").fetchone() else [],
                 "catalog":[self.item(r[0]) for r in self.conn.execute("SELECT offer_id FROM crm_catalog_items ORDER BY offer_id")],
                 "legacy":[dict(r) for r in self.conn.execute("SELECT id,name FROM offers WHERE status='active' AND id NOT IN (SELECT offer_id FROM crm_catalog_items) ORDER BY id LIMIT 200")],
                 "quotes":[self.quote(r[0]) for r in self.conn.execute("SELECT id FROM crm_quotes ORDER BY id")],
-                "orders":[{**self.order(r[0]),"deliverables":deliverable_review.listing(self,r[0])} for r in self.conn.execute("SELECT id FROM crm_demo_orders ORDER BY id")]}
+                "orders":[] if owner else [{**self.order(r[0]),"deliverables":deliverable_review.listing(self,r[0])} for r in self.conn.execute("SELECT id FROM crm_demo_orders ORDER BY id")]}

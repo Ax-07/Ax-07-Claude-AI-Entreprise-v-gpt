@@ -340,7 +340,7 @@ document.addEventListener("keydown", e => { if(e.key==="Escape") $("#chat").clas
 // ------------------------------------------------ navigation (même menu que la maquette)
 const NAV=[["PILOTAGE",[
 ["home","Vue d’ensemble","HOME",()=>{}],["decisions","Centre de décisions","SHIELD",()=>openDecisions()],["missions","Missions","FLAG",()=>openMissions("open")],["objectives","Objectifs","TARGET",()=>openObjectives()],["agents","Équipe IA","USERS",()=>openTeam()],["city","Ville de l’entreprise","GRID",()=>{}]]],
-["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["crm","Sales Center · CRM","USERS",()=>openCRM()],["pipeline","Pipeline commercial démo","TARGET",()=>openPipeline()],["commercial","Catalogue et devis démo","COIN",()=>openCommercial()],["billing","Facturation démo","COIN",()=>openBilling()],["support","Support client démo","USERS",()=>openSupport()],["marketing","Marketing Hub démo","TARGET",()=>openMarketing()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["automation","Automation Center","GRID",()=>openAutomation()],["analyses","Finances","CHART",()=>openCosts()]]],
+["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["crm","Sales Center · CRM","USERS",()=>openCRM()],["pipeline","Pipeline commercial démo","TARGET",()=>openPipeline()],["commercial","Catalogue et devis","COIN",()=>openCommercial()],["billing","Facturation démo","COIN",()=>openBilling()],["support","Support client démo","USERS",()=>openSupport()],["marketing","Marketing Hub démo","TARGET",()=>openMarketing()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["automation","Automation Center","GRID",()=>openAutomation()],["analyses","Finances","CHART",()=>openCosts()]]],
 ["RESSOURCES",[["files","Documents","BOOK",()=>openFiles()],["events","Journal d’activité","BELL",()=>openEvents()],["integrations","Intégrations","PLUG",()=>openIntegrations()],["maintenance","Maintenance","SHIELD",()=>openMaintenance()],["settings","Paramètres","GEAR",()=>openSettings()]]]];
 let studioStart="videos";
 const ROUTES=Object.fromEntries(NAV.flatMap(([,rows])=>rows.map(r=>[r[0],r])));
@@ -1023,7 +1023,9 @@ async function openCommercial(){
   const epoch=navEpoch, alive=()=>PAGE==="commercial"&&epoch===navEpoch;
   const root=h("div",{class:"v2stack"}), status=h("p",{role:"status","aria-label":"État devis"},"Chargement…"), content=h("div",{class:"v2stack"}), detail=h("pre",{class:"pre","aria-label":"Détails commerciaux"}), versions=h("div",{class:"topactions"});
   let board=null,busy=false,historyCursor=null;
-  const path="/api/business/demo",call=p=>api("POST",path,p);
+  // Vraie base depuis le 05/12/2026 ; servie par la démo fictive dans le lanceur isolé (board.mode).
+  const path="/api/business/commercial",call=p=>api("POST",path,p),crmCall=p=>api("POST","/api/business/crm",p);
+  const demo=()=>board?.mode!=="owner",saved=()=>demo()?"Opération fictive enregistrée.":"Opération enregistrée.";
   const money=n=>new Intl.NumberFormat("fr-FR",{style:"currency",currency:"EUR"}).format(n/100);
   const input=(label,value="",attrs={})=>h("input",{"aria-label":label,value,...attrs});
   const select=(label,opts,value)=>{const e=h("select",{"aria-label":label},opts.map(([v,t])=>h("option",{value:String(v)},t)));e.value=String(value??"");return e;};
@@ -1034,11 +1036,11 @@ async function openCommercial(){
   async function reload(){const r=await call({action:"commercial_board"});if(alive()){board=r;draw();}}
   async function run(payload,after){
     if(busy||!alive())return;busy=true;status.textContent="Opération en cours…";
-    try{const r=await call(payload);if(!alive())return;if(after)await after(r);else await reload();if(alive())status.textContent="Opération fictive enregistrée.";}
+    try{const r=await call(payload);if(!alive())return;if(after)await after(r);else await reload();if(alive())status.textContent=saved();}
     catch(e){if(alive())status.textContent=e.message;}finally{busy=false;}
   }
   function decision(action,id,revision,digest,choice){
-    if(!confirm("Confirmer cette décision fictive ? Aucun paiement, envoi ni engagement réel."))return;
+    if(!confirm(demo()?"Confirmer cette décision fictive ? Aucun paiement, envoi ni engagement réel.":"Confirmer cette décision ? Rien n’est envoyé au client."))return;
     run({action,id,revision,digest,decision:choice,confirm:true});
   }
   function offerForm(item=null){
@@ -1059,10 +1061,11 @@ async function openCommercial(){
   }
   function quoteForm(q=null){
     const p=q?"Devis "+q.id:"Nouveau devis",old=q?.version?.data;
-    const email=input(p+" email client",old?.customer.email||"demo@example.invalid",{type:"email",required:true,disabled:!!q});
+    const email=input(p+" email client",old?.customer.email||(demo()?"demo@example.invalid":""),{type:"email",required:true,disabled:!!q});
+    const clientType=demo()?null:select(p+" type de client",[["pro","Client professionnel"],["particulier","Client particulier"]],old?.seller?.client_type||(board.clientele==="particuliers"?"particulier":"pro"));
     const until=input(p+" validité",old?.valid_until||new Date(Date.now()+30*86400000).toISOString().slice(0,10),{type:"date",required:true});
-    const terms=input(p+" conditions",old?.terms||"Conditions fictives, aucun paiement.",{maxlength:1000});
-    const delivery=input(p+" livraison",old?.delivery||"Délai fictif à confirmer.",{maxlength:300});
+    const terms=input(p+" conditions",old?.terms||(demo()?"Conditions fictives, aucun paiement.":""),{maxlength:1000});
+    const delivery=input(p+" livraison",old?.delivery||(demo()?"Délai fictif à confirmer.":""),{maxlength:300});
     const fee=input(p+" frais centimes",old?.fee_cents??0,{type:"number",min:0,step:1});
     const tax=input(p+" taxe frais points de base",old?.fee_tax_bps??0,{type:"number",min:0,max:10000,step:1});
     const feeCost=input(p+" coût frais centimes",old?.fee_cost_cents??"",{type:"number",min:0,step:1});
@@ -1089,13 +1092,13 @@ async function openCommercial(){
     for(const r of old?.lines||[{}])add(r);
     return h("form",{class:"v2stack",onsubmit:async e=>{
       e.preventDefault();if(busy||!alive())return;busy=true;status.textContent="Opération en cours…";
-      try{const c=await call({action:"lookup",entity:"contact",key:email.value});if(!alive())return;
-        await call({action:"commercial_quote",contact_id:c.row.id,contact_revision:c.row.revision,id:q?.id,revision:q?.revision,fields:{
+      try{const c=await crmCall({action:"lookup",entity:"contact",key:email.value});if(!alive())return;
+        await call({action:"commercial_quote",contact_id:c.row.id,contact_revision:c.row.revision,id:q?.id,revision:q?.revision,fields:{...(clientType?{client_type:clientType.value}:{}),
           lines:rows.map(r=>{const [oid,vid]=r.offer.value.split(":").map(Number);return {offer_id:oid,version_id:vid,quantity:number(r.qty),discount_bps:number(r.discount),variant:r.variant.value,options:Array.from(r.opts.selectedOptions,x=>x.value),promotion:r.promo.value};}),
           valid_until:until.value,terms:terms.value,delivery:delivery.value,fee_cents:number(fee),fee_tax_bps:number(tax),fee_cost_cents:number(feeCost)??(number(fee)===0?0:null),opportunity:opportunity.value?{id:Number(opportunity.value.split(":")[0]),revision:Number(opportunity.value.split(":")[1])}:null}});
-        await reload();if(alive())status.textContent="Opération fictive enregistrée.";
+        await reload();if(alive())status.textContent=saved();
       }catch(err){if(alive())status.textContent=err.message;}finally{busy=false;}
-    }},h("div",{class:"topactions"},email,until,terms,delivery,fee,tax,feeCost,opportunity),lines,button("Ajouter ligne",()=>add()),h("button",{class:"btn pri",type:"submit"},q?"Enregistrer version devis "+q.id:"Créer devis"));
+    }},h("div",{class:"topactions"},email,clientType,until,terms,delivery,fee,tax,feeCost,opportunity),lines,button("Ajouter ligne",()=>add()),h("button",{class:"btn pri",type:"submit"},q?"Enregistrer version devis "+q.id:"Créer devis"));
   }
   function download(q,v=q.version){run({action:"commercial_pdf",id:q.id,version_id:v.id},r=>{
     const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.data),c=>c.charCodeAt(0))],{type:"application/pdf"}));
@@ -1123,7 +1126,7 @@ async function openCommercial(){
     });
     const quotes=board.quotes.map(q=>{
       const v=q.version,d=v.data;
-      const actions={draft:[["Soumettre","submit"]],submitted:[["Valider devis","validate"],["Revenir au brouillon","revise"]],validated:[["Accepter fictivement","accept"],["Refuser fictivement","refuse"]]}[q.state]||[];
+      const actions={draft:[["Soumettre","submit"]],submitted:[["Valider devis","validate"],["Revenir au brouillon","revise"]],validated:demo()?[["Accepter fictivement","accept"],["Refuser fictivement","refuse"]]:[["Marquer accepté par le client","accept"],["Marquer refusé par le client","refuse"]]}[q.state]||[];
       const lineTable=dossierTable(["Offre","Quantité","Prix HT","Net HT","Total TTC"],d.lines.map(l=>h("tr",{},h("td",{},[l.name,l.variant?.name,...(l.options||[]).map(x=>x.name),l.promotion?.code].filter(Boolean).join(" · ")),h("td",{},l.quantity),h("td",{},money(l.unit_cents)),h("td",{},money(l.net_cents)),h("td",{},money(l.total_cents)))));
       const versionButton=button("Versions devis "+q.id,()=>run({action:"commercial_versions",entity:"quote",id:q.id},r=>{report(r);put(versions,...r.versions.map(v=>button("PDF version "+v.seq,()=>download(q,v))));}));
       return h("article",{class:"box","data-commercial-quote":q.id,"data-quote-state":q.state,"data-quote-total":d.total_cents},h("h3",{},q.number+" · "+q.state),
@@ -1132,18 +1135,21 @@ async function openCommercial(){
         h("p",{class:"small"},v.digest),
         q.state==="draft"?h("details",{},h("summary",{},"Modifier devis"),quoteForm(q)):null,
         h("div",{class:"topactions"},...actions.map(([label,choice])=>button(label+" "+q.id,()=>decision("commercial_quote_decide",q.id,q.revision,v.digest,choice)))),
-        q.state==="accepted"?button("Convertir en commande "+q.id,()=>{if(confirm("Créer une commande fictive non payée et une mission en pause ?"))run({action:"commercial_convert",id:q.id,revision:q.revision,digest:v.digest,confirm:true});}):null,
+        q.state==="accepted"&&demo()?button("Convertir en commande "+q.id,()=>{if(confirm("Créer une commande fictive non payée et une mission en pause ?"))run({action:"commercial_convert",id:q.id,revision:q.revision,digest:v.digest,confirm:true});}):null,
         button("Télécharger PDF "+q.id,()=>download(q)),button("Contrôle qualité "+q.id,()=>run({action:"commercial_quality",id:q.id,version_id:v.id},report)),
         button("Historique devis "+q.id,()=>showHistory("quote",q.id)),versionButton);
     });
-    put(content,h("h3",{},"Catalogue fictif versionné"),h("p",{class:"small muted"},"Montants en centimes EUR ; taxes et remises en points de base (2000 = 20 %). Aucune publication ou modification de tarif réel."),
+    put(intro,demo()?"Démonstration exclusivement fictive — aucun envoi, aucune signature, aucun paiement, aucune mission lancée.":"Catalogue et devis réels : numéros DEV continus, mentions légales issues de Paramètres. Rien n’est envoyé au client : télécharge le PDF et envoie-le toi-même."+(board.vat_exempt?" Franchise de TVA : taux à 0 % sur toutes les offres.":""));
+    put(legalWarn,!demo()&&board.legal_missing?.length?h("p",{role:"alert"},"Profil légal incomplet — "+board.legal_missing.join(", ")+". À compléter dans Paramètres → Entreprise et mentions légales avant de créer un devis."):null);
+    put(content,h("h3",{},demo()?"Catalogue fictif versionné":"Catalogue versionné"),h("p",{class:"small muted"},demo()?"Montants en centimes EUR ; taxes et remises en points de base (2000 = 20 %). Aucune publication ou modification de tarif réel.":"Montants en centimes EUR ; taxes et remises en points de base (2000 = 20 %). Une offre doit être approuvée avant d’entrer dans un devis."),
       offerForm(),...board.legacy.map(o=>button("Adopter offre historique "+o.name,()=>run({action:"commercial_offer",legacy_id:o.id}))),...items,
-      h("h3",{},"Devis fictifs"),quoteForm(),...quotes,h("h3",{},"Commandes non payées"),
+      h("h3",{},demo()?"Devis fictifs":"Devis"),quoteForm(),...quotes,demo()?h("h3",{},"Commandes non payées"):null,
       ...board.orders.map(o=>h("article",{class:"box","data-commercial-order":o.id},h("h3",{},o.number),h("p",{},"En attente de paiement simulé · "+money(o.total_cents)),
         h("p",{},"Mission "+o.mission.id+" · "+o.mission.status),button("Référence mission "+o.id,()=>run({action:"commercial_mission",id:o.id},report)),button("Historique commande "+o.id,()=>showHistory("order",o.id)),reviewPanel(o))));
   }
-  put(root,h("p",{class:"box"},"Démonstration exclusivement fictive — aucun envoi, aucune signature, aucun paiement, aucune mission lancée."),status,content,h("h3",{},"Détails et contrôle qualité"),button("Historique commercial suivant",()=>{if(historyCursor?.next!=null)showHistory(historyCursor.entity,historyCursor.id,historyCursor.next);}),detail,versions);
-  modal("Sales Center · Catalogue et devis démo",root);await reload();if(alive())status.textContent="Données fictives uniquement.";
+  const intro=h("p",{class:"box"},"Chargement…"),legalWarn=h("div",{});
+  put(root,intro,legalWarn,status,content,h("h3",{},"Détails et contrôle qualité"),button("Historique commercial suivant",()=>{if(historyCursor?.next!=null)showHistory(historyCursor.entity,historyCursor.id,historyCursor.next);}),detail,versions);
+  modal("Sales Center · Catalogue et devis",root);await reload();if(alive())status.textContent=demo()?"Données fictives uniquement.":"Catalogue et devis réels.";
 }
 
 async function openPipeline(){
