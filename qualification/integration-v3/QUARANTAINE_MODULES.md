@@ -22,7 +22,7 @@ Une entrée peut être conditionnelle : `{"cause": …, "si": ["windows", "sans:
 
 ## État au 05/12/2026
 
-484 tests (481 sans `openpyxl`). La quarantaine compte 96 entrées, dont 4 conditionnelles ; en CI Linux (sans `openpyxl`, hors root), 481 tests, 93 entrées actives, 388 tests obligatoires.
+484 tests (481 sans `openpyxl`). La quarantaine compte 98 entrées, dont 6 conditionnelles ; en CI Linux (sans `openpyxl`, hors root), 481 tests, 95 entrées actives, 386 tests obligatoires.
 
 Historique : 139 entrées à l'import (04/12) ; −43 avec l'adoption du registre d'opposition CRM (migration studio v4, 05/12).
 
@@ -39,5 +39,5 @@ Historique : 139 entrées à l'import (04/12) ; −43 avec l'adoption du registr
 | 3 | Creative : routes de catalogue non exposées par l'hôte | adoption Creative |
 | 1 | Creative : sauvegarde commune exigée pour le store métier | mettre à jour l'attente |
 | 2 | PDF réel impossible en root (condition `root`, machine de développement) | aucun |
-| 1 | `openpyxl`/`defusedxml` absents en CI : module de test non importable (condition `sans:openpyxl`) | épingler ces dépendances optionnelles |
+| 3 | `openpyxl`/`defusedxml` absents en CI : module de test Excel non importable et deux exports xlsx (condition `sans:openpyxl`) | épingler ces dépendances optionnelles en CI |
 | 1 | **Défaut réel** : sous Windows, le planificateur Automation exige `tzdata` (conditions `windows`, `sans:tzdata`) | dépendance ou repli à décider avant d'activer Automation |
