@@ -14,8 +14,11 @@ import sqlite3
 import subprocess
 import sys
 import time
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
+
+from . import schema_migrations as schema
 
 MODELS = {
     "wan22-5b": {"name": "Wan 2.2 TI2V 5B", "repo": "Wan-AI/Wan2.2-TI2V-5B-Diffusers",
@@ -41,23 +44,61 @@ def root(cfg):
     return p.resolve()
 
 
+def queue_gate(cfg, *, exclusive=False):
+    """Barrière dédiée à la capture cohérente de la file et des sorties."""
+    from .process_lock import acquire
+    return acquire(root(cfg) / "engine.sqlite", exclusive=exclusive)
+
+
+@contextmanager
+def worker_access(cfg):
+    from .process_lock import acquire
+    with acquire(Path(cfg.data_dir) / "studio.db"), queue_gate(cfg):
+        yield
+
+
+def supervisor_gate(cfg):
+    from .process_lock import acquire
+    return acquire(root(cfg) / "engine.sqlite", exclusive=True, lock_name="supervisor.lock")
+
+
+def child_gate(cfg):
+    from .process_lock import acquire
+    return acquire(root(cfg) / "engine.sqlite", exclusive=True, lock_name="child.lock")
+
+
 @contextmanager
 def store(cfg):
+    with worker_access(cfg), _store(cfg) as conn:
+        yield conn
+
+
+@contextmanager
+def _store(cfg):
     conn = sqlite3.connect(root(cfg) / "engine.sqlite", timeout=15)
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA busy_timeout=15000")
-        conn.execute("CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)")
-        conn.execute("""CREATE TABLE IF NOT EXISTS jobs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, state TEXT NOT NULL,
-            payload TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,
-            progress INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '',
-            gpu TEXT, worker_pid INTEGER)""")
-        conn.commit()
+        schema.migrate(conn, schema.ENGINE_MIGRATIONS, (_baseline_r09,))
         yield conn
         conn.commit()
     finally:
         conn.close()
+
+
+def _baseline_r09(conn):
+    conn.execute("CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)")
+    conn.execute("""CREATE TABLE IF NOT EXISTS jobs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, state TEXT NOT NULL,
+        payload TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,
+        progress INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '',
+        gpu TEXT, worker_pid INTEGER)""")
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(jobs)")}
+    for name, spec in (("claim_token", "TEXT"), ("child_started", "INTEGER NOT NULL DEFAULT 0"),
+                       ("acknowledged_at", "REAL"), ("request_key", "TEXT")):
+        if name not in columns:
+            conn.execute(f"ALTER TABLE jobs ADD COLUMN {name} {spec}")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_request_key ON jobs(request_key)")
 
 
 def number(raw):
@@ -180,7 +221,7 @@ def choose_gpu(p, hw):
 def jobs(cfg):
     with store(cfg) as db:
         rows = db.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT 30").fetchall()
-    return [{**dict(r), "payload": json.loads(r["payload"])} for r in rows]
+    return [{**{k: r[k] for k in r.keys() if k != "claim_token"}, "payload": json.loads(r["payload"])} for r in rows]
 
 
 def status(cfg):
@@ -217,25 +258,18 @@ def enqueue(cfg, body, *, start=launch):
     kind = body.get("kind")
     if kind not in ("install", "download", "generate"):
         raise EngineError("Action inconnue")
+    key = body.get("request_id")
+    if key is not None and (not isinstance(key, str) or not re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", key)):
+        raise EngineError("Identifiant de demande invalide")
     p = profile(cfg)
     payload = {}
-    if kind == "install":
-        if runtime_ready(cfg):
-            raise EngineError("Environnement déjà installé")
-    elif kind == "download":
-        if not runtime_ready(cfg):
-            raise EngineError("Installe d'abord le moteur")
+    if kind == "download":
         model = body.get("model")
         if not isinstance(model, str) or model not in MODELS:
             raise EngineError("Modèle non autorisé")
-        if model_ready(cfg, model):
-            raise EngineError("Modèle déjà installé")
         payload = {"model": model}
-    else:
-        if not runtime_ready(cfg) or not model_ready(cfg, p["model"]):
-            raise EngineError("Installe le moteur et le modèle avant la génération")
+    elif kind == "generate":
         p = validate(p)
-        choose_gpu(p, hardware())
         prompt = body.get("prompt")
         negative = body.get("negative", "")
         seed = body.get("seed", 42)
@@ -244,40 +278,165 @@ def enqueue(cfg, body, *, start=launch):
         if type(seed) is not int or not 0 <= seed <= 2**32-1:
             raise EngineError("Seed invalide")
         payload = {"profile": p, "prompt": prompt.strip(), "negative": negative, "seed": seed}
+    encoded = json.dumps(payload, sort_keys=True, ensure_ascii=False, allow_nan=False)
+
+    def reused(db):
+        if key is None:
+            return None
+        previous = db.execute("SELECT id,kind,payload FROM jobs WHERE request_key=?", (key,)).fetchone()
+        if previous is None:
+            return None
+        if previous["kind"] != kind or json.loads(previous["payload"]) != payload:
+            raise EngineError("Identifiant déjà associé à une autre demande")
+        return {"id": previous["id"], "reused": True}
+
+    # Une retransmission n'est pas une nouvelle admission matérielle. Ne pas
+    # refuser la consultation d'un reçu parce que le GPU est maintenant occupé.
+    if key is not None:
+        with store(cfg) as db:
+            prior = reused(db)
+            if prior is not None:
+                return prior
+    if kind == "install":
+        if runtime_ready(cfg):
+            raise EngineError("Environnement déjà installé")
+    elif kind == "download":
+        if not runtime_ready(cfg):
+            raise EngineError("Installe d'abord le moteur")
+        if model_ready(cfg, payload["model"]):
+            raise EngineError("Modèle déjà installé")
+    else:
+        if not runtime_ready(cfg) or not model_ready(cfg, p["model"]):
+            raise EngineError("Installe le moteur et le modèle avant la génération")
+        choose_gpu(p, hardware())
     with store(cfg) as db:
         db.execute("BEGIN IMMEDIATE")
-        if db.execute("SELECT COUNT(*) FROM jobs WHERE state IN ('queued','running')").fetchone()[0] >= 5:
+        prior = reused(db)
+        if prior is not None:
+            return prior
+        if db.execute("SELECT 1 FROM jobs WHERE state='interrupted' AND acknowledged_at IS NULL").fetchone():
+            raise EngineError("Interruption à vérifier avant toute nouvelle opération")
+        active = db.execute("SELECT id,kind,payload FROM jobs WHERE state IN ('queued','running')").fetchall()
+        for row in active:
+            if row["kind"] == kind and json.loads(row["payload"]) == payload:
+                raise EngineError("Opération identique déjà en attente ou en cours")
+        if len(active) >= 5:
             raise EngineError("File pleine (5 opérations maximum)")
-        if kind != "generate" and db.execute("SELECT 1 FROM jobs WHERE kind=? AND payload=? AND state IN ('queued','running')", (kind, json.dumps(payload))).fetchone():
-            raise EngineError("Opération déjà en attente")
         now = time.time()
-        jid = db.execute("INSERT INTO jobs(kind,state,payload,created,updated) VALUES (?,'queued',?,?,?)", (kind,json.dumps(payload),now,now)).lastrowid
+        jid = db.execute("INSERT INTO jobs(kind,state,payload,created,updated,request_key) VALUES (?,'queued',?,?,?,?)",
+                         (kind,encoded,now,now,key)).lastrowid
     try:
         start(cfg)
     except OSError:
-        update(cfg, jid, state="failed", message="Impossible de démarrer le processus local.")
+        # Laisser le travail en attente : un autre superviseur a pu l'acquérir.
+        with store(cfg) as db:
+            db.execute("UPDATE jobs SET message=?,updated=? WHERE id=? AND state='queued'",
+                       ("Démarrage impossible : reprendre la file manuellement.", time.time(), jid))
     return {"id": jid}
 
 
 def claim(cfg):
     with store(cfg) as db:
         db.execute("BEGIN IMMEDIATE")
-        if db.execute("SELECT 1 FROM jobs WHERE state='running'").fetchone():
+        if db.execute("SELECT 1 FROM jobs WHERE state='running' OR (state='interrupted' AND acknowledged_at IS NULL)").fetchone():
             return None
-        row = db.execute("SELECT * FROM jobs WHERE state='queued' ORDER BY id LIMIT 1").fetchone()
+        row = db.execute("SELECT id FROM jobs WHERE state='queued' ORDER BY id LIMIT 1").fetchone()
         if row is None:
             return None
-        db.execute("UPDATE jobs SET state='running',updated=?,worker_pid=? WHERE id=?", (time.time(), os.getpid(), row["id"]))
+        token = uuid.uuid4().hex
+        cur = db.execute("UPDATE jobs SET state='running',updated=?,worker_pid=?,claim_token=?,child_started=0 "
+                         "WHERE id=? AND state='queued'", (time.time(), os.getpid(), token, row["id"]))
+        if cur.rowcount != 1:
+            return None
+        row = db.execute("SELECT * FROM jobs WHERE id=?", (row["id"],)).fetchone()
         return {**dict(row), "payload": json.loads(row["payload"])}
 
 
-def update(cfg, jid, **values):
-    allowed = {"state", "progress", "message", "gpu"}
-    if set(values) - allowed:
-        raise ValueError("Champ interne inconnu")
-    values["updated"] = time.time()
+def begin_child(cfg, jid, token):
+    if not isinstance(token, str) or not token:
+        return None
     with store(cfg) as db:
-        db.execute("UPDATE jobs SET " + ",".join(k+"=?" for k in values) + " WHERE id=?", (*values.values(), jid))
+        db.execute("BEGIN IMMEDIATE")
+        cur = db.execute("UPDATE jobs SET child_started=1,updated=? WHERE id=? AND state='running' "
+                         "AND claim_token=? AND child_started=0", (time.time(),jid,token))
+        if cur.rowcount != 1:
+            return None
+        row = db.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
+        return {**dict(row), "payload": json.loads(row["payload"])}
+
+
+def job_state(cfg, jid):
+    with store(cfg) as db:
+        row = db.execute("SELECT state FROM jobs WHERE id=?", (jid,)).fetchone()
+        return row[0] if row else None
+
+
+def update(cfg, jid, token, **values):
+    allowed = {"state", "progress", "message", "gpu"}
+    if not values or set(values) - allowed:
+        raise ValueError("Champ interne inconnu")
+    state = values.get("state")
+    if "state" in values and state not in ("done", "failed", "interrupted"):
+        raise EngineError("Transition de tâche interdite")
+    if "progress" in values and (type(values["progress"]) is not int or not 0 <= values["progress"] <= 100):
+        raise EngineError("Progression invalide")
+    with store(cfg) as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT * FROM jobs WHERE id=? AND state='running' AND claim_token=?", (jid,token)).fetchone()
+        if not row or not token:
+            raise EngineError("Acquisition expirée ou inconnue")
+        if state == "done":
+            if not row["child_started"]:
+                raise EngineError("Sous-processus non acquis")
+            if row["kind"] == "generate":
+                out = root(cfg) / "outputs" / ("%d.mp4" % jid)
+                if out.is_symlink() or not out.is_file() or out.stat().st_size <= 0:
+                    raise EngineError("Production incomplète")
+        if state:
+            values["claim_token"] = None
+        values["updated"] = time.time()
+        cur = db.execute("UPDATE jobs SET " + ", ".join(k+"=?" for k in values) +
+                         " WHERE id=? AND state='running' AND claim_token=?", (*values.values(),jid,token))
+        if cur.rowcount != 1:
+            raise EngineError("Acquisition expirée")
+
+
+def _recover_orphans(cfg, *, acknowledge=False):
+    """Appelé uniquement sous les deux verrous exclusifs superviseur et enfant."""
+    with store(cfg) as db:
+        db.execute("BEGIN IMMEDIATE")
+        changed = db.execute("UPDATE jobs SET state='interrupted',claim_token=NULL,updated=?,message=? "
+                             "WHERE state='running'", (time.time(),
+                             "Interruption détectée : vérifier les processus et fichiers avant reprise.")).rowcount
+        if acknowledge:
+            db.execute("UPDATE jobs SET acknowledged_at=?,updated=? WHERE state='interrupted' AND acknowledged_at IS NULL",
+                       (time.time(),time.time()))
+        pending = db.execute("SELECT COUNT(*) FROM jobs WHERE state='queued'").fetchone()[0]
+        unresolved = db.execute("SELECT COUNT(*) FROM jobs WHERE state='interrupted' AND acknowledged_at IS NULL").fetchone()[0]
+    return {"interrupted": changed, "queued": pending, "unresolved": unresolved}
+
+
+def recover(cfg, *, acknowledge=False):
+    from .process_lock import MaintenanceBusy
+    if type(acknowledge) is not bool:
+        raise EngineError("Confirmation explicite requise")
+    try:
+        with worker_access(cfg), supervisor_gate(cfg), child_gate(cfg):
+            return _recover_orphans(cfg, acknowledge=acknowledge)
+    except MaintenanceBusy as exc:
+        raise EngineError("Un superviseur ou sous-processus est encore actif : reprise refusée.") from exc
+
+
+def resume(cfg, body, *, start=launch):
+    if not isinstance(body, dict) or body.get("confirm") is not True:
+        raise EngineError("Confirmer l'arrêt des processus et la vérification des fichiers interrompus.")
+    result = recover(cfg, acknowledge=True)
+    if result["queued"]:
+        try:
+            start(cfg)
+        except OSError as exc:
+            raise EngineError("File conservée : démarrage impossible.") from exc
+    return result
 
 
 def cancel(cfg, jid):

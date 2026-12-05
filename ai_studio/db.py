@@ -6,6 +6,30 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from . import schema_migrations as schema
+
+# Contrôle durable minimal d'une preuve interne : la lecture des octets reste
+# du ressort de load_verified. CASE protège les fonctions JSON des valeurs
+# malformées. Le même prédicat sert à la sélection, à l'acquisition et au résumé.
+ISOLATED_PROOF_PRESENT = (
+    "EXISTS (SELECT 1 FROM kv k WHERE k.k=('isolated_manifest:v1:' || p.id || ':' || p.attempts)"
+    " AND CASE WHEN json_valid(k.v) THEN (json_extract(k.v,'$.version')=1"
+    " AND json_extract(k.v,'$.task_id')=p.id"
+    " AND json_extract(k.v,'$.objective_id')=p.objective_id"
+    " AND json_extract(k.v,'$.attempt')=p.attempts AND p.attempts>0"
+    " AND json_type(k.v,'$.files')='array'"
+    " AND json_array_length(k.v,'$.files') BETWEEN 1 AND 20) ELSE 0 END)"
+)
+
+# Même garde SQL lors de la sélection et de l'acquisition atomique.
+DEPENDENCIES_READY = (
+    " AND NOT EXISTS (SELECT 1 FROM task_dependencies d LEFT JOIN tasks p ON p.id=d.prerequisite_id"
+    " WHERE d.task_id=tasks.id AND (p.id IS NULL OR p.status IS NOT 'done'"
+    " OR COALESCE(p.outcome,'') NOT IN ('completed','verified')"
+    " OR p.objective_id IS NOT tasks.objective_id OR p.order_ref IS NOT tasks.order_ref"
+    " OR (p.execution_scope='isolated_document' AND NOT " + ISOLATED_PROOF_PRESENT + ")))"
+)
+
 # Activités de l'entreprise (modèle divisionnel avec services partagés). Les tâches sans activité sont « transverses ».
 DEFAULT_ACTIVITIES = [
     ("services", "Services numériques", "Diagnostic SEO local et services sur mesure aux entreprises.", "active"),
@@ -67,6 +91,25 @@ CREATE TABLE IF NOT EXISTS budget_reservations (
     usd REAL NOT NULL,                               -- coût maximal possible de l'appel en cours
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS budget_operations (
+    reservation_id INTEGER PRIMARY KEY,
+    agent TEXT NOT NULL,
+    task_id INTEGER,
+    model TEXT NOT NULL,
+    reserved_usd REAL NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('active','uncertain','settled','released')),
+    actual_usd REAL,
+    cost_id INTEGER,
+    operation_key TEXT,
+    resolution TEXT,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_budget_operations_state ON budget_operations(state, task_id);
+CREATE INDEX IF NOT EXISTS idx_budget_operations_key ON budget_operations(operation_key, state);
+CREATE TABLE IF NOT EXISTS budget_search_reservations (
+    reservation_id INTEGER PRIMARY KEY,
+    units INTEGER NOT NULL CHECK(units >= 0)
+);
 CREATE TABLE IF NOT EXISTS approvals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     agent TEXT NOT NULL,
@@ -77,7 +120,8 @@ CREATE TABLE IF NOT EXISTS approvals (
     status TEXT NOT NULL DEFAULT 'pending',          -- pending | review | processing | uncertain | approved | rejected | executed | error
     result TEXT,
     created_at TEXT NOT NULL,
-    decided_at TEXT
+    decided_at TEXT,
+    owner_authorization TEXT
 );
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -244,16 +288,46 @@ def iso(dt: datetime | None = None) -> str:
     return (dt or now()).isoformat(timespec="seconds")
 
 
+class _GuardedConnection(sqlite3.Connection):
+    """La connexion SQLite porte son verrou jusqu'à sa fermeture."""
+    _maintenance_handle = None
+
+    def close(self):
+        super().close()
+        if self._maintenance_handle is not None:
+            self._maintenance_handle.close()
+            self._maintenance_handle = None
+
+
 class DB:
     def __init__(self, path: Path | str):
         self.path = str(path)
-        self.conn = sqlite3.connect(self.path, timeout=30)
-        self.conn.row_factory = sqlite3.Row
-        if self.path != ":memory:":
-            self.conn.execute("PRAGMA journal_mode=WAL")
-        self.conn.executescript(SCHEMA)
-        self._migrate()
-        self.conn.commit()
+        from .process_lock import acquire
+        handle = acquire(self.path) if self.path != ":memory:" else None
+        try:
+            from .module_witness import before_open
+            before_open(self.path)
+            self.conn = sqlite3.connect(self.path, timeout=30, factory=_GuardedConnection)
+        except BaseException:
+            if handle is not None:
+                handle.close()
+            raise
+        self.conn._maintenance_handle = handle
+        try:
+            self.conn.row_factory = sqlite3.Row
+            # Refuser une version future avant toute transformation ou conversion WAL.
+            schema.check_version(self.conn, schema.STUDIO_MIGRATIONS)
+            if self.path != ":memory:":
+                schema.enable_wal(self.conn)
+            schema.migrate(self.conn, schema.STUDIO_MIGRATIONS, (self._baseline_r09, self._task_dependencies_v1, self._task_execution_scope_v1,
+                                                                    self._crm_opposition_v3))
+            # R05 : adoption métier permanente, distincte du versionnement.
+            self._adopt_missing_budget_reservations()
+            from .module_witness import verify_open
+            verify_open(self.path, self.conn)
+        except BaseException:
+            self.conn.close()
+            raise
 
     # Colonnes ajoutées après coup : ajoutées aux bases existantes sans perte de données.
     MIGRATIONS = (
@@ -272,6 +346,12 @@ class DB:
         # résultat réel d'une tâche « done » (audit IA-02) : completed (complete_task), answered (réponse texte seule),
         # partial (plafond ou limite d'étapes), verified (mission confirmée par le propriétaire), rejected (renvoyée)
         ("tasks", "outcome", "TEXT"),          # 1 = pas d'avis juridique favorable : dérogation explicite exigée                 # non-distribution détectée à la réception (adresses, motif)
+        ("approvals", "legal_read_attempt", "INTEGER"),        # lecture dans l'essai courant de la tâche assignée
+        ("approvals", "legal_read_next", "INTEGER"),           # nombre de segments transmis dans l'ordre
+        ("approvals", "legal_digest", "TEXT"),             # contenu exact soumis au juridique
+        ("approvals", "legal_verdict", "TEXT"),            # ok | blocked | unavailable
+        ("approvals", "legal_started_at", "TEXT"),         # début de la relecture du contenu courant
+        ("approvals", "owner_authorization", "TEXT"),       # reçu local lié à l'action et au contenu approuvés
         ("approvals", "exec_key", "TEXT"),                # clé unique de l'exécution (idempotence Stripe, Message-ID de l'email)
         ("approvals", "started_at", "TEXT"),              # début de l'exécution externe (détection d'une exécution interrompue)
         ("approvals", "exec_attempts", "INTEGER"),        # essais de réconciliation d'une opération incertaine
@@ -306,7 +386,51 @@ class DB:
         ("offers", "activity", "TEXT"),                  # consignes du propriétaire sur la commande (font foi)
     )
 
+    def _baseline_r09(self, conn):
+        schema.execute_script(conn, SCHEMA)
+        self._migrate()
+        self.adopt_budget_reservations()
+
+    def _task_dependencies_v1(self, conn):
+        # Arêtes vers des tâches antérieures seulement : pas de cycle.
+        # Un prérequis supprimé reste bloquant pour ses dépendants.
+        schema.execute_script(conn, """
+            CREATE TABLE IF NOT EXISTS task_dependencies (
+                task_id INTEGER NOT NULL,
+                prerequisite_id INTEGER NOT NULL,
+                PRIMARY KEY(task_id, prerequisite_id),
+                CHECK(prerequisite_id > 0 AND prerequisite_id < task_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_task_dependencies_prerequisite ON task_dependencies(prerequisite_id);
+            CREATE TRIGGER IF NOT EXISTS task_dependencies_cleanup AFTER DELETE ON tasks
+            BEGIN
+                DELETE FROM task_dependencies WHERE task_id=OLD.id;
+            END;
+        """)
+
+    def _task_execution_scope_v1(self, conn):
+        # Les anciennes tâches conservent leurs droits et leur mode.
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(tasks)")}
+        if "execution_scope" not in cols:
+            conn.execute("ALTER TABLE tasks ADD COLUMN execution_scope TEXT NOT NULL DEFAULT 'legacy' "
+                         "CHECK(execution_scope IN ('legacy','isolated_document'))")
+        schema.execute_script(conn, """
+            CREATE TRIGGER IF NOT EXISTS task_execution_scope_immutable
+            BEFORE UPDATE OF execution_scope ON tasks
+            WHEN NEW.execution_scope IS NOT OLD.execution_scope
+            BEGIN
+                SELECT RAISE(ABORT, 'mode de tâche immuable');
+            END;
+        """)
+
+    def _crm_opposition_v3(self, conn):
+        # Adoption du registre d'opposition CRM (garde B3) dans la base principale : tables crm_*,
+        # déclencheurs d'immuabilité et reprise des STOP historiques des prospects (aucune suppression).
+        from .business.suppression import install
+        install(conn)
+
     def _migrate(self):
+        # Historique figé de la version 1 : ne pas ajouter de nouvelles étapes ici.
         for table, col, ddl in self.MIGRATIONS:
             cols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
             if col not in cols:
@@ -319,6 +443,11 @@ class DB:
         last = self.conn.execute("SELECT v FROM kv WHERE k='notified_approval_id'").fetchone()
         if last and str(last[0] or "").isdigit():
             self.conn.execute("UPDATE approvals SET notified=1 WHERE notified IS NULL AND id<=?", (int(last[0]),))
+        # Rétablir les références historiques avant les activités et chefs de projet :
+        # auparavant plusieurs ouvertures étaient nécessaires pour converger.
+        self.conn.execute("UPDATE sales SET stage = CASE WHEN task_id IS NULL THEN 'historique' ELSE 'a_livrer' END WHERE stage IS NULL")
+        self.conn.execute("UPDATE tasks SET order_ref = (SELECT s.rowid FROM sales s WHERE s.task_id = tasks.id) "
+                          "WHERE order_ref IS NULL AND id IN (SELECT task_id FROM sales WHERE task_id IS NOT NULL)")
         # tout ce qui touche aux commandes et aux offres existantes relève des services numériques (seule activité jusqu'ici)
         self.conn.execute("UPDATE offers SET activity='services' WHERE activity IS NULL")
         self.conn.execute("UPDATE tasks SET activity='services' WHERE activity IS NULL AND order_ref IS NOT NULL")
@@ -335,9 +464,26 @@ class DB:
         # le rapport du diagnostic est désormais livré en PDF (converti au moment de la livraison)
         self.conn.execute("UPDATE offers SET deliverable=replace(deliverable, 'Rapport HTML (s''ouvre dans le navigateur, imprimable en PDF)', "
                           "'Rapport PDF (format A4, paginé)') WHERE deliverable LIKE 'Rapport HTML (s''ouvre dans le navigateur%'")
-        self.conn.execute("UPDATE sales SET stage = CASE WHEN task_id IS NULL THEN 'historique' ELSE 'a_livrer' END WHERE stage IS NULL")
-        self.conn.execute("UPDATE tasks SET order_ref = (SELECT s.rowid FROM sales s WHERE s.task_id = tasks.id) "
-                          "WHERE order_ref IS NULL AND id IN (SELECT task_id FROM sales WHERE task_id IS NOT NULL)")
+
+    def _adopt_missing_budget_reservations(self):
+        if not self.conn.execute(
+                "SELECT 1 FROM budget_reservations r WHERE NOT EXISTS "
+                "(SELECT 1 FROM budget_operations o WHERE o.reservation_id=r.id) LIMIT 1").fetchone():
+            return
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            self.adopt_budget_reservations()
+            self.conn.commit()
+        except BaseException:
+            self.conn.rollback()
+            raise
+
+    def adopt_budget_reservations(self):
+        """Conserver les anciennes réservations sans reçu, sans leur inventer un coût."""
+        self.conn.execute(
+            "INSERT OR IGNORE INTO budget_operations(reservation_id,agent,task_id,model,reserved_usd,state,resolution,updated_at) "
+            "SELECT id,agent,task_id,COALESCE(model,'inconnu'),usd,'uncertain','legacy',created_at "
+            "FROM budget_reservations WHERE id NOT IN (SELECT reservation_id FROM budget_operations)")
 
     # ---------- générique ----------
     def q(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
@@ -361,8 +507,9 @@ class DB:
 
     # ---------- journal ----------
     def log(self, agent: str, kind: str, message: str, task_id: int | None = None) -> None:
+        from .log_privacy import redact
         self.run("INSERT INTO events(ts, agent, kind, message, task_id) VALUES (?,?,?,?,?)",
-                 (iso(), agent, kind, message[:2000], task_id))
+                 (iso(), agent, kind, redact(message)[:2000], task_id))
 
     # ---------- objectifs ----------
     def add_objective(self, text: str, activity: str | None = None) -> int:
@@ -374,7 +521,8 @@ class DB:
     # ---------- tâches ----------
     def add_task(self, title: str, agent: str, description: str = "", priority: int = 3,
                  parent_id: int | None = None, objective_id: int | None = None,
-                 created_by: str = "owner", depth: int = 0, order_ref: int | None = None) -> int:
+                 created_by: str = "owner", depth: int = 0, order_ref: int | None = None,
+                 depends_on: list[int] | None = None, *, execution_scope: str = "legacy") -> int:
         t = iso()
         activity = None
         if parent_id is not None:          # une sous-tâche reste rattachée à la même mission, commande et activité
@@ -388,10 +536,61 @@ class DB:
             activity = o[0] if o else None
         if activity is None and order_ref is not None:
             activity = "services"
-        return self.run(
-            "INSERT INTO tasks(title, description, agent, priority, parent_id, objective_id, created_by, depth, created_at, updated_at, order_ref, activity)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-            (title, description, agent, max(1, min(5, int(priority))), parent_id, objective_id, created_by, depth, t, t, order_ref, activity))
+        if execution_scope not in ("legacy", "isolated_document"):
+            raise ValueError("Refusé : mode d'exécution inconnu.")
+        if execution_scope == "isolated_document":
+            from .workspace_io import ISOLATED_AGENTS
+            obj = self.one("SELECT status,project_manager FROM objectives WHERE id=?", (objective_id,))
+            if (agent not in ISOLATED_AGENTS or order_ref is not None
+                    or created_by not in ("pdg", "chef_projet")
+                    or not obj or obj["status"] != "active" or not obj["project_manager"]):
+                raise ValueError("Refusé : tâche documentaire isolée hors objectif piloté actif.")
+        sql = ("INSERT INTO tasks(title, description, agent, priority, parent_id, objective_id, created_by, depth, created_at, updated_at, order_ref, activity, execution_scope)"
+               " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        params = (title, description, agent, max(1, min(5, int(priority))), parent_id, objective_id,
+                  created_by, depth, t, t, order_ref, activity, execution_scope)
+        if depends_on is None or depends_on == []:
+            return self.run(sql, params)
+        if (type(depends_on) is not list or not 1 <= len(depends_on) <= 20
+                or any(type(i) is not int or not 1 <= i < 2**63 for i in depends_on)
+                or len(set(depends_on)) != len(depends_on)):
+            raise ValueError("Refusé : 1 à 20 identifiants de prérequis distincts sont requis.")
+        if objective_id is None and order_ref is None:
+            raise ValueError("Refusé : les prérequis exigent une mission ou commande commune.")
+        with self.conn:
+            if not self.conn.in_transaction:
+                self.conn.execute("BEGIN IMMEDIATE")
+            for pid in depends_on:
+                p = self.task(pid)
+                if (p is None or p["objective_id"] != objective_id or p["order_ref"] != order_ref
+                        or p["status"] == "cancelled"):
+                    raise ValueError("Refusé : prérequis absent, annulé ou hors de la mission.")
+            tid = self.conn.execute(sql, params).lastrowid
+            self.conn.executemany("INSERT INTO task_dependencies(task_id,prerequisite_id) VALUES (?,?)",
+                                  [(tid, pid) for pid in depends_on])
+        return tid
+
+    def dependency_summaries(self, task_ids):
+        ids = list(dict.fromkeys(task_ids))
+        if not ids:
+            return {}
+        marks = ",".join("?" for _ in ids)
+        rows = self.q(
+            "SELECT d.task_id,d.prerequisite_id,p.status,p.outcome,"
+            " (p.id IS NOT NULL AND p.objective_id IS t.objective_id AND p.order_ref IS t.order_ref) AS same_scope,"
+            " (p.execution_scope!='isolated_document' OR " + ISOLATED_PROOF_PRESENT + ") AS proof_present"
+            " FROM task_dependencies d JOIN tasks t ON t.id=d.task_id LEFT JOIN tasks p ON p.id=d.prerequisite_id"
+            f" WHERE d.task_id IN ({marks}) ORDER BY d.task_id,d.prerequisite_id", tuple(ids))
+        groups = {}
+        for row in rows:
+            if not row["same_scope"]:
+                state = "absent ou hors périmètre"
+            elif row["status"] == "done" and row["outcome"] in ("completed", "verified"):
+                state = "satisfait" if row["proof_present"] else "non satisfait : manifeste absent ou invalide"
+            else:
+                state = "non satisfait : " + row["status"] + ("/" + row["outcome"] if row["outcome"] else "")
+            groups.setdefault(row["task_id"], []).append(f"#{row['prerequisite_id']} [{state}]")
+        return {tid: "Prérequis : " + ", ".join(parts) for tid, parts in groups.items()}
 
     def task(self, task_id: int):
         return self.one("SELECT * FROM tasks WHERE id=?", (task_id,))
@@ -401,8 +600,46 @@ class DB:
         cols = ", ".join(f"{k}=?" for k in fields)
         self.run(f"UPDATE tasks SET {cols} WHERE id=?", (*fields.values(), task_id))
 
-    def next_tasks(self, limit: int):
-        return self.q("SELECT * FROM tasks WHERE status='pending' ORDER BY priority, id LIMIT ?", (limit,))
+    def claim_task(self, task_id: int, expected_attempts: int):
+        """Acquisition atomique ; retourne la ligne fraîche du gagnant, sinon None.
+
+        La sélection n'est qu'une proposition. Aucun appel modèle ni effet métier
+        ne doit précéder la transition conditionnelle et sa validation durable.
+        """
+        if self.conn.in_transaction:
+            raise RuntimeError("Acquisition de tâche dans une transaction ouverte refusée.")
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            cur = self.conn.execute(
+                "UPDATE tasks SET status='running', attempts=attempts+1, updated_at=? "
+                "WHERE id=? AND status='pending' AND attempts=?"
+                " AND NOT EXISTS (SELECT 1 FROM objectives o WHERE o.id=tasks.objective_id AND o.status='archived')"
+                " AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.rowid=tasks.order_ref AND s.owner_check='archived')"
+                + DEPENDENCIES_READY,
+                (iso(), task_id, expected_attempts))
+            row = self.task(task_id) if cur.rowcount == 1 else None
+            if row is not None and row["agent"] == "juridique":
+                # Une pause budgétaire peut restituer le compteur attempts.
+                # Toute acquisition réussie réinitialise donc la preuve de lecture ouverte,
+                # même si le numéro d'essai est réutilisé. Ne pas modifier un avis final.
+                self.conn.execute(
+                    "UPDATE approvals SET legal_read_attempt=NULL, legal_read_next=0 WHERE review_task=? "
+                    "AND (status='review' OR (status='pending' AND legal_verdict='unavailable'))",
+                    (task_id,))
+            self.conn.commit()
+            return row
+        except BaseException:
+            self.conn.rollback()
+            raise
+
+    def next_tasks(self, limit: int, *, include_isolated=True):
+        if type(include_isolated) is not bool:
+            raise ValueError("Filtre d'exécution invalide.")
+        scope = "" if include_isolated else " AND execution_scope='legacy'"
+        return self.q("SELECT * FROM tasks WHERE status='pending'"
+                      " AND NOT EXISTS (SELECT 1 FROM objectives o WHERE o.id=tasks.objective_id AND o.status='archived')"
+                      " AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.rowid=tasks.order_ref AND s.owner_check='archived')"
+                      + scope + DEPENDENCIES_READY + " ORDER BY priority, id LIMIT ?", (limit,))
 
     def open_task_count(self) -> int:
         return self.one("SELECT COUNT(*) FROM tasks WHERE status IN ('pending','running','blocked')")[0]
@@ -429,15 +666,18 @@ class DB:
                       f"(COALESCE(trust,'agent')='external') ASC, id DESC LIMIT ?", tuple(params))
 
     # ---------- coûts ----------
-    def add_cost(self, agent: str, task_id, model: str, inp: int, out: int, searches: int, usd: float) -> None:
+    def add_cost(self, agent: str, task_id, model: str, inp: int, out: int, searches: int, usd: float, *, commit: bool = True) -> int:
         n = now()
         act = None
         if task_id is not None:
             r = self.one("SELECT activity FROM tasks WHERE id=?", (task_id,))
             act = r[0] if r else None
-        self.run("INSERT INTO costs(ts, day, month, agent, task_id, model, input_tokens, output_tokens, web_searches, usd, activity)"
-                 " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                 (iso(n), n.strftime("%Y-%m-%d"), n.strftime("%Y-%m"), agent, task_id, model, inp, out, searches, usd, act))
+        cur = self.conn.execute("INSERT INTO costs(ts, day, month, agent, task_id, model, input_tokens, output_tokens, web_searches, usd, activity)"
+                                " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                                (iso(n), n.strftime("%Y-%m-%d"), n.strftime("%Y-%m"), agent, task_id, model, inp, out, searches, usd, act))
+        if commit:
+            self.conn.commit()
+        return cur.lastrowid
 
     def spent(self, period: str = "day") -> float:
         n = now()

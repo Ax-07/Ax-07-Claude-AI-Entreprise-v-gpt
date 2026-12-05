@@ -20,7 +20,8 @@ class IntakeTest(Base):
     def test_offer_listing_is_explicit(self):
         out = run_tool("list_offers", self.ctx("recherche"), {})
         self.assertIn("Statut : VALIDÉE par le propriétaire", out)
-        self.assertIn("Lien de paiement : pas encore créé", out)
+        self.assertIn("Vente : AUTORISÉE", out)  # import explicite historique du propriétaire
+        self.assertIn("Lien de paiement : pas de lien utilisable pour cette version", out)
         self.assertIn("Marge estimée par vente : Prix 89,00 €", out)
         self.assertIn("Méthode de production : oui", out)
         self.assertIn("après réception des informations complètes", out)

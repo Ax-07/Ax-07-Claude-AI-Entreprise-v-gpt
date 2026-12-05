@@ -11,6 +11,7 @@ from pathlib import Path
 from ai_studio import backup, notify
 from ai_studio.config import load_config
 from ai_studio.db import DB
+from legal_fixtures import review_ok
 
 
 class Base(unittest.TestCase):
@@ -39,10 +40,20 @@ class NotifyTest(Base):
         self.assertEqual(sent, ["Validation demandée : Envoi d'email"])
         self.assertIn("Relance client", self.toasts[0])
         self.assertEqual(notify.check(self.cfg, self.db, {}), [])      # pas de doublon au cycle suivant
-        self.approval("stripe_payment_link"); self.approval("decision", "pdg")
+        aid = self.approval("stripe_payment_link")
+        review_ok(self.cfg, self.db, aid)
+        self.approval("decision", "pdg")
         sent = notify.check(self.cfg, self.db, {})
         self.assertEqual(sent, ["2 nouvelles validations demandées"])
         self.assertIn("3 en attente au total", self.toasts[-1])
+
+    def test_private_approval_preview_keeps_reason_out_of_toast(self):
+        self.cfg.data["notifications"]["private_previews"] = True
+        self.approval(reason="Motif confidentiel fictif")
+        self.assertEqual(notify.check(self.cfg, self.db, {}), ["Validation demandée : Envoi d'email"])
+        self.assertNotIn("Motif confidentiel fictif", self.toasts[0])
+        self.assertIn("tableau de bord", self.toasts[0])
+        self.assertEqual(notify.check(self.cfg, self.db, {}), [])
 
     def test_agent_text_cannot_break_toast(self):
         self.approval(reason='<script>"&\'; Remove-Item C:\\ -Recurse')

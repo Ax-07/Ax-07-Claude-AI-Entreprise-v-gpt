@@ -12,11 +12,16 @@ Sécurité :
 from __future__ import annotations
 
 import hashlib
+import base64
 import json
 import re
 import sys
 import mimetypes
 import threading
+import logging
+import uuid
+import io
+import time
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -37,6 +42,60 @@ class ApiError(Exception):
     def __init__(self, status: int, message: str):
         super().__init__(message)
         self.status = status
+
+
+def _incident(exc: Exception, stage: str) -> str:
+    """Diagnostic borné : ni message d'exception, ni données HTTP, ni chemins."""
+    incident = uuid.uuid4().hex
+    frames = []
+    tb = exc.__traceback__
+    while tb is not None:
+        frames.append(f"{tb.tb_frame.f_code.co_name}:{tb.tb_lineno}")
+        tb = tb.tb_next
+    logging.getLogger(__name__).error(
+        "Incident HTTP %s étape=%s type=%s frames=%s",
+        incident, stage, type(exc).__name__, ">".join(frames[-12:]))
+    return incident
+
+
+def _query_int(value, default: int) -> int:
+    try:
+        # Borne compatible SQLite, sans conversion flottante ni valeur brute dans l'erreur.
+        n = int(value or default)
+        if not -(2**63) <= n < 2**63:
+            raise ValueError
+        return n
+    except (ValueError, TypeError):
+        raise ApiError(400, "Paramètre numérique invalide") from None
+
+
+def _preview_file(cfg, value, directory: str) -> Path:
+    base = Path(cfg.data_dir).resolve() / directory
+    try:
+        path = Path(value or "").resolve()
+        if base.resolve() != base or base not in path.parents or not path.is_file():
+            raise ApiError(404, "Média hors du répertoire autorisé ou introuvable")
+        return path
+    except (OSError, RuntimeError, ValueError):
+        raise ApiError(404, "Média introuvable") from None
+
+
+def _dashboard_csp(data: bytes) -> str:
+    """Empreinte générée à la construction du cockpit, LF canonique."""
+    scripts = re.findall(rb"<script>(.*?)</script>", data.replace(b"\r\n", b"\n"), re.S)
+    if len(scripts) != 1:
+        raise ApiError(503, "Cockpit non qualifié : script divergent")
+    digest = base64.b64encode(hashlib.sha256(scripts[0]).digest()).decode("ascii")
+    try:
+        expected = (WEB_DIR / "dashboard-csp.sha256").read_text(encoding="ascii").strip()
+    except OSError:
+        raise ApiError(503, "Empreinte du cockpit indisponible") from None
+    if digest != expected:
+        raise ApiError(503, "Cockpit non qualifié : empreinte divergente")
+    return ("default-src 'self'; script-src 'self' 'sha256-" + digest + "'; "
+            "script-src-attr 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
+            "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
+            "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
 
 def _row(r) -> dict:
@@ -218,9 +277,7 @@ def video_preview(cfg, db, approval_id: int) -> bytes:
     if not a or a["action"] != "youtube_upload":
         raise ApiError(404, "Aucune vidéo à regarder")
     p = json.loads(a["payload"])
-    f = Path(p.get("file") or "")
-    if not f.is_file():
-        raise ApiError(404, "Fichier vidéo introuvable")
+    f = _preview_file(cfg, p.get("file"), "videos")
     data = f.read_bytes()
     if hashlib.sha256(data).hexdigest() != p.get("sha256"):
         raise ApiError(409, "La vidéo a été modifiée depuis sa proposition : elle ne sera pas publiée.")
@@ -234,9 +291,7 @@ def media_preview(cfg, db, approval_id: int) -> tuple[bytes, str]:
     if not a or a["action"] != "media":
         raise ApiError(404, "Aucune image à regarder")
     p = json.loads(a["payload"])
-    f = Path(p.get("file") or "")
-    if not f.is_file():
-        raise ApiError(404, "Image introuvable")
+    f = _preview_file(cfg, p.get("file"), "medias")
     data = f.read_bytes()
     if hashlib.sha256(data).hexdigest() != p.get("sha256"):
         raise ApiError(409, "L'image a été modifiée depuis son dépôt.")
@@ -299,18 +354,36 @@ def agents(cfg, db) -> list[dict]:
     from .llm import models_for
     m = models_for(cfg)
     month = now().strftime("%Y-%m")
+    # Five bounded reads, not nine per role. No cache across requests.
+    stats = {row["agent"]: row for row in db.q(
+        "SELECT agent, COUNT(CASE WHEN status='pending' THEN 1 END) pending, "
+        "COUNT(CASE WHEN status='done' THEN 1 END) done, "
+        "COUNT(CASE WHEN status='failed' THEN 1 END) failed, "
+        "COUNT(CASE WHEN status='blocked' THEN 1 END) blocked, "
+        "COUNT(CASE WHEN status='done' AND outcome='verified' THEN 1 END) verified, "
+        "COUNT(CASE WHEN status='done' AND outcome='rejected' THEN 1 END) rejected, "
+        "COUNT(CASE WHEN status='done' AND outcome='partial' THEN 1 END) partial "
+        "FROM tasks GROUP BY agent")}
+    running_by = {row["agent"]: {"id":row["id"],"title":row["title"]} for row in db.q(
+        "SELECT t.agent,t.id,t.title FROM tasks t JOIN "
+        "(SELECT agent,MIN(id) AS id FROM tasks WHERE status='running' GROUP BY agent) r ON r.id=t.id")}
+    last_by = {row["agent"]: {k:row[k] for k in ("id","title","status","updated_at")} for row in db.q(
+        "SELECT t.agent,t.id,t.title,t.status,t.updated_at FROM tasks t JOIN "
+        "(SELECT MIN(x.id) AS id FROM tasks x JOIN "
+        "(SELECT agent,MAX(updated_at) AS latest FROM tasks GROUP BY agent) m "
+        "ON x.agent=m.agent AND x.updated_at IS m.latest GROUP BY x.agent) k ON t.id=k.id")}
+    # Reuse the closed distribution SQL authorizer without granting new functions.
+    # No change to the financial expression or persisted ledger.
+    costs = dict(db.q("SELECT agent,COALESCE(SUM(usd),0) FROM costs WHERE month=? GROUP BY agent",(month,)))
+    decisions_by = dict(db.q("SELECT agent,COUNT(*) FROM approvals WHERE status IN ('pending','uncertain') GROUP BY agent"))
     out = []
     for r in ROLES.values():
-        running = db.one("SELECT id, title FROM tasks WHERE agent=? AND status='running' ORDER BY id LIMIT 1", (r.name,))
-        pending = db.one("SELECT COUNT(*) FROM tasks WHERE agent=? AND status='pending'", (r.name,))[0]
-        done = db.one("SELECT COUNT(*) FROM tasks WHERE agent=? AND status='done'", (r.name,))[0]
-        failed = db.one("SELECT COUNT(*) FROM tasks WHERE agent=? AND status='failed'", (r.name,))[0]
-        oc = dict(db.q("SELECT COALESCE(outcome,''), COUNT(*) FROM tasks WHERE agent=? AND status='done' GROUP BY 1", (r.name,)))
-        verified, rejected, partial = oc.get("verified", 0), oc.get("rejected", 0), oc.get("partial", 0)
-        last = db.one("SELECT id, title, status, updated_at FROM tasks WHERE agent=? ORDER BY updated_at DESC LIMIT 1", (r.name,))
-        cost = db.one("SELECT COALESCE(SUM(usd),0) FROM costs WHERE agent=? AND month=?", (r.name, month))[0]
-        blocked = db.one("SELECT COUNT(*) FROM tasks WHERE agent=? AND status=\x27blocked\x27", (r.name,))[0]
-        decisions = db.one("SELECT COUNT(*) FROM approvals WHERE agent=? AND status IN (\x27pending\x27,\x27uncertain\x27)", (r.name,))[0]
+        st = stats.get(r.name)
+        pending,done,failed,blocked,verified,rejected,partial = (
+            tuple(st[k] for k in ("pending","done","failed","blocked","verified","rejected","partial"))
+            if st is not None else (0,0,0,0,0,0,0))
+        running,last = running_by.get(r.name),last_by.get(r.name)
+        cost,decisions = costs.get(r.name,0),decisions_by.get(r.name,0)
         state = "running" if running else ("waiting" if pending else "idle")
         out.append({"name": r.name, "pole": r.pole, "title": r.title, "color": POLE_COLORS.get(r.name, "#94A3B8"),
                     "division": DIVISION_OF.get(r.name, ""),
@@ -349,41 +422,155 @@ def task_detail(cfg, db, task_id: int) -> dict:
         raise ApiError(404, "Tâche introuvable")
     ev = [_row(e) for e in db.q("SELECT ts, agent, kind, message FROM events WHERE task_id=? ORDER BY id", (task_id,))]
     children = [_row(c) for c in db.q("SELECT id, title, agent, status FROM tasks WHERE parent_id=? ORDER BY id", (task_id,))]
-    return {**_row(t), "events": ev, "children": children}
+    from .runner import selected_text_preview
+    return {**_row(t), "events": ev, "children": children,
+            "selected_text_preview": selected_text_preview(cfg, db, t)}
+
+
+# Classification de présentation, pas une gravité certifiée de l'incident.
+EVENT_ALERT_KINDS = ("error", "erreur", "alerte", "incertain", "budget", "refus", "derogation")
+EVENT_IMPORTANT_KINDS = ("approval", "decision", "file", "juridique", "mission", "objective",
+                         "commande", "vente", "payment", "backup", "sauvegarde", "video", "securite")
+
+
+def event_importance(kind):
+    if kind == "tool":
+        return "technical"
+    if kind in EVENT_ALERT_KINDS:
+        return "alert"
+    if kind in EVENT_IMPORTANT_KINDS:
+        return "important"
+    return "routine"
+
+
+def _event_labels(db, rows):
+    from .missions import labels_for_tasks
+    labels = labels_for_tasks(db, [r["task_id"] for r in rows])
+    fallback = {}
+    for r in rows:
+        r["importance"] = event_importance(r["kind"])
+        r["mission"] = labels.get(r["task_id"])
+        if r["mission"]:
+            continue
+        direct = re.match(r"Mission (?:(objectif|commande) )?#(\d+)\b", r["message"], re.I)
+        order = re.search(r"Commande n°(\d+)\b", r["message"], re.I)
+        if direct:
+            key = ((direct[1] or "objectif").lower(), int(direct[2]))
+        elif order:
+            key = ("commande", int(order[1]))
+        else:
+            continue
+        if not 0 < key[1] < 2**63:
+            continue
+        if key not in fallback:
+            kind, mid = key
+            if kind == "objectif":
+                row = db.one("SELECT text FROM objectives WHERE id=?", (mid,))
+                title = f"Mission #{mid} · " + (row[0] or "")[:60] if row else None
+            else:
+                row = db.one("SELECT product FROM sales WHERE rowid=?", (mid,))
+                title = f"Commande n°{mid} · " + (row[0] or "commande")[:50] if row else None
+            fallback[key] = {"kind": kind, "id": mid, "label": title} if title is not None else None
+        r["mission"] = fallback[key]
+    return rows
 
 
 def events(cfg, db, since_id: int = 0, limit: int = 40) -> list[dict]:
-    from .missions import labels_for_tasks
+    # Contrat historique du flux incrémental conservé.
     rows = [_row(r) for r in db.q("SELECT id, ts, agent, kind, message, task_id FROM events WHERE id>? ORDER BY id DESC LIMIT ?",
                                   (int(since_id), max(1, min(int(limit), 200))))]
-    labels = labels_for_tasks(db, [r["task_id"] for r in rows])
-    for r in rows:
-        r["mission"] = labels.get(r["task_id"])           # « Mission #3 · … » ou « Commande n°2 · … »
-        if not r["mission"]:
-            m = re.search(r"[Cc]ommande n°(\d+)", r["message"])
-            if m:
-                o = db.one("SELECT product FROM sales WHERE rowid=?", (int(m.group(1)),))
-                if o:
-                    r["mission"] = {"kind": "commande", "id": int(m.group(1)), "label": f"Commande n°{m.group(1)} · {o['product'] or 'commande'}"}
-    return rows
+    return _event_labels(db, rows)
+
+
+def journal_catalog(db):
+    return {"agents": [r[0] for r in db.q("SELECT DISTINCT agent FROM events ORDER BY agent")],
+            "kinds": [r[0] for r in db.q("SELECT DISTINCT kind FROM events ORDER BY kind")]}
+
+
+def journal_events(db, *, before=0, limit=50, agent="", kind="", mission="", importance=""):
+    """Historique propriétaire en lecture seule. Pagination exclusive par identifiant,
+    stable malgré les nouveaux événements, sans dépendance au cache du navigateur."""
+    if before < 0 or len(agent) > 100 or len(kind) > 100:
+        raise ApiError(400, "Filtre de journal invalide")
+    if importance not in ("", "nontechnical", "technical", "alert", "important", "routine"):
+        raise ApiError(400, "Niveau de journal invalide")
+    mission_key = None
+    if mission:
+        m = re.fullmatch(r"(objectif|commande):([1-9][0-9]{0,18})", mission)
+        if not m or int(m[2]) >= 2**63:
+            raise ApiError(400, "Mission de journal invalide")
+        mission_key = (m[1], int(m[2]))
+    limit = max(1, min(int(limit), 100))
+    conditions, params = ["1=1"], []
+    for field, value in (("agent", agent), ("kind", kind)):
+        if value:
+            conditions.append(f"e.{field}=?")
+            params.append(value)
+    if importance == "nontechnical":
+        conditions.append("e.kind!='tool'")
+    elif importance == "technical":
+        conditions.append("e.kind='tool'")
+    elif importance in ("alert", "important", "routine"):
+        values = (EVENT_ALERT_KINDS if importance == "alert" else EVENT_IMPORTANT_KINDS
+                  if importance == "important" else (*EVENT_ALERT_KINDS, *EVENT_IMPORTANT_KINDS, "tool"))
+        operator = "NOT IN" if importance == "routine" else "IN"
+        conditions.append(f"e.kind {operator} ({','.join('?' for _ in values)})")
+        params.extend(values)
+    if mission_key:
+        mk, mid = mission_key
+        # Préfiltre SQL, puis correspondance exacte du libellé (25 ne vaut pas 250).
+        if mk == "objectif":
+            conditions.append("(EXISTS(SELECT 1 FROM tasks t WHERE t.id=e.task_id AND t.objective_id=?) "
+                              "OR e.message LIKE ? OR e.message LIKE ?)")
+            params.extend((mid, f"Mission objectif #{mid}%", f"Mission #{mid}%"))
+        else:
+            conditions.append("(EXISTS(SELECT 1 FROM tasks t WHERE t.id=e.task_id AND t.order_ref=?) "
+                              "OR e.message LIKE ? OR e.message LIKE ?)")
+            params.extend((mid, f"Mission commande #{mid}%", f"%Commande n°{mid}%"))
+    result, cursor = [], before
+    while len(result) <= limit:
+        where = " AND ".join(conditions) + (" AND e.id<?" if cursor else "")
+        rows = [_row(r) for r in db.q(
+            f"SELECT e.id,e.ts,e.agent,e.kind,e.message,e.task_id FROM events e WHERE {where} ORDER BY e.id DESC LIMIT 200",
+            (*params, cursor) if cursor else tuple(params))]
+        if not rows:
+            break
+        for row in _event_labels(db, rows):
+            label = row["mission"]
+            if not mission_key or (label and (label["kind"], label["id"]) == mission_key):
+                result.append(row)
+                if len(result) > limit:
+                    break
+        cursor = rows[-1]["id"]
+        if len(rows) < 200:
+            break
+    page = result[:limit]
+    return {"items": page, "next_before": page[-1]["id"] if len(result) > limit else None}
 
 
 def approvals(cfg, db) -> list[dict]:
     out = []
     for a in db.q("SELECT * FROM approvals WHERE status='uncertain' ORDER BY id"):  # issue inconnue : le propriétaire vérifie
         d = _row(a)
+        d.pop("owner_authorization", None)
         d["payload"] = {k: v for k, v in json.loads(a["payload"]).items() if k != "html"}
         d["uncertain"] = True
         out.append(d)
     for a in db.q("SELECT * FROM approvals WHERE status='review' ORDER BY id"):     # en relecture : visibles, pas encore à décider
         d = _row(a)
+        d.pop("owner_authorization", None)
         d["payload"] = {k: v for k, v in json.loads(a["payload"]).items() if k != "html"}
         d["in_review"] = True
         out.append(d)
+    from .legal import ready_for_owner
     for a in db.pending_approvals():
         d = _row(a)
+        d.pop("owner_authorization", None)
         d["payload"] = json.loads(a["payload"])
-        if d.get("review_task") and not d.get("review"):
+        if not ready_for_owner(cfg, a):
+            d["in_review"] = True
+            d["review_pending"] = True
+        if not d.get("in_review") and d.get("review_task") and not d.get("review"):
             t = db.task(d["review_task"])
             d["review_pending"] = bool(t and t["status"] in ("pending", "running"))
         if "html" in d["payload"]:                     # la page complète est servie à part (aperçu)
@@ -429,12 +616,14 @@ def activities(cfg, db) -> list[dict]:
 
 
 def objectives(cfg, db) -> list[dict]:
-    out = []
-    for o in db.q("SELECT * FROM objectives ORDER BY id DESC"):
-        tot = db.one("SELECT COUNT(*) FROM tasks WHERE objective_id=?", (o["id"],))[0]
-        fin = db.one("SELECT COUNT(*) FROM tasks WHERE objective_id=? AND status='done'", (o["id"],))[0]
-        out.append({**_row(o), "tasks_total": tot, "tasks_done": fin})
-    return out
+    # P3: one read snapshot instead of two scans per objective. A LEFT JOIN
+    # retains objectives without tasks and every historical status.
+    return [_row(row) for row in db.q(
+        "SELECT o.*, COALESCE(t.n,0) AS tasks_total, COALESCE(t.done,0) AS tasks_done "
+        "FROM objectives o LEFT JOIN ("
+        "SELECT objective_id, COUNT(*) n, COUNT(CASE WHEN status='done' THEN 1 END) done "
+        "FROM tasks WHERE objective_id IS NOT NULL GROUP BY objective_id"
+        ") t ON t.objective_id=o.id ORDER BY o.id DESC")]
 
 
 def _workspace_path(cfg, rel: str) -> Path:
@@ -485,17 +674,26 @@ def insights(cfg, db, days: int = 7) -> dict:
     days = 30 if int(days) >= 30 else 7
     today = now().date()
     labels, done, cost, rate, verified_rate, evaluated, partial, failed, verified = [], [], [], [], [], [], [], [], []
+    start = (today - timedelta(days=days - 1)).isoformat()
+    # P3: keep the original UTC date-prefix and outcome definitions, but
+    # aggregate all five task counters in a single read. Costs still use
+    # the existing per-day query (no change to financial aggregation).
+    series = {row[0]: tuple(row)[1:] for row in db.q(
+        "SELECT substr(updated_at,1,10) AS day, "
+        "COUNT(CASE WHEN status='done' THEN 1 END), "
+        "COUNT(CASE WHEN status='failed' THEN 1 END), "
+        "COUNT(CASE WHEN status='done' AND outcome IN ('partial','rejected') THEN 1 END), "
+        "COUNT(CASE WHEN status='done' AND outcome='verified' THEN 1 END), "
+        "COUNT(CASE WHEN status='done' AND outcome='rejected' THEN 1 END) "
+        "FROM tasks WHERE status IN ('done','failed') AND substr(updated_at,1,10) BETWEEN ? AND ? "
+        "GROUP BY substr(updated_at,1,10)", (start, today.isoformat()))}
     for i in range(days - 1, -1, -1):
         d = (today - timedelta(days=i)).isoformat()
-        n_done = db.one("SELECT COUNT(*) FROM tasks WHERE status='done' AND substr(updated_at,1,10)=?", (d,))[0]
-        n_fail = db.one("SELECT COUNT(*) FROM tasks WHERE status='failed' AND substr(updated_at,1,10)=?", (d,))[0]
-        n_part = db.one("SELECT COUNT(*) FROM tasks WHERE status='done' AND outcome IN ('partial','rejected') AND substr(updated_at,1,10)=?", (d,))[0]
+        n_done, n_fail, n_part, n_verified, n_rejected = series.get(d, (0,0,0,0,0))
         usd = db.one("SELECT COALESCE(SUM(usd),0) FROM costs WHERE day=?", (d,))[0]
         labels.append(d); done.append(n_done); cost.append(round(float(usd), 4))
         # tâches abouties : ni échec, ni résultat partiel, ni travail renvoyé par le propriétaire (audit IA-02)
         rate.append(round(100 * (n_done - n_part) / (n_done + n_fail)) if n_done + n_fail else None)
-        n_verified = db.one("SELECT COUNT(*) FROM tasks WHERE status=\x27done\x27 AND outcome=\x27verified\x27 AND substr(updated_at,1,10)=?", (d,))[0]
-        n_rejected = db.one("SELECT COUNT(*) FROM tasks WHERE status=\x27done\x27 AND outcome=\x27rejected\x27 AND substr(updated_at,1,10)=?", (d,))[0]
         total = n_verified + n_rejected + n_fail
         verified_rate.append(round(100 * n_verified / total) if total else None)
         evaluated.append(total); partial.append(n_part); failed.append(n_fail); verified.append(n_verified)
@@ -613,13 +811,18 @@ def decide_approval(cfg, db, approval_id: int, body: dict) -> dict:
 
 def resolve_approval(cfg, db, approval_id: int, body: dict) -> dict:
     """Opération à l'issue incertaine : le propriétaire indique si elle a eu lieu (ex. email présent dans Gmail)."""
-    from .approvals import resolve_uncertain
-    if body.get("done") not in (True, False):
+    from .approvals import resolve_uncertain, NotReady
+    if type(body.get("done")) is not bool:
         raise ApiError(400, "done doit valoir true ou false")
     a = db.approval(approval_id)
     if not a or a["status"] != "uncertain":
         raise ApiError(409, "Cette demande n'est pas dans l'état incertain")
-    msg = resolve_uncertain(cfg, db, approval_id, body["done"])
+    try:
+        msg = resolve_uncertain(cfg, db, approval_id, body["done"])
+    except NotReady as e:
+        raise ApiError(409, str(e))
+    except ValueError as e:
+        raise ApiError(400, str(e))
     current = db.approval(approval_id)
     return {"ok": True, "message": msg, "status": current["status"] if current else "unknown"}
 
@@ -635,7 +838,7 @@ def add_objective(cfg, db, body: dict) -> dict:
     if act and not exists(db, act):
         raise ApiError(400, "Activité inconnue")
     oid = db.add_objective(text[:1000], act)
-    db.log("proprietaire", "objective", f"Nouvel objectif #{oid} : {text[:300]}")
+    db.log("proprietaire", "objective", f"Nouvel objectif #{oid}")
     return {"ok": True, "id": oid}
 
 
@@ -643,18 +846,34 @@ def set_objective(cfg, db, oid: int, body: dict) -> dict:
     st = body.get("status")
     if st not in ("active", "paused", "done"):
         raise ApiError(400, "status doit valoir active, paused ou done")
-    if not db.one("SELECT id FROM objectives WHERE id=?", (oid,)):
-        raise ApiError(404, "Objectif introuvable")
-    db.run("UPDATE objectives SET status=? WHERE id=?", (st, oid))
-    if st != "active":
-        db.run("UPDATE tasks SET status='blocked', result='Objectif mis en pause par le propriétaire' WHERE objective_id=? AND status='pending'", (oid,))
+    # Une vérification hors transaction serait contournable par une délégation
+    # concurrente entre le contrôle et le changement de statut.
+    if db.conn.in_transaction:
+        raise ApiError(409, "Transaction d'objectif déjà ouverte")
+    with db.conn:
+        db.conn.execute("BEGIN IMMEDIATE")
+        row = db.one("SELECT id,status FROM objectives WHERE id=?", (oid,))
+        if not row:
+            raise ApiError(404, "Objectif introuvable")
+        if row["status"] == "archived" and db.one("SELECT 1 FROM tasks WHERE objective_id=? AND execution_scope='isolated_document'", (oid,)):
+            raise ApiError(409, "Mission documentaire archivée : nouvelle mission requise.")
+        if st == "done" and db.one("SELECT 1 FROM tasks WHERE objective_id=? AND execution_scope='isolated_document' LIMIT 1", (oid,)):
+            raise ApiError(409, "Objectif documentaire isolé : utiliser la clôture du chef de projet puis la vérification du propriétaire.")
+        db.conn.execute("UPDATE objectives SET status=? WHERE id=?", (st, oid))
+        if st != "active":
+            db.conn.execute("UPDATE tasks SET status='blocked', result='Objectif mis en pause par le propriétaire' WHERE objective_id=? AND status='pending'", (oid,))
     db.log("proprietaire", "objective", f"Objectif #{oid} → {st}")
     return {"ok": True}
 
 
 def retry_task(cfg, db, task_id: int) -> dict:
-    n = db.conn.execute("UPDATE tasks SET status='pending', attempts=0 WHERE id=? AND status IN ('failed','blocked')", (task_id,)).rowcount
-    db.conn.commit()
+    from .task_retry import retry_legacy, RetryRefused
+    if cfg.get("runtime", "selected_text_enabled", default=False) is True:
+        raise ApiError(403, "Relance historique interdite en mode individuel")
+    try:
+        n = retry_legacy(cfg, db, task_id)
+    except RetryRefused as exc:
+        raise ApiError(409, str(exc)) from None
     if not n:
         raise ApiError(400, "Seules les tâches en échec ou bloquées peuvent être relancées")
     db.log("proprietaire", "task", f"Tâche #{task_id} relancée")
@@ -662,21 +881,109 @@ def retry_task(cfg, db, task_id: int) -> dict:
 
 
 # ====================================================================== serveur HTTP
-def make_handler(cfg):
+class _DeadlineInput(io.RawIOBase):
+    """Échéance monotone sous le tampon HTTP, appliquée uniquement aux lectures."""
+
+    def __init__(self, raw, connection):
+        super().__init__()
+        self.raw = raw
+        self.connection = connection
+        self.deadline = None
+        self.timed_out = False
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        if self.timed_out:
+            raise TimeoutError("Délai de réception HTTP dépassé")
+        previous = self.connection.gettimeout()
+        if self.deadline is None:
+            return self.raw.readinto(buffer)
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            self.timed_out = True
+            raise TimeoutError("Délai de réception HTTP dépassé")
+        # Respecter les délais natifs plus courts (P4, rejet Automation, Studio).
+        self.connection.settimeout(left if previous is None else min(left, previous))
+        try:
+            count = self.raw.readinto(buffer)
+            if time.monotonic() >= self.deadline:
+                raise TimeoutError("Délai de réception HTTP dépassé")
+            return count
+        except TimeoutError:
+            self.timed_out = True
+            raise
+        finally:
+            # Aucun délai de réception ne fuit vers le traitement ou wfile.
+            self.connection.settimeout(previous)
+
+    def close(self):
+        try:
+            self.raw.close()
+        finally:
+            super().close()
+
+
+def make_handler(cfg, demo_path=None, *, creative_demo=False):
+    # Opt-in explicite de la démonstration ; jamais la base commune.
+    demo_lock = threading.Lock()
     class Handler(BaseHTTPRequestHandler):
         server_version = "AIStudio/0.2"
+        timeout = 30  # délai d’inactivité historique par opération socket
+        request_header_seconds = 15
+        request_body_seconds = 60
+        # Import binaire natif limité à 256 Mio : budget distinct, pas de
+        # changement de taille/quota, d'autorisation ou de traitement média.
+        media_upload_seconds = 600
+
+        def setup(self):
+            super().setup()
+            self._request_input = _DeadlineInput(self.rfile.detach(), self.connection)
+            self.rfile = io.BufferedReader(self._request_input)
+
+        def handle_one_request(self):
+            self._request_input.deadline = time.monotonic() + self.request_header_seconds
+            try:
+                super().handle_one_request()
+            finally:
+                self._request_input.deadline = None
+                if self._request_input.timed_out:
+                    self.close_connection = True
+
+        def parse_request(self):
+            if not super().parse_request():
+                return False
+            # Le budget d'en-têtes n'est pas réinitialisé entre les lignes.
+            # Le budget du corps est indépendant, jamais renouvelé par chunk.
+            path = self.path.partition("?")[0].rstrip("/")
+            budget = (self.media_upload_seconds
+                      if self.command == "POST" and path == "/api/studio-edit/assets/upload"
+                      else self.request_body_seconds)
+            self._request_input.deadline = time.monotonic() + budget
+            return True
 
         def log_message(self, fmt, *args):  # silencieux
             pass
 
         # -- utilitaires
         def _host_ok(self) -> bool:
-            host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
-            return host in ALLOWED_HOSTS
+            hosts = self.headers.get_all("Host") or []
+            return (len(hosts) == 1 and hosts[0].lower() in
+                    {f"{name}:{self.server.server_port}" for name in ALLOWED_HOSTS})
 
-        def _send(self, status: int, data, ctype="application/json; charset=utf-8", gzipped: bool = False, etag: str = ""):
+        def _send(self, status: int, data, ctype="application/json; charset=utf-8", gzipped: bool = False, etag: str = "", csp=None):
+            auto_rejection = (status in (401, 403) and self.command == "POST"
+                              and (urlparse(self.path).path.rstrip("/") == "/api/automation"
+                                   or urlparse(self.path).path.startswith("/api/automation/")))
+            if auto_rejection:
+                from .automation.http_api import discard_rejected_body
+                discard_rejected_body(self)
+                self.close_connection = True
             body = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
+            if auto_rejection:
+                self.send_header("Connection", "close")
             if etag:
                 self.send_header("ETag", etag)
             self.send_header("Content-Type", ctype)
@@ -690,9 +997,9 @@ def make_handler(cfg):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Content-Security-Policy",
-                             "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-                             "font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'")
+            self.send_header("Content-Security-Policy", csp or
+                             "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+                             "font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(body)
 
@@ -706,22 +1013,33 @@ def make_handler(cfg):
             if ctype in ("application/pdf", "video/mp4", "image/png", "image/jpeg", "audio/mpeg"):   # visionneuses : pas de « sandbox »
                 self.send_header("Content-Disposition", "inline")
             else:
-                self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-                                 "img-src 'self' https: data:; font-src 'self' https: data:; sandbox")
+                self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'self' 'unsafe-inline'; "
+                                 "img-src 'self' data:; font-src 'self' data:; sandbox")
             self.end_headers()
             self.wfile.write(body)
 
         def _db(self):
             return DB(cfg.db_path)
 
+        def _content_length(self) -> int:
+            values = self.headers.get_all("Content-Length") or []
+            if self.headers.get("Transfer-Encoding") is not None or len(values) > 1:
+                raise ApiError(400, "Encadrement HTTP invalide")
+            if not values:
+                return 0
+            raw = values[0].strip()
+            if not re.fullmatch(r"[0-9]{1,19}", raw):
+                raise ApiError(400, "Content-Length invalide")
+            return int(raw)
+
         def _body(self) -> dict:
-            n = int(self.headers.get("Content-Length") or 0)
+            n = self._content_length()
             if n > 100_000:
                 raise ApiError(413, "Requête trop grande")
             raw = self.rfile.read(n) if n else b"{}"
             try:
                 data = json.loads(raw.decode("utf-8") or "{}")
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, UnicodeDecodeError):
                 raise ApiError(400, "JSON invalide")
             if not isinstance(data, dict):
                 raise ApiError(400, "Objet JSON attendu")
@@ -734,22 +1052,95 @@ def make_handler(cfg):
             path, qs = url.path.rstrip("/") or "/", parse_qs(url.query)
             q = lambda k, d="": (qs.get(k) or [d])[0]
             from . import auth
-            session_ok = auth.valid(cfg, auth.cookie_value(self.headers))
-            if method == "GET" and path == "/" and "cle" in qs:          # lien d'accès : cookie posé, clé retirée de l'adresse
-                if not auth.valid(cfg, q("cle")):
+            owner_session = self.server.owner_session
+            port = self.server.server_port
+            candidate = auth.cookie_value(self.headers, port)
+            session_ok = auth.browser_valid(cfg, candidate, port)
+            if path in ("/session/challenge", "/session/bootstrap"):
+                # CLI d'un autre processus : challenge HMAC, jamais le maître.
+                # Aucune autorisation CORS, aucun cookie ou contexte navigateur.
+                if (url.query or not owner_session.master_matches(cfg)
+                        or self.headers.get("Origin") is not None
+                        or self.headers.get("Sec-Fetch-Site") is not None
+                        or self.headers.get("Cookie") is not None):
+                    return self._send(403, {"error": "Lien propriétaire refusé"})
+                try:
+                    if self._content_length() != 0:
+                        raise ApiError(400, "Corps de connexion interdit")
+                except ApiError as e:
+                    return self._send(e.status, {"error": str(e)})
+                if method == "GET" and path == "/session/challenge":
+                    return self._send(200, {"challenge": owner_session.new_challenge()})
+                authorization = self.headers.get_all("Authorization") or []
+                match = (re.fullmatch(r"CommandHQ ([A-Za-z0-9_-]{43})\.([0-9a-f]{64})", authorization[0])
+                         if len(authorization) == 1 else None)
+                token = None
+                if method == "POST" and path == "/session/bootstrap" and match:
+                    try:
+                        token = owner_session.issue_with_proof(cfg, *match.groups())
+                    except (OSError, ValueError):
+                        token = None
+                if token is None:
+                    return self._send(403, {"error": "Lien propriétaire refusé"})
+                return self._send(200, {"token": token})
+            if method == "GET" and path == "/" and "cle" in qs:
+                # Bootstrap à usage unique ; la clé maîtresse n'est jamais acceptée ici.
+                token = (owner_session.exchange_token(q("cle"))
+                         if len(qs["cle"]) == 1 and owner_session.master_matches(cfg) else None)
+                if token is None:
                     return self._send(403, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
                 self.send_response(303)
                 vue = q("vue")                                             # vue à ouvrir (captures automatiques)
                 self.send_header("Location", "/?vue=" + vue if vue in ("missions", "analyses", "prospects", "agents", "reglages-video") else "/")
-                self.send_header("Set-Cookie", auth.set_cookie_header(cfg))
+                self.send_header("Set-Cookie", auth.set_cookie_header(port, token))
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Referrer-Policy", "no-referrer")
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            if method == "GET" and path == "/" and not session_ok:
+            if method == "GET" and path in ("/", "/index.html") and not session_ok:
                 return self._send(401, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
+            if (method == "GET" and not path.startswith("/api")
+                    and cfg.get("runtime", "selected_text_enabled", default=False) is True):
+                if not session_ok:
+                    return self._send(401, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
+                assets = {
+                    "/": ("selected-text.html", "text/html"),
+                    "/index.html": ("selected-text.html", "text/html"),
+                    "/selected-text.js": ("selected-text.js", "application/javascript"),
+                    "/selected-text.css": ("selected-text.css", "text/css"),
+                }
+                if path not in assets:
+                    return self._send(403, {"error": "Page indisponible en mode individuel"})
+                name, mime = assets[path]
+                return self._send(200, (WEB_DIR / name).read_bytes(), mime + "; charset=utf-8",
+                                  csp="default-src 'none'; script-src 'self'; style-src 'self'; "
+                                      "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+            if method == "GET" and path in ("/module-finance", "/module-finance.html"):
+                if not session_ok:
+                    return self._send(401, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
+                return self._static("/module-finance.html")
+            scoped_editor=path=="/studio/montage.html" and q("creative")=="1"
+            if method == "GET" and (path in ("/studio-creative","/studio-creative.html") or scoped_editor):
+                if not session_ok:
+                    return self._send(401,auth.LOGIN_PAGE.encode(),"text/html; charset=utf-8")
+                data=(WEB_DIR/("studio/montage.html" if scoped_editor else "studio-creative.html")).read_bytes()
+                self.send_response(200)
+                for k,v in (("Content-Type","text/html; charset=utf-8"),("Content-Length",str(len(data))),
+                    ("Cache-Control","no-store"),("X-Content-Type-Options","nosniff"),
+                    ("X-Frame-Options","DENY"),("Referrer-Policy","no-referrer"),
+                    ("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; img-src blob:; media-src blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")):
+                    self.send_header(k,v)
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if method == "GET" and not path.startswith("/api"):
+                # Contrôle de session à la frontière du serveur commun.
+                # Le runtime P4 appelle _static après SON contrôle natif.
+                # Refuser aussi les alias du fichier cockpit (segments . / ..).
+                target = (WEB_DIR / (path.lstrip("/") or "index.html")).resolve()
+                if target == WEB_DIR.resolve() / "index.html" and not session_ok:
+                    return self._send(401, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
                 return self._static(path)
             if not session_ok:                                            # audit SEC-04 : clé secrète obligatoire
                 return self._send(401, {"error": "Session absente ou expirée : rouvre le tableau de bord avec ton lien "
@@ -762,10 +1153,116 @@ def make_handler(cfg):
                     return self._send(403, {"error": "Origine refusée"})
                 if (self.headers.get("Sec-Fetch-Site") or "same-origin") not in ("same-origin", "none"):
                     return self._send(403, {"error": "Requête d'un autre site refusée"})
-            db = self._db()
+                try:
+                    self._content_length()  # avant les ports natifs, sans imposer leur limite de taille
+                except ApiError as e:
+                    self.close_connection = True
+                    return self._send(e.status, {"error": str(e)})
+            if method == "POST" and path == "/session/revoke":
+                if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                    return self._send(403, {"error": "Origine explicite requise"})
+                if url.query or self._content_length() != 0:
+                    return self._send(400, {"error": "Révocation sans corps requise"})
+                if not owner_session.revoke(candidate):
+                    return self._send(401, {"error": "Session expirée"})
+                self.send_response(204)
+                self.send_header("Set-Cookie", auth.set_cookie_header(port, "", expired=True))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            # Mode de première utilisation : frontières locales explicites.
+            # Placer le refus avant les ports natifs susceptibles d'avoir des effets.
+            if cfg.get("runtime", "selected_text_enabled", default=False) is True:
+                allowed_read = (path in ("/api/status", "/api/agents", "/api/tasks",
+                                         "/api/queue", "/api/events", "/api/costs")
+                                or re.fullmatch(r"/api/tasks/[0-9]+", path))
+                allowed_write = (path == "/api/tasks"
+                                 or re.fullmatch(r"/api/tasks/[0-9]+/execute-text", path))
+                if not ((method == "GET" and allowed_read) or (method == "POST" and allowed_write)):
+                    self.close_connection = True
+                    return self._send(403, {"error": "Route indisponible en mode individuel"})
+            from .module_witness import WitnessError
+            from .multimedia.recovery_guard import assert_before_db_open
+            from .multimedia.contracts import Conflict as CreativeConflict
+            try:
+                assert_before_db_open(cfg)
+                if path == "/api/automation" or path.startswith("/api/automation/"):
+                    # Adoption du port natif, pas du serveur autonome Automation.
+                    from .automation.native_entry import http_hook
+                    code, payload = http_hook(cfg, self, method, path, qs)
+                    return self._send(code, payload)
+                db = self._db()
+            except CreativeConflict:
+                return self._send(409, {"error":"creative_financial_recovery_required"})
+            except WitnessError:
+                return self._send(503, {"error": "Historique P2 incohérent : intervention propriétaire requise."})
             try:
                 parts = path.split("/")[2:]          # /api/<a>/<b>
+                if path == "/api/business/demo":
+                    if demo_path is None:
+                        return self._send(503, {"error":"Démonstration indisponible : utiliser le lanceur local isolé."})
+                    from .business.demo_api import dispatch
+                    try:
+                        self.connection.settimeout(30)
+                        body = self._body() if method == "POST" else {}
+                        action = body.get("action")
+                        if isinstance(action,str) and action.startswith(("billing_","support_","marketing_")) and self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                            return self._send(403, {"error":"Origine exacte obligatoire pour les opérations commerciales sensibles fictives"})
+                        with demo_lock:
+                            return self._send(200, dispatch(demo_path,method,q("q"),body,cfg))
+                    except ApiError as e:
+                        return self._send(e.status, {"error":str(e)})
+                    except (ValueError,TypeError):
+                        return self._send(400, {"error":"Paramètres de démonstration refusés"})
+                    except Exception as e:
+                        incident = _incident(e, "business-demo")
+                        return self._send(500, {"error":"Échec de la démonstration", "incident":incident})
+                if parts[:1] == ["creative-demo"]:
+                    if demo_path is None or creative_demo is not True:
+                        return self._send(403, {"error":"Creative simulation réservée au lanceur local isolé"})
+                    from .multimedia.demo_http import handle
+                    with demo_lock:
+                        return handle(self,cfg,db,method,parts[1:],qs)
+                if parts[:1] == ["studio-edit"]:
+                    # Ouvert sur la vraie base (décision du 05/12/2026) : store natif studio-arrangement,
+                    # sauvegardé par la fenêtre de maintenance quotidienne (maintenance_native).
+                    if method == "POST" and self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                        return self._send(403, {"error":"Origine exacte obligatoire"})
+                    from .studio.api import handle
+                    return handle(self,cfg,db,method,parts[1:],q)
+                # Dans le profil fictif, les routes historiques capables de
+                # contacter un fournisseur, lancer un moteur ou restaurer une
+                # base ne sont pas activées. Les ports Creative restent soumis
+                # à tous leurs contrôles et au veto de rendu.
+                if demo_path is not None and method == "POST":
+                    allowed = (parts in (["objectives"],["map"],["chat","threads"])
+                        or parts[:1] == ["studio-creative"]
+                        or (len(parts)==2 and parts[0] in ("objectives","approvals") and parts[1].isdigit())
+                        or (len(parts)==3 and parts[0]=="missions" and parts[1] in ("objectif","commande") and parts[2].isdigit()))
+                    if not allowed:
+                        return self._send(403, {"error":"Effet non disponible en démonstration isolée"})
+                if demo_path is not None and method=="GET" and parts==["video","voices"]:
+                    return self._send(403, {"error":"Consultation fournisseur désactivée en démonstration"})
                 if method == "GET":
+                    if parts == ["parallel-incident"]:
+                        from .parallel_incident import inspect_incident
+                        from .process_lock import MaintenanceBusy
+                        try:
+                            return self._send(200, inspect_incident(cfg, db))
+                        except (ValueError, MaintenanceBusy) as exc:
+                            raise ApiError(409, str(exc)) from None
+                    if parts == ["module-finance"]:
+                        from .module_authorization import receipt
+                        return self._send(200, [receipt(cfg, db, row[0]) for row in db.q(
+                            "SELECT id FROM approvals WHERE action='module_finance_simulation' ORDER BY id DESC LIMIT 100")])
+                    if len(parts) == 2 and parts[0] == "module-finance" and parts[1].isdigit():
+                        from .module_authorization import receipt
+                        try:
+                            return self._send(200, receipt(cfg, db, int(parts[1])))
+                        except ValueError:
+                            raise ApiError(409, "Reçu financier indisponible")
                     routes = {
                         "status": lambda: status(cfg, db), "agents": lambda: agents(cfg, db),
                         "approvals": lambda: approvals(cfg, db), "costs": lambda: costs(cfg, db),
@@ -789,7 +1286,7 @@ def make_handler(cfg):
                     if parts == ["queue"]:
                         return self._send(200, queue(cfg, db))
                     if parts == ["tasks"]:
-                        return self._send(200, tasks(cfg, db, q("status"), q("agent"), int(q("limit", "50") or 50)))
+                        return self._send(200, tasks(cfg, db, q("status"), q("agent"), _query_int(q("limit"), 50)))
                     if len(parts) == 2 and parts[0] == "tasks" and parts[1].isdigit():
                         return self._send(200, task_detail(cfg, db, int(parts[1])))
                     if len(parts) >= 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "livrable":
@@ -801,7 +1298,7 @@ def make_handler(cfg):
                     if len(parts) == 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "preview":
                         return self._preview(page_preview(cfg, db, int(parts[1])))
                     if parts == ["chat"]:
-                        return self._send(200, _chat_history(db, int(q("thread", "0") or 0)))
+                        return self._send(200, _chat_history(db, _query_int(q("thread"), 0)))
                     if parts == ["chat", "threads"]:
                         return self._send(200, _chat_threads(db))
                     if parts == ["report"]:
@@ -838,11 +1335,17 @@ def make_handler(cfg):
                         except KeyError as e:
                             raise ApiError(404, str(e))
                     if parts == ["library"]:
-                        return self._send(200, library(db, q("q"), int(q("id", "0") or 0)))
+                        return self._send(200, library(db, q("q"), _query_int(q("id"), 0)))
                     if parts == ["insights"]:
-                        return self._send(200, insights(cfg, db, int(q("days", "7") or 7)))
+                        return self._send(200, insights(cfg, db, _query_int(q("days"), 7)))
                     if parts == ["events"]:
-                        return self._send(200, events(cfg, db, int(q("since", "0") or 0), int(q("limit", "40") or 40)))
+                        if q("journal") == "1":
+                            if q("catalog") == "1":
+                                return self._send(200, journal_catalog(db))
+                            return self._send(200, journal_events(db, before=_query_int(q("before"), 0),
+                                limit=_query_int(q("limit"), 50), agent=q("agent"), kind=q("kind"),
+                                mission=q("mission"), importance=q("importance")))
+                        return self._send(200, events(cfg, db, _query_int(q("since"), 0), _query_int(q("limit"), 40)))
                     if parts == ["download"]:
                         from urllib.parse import quote
                         data, name = file_download(cfg, q("path"))
@@ -861,7 +1364,45 @@ def make_handler(cfg):
                     if len(parts) == 1 and parts[0] in routes:
                         return self._send(200, routes[parts[0]]())
                 elif method == "POST":
+                    if parts[:1] == ["creative"]:
+                        from .multimedia.owner_http import handle
+                        return handle(self,cfg,db,parts)
+                    if path == "/api/studio-creative/draft":
+                        from .studio.creative_api import save
+                        return save(self,cfg,db)
+                    if len(parts)==2 and parts[0]=="studio-creative" and parts[1] in (
+                            "inspect","authorize","transfer","revoke","reconcile","preview","preview-range","recover-consent","history","editor-context"):
+                        from .studio.creative_api import owner
+                        return owner(self,cfg,db,parts[1])
                     body = self._body()
+                    if parts == ["parallel-incident", "resolve"]:
+                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                            raise ApiError(403, "Origine explicite requise")
+                        from .parallel_incident import resolve_incident
+                        from .process_lock import MaintenanceBusy
+                        try:
+                            return self._send(200, resolve_incident(cfg, db, body))
+                        except (ValueError, MaintenanceBusy) as exc:
+                            raise ApiError(409, str(exc)) from None
+                    if parts == ["tasks"] and cfg.get("runtime", "selected_text_enabled", default=False) is True:
+                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                            raise ApiError(403, "Origine explicite requise")
+                        return self._send(200, _create_selected_text(cfg, db, body))
+                    if (len(parts) == 3 and parts[0] == "tasks" and parts[1].isdigit()
+                            and parts[2] == "execute-text"
+                            and cfg.get("runtime", "selected_text_enabled", default=False) is True):
+                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                            raise ApiError(403, "Origine explicite requise")
+                        return self._send(200, _execute_selected_text(cfg, db, _query_int(parts[1], 0), body))
+                    if len(parts) == 2 and parts[0] == "module-finance" and parts[1].isdigit():
+                        from .module_authorization import decide_owner
+                        from .process_lock import MaintenanceBusy
+                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                            raise ApiError(403, "Origine explicite requise")
+                        try:
+                            return self._send(200, decide_owner(cfg, db, int(parts[1]), body))
+                        except (ValueError, MaintenanceBusy):
+                            raise ApiError(409, "Décision financière refusée")
                     if parts[:1] == ["local-ai"]:
                         from . import local_ai as la
                         try:
@@ -869,11 +1410,19 @@ def make_handler(cfg):
                                 return self._send(200, la.save_profile(cfg, body))
                             if parts == ["local-ai", "jobs"]:
                                 return self._send(200, la.enqueue(cfg, body))
+                            if parts == ["local-ai", "recover"]:
+                                return self._send(200, la.recover(cfg))
+                            if parts == ["local-ai", "resume"]:
+                                return self._send(200, la.resume(cfg, body))
                             if len(parts) == 4 and parts[1] == "jobs" and parts[2].isdigit() and parts[3] == "cancel":
                                 return self._send(200, la.cancel(cfg, int(parts[2])))
                         except la.EngineError as e:
                             raise ApiError(400, str(e))
                     if len(parts) == 2 and parts[0] == "approvals" and parts[1].isdigit():
+                        if demo_path is not None:
+                            row=db.approval(int(parts[1]))
+                            if row is None or row["action"]!="decision":
+                                return self._send(403, {"error":"Seules les décisions fictives sans effet sont ouvertes"})
                         return self._send(200, decide_approval(cfg, db, int(parts[1]), body))
                     if len(parts) == 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "resolve":
                         return self._send(200, resolve_approval(cfg, db, int(parts[1]), body))
@@ -931,8 +1480,23 @@ def make_handler(cfg):
                 return self._send(404, {"error": "Route inconnue"})
             except ApiError as e:
                 return self._send(e.status, {"error": str(e)})
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                self.close_connection = True
+                return
             except Exception as e:  # ne jamais faire tomber le serveur
-                return self._send(500, {"error": f"{type(e).__name__} : {e}"})
+                # N'utiliser que des familles connues ; ni ID, ni paramètres,
+                # ni segments arbitraires issus d'une URL dans les journaux.
+                family = parts[0] if parts and parts[0] in {
+                    "status", "agents", "tasks", "events", "approvals", "studio",
+                    "studio-edit", "studio-creative", "creative", "creative-demo",
+                    "local-ai", "objectives", "chat", "business", "files",
+                    "download", "file", "module-finance", "video", "map",
+                    "sales", "missions", "library", "insights", "report",
+                    "costs", "inbox", "integrations", "maintenance", "prospects",
+                    "activities", "agent-rules", "queue"
+                } else "autre"
+                incident = _incident(e, "dispatch:" + family)
+                return self._send(500, {"error": "Erreur interne du serveur.", "incident": incident})
             finally:
                 db.conn.close()
 
@@ -945,18 +1509,27 @@ def make_handler(cfg):
             if ctype.startswith("text/") or ctype in ("application/javascript", "image/svg+xml", "application/json"):
                 ctype += "; charset=utf-8"
             data = p.read_bytes()
-            etag = '"%s"' % hashlib.sha1(data).hexdigest()[:20]
+            csp = None
+            if p == WEB_DIR.resolve() / "index.html":
+                try:
+                    csp = _dashboard_csp(data)
+                except ApiError as e:
+                    return self._send(e.status, {"error": str(e)})
+            # Revalidation de la politique même lors d'une réponse 304.
+            etag = '"%s"' % hashlib.sha1(data + (csp or "").encode("ascii")).hexdigest()[:20]
             if etag in (self.headers.get("If-None-Match") or ""):
                 self.send_response(304)
                 self.send_header("ETag", etag)
                 self.send_header("Cache-Control", "no-cache")
+                if csp:
+                    self.send_header("Content-Security-Policy", csp)
                 self.end_headers()
                 return
             if len(data) > 20_000 and "gzip" in (self.headers.get("Accept-Encoding") or ""):
                 data, gz = _gzip_cached(p, data), True       # la carte (≈ 740 Ko) tombe à ≈ 120 Ko
             else:
                 gz = False
-            return self._send(200, data, ctype, gzipped=gz, etag=etag)
+            return self._send(200, data, ctype, gzipped=gz, etag=etag, csp=csp)
 
         def do_GET(self):
             self._dispatch("GET")
@@ -1004,21 +1577,173 @@ def _chat_threads(db) -> list[dict]:
     return threads(db)
 
 
+def _create_selected_text(cfg, db, body):
+    """Création locale d'une tâche autonome, sans appel ni planification."""
+    if (not isinstance(body, dict) or set(body) != {"agent", "title", "description"}
+            or any(not isinstance(body[k], str) for k in ("agent", "title", "description"))):
+        raise ApiError(400, "Tâche individuelle invalide")
+    agent, title, description = body["agent"], body["title"].strip(), body["description"].strip()
+    if agent not in ROLES or not 1 <= len(title) <= 200 or not 1 <= len(description) <= 20000:
+        raise ApiError(400, "Agent, titre ou consigne invalide")
+    tid = db.add_task(title, agent, description, created_by="owner")
+    db.log("proprietaire", "task", f"Tâche textuelle #{tid} créée", tid)
+    return task_detail(cfg, db, tid)
+
+
+def _execute_selected_text(cfg, db, task_id, body):
+    """Port propriétaire opt-in. Aucun cycle général ni appel sans confirmation."""
+    from .runner import _confirmed_text_matches
+    from .orchestrator import Studio
+    from copy import deepcopy
+    from .llm import make_llm, LLMError, resolve_provider, OPENAI_URL
+    if (not isinstance(body, dict) or set(body) != {"confirm", "digest", "max_micros"}
+            or body["confirm"] is not True):
+        raise ApiError(400, "Confirmation explicite requise")
+    if task_id <= 0:
+        raise ApiError(400, "Identifiant invalide")
+    confirmation = {"digest": body["digest"], "max_micros": body["max_micros"]}
+    task = db.task(task_id)
+    if not _confirmed_text_matches(cfg, db, task, confirmation):
+        raise ApiError(409, "Tâche, configuration ou confirmation non éligible")
+    # Même configuration figée pour le client, le modèle, la réservation et
+    # le règlement. L'original reste partagé avec les autres routes.
+    frozen = deepcopy(cfg)
+    if not _confirmed_text_matches(frozen, db, task, confirmation):
+        raise ApiError(409, "Configuration modifiée avant exécution")
+    provider = resolve_provider(frozen)
+    frozen.data["provider"] = provider
+    if not _confirmed_text_matches(frozen, db, task, confirmation):
+        raise ApiError(409, "Fournisseur modifié avant exécution")
+    try:
+        # Construction native uniquement, le runner refait le contrôle après claim.
+        client = make_llm(frozen)
+    except LLMError:
+        raise ApiError(409, "Fournisseur indisponible") from None
+    if (getattr(client, "provider", provider) != provider
+            or (provider == "openai" and getattr(client, "url", OPENAI_URL) != OPENAI_URL)):
+        raise ApiError(409, "Destination fournisseur divergente")
+    outcome = Studio(frozen, db, client).run_selected_text(task_id, confirmation=confirmation)
+    if outcome == "skipped":
+        raise ApiError(409, "Tâche déjà acquise ou confirmation périmée")
+    return {"status": outcome, "task": task_detail(cfg, db, task_id)}
+
+
 def _chat_send(cfg, db, body: dict) -> dict:
-    from .chat import send
+    from .chat import send, ChatBusy
     try:
         return send(cfg, db, body.get("text", ""), int(body.get("thread") or 0) or None)
+    except ChatBusy as e:
+        raise ApiError(409, str(e)) from None
     except ValueError as e:
         raise ApiError(400, str(e))
 
 
-def make_server(cfg, port: int = 8765) -> ThreadingHTTPServer:
-    srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(cfg))
-    srv.daemon_threads = True
+class _GuardedServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, Exception):
+            _incident(exc, "connexion")
+
+    _maintenance_handle = None
+    _execution_mode_handle = None
+    _business_demo = None
+    owner_session = None
+    owner_cfg = None
+
+    def server_close(self):
+        try:
+            if self.owner_session is not None:
+                from .auth import stop_session
+                stop_session(self.owner_cfg, self.owner_session)
+                self.owner_session = None
+            super().server_close()
+        finally:
+            try:
+                if self._maintenance_handle is not None:
+                    self._maintenance_handle.close()
+                    self._maintenance_handle = None
+            finally:
+                try:
+                    if self._business_demo is not None:
+                        self._business_demo.cleanup()
+                        self._business_demo = None
+                finally:
+                    if self._execution_mode_handle is not None:
+                        self._execution_mode_handle.close()
+                        self._execution_mode_handle = None
+
+
+def make_server(cfg, port: int = 8765, *, demo_mode=False, creative_demo=False) -> ThreadingHTTPServer:
+    from .process_lock import acquire, execution_mode_gate
+    individual = cfg.get("runtime", "selected_text_enabled", default=False) is True
+    if type(demo_mode) is not bool or type(creative_demo) is not bool or (creative_demo and not demo_mode):
+        raise ValueError("Mode de démonstration explicite requis")
+    if individual and demo_mode:
+        raise ValueError("Mode individuel incompatible avec la démonstration")
+    handle = acquire(cfg.db_path)
+    mode_handle = None
+    temporary = None
+    try:
+        mode_handle = execution_mode_gate(cfg.db_path, individual=individual)
+        if demo_mode:
+            from tempfile import TemporaryDirectory
+            # Full local recipe owns a fresh private root (native DACL on Windows).
+            # Keep its disposable business store inside that boundary, outside data/.
+            temporary = TemporaryDirectory(prefix="command-hq-sales-demo-",
+                                           dir=cfg.root if creative_demo else None)
+        demo_path = Path(temporary.name)/"demo.sqlite" if temporary is not None else None
+        if demo_path is not None:
+            # La branche Business installe le registre d'opposition lors de
+            # DB.__init__. Ici, R09/P2 restent inchangés sur la base commune :
+            # appliquer la même installation native uniquement au store neuf
+            # et temporaire du serveur de démonstration.
+            from .business.suppression import install
+            demo_db = DB(demo_path)
+            try:
+                demo_db.conn.execute("BEGIN IMMEDIATE")
+                install(demo_db.conn)
+                demo_db.conn.commit()
+            except BaseException:
+                demo_db.conn.rollback()
+                raise
+            finally:
+                demo_db.conn.close()
+            if creative_demo:
+                # Opt-in du véritable lanceur, uniquement le store temporaire.
+                from .business.demo_api import seed_local_legacy_pipeline, seed_local_marketing
+                seed_local_legacy_pipeline(demo_path)
+                seed_local_marketing(demo_path)
+        srv = _GuardedServer(("127.0.0.1", port), make_handler(cfg, demo_path, creative_demo=creative_demo))
+        try:
+            from .auth import start_session
+            srv.owner_cfg = cfg
+            srv.owner_session = start_session(cfg, srv.server_port)
+            if individual:
+                from .orchestrator import Studio
+                recovery_db = DB(cfg.db_path)
+                try:
+                    Studio(cfg, recovery_db, None).recover()
+                finally:
+                    recovery_db.conn.close()
+        except BaseException:
+            srv.server_close()
+            raise
+    except BaseException:
+        handle.close()
+        if mode_handle is not None:
+            mode_handle.close()
+        if temporary is not None:
+            temporary.cleanup()
+        raise
+    srv._maintenance_handle = handle
+    srv._execution_mode_handle = mode_handle
+    srv._business_demo = temporary
+    # Garder les verrous jusqu'à la fin des requêtes individuelles acceptées.
+    srv.daemon_threads = not individual
     return srv
 
 
-def serve_in_thread(cfg, port: int = 8765) -> ThreadingHTTPServer:
-    srv = make_server(cfg, port)
+def serve_in_thread(cfg, port: int = 8765, *, demo_mode=False) -> ThreadingHTTPServer:
+    srv = make_server(cfg, port, demo_mode=demo_mode)
     threading.Thread(target=srv.serve_forever, name="ai-studio-http", daemon=True).start()
     return srv

@@ -9,6 +9,7 @@ import os
 import json
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -17,6 +18,105 @@ from ai_studio.auth import login_url
 from ai_studio.config import load_config
 from ai_studio.db import DB, iso
 from ai_studio.server import make_server
+
+
+def measure_responsive(page, base, out):
+    """P3 : mêmes parcours fonctionnels aux trois largeurs, timings descriptifs."""
+    report=[]
+    for width in (375,768,1440):
+        page.set_viewport_size({"width":width,"height":900})
+        page.goto(base+"/#home",wait_until="domcontentloaded")
+        start=time.perf_counter()
+        page.reload(wait_until="domcontentloaded")
+        expect(page.locator("#urgenttext")).to_contain_text("à décider",timeout=20000)
+        expect(page.locator("#map svg")).to_be_visible(timeout=20000)
+        expect(page.locator("#kpis .kpi")).to_have_count(6)
+        row={"width":width,"home_ready_ms":round((time.perf_counter()-start)*1000,3),"routes":{}}
+        row["navigation_ms"]=page.evaluate("""() => {
+            const n=performance.getEntriesByType('navigation')[0];
+            return {dom_content_loaded:n.domContentLoadedEventEnd,
+                    response_end:n.responseEnd,transfer_size:n.transferSize};
+        }""")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), f"Vue d'ensemble {width} px"
+        for key,title,ready in (
+            ("objectives","Objectifs",'#workbody textarea[aria-label="Nouvel objectif"]'),
+            ("missions","Missions — avancement et vérification","#workbody table"),
+            ("agents","Équipe IA","#workbody .teamcard"),
+            ("decisions","Centre de décisions",'#workbody select[aria-label="Type de décision"]'),
+        ):
+            nav=page.locator(f'[data-page="{key}"]')
+            if width<=1020:
+                page.locator("#navtoggle").click()
+                expect(nav).to_be_visible()
+            start=time.perf_counter()
+            nav.click()
+            expect(page.locator("#worktitle")).to_have_text(title,timeout=20000)
+            expect(page.locator(ready).first).to_be_visible(timeout=20000)
+            row["routes"][key]=round((time.perf_counter()-start)*1000,3)
+            expect(nav).to_have_attribute("aria-current","page")
+            if width<=1020:
+                expect(page.locator("#navtoggle")).to_have_attribute("aria-expanded","false")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), f"{key} {width} px"
+            expect(page.locator('#workbody [role="alert"]')).to_have_count(0)
+            if key=="missions":
+                region=page.get_by_role("region",name="Tableau des missions")
+                expect(region).to_be_visible()
+                assert region.locator("th").evaluate_all("(hs) => hs.every(h => getComputedStyle(h).whiteSpace==='nowrap' && h.clientHeight<45)")
+                if width<=768:
+                    assert region.evaluate("r=>r.scrollWidth>r.clientWidth")
+                    region.focus()
+                    expect(region).to_be_focused()
+                    region.evaluate("r=>r.scrollLeft=r.scrollWidth")
+                    assert region.evaluate("r=>r.scrollLeft>0 && r.scrollLeft+r.clientWidth>=r.scrollWidth-1")
+                    region.evaluate("r=>r.scrollLeft=0")
+            page.screenshot(path=str(out/f"p3-{key}-{width}.png"),animations="disabled")
+        report.append(row)
+    (out/"p3-ux-performance.json").write_text(json.dumps({"viewports":report},indent=2),encoding="utf-8")
+    print("P3 responsive:",json.dumps(report,ensure_ascii=True))
+
+def exercise_chat_navigation(page, cfg, base):
+    """Un vrai POST natif lent : ne jamais changer de fil pendant la réponse."""
+    from unittest.mock import patch
+    from ai_studio import chat
+    entered, release = threading.Event(), threading.Event()
+
+    class Scripted:
+        def complete(self, model, system, messages, tools=None, max_tokens=2000):
+            entered.set()
+            if not release.wait(15):
+                raise AssertionError("Réponse de recette non libérée")
+            return {"content": [{"type": "text", "text": "Réponse fictive conservée"}],
+                    "stop_reason": "end_turn", "usage": {"input_tokens": 40, "output_tokens": 20}}
+
+    page.goto(base + "/#home")
+    with patch.object(chat, "LLM_FACTORY", lambda cfg: Scripted()):
+        try:
+            page.locator("#globalchat").click()
+            expect(page.locator("#chatnew")).to_be_enabled()
+            page.locator("#chatnew").click()
+            page.locator("#chatin").fill("Sujet fictif A")
+            page.locator("#chatsend").click()
+            expect(page.locator("#chatnew")).to_be_disabled()
+            expect(page.locator("#chathist")).to_be_disabled()
+            expect(page.locator("#chatin")).to_be_disabled()
+            assert entered.wait(5)
+            page.locator("#chatclose").click()
+            page.locator("#globalchat").click()
+            expect(page.locator("#chatlog")).to_contain_text("Le PDG réfléchit")
+            release.set()
+            expect(page.locator("#chatlog")).to_contain_text("Réponse fictive conservée")
+            expect(page.locator("#chattitle")).to_have_text("Sujet fictif A")
+            expect(page.locator("#chatnew")).to_be_enabled()
+            page.locator("#chatnew").click()
+            expect(page.locator("#chattitle")).to_have_text("Nouvelle discussion")
+            expect(page.locator("#chatlog")).not_to_contain_text("Sujet fictif A")
+            page.locator("#chathist").click()
+            page.locator("#chatlog button").filter(has_text="Sujet fictif A").click()
+            expect(page.locator("#chatlog")).to_contain_text("Réponse fictive conservée")
+            page.locator("#chatclose").click()
+        finally:
+            release.set()
+    print("COMMANDHQ NATIVE CHAT THREAD NAVIGATION OK")
 
 
 def main():
@@ -49,8 +149,26 @@ def main():
                 errors = []
                 page.on("pageerror", lambda err: errors.append(str(err)))
                 # Aucune ressource ni requête réseau externe (y compris les polices).
-                page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base + "/") else route.abort())
-                page.goto(login_url(cfg, base), wait_until="domcontentloaded")
+                external = []
+                def local_only(route):
+                    if route.request.url.startswith(base + "/"):
+                        route.continue_()
+                    else:
+                        external.append(True)
+                        route.abort()
+                page.route("**/*", local_only)
+                response = page.goto(login_url(cfg, base), wait_until="domcontentloaded")
+                csp = response.headers["content-security-policy"]
+                script = next(x for x in csp.split(";") if x.strip().startswith("script-src "))
+                assert "'sha256-" in script and "'unsafe-inline'" not in script and "'unsafe-eval'" not in script
+                assert "https:" not in csp
+                # Le navigateur doit refuser le script arbitraire ajouté au DOM.
+                page.evaluate("""() => {
+                    const el = document.createElement('script');
+                    el.textContent = 'window.__commandhq_csp_probe = true';
+                    document.head.appendChild(el);
+                }""")
+                assert not page.evaluate("() => Boolean(window.__commandhq_csp_probe)")
                 expect(page.locator("#urgenttext")).to_contain_text("1 à décider", timeout=20000)
                 expect(page.locator("#map svg")).to_be_visible(timeout=20000)
                 page.locator("#mapmode").select_option("supervision")
@@ -133,6 +251,36 @@ def main():
                     expect(page.locator("#toast")).not_to_be_visible()
                     page.screenshot(path=str(out / f"cockpit-{width}.png"), animations="disabled")
                     page.screenshot(path=str(out / f"cockpit-{width}-complet.png"), full_page=True, animations="disabled")
+                measure_responsive(page,base,out)
+                # Recette dédiée : aucune demande fictive créée avant les assertions historiques.
+                from ai_studio.module_authorization import propose, fixture_reference, receipt
+                from ai_studio.tools import ToolContext
+                db = DB(cfg.db_path)
+                try:
+                    task = db.add_task("Mission financière fictive", "pdg")
+                    row = db.claim_task(task, 0)
+                    ctx = ToolContext(cfg, db, "pdg", row, ["pdg"])
+                    req = propose(ctx, module_id="demo_write", operation_id="chromium",
+                                  micros=1000, reference=fixture_reference("demo", 1, b"fictif"))
+                finally:
+                    db.conn.close()
+                page.goto(base + "/module-finance", wait_until="domcontentloaded")
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.get_by_role("button", name="Approuver la simulation").click()
+                expect(page.locator("article h2")).to_contain_text("approved")
+                page.screenshot(path=str(out / "module-finance.png"), full_page=True)
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.get_by_role("button", name="Refuser / révoquer").click()
+                expect(page.locator("article h2")).to_contain_text("rejected")
+                db = DB(cfg.db_path)
+                try:
+                    assert receipt(cfg, db, req["id"])["status"] == "rejected"
+                    assert db.one("SELECT COUNT(*) FROM budget_operations")[0] == 0
+                finally:
+                    db.conn.close()
+                page.set_viewport_size({"width": 1440, "height": 1000})
+                exercise_chat_navigation(page, cfg, base)
+                assert not external, "Requête navigateur tierce non autorisée"
                 assert not errors, f"Exceptions JavaScript : {errors}"
                 browser.close()
         finally:

@@ -1,0 +1,14 @@
+# Qualification B1 (01/12/2026)
+Candidat f0a56dd55c11c845ac93f348636772940ed56da5, PR #9 brouillon, CI 46601344889 : neuf jobs terminés success, neuf journaux récupérés. Matrices : 142483039563 Windows 3.10, 142483039767 Windows 3.11, 142483039632 Windows 3.13, 142483039746 Linux 3.10, 142483039716 Linux 3.11, 142483039711 Linux 3.13 ; chacun 535+9+6 OK, zéro skip unittest, FFmpeg/FFprobe réels. 142483039558 Windows P4 2+37, 142483039640 Linux P4 2+33, Chromium empaquetés, inventaires 53/94, Setup compte standard. 142483039260 Chromium UX success. Total 3374 exécutions.
+Sept ZIP téléchargés et vérifiés indépendamment (SHA-256 GitHub, CRC, chemins et noms uniques) :
+| ID | Nature | SHA-256 |
+|---|---|---|
+| 15463982354 | Windows | 43e2eaef3c43789bc612d13ea57ee29505e70ac7a1f677ac35f292ac70c3ef10 |
+| 15463622675 | Linux | b12ec2986911d722857239ded76d7100f74dd576444e6a4faeb48762e6ab41b1 |
+| 15464046639 | Setup | c19d667d720597a27c532717a4e538f947e2dbd3267829a754ec971c925dd3b4 |
+| 15464465827 | Payload | 7958304073f8d23bb393c90879424bbe4a09628a8df0b3043eab6c2cc2922396 |
+| 15464271267 | Composition Windows | b105405f72cbd329acf5e09c26cb74e3a9c8e11d1636bf722bab35c735006235 |
+| 15464515750 | Composition Linux | e037d7f8653c91ee45a32bc8637475fbc64ee770ef6cd7fd79c62cae5d3bf15f |
+| 15463373779 | UX | 7e0fa884b7e163a0551c9f160c4fa847753172f85bf6e127f98c5cc48048bd3e |
+182 fichiers ZIP hors payload interne. 147 fichiers empaquetés (53+94), tailles/hash et SBOM file: conformes, 883 composants (428+455), graphes 49+62, 11 notices et statut non commercial. Deux manifestes composition sémantiquement égaux ; les 27 entrées path/git_blob/sha256 identiques au manifeste A contrôlé sur les octets Git (groupes 14+13 c782aa975f64b53819c889ff6a251015159c39c372928196ada75c31232a3ecd / 31b9b8bf34a6576a58d7c2fa3f79f83682e6cecc2c74c7b057458ea4e407be4d). Pas de nouveau téléchargement des 27 blobs. ICO reconstruites pour deux PE, SHA-256 8f1d0fb4e02c6792675e773e157fc922f492b8f335e93e63182bb17d2dfef68c. Payload 55 fichiers exactement identiques au paquet Windows (SHA-256 080e0530205d17e45ef2e46ffceaeef3ba8302b2dd48e39521745be6b938de11). Setup 11504766 octets, SHA 196ebc941b524914227ee0dd4dd76cf09f95b7d9fc8ae7e90c13dceb2ac61b28 ; rapport SHA aed39623ed9f81e1f4b23461959c6d99c918612568206442cd8678fc5091d4de, huit contrôles vrais, trois hashes avant/après égaux, 53 fichiers installés vérifiés. Pas de réinstallation Windows locale ni de nouvelle exécution indépendante de l'ELF. 20 PNG décodés, médianes de cinq répétitions recalculées sur les mêmes fixtures : objectifs 1862.457/8.581, stats7 152.254/10.1, stats30 637.431/12.765, agents 377.897/37.046, missions 975.889/75.184, commande 977.189/88.509 ms. Six réponses égales rapportées. Pas de mesure PC.
+B1 qualifiée uniquement sur import réservé. Pas de défaut bloquant démontré par la CI ; B ouverte, A préservée. La nouvelle B2 doit obtenir ses propres preuves.

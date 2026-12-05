@@ -14,6 +14,19 @@ from pathlib import Path
 
 
 def fresh_start(cfg, db, agent_memory: bool = False, all_prospects: bool = False) -> dict:
+    from .incident_maintenance import destructive_gate
+    with destructive_gate(cfg, db):
+        if db.one("SELECT 1 FROM tasks WHERE status='running' LIMIT 1"):
+            raise ValueError("Tâche en cours : remise à zéro refusée.")
+        if (db.one("SELECT 1 FROM tasks WHERE execution_scope='isolated_document' LIMIT 1")
+                or db.one("SELECT 1 FROM kv WHERE k GLOB 'isolated_manifest:v1:*' "
+                          "OR k GLOB 'parallel_document_batch:v1:resolution:*' "
+                          "OR k GLOB 'isolated_partial:v1:*' OR k GLOB 'isolated_repair:v1:*' LIMIT 1")):
+            raise ValueError("Historique documentaire présent : archiver les missions sans remise à zéro.")
+        return _fresh_start(cfg, db, agent_memory, all_prospects)
+
+
+def _fresh_start(cfg, db, agent_memory, all_prospects):
     from .backup import make_backup
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
     saved = make_backup(cfg, db, f"{stamp}_avant-remise-a-zero")
@@ -26,20 +39,24 @@ def fresh_start(cfg, db, agent_memory: bool = False, all_prospects: bool = False
     # gardés (historique de prospection) sauf --prospects ; les oppositions « STOP » sont TOUJOURS gardées.
     from .config import test_recipients
     test_addrs = [e.lower() for e in (test_recipients(cfg) or [])]
+    prospect_args = ()
     if all_prospects:
         where_p = "status!='stop'"
     elif test_addrs:
-        where_p = f"status!='stop' AND email IN ({','.join(repr(e) for e in test_addrs)})"
+        where_p = "status!='stop' AND email IN (" + ",".join("?" for _ in test_addrs) + ")"
+        prospect_args = tuple(test_addrs)
     else:
         where_p = "0"
-    out["prospects"] = counts("prospects", where_p)
+    if db.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='crm_contacts'"):
+        where_p = f"({where_p}) AND id NOT IN (SELECT legacy_prospect_id FROM crm_contacts WHERE legacy_prospect_id IS NOT NULL)"
+    out["prospects"] = db.one(f"SELECT COUNT(*) FROM prospects WHERE {where_p}", prospect_args)[0]
     with db.conn:
         for t in ("tasks", "objectives", "approvals", "events", "chat", "chat_threads"):
             db.conn.execute(f"DELETE FROM {t}")
         db.conn.execute("DELETE FROM sales WHERE livemode=0")              # essais : aucune valeur comptable
         db.conn.execute("DELETE FROM videos WHERE status!='published'")   # vidéos d'essai (les publiées restent : historique)
         db.conn.execute("UPDATE inbox SET task_id=NULL")
-        db.conn.execute(f"DELETE FROM prospects WHERE {where_p}")
+        db.conn.execute(f"DELETE FROM prospects WHERE {where_p}", prospect_args)
         db.conn.execute("DELETE FROM kv WHERE k LIKE 'order_%' OR k LIKE 'mission_stuck_%' OR k LIKE 'legal_round_task_%' "
                         "OR k LIKE 'video_task_%' OR k IN ('security_review_day')")
         # numérotation repartant de 1 pour les missions, validations et discussions (pas pour les tâches : les coûts
@@ -66,6 +83,12 @@ def delete_mission(cfg, db, kind: str, mid: int) -> dict:
     """Supprime une mission et tout ce qui s'y rattache (tâches, validations, journal), après une sauvegarde.
     Conservés : coûts (le budget reste exact), bibliothèque de recherches, mémoire des agents, fichiers de travail.
     Refusé si un agent travaille dessus en ce moment, et pour une commande réellement payée."""
+    from .incident_maintenance import destructive_gate
+    with destructive_gate(cfg, db):
+        return _delete_mission(cfg, db, kind, mid)
+
+
+def _delete_mission(cfg, db, kind, mid):
     from .backup import make_backup
     if kind not in ("objectif", "commande"):
         raise ValueError("Type de mission inconnu")
@@ -83,6 +106,11 @@ def delete_mission(cfg, db, kind: str, mid: int) -> dict:
         if row["livemode"]:
             raise ValueError("Commande réellement payée : elle ne peut pas être supprimée (archive-la).")
         title = f"Commande d'essai n°{mid}"
+    if (db.one(f"SELECT 1 FROM tasks WHERE {col}=? AND execution_scope='isolated_document'", (mid,))
+            or (kind == "objectif" and db.one("SELECT 1 FROM kv WHERE k IN (?,?,?,?)",(
+                f"isolated_repair:v1:objective:{mid}", f"isolated_repair:v1:execution:{mid}",
+                f"isolated_repair:v1:substitution:{mid}", f"isolated_repair:v1:resume:{mid}")))):
+        raise ValueError("Mission documentaire isolée : archiver sans supprimer les preuves.")
     if db.one(f"SELECT 1 FROM tasks WHERE {col}=? AND status='running'", (mid,)):
         raise ValueError("Un agent travaille sur cette mission en ce moment : attends la fin de sa tâche (ou arrête le "
                          "moteur), puis recommence.")
@@ -97,6 +125,7 @@ def delete_mission(cfg, db, kind: str, mid: int) -> dict:
         db.conn.execute(f"UPDATE inbox SET task_id=NULL WHERE task_id IN ({marks})", ids)
         db.conn.execute(f"DELETE FROM tasks WHERE {col}=?", (mid,))
         db.conn.execute("DELETE FROM kv WHERE k LIKE ?", (f"mission_stuck_{kind}_{mid}_%",))
+        db.conn.execute("DELETE FROM kv WHERE k IN (?,?)", (f"mission_instruction:{kind}:{mid}", f"mission_instruction_anchor:{kind}:{mid}"))
         if kind == "objectif":
             db.conn.execute("DELETE FROM objectives WHERE id=?", (mid,))
         else:

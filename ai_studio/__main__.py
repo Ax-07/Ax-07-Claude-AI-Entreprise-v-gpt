@@ -51,6 +51,7 @@ import argparse
 import json
 import os
 import shutil
+import sqlite3
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -99,55 +100,91 @@ def _studio(cfg, db):
     return Studio(cfg, db, make_llm(cfg))
 
 
+def _stop_dashboard(srv):
+    # Le serveur natif révoque sa session et libère la barrière dans server_close.
+    try:
+        srv.shutdown()
+    finally:
+        srv.server_close()
+
+
 def _start_dashboard(cfg, port: int, open_browser: bool):
     from .server import serve_in_thread
     try:
-        serve_in_thread(cfg, port)
-    except OSError as e:
-        _out(f"Tableau de bord non démarré (port {port} occupé ?) : {e}")
-        return
-    url = f"http://127.0.0.1:{port}"
-    from .db import DB
-    from .auth import login_url
-    DB(cfg.db_path).kv_set("dashboard_url", url)   # utilisé par les notifications pour ouvrir la bonne page
-    _out(f"Tableau de bord : {url}  (lien d'accès personnel : python -m ai_studio lien)")
-    if open_browser:
-        import webbrowser
-        webbrowser.open(login_url(cfg, url))      # la clé pose le cookie de session puis disparaît de l'adresse
+        srv = serve_in_thread(cfg, port)
+    except OSError:
+        # Un lancement demandé avec tableau ne doit jamais poursuivre le moteur
+        # si ce tableau ne peut pas être démarré.
+        raise RuntimeError("Tableau de bord non démarré : vérifier le port local et la session.") from None
+    try:
+        url = f"http://127.0.0.1:{srv.server_port}"
+        from .auth import login_url
+        dashboard_db = DB(cfg.db_path)
+        try:
+            dashboard_db.kv_set("dashboard_url", url)
+        finally:
+            dashboard_db.conn.close()
+        _out(f"Tableau de bord : {url}  (lien d'accès personnel : python -m ai_studio lien)")
+        if open_browser:
+            import webbrowser
+            webbrowser.open(login_url(cfg, url))
+    except BaseException:
+        _stop_dashboard(srv)
+        raise
+    return srv
 
 
 def cmd_serveur(cfg, db, a):
     import time
-    _start_dashboard(cfg, a.port, not a.sans_navigateur)
-    _out("Le serveur tourne (Ctrl+C pour arrêter). Le moteur des agents n'est pas lancé par cette commande.")
+    srv = _start_dashboard(cfg, a.port, not a.sans_navigateur)
     try:
+        _out("Le serveur tourne (Ctrl+C pour arrêter). Le moteur des agents n'est pas lancé par cette commande.")
         while True:
             time.sleep(3600)
     except KeyboardInterrupt:
         _out("Serveur arrêté.")
+    finally:
+        _stop_dashboard(srv)
 
 
 def cmd_run(cfg, db, a):
-    st = _studio(cfg, db)
-    if getattr(a, "tableau", False) and not a.once:
-        _start_dashboard(cfg, a.port, not a.sans_navigateur)
-    if a.once:
-        from .db import iso
-        st.recover()
-        started = iso()
-        s = st.cycle()
-        _out(f"Cycle terminé : {s['ran']} tâche(s) exécutée(s), {s['reviews']} revue(s) planifiée(s)."
-             + (f" Pause : {s['paused']}" if s["paused"] else ""))
-        if s["error"]:
-            _out(f"\nERREUR (configuration à corriger, les tâches restent en attente) :\n{s['error']}")
-        failed = db.q("SELECT id, title, result FROM tasks WHERE status='failed' AND updated_at >= ? ORDER BY id DESC LIMIT 5", (started,))
-        for t in failed:
-            _out(f"Tâche en échec #{t['id']} {t['title']} : {(t['result'] or '')[:200]}")
-        if failed:
-            _out("→ python -m ai_studio relancer   pour remettre les tâches en échec en attente")
-        _out(f"Dépense du jour : {db.spent('day'):.4f} $")
-    else:
-        st.run_forever(_out)
+    if cfg.get("runtime", "selected_text_enabled", default=False) is True:
+        raise RuntimeError("Mode individuel : utiliser le serveur seul, pas run.")
+    from .process_lock import execution_mode_gate
+    with execution_mode_gate(cfg.db_path):
+        _cmd_run_locked(cfg, db, a)
+
+
+def _cmd_run_locked(cfg, db, a):
+    srv = None
+    code = 0
+    try:
+        if getattr(a, "tableau", False) and not a.once:
+            srv = _start_dashboard(cfg, a.port, not a.sans_navigateur)
+        st = _studio(cfg, db)
+        if a.once:
+            from .db import iso
+            st.recover()
+            started = iso()
+            s = st.cycle()
+            _out(f"Cycle terminé : {s['ran']} tâche(s) exécutée(s), {s['reviews']} revue(s) planifiée(s)."
+                 + (f" Pause : {s['paused']}" if s["paused"] else ""))
+            if s["error"]:
+                _out(f"\nERREUR (configuration à corriger, les tâches restent en attente) :\n{s['error']}")
+            failed = db.q("SELECT id, title, result FROM tasks WHERE status='failed' AND updated_at >= ? ORDER BY id DESC LIMIT 5", (started,))
+            for t in failed:
+                _out(f"Tâche en échec #{t['id']} {t['title']} : {(t['result'] or '')[:200]}")
+            if failed:
+                _out("→ python -m ai_studio relancer   pour remettre les tâches en échec en attente")
+            _out(f"Dépense du jour : {db.spent('day'):.4f} $")
+        else:
+            code = st.run_forever(_out) or 0
+    finally:
+        if srv is not None:
+            _stop_dashboard(srv)
+    if code:
+        # Fenêtre de maintenance : le lanceur exécute « maintenance-native » puis relance le moteur.
+        raise SystemExit(code)
 
 
 def cmd_status(cfg, db, a):
@@ -188,11 +225,8 @@ def cmd_decide(cfg, db, a, approve):
 
 
 def cmd_relancer(cfg, db, a):
-    if a.id:
-        n = db.conn.execute("UPDATE tasks SET status='pending', attempts=0 WHERE id=? AND status IN ('failed','blocked')", (a.id,)).rowcount
-    else:
-        n = db.conn.execute("UPDATE tasks SET status='pending', attempts=0 WHERE status IN ('failed','blocked')").rowcount
-    db.conn.commit()
+    from .task_retry import retry_legacy
+    n = retry_legacy(cfg, db, a.id)
     _out(f"{n} tâche(s) remise(s) en attente.")
 
 
@@ -685,6 +719,11 @@ def cmd_demarrage_auto(cfg, db, a):
 
 
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0]=="automation-native":
+        # Délégation avant toute lecture de la configuration courante ou DB.
+        from .automation.native_cli import main as automation_main
+        raise SystemExit(automation_main(argv[1:]))
     p = argparse.ArgumentParser(prog="ai_studio", description="AI Enterprise Studio — moteur multi-agents")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init")
@@ -706,6 +745,11 @@ def main(argv=None):
     s = sub.add_parser("voir"); s.add_argument("id", type=int)
     s = sub.add_parser("journal"); s.add_argument("-n", type=int, default=30)
     sub.add_parser("couts"); sub.add_parser("agents"); sub.add_parser("objectifs")
+    sub.add_parser("maintenance-native", help="sauvegarde des stores natifs, moteur et tableau de bord arrêtés")
+    sub.add_parser("depenses-incertaines")
+    s = sub.add_parser("reconcilier-depense"); s.add_argument("id", type=int); s.add_argument("--usd", required=True, type=str)
+    s.add_argument("--recherches", type=int, help="nombre vérifié de recherches (obligatoire pour une ancienne réservation)")
+    s.add_argument("--confirmer", action="store_true", help="montant vérifié par le propriétaire auprès du fournisseur")
     s = sub.add_parser("relancer"); s.add_argument("id", type=int, nargs="?")
     s = sub.add_parser("archiver"); s.add_argument("id", type=int)
     sub.add_parser("offres")
@@ -722,9 +766,16 @@ def main(argv=None):
     s = sub.add_parser("memoire"); s.add_argument("recherche", nargs="?", default=""); s.add_argument("-n", type=int, default=30)
     s = sub.add_parser("oublier"); s.add_argument("ids", type=int, nargs="+")
     s = sub.add_parser("retenir"); s.add_argument("sujet"); s.add_argument("texte")
-    sub.add_parser("notifier-test"); sub.add_parser("sauvegarder"); sub.add_parser("sauvegardes"); sub.add_parser("lien")
+    sub.add_parser("notifier-test"); sub.add_parser("sauvegardes"); sub.add_parser("lien")
+    s = sub.add_parser("sauvegarder"); s.add_argument("--hors-ligne", action="store_true", help="capture exclusive, moteur et serveur arrêtés")
+    sub.add_parser("recuperer-restauration")
     s = sub.add_parser("restaurer"); s.add_argument("nom"); s.add_argument("--forcer", action="store_true", help="même si le moteur semble tourner")
     s = sub.add_parser("verifier-sauvegarde"); s.add_argument("nom", nargs="?")
+    s = sub.add_parser("verifier-preuves-sauvegarde"); s.add_argument("nom")
+    s = sub.add_parser("recuperer-livrable"); s.add_argument("nom"); s.add_argument("tache",type=int)
+    s.add_argument("fichier"); s.add_argument("--confirmer",action="store_true")
+    s = sub.add_parser("reintegrer-livrable"); s.add_argument("recuperation")
+    s.add_argument("--confirmer",action="store_true")
     s = sub.add_parser("demarrage-auto"); s.add_argument("--retirer", action="store_true")
     sub.add_parser("video"); sub.add_parser("video-essai"); sub.add_parser("installer-ffmpeg")
     s = sub.add_parser("video-nouvelle"); s.add_argument("chaine"); s.add_argument("-s", "--sujet")
@@ -734,10 +785,104 @@ def main(argv=None):
     s.add_argument("--fournisseur", choices=["elevenlabs", "openai"]); s.add_argument("--voix", nargs="*")
     s = sub.add_parser("voix-choisir"); s.add_argument("chaine"); s.add_argument("voix")
     s.add_argument("--fournisseur", choices=["elevenlabs", "openai"])
+    from .multimedia import maintenance_cli as creative_maintenance
+    creative_maintenance.configure(sub)
     a = p.parse_args(argv)
 
     cfg = load_config()
-    db = DB(cfg.db_path)
+    try:
+        if creative_maintenance.dispatch(cfg,a,_out):
+            return
+    except (ValueError,RuntimeError,OSError,sqlite3.Error):
+        _out("Maintenance Creative refusée : vérifier le profil, les verrous et les preuves.")
+        sys.exit(1)
+    if a.cmd == "maintenance-native":
+        # Avant toute ouverture de la base : la capture coordonnée exige le verrou P0 exclusif.
+        from .maintenance_native import run as native_maintenance
+        report = native_maintenance(cfg)
+        messages = {"rien": "Aucun store natif : la sauvegarde ordinaire du moteur suffit.",
+                    "deja": "Sauvegarde native du jour déjà faite.",
+                    "ok": f"Sauvegarde native vérifiée : {report.get('bundle')} (empreinte {report.get('digest')}).",
+                    "echec": f"Sauvegarde native impossible : {report.get('detail')}"}
+        _out(messages[report["status"]])
+        if report["status"] == "echec":
+            sys.exit(1)
+        return
+    if a.cmd == "sauvegarder" and a.hors_ligne:
+        from .backup import make_offline_backup
+        try:
+            _out(f"Sauvegarde hors ligne créée : {make_offline_backup(cfg)}")
+        except Exception as e:
+            _out(f"Erreur : {e}")
+            sys.exit(1)
+        return
+    if a.cmd == "reintegrer-livrable":
+        from .document_recovery import reintegrate_copy
+        try:
+            report = reintegrate_copy(cfg,a.recuperation,confirmed=a.confirmer)
+            _out(f"Réintégration : {report['status']} — {report['path']}. Incident et comptabilité inchangés.")
+        except Exception as e:
+            _out(f"Erreur : {e}")
+            sys.exit(1)
+        return
+    if a.cmd == "recuperer-livrable":
+        from .document_recovery import recover_copy
+        try:
+            report = recover_copy(cfg,a.nom,a.tache,a.fichier,confirmed=a.confirmer)
+            _out(f"Copie de récupération vérifiée : {report['copy']} (SHA-256 : {report['sha256']}). Aucun fichier actif restauré.")
+        except Exception as e:
+            _out(f"Erreur : {e}")
+            sys.exit(1)
+        return
+    if a.cmd == "verifier-preuves-sauvegarde":
+        from .backup import inspect_document_backup
+        try:
+            report = inspect_document_backup(cfg, a.nom)
+            _out(f"Preuves documentaires vérifiées : {report['manifests']} manifeste(s), {report['files']} fichier(s). Aucun fichier restauré.")
+        except Exception as e:
+            _out(f"Erreur : {e}")
+            sys.exit(1)
+        return
+    if a.cmd in ("restaurer", "recuperer-restauration"):
+        from .backup import restore, recover_restore
+        try:
+            if a.cmd == "restaurer":
+                r = restore(cfg, a.nom, force=a.forcer)
+                _out(f"Sauvegarde restaurée. État précédent : {r['previous']}")
+                if not r.get("local_ai_restored"):
+                    _out("File IA locale et productions non incluses : laissées en place.")
+                if r.get("legacy_media_preserved"):
+                    _out("Ancienne sauvegarde : médias non inclus, laissés en place ; vérifier leur cohérence.")
+            else:
+                archive = recover_restore(cfg)
+                _out(f"État précédent récupéré : {archive}" if archive else "Aucune restauration interrompue.")
+        except Exception as e:
+            _out(f"Erreur : {e}")
+            sys.exit(1)
+        return
+    try:
+        db = DB(cfg.db_path)
+    except Exception as e:
+        _out(f"Erreur : {e}")
+        sys.exit(1)
+    if a.cmd in ("depenses-incertaines", "reconcilier-depense"):
+        from .llm import BudgetGuard
+        try:
+            guard = BudgetGuard(cfg, db)
+            if a.cmd == "depenses-incertaines":
+                for row in guard.unresolved():
+                    _out(f"#{row['reservation_id']} — {row['state']} — {row['model']} — réservé {row['reserved_usd']:.6f} USD"
+                         f" — recherches : {row['reserved_searches'] if row['reserved_searches'] is not None else 'inconnu'}")
+            else:
+                from .module_finance import reconcile_owner
+                amount = reconcile_owner(cfg, db, a.id, a.usd, confirmed=a.confirmer, searches=a.recherches)
+                _out(f"Réconciliation enregistrée : {amount:.6f} USD")
+        except Exception as e:
+            _out(f"Erreur : {e}")
+            sys.exit(1)
+        finally:
+            db.conn.close()
+        return
     handlers = {"init": cmd_init, "objectif": cmd_objectif, "tache": cmd_tache, "run": cmd_run, "status": cmd_status,
                 "validations": cmd_validations, "taches": cmd_taches, "voir": cmd_voir, "journal": cmd_journal,
                 "couts": cmd_couts, "agents": cmd_agents, "relancer": cmd_relancer, "objectifs": cmd_objectifs, "activites": cmd_activites,

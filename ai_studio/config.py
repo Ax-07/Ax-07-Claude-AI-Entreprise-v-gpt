@@ -13,7 +13,10 @@ from pathlib import Path
 
 ROOT = Path(os.environ.get("AI_STUDIO_HOME", Path(__file__).resolve().parent.parent))
 
+CONFIG_VERSION = 1
+
 DEFAULTS: dict = {
+    "config_version": CONFIG_VERSION,
     "company": {
         "name": "AI Enterprise Studio",
         "owner_name": "Propriétaire",
@@ -63,6 +66,10 @@ DEFAULTS: dict = {
         "keep_full_tool_results": 2,          # derniers échanges d'outils gardés en entier ; les plus anciens sont résumés
         "old_tool_result_chars": 600,
         "max_tasks_per_cycle": 3,
+        "isolated_documents_enabled": False,   # candidat : aucun port de délégation public
+        "parallel_documents_enabled": False,   # banc interne, fournisseur injecté explicitement
+        "parallel_provider_clients_enabled": False,  # préparation explicite ; ne raccorde pas encore le moteur
+        "isolated_repair_enabled": False,  # correction autonome native, opt-in explicite
         "max_steps_per_task": 8,
         "max_output_tokens": 6000,
         "max_open_tasks": 30,
@@ -76,7 +83,8 @@ DEFAULTS: dict = {
         "web_fetch": {"enabled": False, "type": "web_fetch_20260209", "max_uses": 3, "max_content_tokens": 6000},
     },
     # Notifications Windows : nouvelle validation à faire, budget atteint, erreur bloquante.
-    "notifications": {"windows": True, "approvals": True, "budget": True, "errors": True, "sales": True, "emails": True, "reports": True},
+    "notifications": {"windows": True, "approvals": True, "budget": True, "errors": True, "sales": True, "emails": True, "reports": True,
+                      "private_previews": False},  # True : masquer expéditeur/sujet et motif de validation dans les toasts
     # Boucle commerciale : fréquence de lecture de Stripe et de la boîte mail, plafond de réponses par jour.
     # Relecture juridique avant ta décision (l'avis s'affiche sur la carte de validation, sans la bloquer).
     # Emails de prospection : désactivé par défaut (coût), à activer quand la prospection démarre.
@@ -130,6 +138,28 @@ def _deep_merge(base: dict, extra: dict) -> dict:
         else:
             out[k] = v
     return out
+
+
+class ConfigVersionError(ValueError):
+    """Format de configuration inconnu ou invalide (sans afficher son contenu)."""
+
+
+def prepare_config(user: dict) -> dict:
+    """Normalise en mémoire ; ni écriture de fichier, ni modification du dict source.
+
+    Version 0 = ancien format sans marqueur (ou 0 explicite). Le schéma métier
+    et les extensions historiques sont conservés. Une version future ne doit
+    jamais être interprétée silencieusement avec les anciens défauts.
+    """
+    if not isinstance(user, dict):
+        raise ConfigVersionError("La configuration doit être un objet JSON.")
+    version = user.get("config_version", 0)
+    if type(version) is not int or not 0 <= version <= CONFIG_VERSION:
+        raise ConfigVersionError("Version de configuration inconnue.")
+    upgraded = copy.deepcopy(user)
+    if version == 0:
+        upgraded["config_version"] = 1
+    return _deep_merge(DEFAULTS, upgraded)
 
 
 def load_env(path: Path | None = None) -> None:
@@ -192,11 +222,19 @@ def sender_legal(cfg) -> dict:
 
 def load_config(root: Path | None = None) -> Config:
     root = Path(root) if root else ROOT
-    load_env(root / ".env")
     user = {}
     cfg_file = root / "config.json"
     if cfg_file.exists():
         user = json.loads(cfg_file.read_text(encoding="utf-8"))
-    cfg = Config(_deep_merge(DEFAULTS, user), root)
-    cfg.ensure_dirs()
+    # Refus avant chargement des secrets ou création de dossiers.
+    data = prepare_config(user)
+    load_env(root / ".env")
+    cfg = Config(data, root)
+    # Ne pas recréer un workspace déplacé par une restauration interrompue.
+    from .process_lock import journal_path, acquire
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    if not journal_path(cfg.db_path).exists():
+        # Le contrôle et la création de workspace doivent être protégés par la même barrière.
+        with acquire(cfg.db_path):
+            cfg.ensure_dirs()
     return cfg

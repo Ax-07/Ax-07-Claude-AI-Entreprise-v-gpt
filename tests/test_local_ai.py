@@ -36,9 +36,11 @@ class LocalAITest(ServerBase):
         a=ai.enqueue(self.cfg,{"kind":"install"},start=lambda cfg:None)["id"]
         with self.assertRaises(ai.EngineError):
             ai.enqueue(self.cfg,{"kind":"install"},start=lambda cfg:None)
-        self.assertEqual(ai.claim(self.cfg)["id"],a)
+        job = ai.claim(self.cfg)
+        self.assertEqual(job["id"],a)
+        self.assertEqual(job["state"],"running")
         self.assertIsNone(ai.claim(self.cfg))
-        ai.update(self.cfg,a,state="failed")
+        ai.update(self.cfg,a,job["claim_token"],state="failed")
         b=ai.enqueue(self.cfg,{"kind":"install"},start=lambda cfg:None)["id"]
         self.assertEqual(ai.cancel(self.cfg,b),{"ok":True})
         self.assertIsNone(ai.claim(self.cfg))
@@ -59,3 +61,18 @@ class LocalAITest(ServerBase):
         self.assertNotIn("ELEVENLABS_API_KEY",env)
         self.assertNotIn("OPENAI_API_KEY",env)
         self.assertNotIn("HF_TOKEN",env)
+
+    def test_recovery_endpoints_require_session_csrf_and_explicit_confirmation(self):
+        jid = ai.enqueue(self.cfg, {"kind":"install"}, start=lambda c:None)["id"]
+        ai.claim(self.cfg)
+        self.assertEqual(self.req("POST", "/api/local-ai/recover", {}, session=False)[0],401)
+        self.assertEqual(self.req("POST", "/api/local-ai/recover", {})[0],403)
+        code, data, _ = self.post("/api/local-ai/recover", {})
+        self.assertEqual(code,200)
+        self.assertEqual(data["interrupted"],1)
+        self.assertEqual(self.post("/api/local-ai/resume", {"confirm":"true"})[0],400)
+        self.assertEqual(ai.job_state(self.cfg,jid),"interrupted")
+        code, data, _ = self.post("/api/local-ai/resume", {"confirm":True})
+        self.assertEqual(code,200)
+        self.assertEqual(data["unresolved"],0)
+        self.assertEqual(ai.job_state(self.cfg,jid),"interrupted")

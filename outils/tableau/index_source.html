@@ -5,8 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Command HQ — AI Enterprise Studio</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%236366F1%27/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#070B1A;color:#EEF1FF;font:14px/1.45 Inter,system-ui,sans-serif}
@@ -70,7 +68,7 @@ tr.click{cursor:pointer}tr.click:hover td{background:rgba(255,255,255,.03)}
 .modal{position:fixed;inset:0;background:rgba(3,5,15,.75);display:none;align-items:flex-start;justify-content:center;padding:40px 16px;z-index:10;overflow:auto}
 .modal.on{display:flex}.modal>.pn{width:min(1000px,100%);padding:22px}
 .toast{position:fixed;right:20px;bottom:20px;padding:12px 16px;border-radius:12px;background:#111a3d;border:1px solid rgba(130,150,255,.3);box-shadow:0 10px 30px rgba(0,0,0,.4);display:none;z-index:20;max-width:440px}
-.st-done{color:#6EE7B7}.st-failed{color:#FCA5A5}.st-running{color:#93C5FD}.st-pending{color:#FDE68A}.st-blocked{color:#94A3B8}
+.st-done{color:#6EE7B7}.st-failed{color:#FCA5A5}.st-running{color:#93C5FD}.st-pending{color:#FDE68A}.st-blocked,.st-cancelled{color:#94A3B8}
 #map svg{width:100%;height:auto;display:block}
 .empty{color:#9AA4C7;font-size:13px;padding:8px 0}
 /* Command HQ V2 : priorité aux décisions, surfaces sobres et navigation stable. */
@@ -85,9 +83,9 @@ tr.click{cursor:pointer}tr.click:hover td{background:rgba(255,255,255,.03)}
 .topactions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.btn{min-height:40px}.btn.pri{background:#4f46c7;border-color:#818cf8}.btn:disabled{cursor:not-allowed}
 #overview{display:flex;flex-direction:column;gap:16px}.urgent{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border-left:4px solid var(--warn)}.urgent h2{margin:0 0 4px;font-size:17px}.urgent p{margin:0}
 .systemalert{padding:10px 14px;border:1px solid #a67736;background:#332817;border-radius:10px;color:#fde68a;white-space:pre-line}
-.workspace{padding:22px;min-width:0;overflow-wrap:anywhere}.workhead{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px}.workhead h2{font-size:23px;margin:0}.workspace table{min-width:0}.workspace .pre{max-height:60vh}
+.workspace{padding:22px;min-width:0;overflow-wrap:anywhere}.workhead{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px}.workhead h2{font-size:23px;margin:0}.workspace table{min-width:0}.workspace .missiontable table{min-width:880px}.missiontable th{white-space:nowrap;overflow-wrap:normal}.missiontable{overflow-x:auto;max-width:100%;border-radius:8px}.missiontable:focus-visible{outline:2px solid #A5B4FC;outline-offset:2px}.mission-scroll-hint{display:none}@media(max-width:1020px){.mission-scroll-hint{display:block}}.workspace .pre{max-height:60vh}
 .kpi{flex:1 1 190px;min-width:0;box-shadow:none}.kpi .ic{box-shadow:none!important}.hd .t{font-size:15px;letter-spacing:0;text-transform:none;color:#e0e7ff;font-weight:600}.lab{letter-spacing:.06em}
-#mapwrap{min-width:0}#mapwrap.zoomed{overflow:auto;max-height:70vh}#mapwrap.zoomed #map,#mapwrap.zoomed #labels{min-width:1000px}#mapwrap.zoomed #labels{position:absolute;inset:0;pointer-events:none}#mapwrap.zoomed #labels button{pointer-events:auto}
+#mapwrap{min-width:0}#mapstage{position:relative;width:100%}#labels{position:absolute;inset:0;pointer-events:none}#labels button{pointer-events:auto}#mapwrap.zoomed{overflow:auto;max-height:70vh}#mapwrap.zoomed #mapstage{width:max(150%,1000px)}
 .maplegend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);padding:8px 4px 0}.maplegend b{color:var(--text)}.maptools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
 .decisiongrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}.decisiongrid .appr{margin:0}.decisiongrid .pre{max-height:120px}.decisiongrid .btn{min-height:32px}
 .muted{color:var(--muted)}.small{font-size:13px}.pre{font-size:13px;line-height:1.6}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:2px solid #a5b4fc;outline-offset:3px}
@@ -112,7 +110,29 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
 @media(max-width:600px){.kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kpi-grid .kpi{padding:10px;gap:8px;min-height:100px}.kpi-grid .kpi .ic{width:28px;height:28px}.kpi-grid .kpi .ic svg{width:17px;height:17px}.grid2>aside{grid-template-columns:minmax(0,1fr)}.topbar h1{font-size:22px}.maptools .btn,.maptools select{min-height:44px}.topbar .topactions{width:100%}.topbar .topactions .btn{flex:1}.toast{right:10px;bottom:10px;max-width:calc(100vw - 20px)}.side #company{font-size:15px!important}.workspace{padding:12px}}
 #workspace select,#workspace audio{max-width:100%;min-width:0}#workspace input[type=number]{max-width:150px}#workspace .brief-field{flex:none;align-items:flex-start}#workspace .brief-field select{width:min(100%,520px)}#workspace [data-tab=settings]{min-height:40px}
 .integration-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:12px}.integration-card{min-width:0;overflow-wrap:anywhere}.integration-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.integration-head h3{margin:0}.integration-primary{border:1px solid #6366f1;gap:10px}.integration-primary p,.integration-card p{margin:0}.integration-primary .topactions{flex-wrap:wrap}
+/* F: retain real table semantics; use labelled rows instead of narrow
+   columns on small screens. Scoped to indicators, not other modules. */
+.support-field{display:flex;flex-direction:column;gap:4px;flex:1 1 190px;min-width:0;max-width:100%;color:var(--muted);font-size:13px}
+.support-field input{width:100%;min-height:40px;padding:8px;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}
+.support-field input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.support-form{align-items:flex-end}
+.indicator-table .indicator-cell-label{display:none}
+.indicator-table td{overflow-wrap:normal;word-break:normal;font-variant-numeric:tabular-nums}
+.indicator-table th{overflow-wrap:normal;word-break:normal}
+@media(max-width:800px){
+ .indicator-table{overflow:visible;min-width:0}
+ .indicator-table table,.indicator-table tbody{display:block;width:100%}
+ .indicator-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .indicator-table tbody tr{display:block;border:1px solid var(--line);border-radius:8px;margin:0 0 10px;padding:8px 10px;min-width:0}
+ .indicator-table tbody td{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:10px;padding:5px 0;align-items:start;min-width:0}
+ .indicator-table tbody td:first-child{font-weight:600}
+ .indicator-table tbody td:last-child{border-bottom:0}
+ .indicator-table .indicator-cell-label{display:block;color:var(--muted);font-size:12px;font-weight:400;overflow-wrap:normal}
+ .indicator-table .indicator-cell-value{text-align:right;min-width:0;overflow-wrap:break-word}
+ .indicator-table td.empty{display:block;text-align:left}
+}
 </style>
+<link rel="stylesheet" href="/automation.css">
 </head>
 <body>
 <div class="page"><div class="wrap">
@@ -166,7 +186,7 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px"><span class="small muted">Clique sur un bâtiment pour l’ouvrir</span>
             <div class="seg" role="group" aria-label="Type de vue"><button data-view="ville">Vue ville</button><button data-view="bureaux">Vue bureaux</button></div></div>
         </div>
-        <div class="maptools"><button class="btn" id="mapzoom" aria-pressed="false">Agrandir la carte</button><label class="small muted">Mode <select id="mapmode" aria-label="Mode de supervision"><option value="city">Immersion</option><option value="activity">Activité</option><option value="supervision">Supervision</option></select></label><label class="small muted">Pôle <select id="polepick" aria-label="Sélectionner un pôle"></select></label></div><div style="position:relative" id="mapwrap"><div id="map"><div class="empty" style="padding:40px;text-align:center">Chargement de la carte…</div></div><div id="labels"></div></div><div id="mapsummary" class="small muted" role="status"></div><div class="maplegend"><span><b>●</b> Disponible</span><span style="color:#6ee7b7">● En cours</span><span style="color:#fbbf24">● En attente</span><span style="color:#fca5a5">● Tâches bloquées</span></div>
+        <div class="maptools"><button class="btn" id="mapzoom" aria-pressed="false" aria-controls="mapwrap">Agrandir la carte</button><label class="small muted">Mode <select id="mapmode" aria-label="Mode de supervision"><option value="city">Immersion</option><option value="activity">Activité</option><option value="supervision">Supervision</option></select></label><label class="small muted">Pôle <select id="polepick" aria-label="Sélectionner un pôle"></select></label></div><div id="mapwrap" role="region" aria-label="Carte interactive de l’entreprise"><div id="mapstage"><div id="map"><div class="empty" style="padding:40px;text-align:center">Chargement de la carte…</div></div><div id="labels"></div></div></div><div id="mapsummary" class="small muted" role="status"></div><div class="maplegend"><span><b>●</b> Disponible</span><span style="color:#6ee7b7">● En cours</span><span style="color:#fbbf24">● En attente</span><span style="color:#fca5a5">● Tâches bloquées</span></div>
       </div>
       <div class="pn" id="detail" style="padding:18px 20px;display:flex;flex-wrap:wrap;gap:20px;align-items:center"></div>
     </main>
@@ -181,7 +201,7 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
           <span style="display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:#22D3EE"></span>Dépense API (détail)</span>
         </div>
       </div>
-      <div class="pn" style="padding:18px"><div class="hd"><span class="t"><span data-ico="BELL" data-col="#60A5FA" data-size="16"></span>Fil d’activité</span></div><div id="feed" style="display:flex;flex-direction:column"></div><button class="link" style="display:block;margin:10px 0 0 auto" id="btnallev">Voir toute l’activité →</button></div>
+      <div class="pn" style="padding:18px"><div class="hd"><span class="t"><span data-ico="BELL" data-col="#60A5FA" data-size="16"></span>Journal d’activité</span></div><div id="feed" style="display:flex;flex-direction:column"></div><button class="link" style="display:block;margin:10px 0 0 auto" id="btnallev">Ouvrir le journal →</button></div>
       <div class="pn" style="padding:18px"><div class="hd"><span class="t"><span data-ico="TROPHY" data-col="#FBBF24" data-size="16"></span>Succès</span></div><div id="ach" style="display:flex;flex-direction:column"></div></div>
     </aside>
     <section class="pn" style="padding:18px" id="agents"><div class="hd"><span class="t"><span data-ico="USERS" data-col="#818CF8" data-size="16"></span>Escouade d’agents</span><button class="link" id="btnalltasks2">Ouvrir l’équipe →</button></div><div class="agrid" id="acards"></div></section>
@@ -214,12 +234,13 @@ th{font-size:12px;letter-spacing:.02em}.modal>.pn{max-height:calc(100dvh - 40px)
 </aside>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="/automation.js"></script>
 <script>
 "use strict";
 const ICONS = __ICONS__;
 const $ = s => document.querySelector(s);
 const C = {pdg:"#818CF8",recherche:"#34D399",marketing:"#60A5FA",ventes:"#A78BFA",support:"#FBBF24",data:"#F1F5F9",finance:"#F472B6",atelier:"#FB923C",developpement:"#22D3EE",chef_projet:"#A5B4FC",juridique:"#CBD5E1",securite:"#F87171",rh:"#E879F9",video:"#F43F5E",proprietaire:"#FDE68A",systeme:"#94A3B8"};
-const STATUS = {pending:"En attente",running:"En cours",done:"Terminée",failed:"En échec",blocked:"Bloquée"};
+const STATUS = {pending:"En attente",running:"En cours",done:"Terminée",failed:"En échec",blocked:"Bloquée",cancelled:"Annulée"};
 const STATE = {running:["En cours","#34D399"],waiting:["En attente","#FBBF24"],idle:["Disponible","#9AA4C7"]};
 const LEVELS = ["Start-up naissante","Entreprise émergente","Entreprise structurée","Entreprise en croissance","Groupe établi","Empire autonome"];
 let HOVER = null, ST = {}, AG = [], META = null, MAP = {variants:{}, view:"ville"}, SEL = "hq", DAYS = 7, lastEv = 0, EVENTS = [];
@@ -270,38 +291,56 @@ function chatMsg(m){ const me = m.role === "owner";
   return h("div",{class:"msg " + (me ? "me" : "pdg"),style:{whiteSpace:me?"pre-wrap":"normal"}}, ...(me ? [m.text] : mdNodes(m.text)),
     (m.actions||[]).length ? h("span",{style:{display:"flex",flexDirection:"column",gap:"4px",marginTop:"8px"}}, m.actions.map(a => h("span",{style:{fontSize:"12px",padding:"4px 8px",borderRadius:"8px",background:"rgba(52,211,153,.15)",border:"1px solid rgba(52,211,153,.4)"}}, "✓ " + a))) : null,
     h("span",{class:"meta"}, new Date(m.created_at || Date.now()).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}) + (!me && m.cost_usd ? ` · ${money4(m.cost_usd)}` : ""))); }
-let CHAT_THREAD = null;     // discussion ouverte (null = nouvelle, créée au premier message)
+let CHAT_THREAD = null;     // discussion ouverte (null = dernière, "new" = nouvelle)
+let CHAT_BUSY = false;
+function setChatBusy(busy){
+  CHAT_BUSY = busy;
+  for(const id of ["chatnew","chathist","chatin","chatsend"]) $("#"+id).disabled = busy;
+}
 const chatHello = () => h("div",{class:"msg pdg"}, "Bonjour ! Je suis le PDG. Confie-moi une mission ou demande-moi où en est l’entreprise.");
 function showChat(thread, messages){ CHAT_THREAD = thread ? thread.id : null;
   $("#chattitle").textContent = thread ? thread.title : "Nouvelle discussion";
   $("#chatform").style.display = "flex";
-  put($("#chatlog"), messages.length ? messages.map(chatMsg) : chatHello()); $("#chatlog").scrollTop = 1e9; $("#chatin").focus(); }
-async function loadChat(id){ try { const r = await api("GET","/api/chat" + (id ? "?thread=" + id : "")); showChat(r.thread, r.messages); } catch(e){ toast(e.message,false); } }
-async function openChat(){ $("#chat").classList.add("on"); if (CHAT_THREAD === "new") return showChat(null, []); await loadChat(CHAT_THREAD); }
-async function chatHistory(){ let list; try { list = await api("GET","/api/chat/threads"); } catch(e){ return toast(e.message,false); }
-  $("#chattitle").textContent = "Discussions précédentes"; $("#chatform").style.display = "none";
-  put($("#chatlog"), list.length ? list.map(t => h("button",{class:"appr click",style:{textAlign:"left",color:"inherit",font:"inherit",borderColor:t.id===CHAT_THREAD?"rgba(165,180,252,.7)":"rgba(130,150,255,.2)",background:"rgba(255,255,255,.03)"},onclick:()=>loadChat(t.id)},
+  put($("#chatlog"), messages.length ? messages.map(chatMsg) : chatHello()); $("#chatlog").scrollTop = 1e9; }
+function chatIdle(){ setChatBusy(false); if($("#chat").classList.contains("on") && $("#chatform").style.display!=="none") $("#chatin").focus(); }
+async function loadChat(id){
+  if(CHAT_BUSY)return; setChatBusy(true);
+  try { const r = await api("GET","/api/chat" + (id ? "?thread=" + id : "")); showChat(r.thread, r.messages); }
+  catch(e){ toast(e.message,false); } finally { chatIdle(); }
+}
+async function openChat(){ $("#chat").classList.add("on"); if(CHAT_BUSY)return;
+  if (CHAT_THREAD === "new") {showChat(null, []); CHAT_THREAD="new"; $("#chatin").focus(); return;}
+  await loadChat(CHAT_THREAD);
+}
+async function chatHistory(){
+  if(CHAT_BUSY)return; setChatBusy(true);
+  try { const list = await api("GET","/api/chat/threads");
+    $("#chattitle").textContent = "Discussions précédentes"; $("#chatform").style.display = "none";
+    put($("#chatlog"), list.length ? list.map(t => h("button",{class:"appr click",style:{textAlign:"left",color:"inherit",font:"inherit",borderColor:t.id===CHAT_THREAD?"rgba(165,180,252,.7)":"rgba(130,150,255,.2)",background:"rgba(255,255,255,.03)"},onclick:()=>loadChat(t.id)},
       h("b",{}, t.title), h("span",{class:"small muted"}, `${new Date(t.updated_at).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"})} · ${t.messages} message(s)` + (t.cost_usd ? ` · ${money4(t.cost_usd)}` : ""))))
-    : h("div",{class:"empty"},"Aucune discussion pour l’instant.")); }
-$("#chatnew").onclick = () => { showChat(null, []); CHAT_THREAD = "new"; };
+      : h("div",{class:"empty"},"Aucune discussion pour l’instant."));
+  } catch(e){ toast(e.message,false); } finally { chatIdle(); }
+}
+$("#chatnew").onclick = () => { if(CHAT_BUSY)return; showChat(null, []); CHAT_THREAD = "new"; $("#chatin").focus(); };
 $("#chathist").onclick = chatHistory;
 $("#btnchat").onclick = openChat; $("#chatclose").onclick = () => $("#chat").classList.remove("on");
-$("#chatin").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey){ e.preventDefault(); $("#chatform").requestSubmit(); } });
-$("#chatform").onsubmit = async e => { e.preventDefault(); const text = $("#chatin").value.trim(); if (!text || $("#chatsend").disabled) return;
+$("#chatin").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey){ e.preventDefault(); if(!CHAT_BUSY)$("#chatform").requestSubmit(); } });
+$("#chatform").onsubmit = async e => { e.preventDefault(); const text = $("#chatin").value.trim(); if (!text || CHAT_BUSY) return;
+  const thread = typeof CHAT_THREAD === "number" ? CHAT_THREAD : null;
   const log = $("#chatlog"); log.append(chatMsg({role:"owner", text}));
   const wait = h("div",{class:"msg pdg live"}, "Le PDG réfléchit…"); log.append(wait); log.scrollTop = 1e9;
-  $("#chatin").value = ""; $("#chatsend").disabled = true;
-  try { const r = await api("POST","/api/chat",{text, thread: typeof CHAT_THREAD === "number" ? CHAT_THREAD : null}); wait.replaceWith(chatMsg(r));
+  $("#chatin").value = ""; setChatBusy(true);
+  try { const r = await api("POST","/api/chat",{text, thread}); wait.replaceWith(chatMsg(r));
     if (CHAT_THREAD !== r.thread){ CHAT_THREAD = r.thread; $("#chattitle").textContent = text.split("\n")[0].slice(0,60); }
     if ((r.actions||[]).length) refresh && refresh(); }
-  catch(err){ wait.replaceWith(h("div",{class:"msg pdg"}, "Erreur : " + err.message)); if(!$("#chatin").value)$("#chatin").value=text; }
-  finally { $("#chatsend").disabled = false; log.scrollTop = 1e9; $("#chatin").focus(); } };
+  catch(err){ wait.replaceWith(h("div",{class:"msg pdg"}, "Réponse non confirmée : " + err.message + ". Consulte les discussions précédentes avant de renvoyer ce message.")); }
+  finally { chatIdle(); log.scrollTop = 1e9; } };
 document.addEventListener("keydown", e => { if(e.key==="Escape") $("#chat").classList.remove("on"); });
 
 // ------------------------------------------------ navigation (même menu que la maquette)
 const NAV=[["PILOTAGE",[
 ["home","Vue d’ensemble","HOME",()=>{}],["decisions","Centre de décisions","SHIELD",()=>openDecisions()],["missions","Missions","FLAG",()=>openMissions("open")],["objectives","Objectifs","TARGET",()=>openObjectives()],["agents","Équipe IA","USERS",()=>openTeam()],["city","Ville de l’entreprise","GRID",()=>{}]]],
-["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["analyses","Finances","CHART",()=>openCosts()]]],
+["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["crm","Sales Center · CRM démo","USERS",()=>openCRM()],["pipeline","Pipeline commercial démo","TARGET",()=>openPipeline()],["commercial","Catalogue et devis démo","COIN",()=>openCommercial()],["billing","Facturation démo","COIN",()=>openBilling()],["support","Support client démo","USERS",()=>openSupport()],["marketing","Marketing Hub démo","TARGET",()=>openMarketing()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["automation","Automation Center","GRID",()=>openAutomation()],["analyses","Finances","CHART",()=>openCosts()]]],
 ["RESSOURCES",[["files","Documents","BOOK",()=>openFiles()],["events","Journal d’activité","BELL",()=>openEvents()],["integrations","Intégrations","PLUG",()=>openIntegrations()],["local-ai","IA locales","CHIP",()=>openLocalAI()],["maintenance","Maintenance","SHIELD",()=>openMaintenance()],["settings","Paramètres","GEAR",()=>openSettings()]]]];
 let studioStart="videos";
 const ROUTES=Object.fromEntries(NAV.flatMap(([,rows])=>rows.map(r=>[r[0],r])));
@@ -378,7 +417,13 @@ async function loadMap(){
     g.addEventListener("click", () => { SEL = g.dataset.pole; renderLabels(); renderDetail(); }); });
   put($("#polepick"), META.poles.map(p=>h("option",{value:p.id},p.name)));$("#polepick").value=SEL;
   $("#polepick").onchange=()=>{SEL=$("#polepick").value;renderLabels();renderDetail();};
-  $("#mapzoom").onclick=()=>{const on=$("#mapwrap").classList.toggle("zoomed");$("#mapzoom").setAttribute("aria-pressed",on);$("#mapzoom").textContent=on?"Réduire la carte":"Agrandir la carte";};
+  $("#mapzoom").onclick=()=>{
+    const wrap=$("#mapwrap"), on=wrap.classList.toggle("zoomed");
+    $("#mapzoom").setAttribute("aria-pressed",String(on));
+    $("#mapzoom").textContent=on?"Réduire la carte":"Agrandir la carte";
+    if(on){wrap.tabIndex=0;wrap.scrollLeft=(wrap.scrollWidth-wrap.clientWidth)/2;wrap.scrollTop=0;}
+    else{wrap.scrollLeft=0;wrap.scrollTop=0;wrap.removeAttribute("tabindex");}
+  };
   applyMap(); renderLabels(); renderDetail();
 }
 const variantOf = pole => MAP.variants[pole] || (META ? META.default_variants[pole] : "A");
@@ -487,20 +532,21 @@ function approvalLines(a){ const pl = a.payload, lines = [];
   return lines.join("\n"); }
 const agentPill = a => h("span",{style:{fontSize:"11px",color:C[a.agent],border:`1px solid ${C[a.agent]}88`,borderRadius:"999px",padding:"2px 9px",whiteSpace:"nowrap",alignSelf:"flex-start"}}, a.agent);
 const reviewBox = a => a.review ? h("div",{style:{fontSize:"12px",lineHeight:"1.45",padding:"8px 10px",borderRadius:"10px",background:"rgba(203,213,225,.07)",border:"1px solid rgba(203,213,225,.35)"}}, h("b",{},"Avis juridique (relu avant de t’arriver) : "), a.review)
-  : a.review_pending ? h("span",{class:"small muted"},"Relecture juridique en cours…") : null;
+  : (a.in_review || a.review_pending) ? h("span",{class:"small muted"},"Relecture juridique en cours…") : null;
 // La décision se prend dans une fenêtre : le rafraîchissement automatique de la colonne n'efface plus ce que tu écris.
 function openApproval(a){
-  const pl = a.payload, email = a.action === "send_email";
+  const pl = a.payload, email = a.action === "send_email", inReview = !!a.in_review;
   const note = h("textarea",{rows:"2",placeholder:a.action==="decision"?"Ta réponse…":"Note pour l’agent (facultative)",style:{width:"100%",resize:"vertical"},"aria-label":"Note"});
   // email : destinataire, objet et texte modifiables avant l'envoi
   const f = email ? {to: h("input",{type:"email",required:true,value:pl.to||"",style:{width:"100%"},"aria-label":"Destinataire"}),
                      subject: h("input",{type:"text",value:pl.subject||"",style:{width:"100%"},"aria-label":"Objet"}),
                      body: h("textarea",{rows:"10",style:{width:"100%",resize:"vertical",fontFamily:"inherit"},"aria-label":"Texte de l’email"})} : null;
-  if (f) f.body.value = pl.body || "";
+  if (f) { f.body.value = pl.body || ""; if(inReview) Object.values(f).forEach(el => el.readOnly = true); }
   const field = (label, el) => h("label",{style:{display:"flex",flexDirection:"column",gap:"4px"}}, h("span",{class:"small muted"}, label), el);
   const btns = [];
-  const derog = a.legal_block ? h("input",{type:"checkbox"}) : null;      // demande bloquée : dérogation explicite
+  const derog = !inReview && a.legal_block ? h("input",{type:"checkbox"}) : null;      // demande bloquée : dérogation explicite
   const act = async (ok, mode) => {
+    if (ok && inReview) return toast("La relecture juridique doit être terminée avant validation.", false);
     if (a.action==="decision" && ok && !note.value.trim()) { note.focus(); return toast("Écris ta réponse avant de l’envoyer.", false); }
     if (ok && f && !f.to.checkValidity()) {f.to.focus();return toast("Adresse email invalide.",false);}
     if (ok && !mode && derog && !derog.checked) return toast("Demande bloquée sans avis juridique favorable : coche la dérogation pour la valider quand même.", false);
@@ -511,7 +557,7 @@ function openApproval(a){
     btns.forEach(b => b.disabled = true);                       // pas de double envoi
     try { const r = await api("POST",`/api/approvals/${a.id}`, body); closeModal(); toast(r.message, ["executed","approved","rejected"].includes(r.status)); LAST_APPR = ""; await refresh(); if(PAGE==="decisions")openDecisions();else if(PAGE==="studio")openStudio(); }
     catch(e){ toast(e.message,false); btns.forEach(b => b.disabled = false); } };
-  btns.push(h("button",{class:"btn ok",onclick:()=>act(true)}, a.action==="decision"?"Répondre":(a.action==="publish_page"||a.action==="youtube_upload")?"Publier":email?"Valider et envoyer":"Valider"));
+  if (!inReview) btns.push(h("button",{class:"btn ok",onclick:()=>act(true)}, a.action==="decision"?"Répondre":(a.action==="publish_page"||a.action==="youtube_upload")?"Publier":email?"Valider et envoyer":"Valider"));
   if (a.action !== "decision") btns.push(h("button",{class:"btn",onclick:()=>act(false,"change")}, "Demander une modification"));
   btns.push(h("button",{class:"btn no",onclick:()=>act(false)}, "Refuser"));
   modal(`#${a.id} · ${ACTION[a.action]||a.action}`, h("div",{style:{display:"flex",flexDirection:"column",gap:"12px"}},
@@ -526,10 +572,11 @@ function openApproval(a){
     a.action==="media" ? h("img",{src:`/api/approvals/${a.id}/media`,alt:"Image soumise",style:{width:"100%",maxHeight:"60vh",objectFit:"contain",borderRadius:"10px",background:"#000"}}) : null,
     a.action==="youtube_upload" ? h("video",{src:`/api/approvals/${a.id}/video`,controls:"",preload:"metadata",style:{width:"100%",maxHeight:"60vh",borderRadius:"10px",background:"#000"}}) : null,
     reviewBox(a),
+    inReview ? h("p",{class:"small muted"}, "Validation indisponible avant la fin de la relecture juridique" + (a.review_task ? " (tâche #"+a.review_task+")" : "") + ". Tu peux consulter, refuser ou demander une modification dès maintenant.") : null,
     derog ? h("label",{style:{display:"flex",gap:"8px",alignItems:"flex-start",padding:"8px 10px",borderRadius:"10px",border:"1px solid rgba(248,113,113,.6)",background:"rgba(248,113,113,.08)",fontSize:"13px"}},
       derog, h("span",{}, h("b",{},"⛔ Bloquée : pas d’avis juridique favorable. "), "Je décide de la valider quand même, sous ma responsabilité (dérogation enregistrée dans le journal).")) : null,
     note,
-    h("span",{class:"small muted"}, email ? "Tu peux corriger l’email directement ci-dessus avant de l’envoyer. La note, elle, est seulement transmise à l’agent : « Demander une modification » lui renvoie le travail avec ta note."
+    h("span",{class:"small muted"}, email && !inReview ? "Tu peux corriger l’email directement ci-dessus avant de l’envoyer. La note, elle, est seulement transmise à l’agent : « Demander une modification » lui renvoie le travail avec ta note."
       : a.action === "decision" ? "" : "La note est transmise à l’agent. Pour qu’il corrige avant exécution, utilise « Demander une modification »."),
     h("div",{style:{display:"flex",gap:"8px",flexWrap:"wrap"}}, ...btns,
       a.action==="publish_page" ? h("a",{class:"btn",href:`/api/approvals/${a.id}/preview`,target:"_blank",rel:"noopener",style:{textDecoration:"none",color:"#EEF1FF"}}, "Aperçu de la page") : null)));
@@ -544,7 +591,8 @@ function renderApprovals(list){
   const inReview = list.filter(a => a.in_review); list = list.filter(a => !a.in_review);
   const head = hd("Validations", "SHIELD", "#FBBF24", h("span",{style:{fontSize:"12px",fontWeight:"600",color:list.length?"#0B1029":"#C7CEF0",background:list.length?"#FBBF24":"rgba(255,255,255,.06)",borderRadius:"999px",padding:"3px 10px"}}, String(list.length+unsure.length)));
   const rv = inReview.length ? h("div",{class:"small muted",style:{padding:"8px 10px",borderRadius:"10px",border:"1px dashed rgba(203,213,225,.3)",marginBottom:"8px"},title:"Le Juridique relit ces demandes ; elles t’arriveront une fois conformes, ou corrigées par l’agent."},
-    `⚖ ${inReview.length} demande(s) en relecture juridique : ` + inReview.map(a => `#${a.id} ${ACTION[a.action]||a.action} (${a.agent})`).join(", ")) : null;
+    h("div",{}, `⚖ ${inReview.length} demande(s) en relecture juridique`),
+    ...inReview.map(a => h("button",{class:"btn",style:{display:"block",marginTop:"6px",whiteSpace:"normal",textAlign:"left"},onclick:()=>openApproval(a)}, `#${a.id} · ${ACTION[a.action]||a.action} (${a.agent}) — Consulter`))) : null;
   const resolve = async (a, done) => {
     if(!confirm(done?"Confirmer que l’action a réellement eu lieu ?":"Confirmer que l’action n’a pas eu lieu ? Elle pourra être proposée à nouveau."))return;
     try { const r = await api("POST", `/api/approvals/${a.id}/resolve`, {done}); toast(r.message, true); LAST_APPR = ""; refresh(); }
@@ -568,15 +616,15 @@ function renderApprovals(list){
 
 // Centre de décisions : même composant de validation, sans dupliquer les actions.
 async function openDecisions(){
-  const list=await viewApi("/api/approvals");if(PAGE!=="decisions")return;
+  const list=(await viewApi("/api/approvals")).filter(a=>a.action!=="module_finance_simulation");if(PAGE!=="decisions")return;
   const pending=list.filter(a=>!a.uncertain&&!a.in_review), incidents=list.filter(a=>a.uncertain), review=list.filter(a=>a.in_review);
   const summary=h("p",{class:"muted"},pending.length+" à décider · "+incidents.length+" incident(s) · "+review.length+" en relecture");
   const area=h("div",{class:"decisiongrid"});
   const filter=h("select",{"aria-label":"Type de décision"},h("option",{value:"all"},"Tous les types"),...Object.entries(ACTION).map(([k,v])=>h("option",{value:k},v)));
   function draw(){const shown=[...incidents,...pending,...review].filter(a=>filter.value==="all"||a.action===filter.value);put(area,shown.length?shown.map(a=>h("div",{class:"appr",style:{borderColor:a.uncertain?"#f87171":a.in_review?"#64748b":"#a67736"}},
     h("b",{}, "#"+a.id+" · "+(ACTION[a.action]||a.action)),h("span",{class:"small muted"},a.agent+" · "+(a.uncertain?"Résultat incertain":a.in_review?"Relecture juridique":a.legal_block?"Bloquée juridiquement":"À décider")),
-    h("pre",{class:"pre"},approvalLines(a)),a.uncertain?h("div",{},h("p",{class:"small"},a.result||"Vérifie le résultat dans le service externe avant de décider."),... [true,false].map(done=>h("button",{class:"btn",onclick:async e=>{if(!confirm(done?"Confirmer l’exécution réelle ?":"Confirmer l’absence d’exécution ?"))return;const btn=e.currentTarget;btn.disabled=true;try{const r=await api("POST","/api/approvals/"+a.id+"/resolve",{done});toast(r.message,["executed","pending"].includes(r.status));await refresh();if(PAGE==="decisions")openDecisions();}catch(err){toast(err.message,false);btn.disabled=false;}}},done?"Action effectuée":"Action non effectuée"))):a.in_review?h("span",{class:"muted small"},"En attente de l’avis juridique"):h("button",{class:"btn pri",onclick:()=>openApproval(a)},"Examiner et décider"))):h("p",{class:"empty"},"Aucune demande pour ce filtre."));}
-  filter.onchange=draw;draw();workStack=[];currentWork="";modal("Centre de décisions",h("div",{},summary,h("div",{class:"topactions",style:{marginBottom:"14px"}},filter,h("button",{class:"btn",onclick:openDecisions},"Actualiser")),area));
+    h("pre",{class:"pre"},approvalLines(a)),a.uncertain?h("div",{},h("p",{class:"small"},a.result||"Vérifie le résultat dans le service externe avant de décider."),... [true,false].map(done=>h("button",{class:"btn",onclick:async e=>{if(!confirm(done?"Confirmer l’exécution réelle ?":"Confirmer l’absence d’exécution ?"))return;const btn=e.currentTarget;btn.disabled=true;try{const r=await api("POST","/api/approvals/"+a.id+"/resolve",{done});toast(r.message,["executed","pending"].includes(r.status));await refresh();if(PAGE==="decisions")openDecisions();}catch(err){toast(err.message,false);btn.disabled=false;}}},done?"Action effectuée":"Action non effectuée"))):a.in_review?h("div",{},h("p",{class:"muted small"},"En attente de l’avis juridique"),h("button",{class:"btn",onclick:()=>openApproval(a)},"Consulter la demande")):h("button",{class:"btn pri",onclick:()=>openApproval(a)},"Examiner et décider"))):h("p",{class:"empty"},"Aucune demande pour ce filtre."));}
+  filter.onchange=draw;draw();workStack=[];currentWork="";modal("Centre de décisions",h("div",{},summary,h("div",{class:"topactions",style:{marginBottom:"14px"}},filter,h("button",{class:"btn",onclick:openDecisions},"Actualiser"),h("a",{class:"btn",href:"/module-finance"},"Autorisations fictives")),area));
 }
 // ------------------------------------------------ performance (séries réelles)
 document.querySelectorAll(".seg [data-days]").forEach(b => b.onclick = () => { DAYS = +b.dataset.days; loadInsights(); });
@@ -613,14 +661,19 @@ function renderSched(d){
 let lastInsights="";async function loadInsights(){ const days=DAYS;try { const d=await api("GET","/api/insights?days="+days);if(days!==DAYS)return;const sig=JSON.stringify(d);$("#insightstate").textContent="";if(sig===lastInsights)return;lastInsights=sig;renderPerf(d);renderPipe(d);renderSched(d); }catch(e){$("#insightstate").textContent="Actualisation impossible — données potentiellement anciennes.";}}
 
 // ------------------------------------------------ fil d'activité, agents, file de tâches
-const evRow = e => h("div",{class:"feedrow"}, h("span",{class:"av",style:{width:"32px",height:"32px",background:(C[e.agent]||"#94A3B8")+"22",border:`1px solid ${(C[e.agent]||"#94A3B8")}55`}}, ico("BOT",C[e.agent]||"#94A3B8",16)),
-  h("span",{style:{flex:"1",minWidth:"0",display:"flex",flexDirection:"column",gap:"2px"}},
-    e.mission ? h("button",{class:"link",style:{fontSize:"12px",fontWeight:"700",textAlign:"left",padding:"0",color:"#C7D2FE",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"},title:"Ouvrir la mission",onclick:()=>openMission(e.mission.kind, e.mission.id)}, e.mission.label) : null,
-    h("span",{style:{fontSize:"13px",fontWeight:"600"}}, e.agent), h("span",{class:"small muted",style:{wordBreak:"break-word"}}, e.message.length>140 ? e.message.slice(0,140)+"…" : e.message)),
-  h("span",{style:{fontSize:"11px",color:"#8590B8",whiteSpace:"nowrap"}}, ago(e.ts)));
+const EVENT_KIND = {start:"Démarrage",done:"Fin de tâche",delegation:"Délégation",tool:"Outil",file:"Fichier",approval:"Validation",decision:"Décision",error:"Erreur",erreur:"Erreur",alerte:"Alerte",budget:"Budget",refus:"Refus",incertain:"Issue incertaine",derogation:"Dérogation",juridique:"Juridique",mission:"Mission",objective:"Objectif",commande:"Commande",vente:"Vente",backup:"Sauvegarde",sauvegarde:"Sauvegarde",securite:"Sécurité"};
+const EVENT_LEVEL = {alert:"Attention",important:"Important",routine:"Courant",technical:"Technique"};
+const evRow = (e, full=false) => h("div",{class:"feedrow"}, h("span",{class:"av",style:{width:"32px",height:"32px",flex:"none",background:(C[e.agent]||"#94A3B8")+"22",border:`1px solid ${(C[e.agent]||"#94A3B8")}55`}}, ico("BOT",C[e.agent]||"#94A3B8",16)),
+  h("span",{style:{flex:"1",minWidth:"0",display:"flex",flexDirection:"column",gap:"4px"}},
+    h("span",{style:{display:"flex",flexWrap:"wrap",alignItems:"center",gap:"8px"}},h("b",{style:{fontSize:"13px"}},e.agent), h("span",{class:"small",style:{color:e.importance==="alert"?"#FCD34D":"#A5B4FC"}},EVENT_KIND[e.kind]||e.kind),
+      full?h("span",{class:"small muted"},EVENT_LEVEL[e.importance]||"Courant"):null),
+    e.mission ? h("button",{class:"link",style:{fontSize:"12px",textAlign:"left",alignSelf:"flex-start",padding:"0",color:"#C7D2FE"},title:"Ouvrir la mission",onclick:()=>openMission(e.mission.kind, e.mission.id)},e.mission.label) : null,
+    h("span",{class:"small muted",style:{overflowWrap:"anywhere",whiteSpace:full?"pre-wrap":"normal"}}, full||e.message.length<=140?e.message:e.message.slice(0,140)+"…"),
+    full&&e.task_id?h("button",{class:"link",style:{alignSelf:"flex-start",padding:"0"},onclick:()=>openTask(e.task_id)},"Tâche #"+e.task_id+" →"):null),
+  h("span",{style:{fontSize:"11px",color:"#8590B8",whiteSpace:"nowrap"},title:e.ts},full?new Date(e.ts).toLocaleString("fr-FR"):ago(e.ts)));
 let lastFeed="";function renderEvents(ev){ if (ev.length){ lastEv = Math.max(lastEv, ...ev.map(e=>e.id)); EVENTS = [...ev, ...EVENTS].slice(0,200); }
-  const shown = EVENTS.filter(e => e.kind !== "tool").slice(0,5); const sig=JSON.stringify(shown);if(sig===lastFeed)return;lastFeed=sig;
-  put($("#feed"), shown.length ? shown.map(evRow) : h("div",{class:"empty"},"Pas encore d’activité.")); }
+  const shown = EVENTS.filter(e => e.importance==="alert"||e.importance==="important").slice(0,5); const sig=JSON.stringify(shown);if(sig===lastFeed)return;lastFeed=sig;
+  put($("#feed"), shown.length ? shown.map(e=>evRow(e)) : h("div",{class:"empty"},"Aucun événement important récent. Le journal complet reste accessible.")); }
 function renderAgents(list){
   AG = list; applyMap(); renderLabels();
   const order = [...new Set(list.map(a => a.division))];
@@ -682,7 +735,7 @@ const MCHECK = {ok:["✓ Vérifiée","#34D399"], issue:["⚠ À reprendre","#FBB
 function progressBar(m){ const c = m.counts, t = Math.max(1, m.total), seg = (n, col) => n ? h("i",{style:{width:(100*n/t)+"%",background:col,display:"block",height:"100%"}}) : null;
   return h("div",{style:{display:"flex",flexDirection:"column",gap:"4px",minWidth:"150px"}},
     h("div",{style:{display:"flex",height:"8px",borderRadius:"4px",overflow:"hidden",background:"rgba(255,255,255,.06)"}}, seg(c.done,"#34D399"), seg(c.running,"#60A5FA"), seg(c.pending,"#A5B4FC"), seg(c.blocked,"#FBBF24"), seg(c.failed,"#F87171")),
-    h("span",{class:"small muted"}, m.total ? `${c.done}/${m.total} tâche(s) réussie(s)` + (c.running ? ` · ${c.running} en cours` : "") + (c.pending ? ` · ${c.pending} en attente` : "") : "aucune tâche")); }
+    h("span",{class:"small muted"}, m.total ? `${c.done}/${m.total} tâche(s) réussie(s)` + (c.cancelled ? ` · ${c.cancelled} annulée(s)` : "") + (c.running ? ` · ${c.running} en cours` : "") + (c.pending ? ` · ${c.pending} en attente` : "") : "aucune tâche")); }
 const PST = {nouveau:["Nouveau","#8590B8"], a_valider:["Email à valider","#FCD34D"], contacte:["Contacté","#60A5FA"], relance:["Relancé","#A5B4FC"],
   repondu:["A répondu","#22D3EE"], interesse:["Intéressé","#34D399"], client:["Client","#10B981"], refus:["Refus","#F87171"],
   stop:["Ne plus contacter","#EF4444"], sans_suite:["Sans suite","#6B7280"], invalide:["Adresse invalide","#9CA3AF"]};
@@ -702,6 +755,720 @@ async function openProspects(filter){
 }
 function openProspect(p){const source=/^https?:\/\//i.test(p.source||"")?h("a",{href:p.source,target:"_blank",rel:"noopener noreferrer",class:"link"},"Consulter la source publique"):null;modal(p.company||p.name||p.email,h("div",{class:"v2stack"},metricTiles([["Statut",(PST[p.status]||[p.status])[0]],["Contact",p.email],["Offre",p.offer||"—"]]),h("div",{class:"box"},h("span",{},"Premier contact : "+dateLabel(p.first_contact_at)),h("span",{},"Réponse : "+dateLabel(p.replied_at)),h("span",{},"Action suivante : "+dateLabel(p.next_action_at)),source),h("h3",{},"Notes"),h("div",{class:"pre"},p.notes||"Aucune note."),p.status==="stop"||p.status==="refus"?h("p",{class:"st-failed"},"Ne pas recontacter."):null));}
 
+// ------------------------------------------------ Sales Center : démonstration isolée
+async function openMarketing(){
+  const epoch=navEpoch,alive=()=>PAGE==="marketing"&&epoch===navEpoch;
+  const root=h("div",{class:"v2stack"}),status=h("p",{role:"status","aria-label":"État marketing"},"Chargement…"),forms=h("div",{class:"v2stack"}),content=h("div",{class:"v2stack"});
+  const call=p=>api("POST","/api/business/demo",p),btn=(label,fn)=>h("button",{class:"btn",type:"button",onclick:fn},label);
+  const title={brand:"Marque",campaign:"Campagne",item:"Contenu éditorial"},plural={brand:"brands",campaign:"campaigns",item:"items"};
+  const labels={draft:"Brouillon",prepared:"Préparé (local)",archived:"Archivé"};
+  let board=null,busy=false,editing={};
+  const field=(label,value="",type="text",max=800)=>h("input",{type,value,maxlength:max,"aria-label":label,class:"input"});
+  const select=(label,options,value)=>{const e=h("select",{"aria-label":label,class:"input"},...options.map(([v,t])=>h("option",{value:v},t)));e.value=value||options[0]?.[0]||"";return e};
+  const wrap=(label,e)=>h("label",{class:"v2stack",style:{flex:"1",minWidth:"0"}},h("span",{class:"small muted"},label),e);
+  async function load(){const r=await call({action:"marketing_board"});if(alive()){board=r;draw();}}
+  async function run(p){if(!alive()||busy||!confirm("Confirmer cette préparation fictive locale ? Aucun envoi ni publication."))return;
+    busy=true;status.textContent="Enregistrement…";
+    try{await call({...p,confirm:true});if(alive()){delete editing[p.kind];await load();status.textContent="Preuve marketing fictive enregistrée."}}
+    catch(e){if(alive())status.textContent=e.message;}finally{busy=false;}}
+  function form(kind){
+    const row=editing[kind],d=row?.data||{},inputs={},controls=[];
+    function add(k,label,type="text",max=800){const e=field(label,d[k]||"",type,max);inputs[k]=e;controls.push(wrap(label,e));}
+    function choice(k,label,options,value){const e=select(label,options,value);inputs[k]=e;controls.push(wrap(label,e));}
+    let parent=null;
+    if(kind==="brand"){add("name","Nom marque","text",120);add("positioning","Positionnement marque");add("tone","Ton marque","text",160);choice("language","Langue marque",[["fr","Français"],["en","Anglais"]],d.language);}
+    if(kind==="campaign"){parent="brand";add("name","Nom campagne","text",160);add("objective","Objectif campagne");choice("channel","Canal campagne",[["email","Email"],["social","Réseaux sociaux"],["web","Web"],["video","Vidéo"]],d.channel);add("start_on","Début campagne","date");add("end_on","Fin campagne","date");add("segment_tag","Tag CRM campagne","text",50);}
+    if(kind==="item"){parent="campaign";add("title","Titre éditorial","text",160);add("brief","Brief éditorial","text",1200);add("planned_on","Date éditoriale","date");}
+    if(parent){const options=board[plural[parent]].filter(x=>x.state!=="archived").map(x=>[x.entity_key,x.data.name+" · v"+x.revision]);choice("parent",kind==="campaign"?"Marque campagne":"Campagne éditoriale",options,d[parent+"_key"]);}
+    const key=row?.entity_key||kind+"-"+crypto.randomUUID();
+    function save(){const data=Object.fromEntries(Object.entries(inputs).filter(([k])=>k!=="parent").map(([k,e])=>[k,e.value]));
+      if(parent){const ref=board[plural[parent]].find(x=>x.entity_key===inputs.parent.value);if(!ref){status.textContent="Référence requise.";return;}data[parent+"_key"]=ref.entity_key;data[parent+"_revision"]=ref.revision;data[parent+"_digest"]=ref.digest;}
+      run({action:"marketing_save",kind,key,revision:row?.revision||0,digest:row?.digest||null,state:"draft",data});}
+    return h("div",{class:"box"},h("h3",{},(row?"Modifier ":"Créer ")+title[kind]),h("div",{class:"topactions"},...controls,btn("Enregistrer "+title[kind].toLowerCase()+" fictive",save),row?btn("Annuler modification "+title[kind],()=>{delete editing[kind];draw();}):null));
+  }
+  function reviewPanel(row){
+    const r=row.content_review,body=h("textarea",{"aria-label":"Texte éditorial fictif",maxlength:12000,rows:5},r?.body||""),reason=field("Motif décision éditoriale","","text",500);
+    const out=h("pre",{class:"pre","aria-label":"Dossier transfert marketing"});
+    const save=(state,text)=>run({action:"marketing_review",key:row.entity_key,item_revision:row.revision,item_digest:row.digest,revision:r?.revision||0,digest:r?.digest||null,state,text,reason:state==="draft"?"":reason.value});
+    const can=row.state==="prepared"&&row.references_current;
+    return h("div",{class:"v2stack"},h("h4",{},"Validation du contenu fictif"),
+      h("p",{"data-content-state":r?.state||"none"},r?("Texte "+({draft:"brouillon",approved:"approuvé localement",rejected:"refusé"}[r.state])+" · v"+r.revision+(r.current?"":" · Périmé")):"Aucun texte validé."),
+      can?wrap("Texte éditorial fictif",body):null,
+      can?btn("Enregistrer texte fictif",()=>save("draft",body.value)):null,
+      can&&r?.current&&r.state==="draft"?h("div",{class:"v2stack"},h("p",{class:"small"},"Décider le texte enregistré, pas les modifications non sauvegardées."),h("pre",{class:"pre"},r.body),wrap("Motif décision éditoriale",reason),btn("Approuver texte local",()=>save("approved",r.body)),btn("Refuser texte local",()=>save("rejected",r.body))):null,
+      r?btn("Historique validation texte",async()=>{try{const x=await call({action:"marketing_review_history",key:row.entity_key});if(alive())out.textContent=x.versions.map(v=>"v"+v.revision+" · "+v.state+" · "+v.reason+" · "+v.digest).join("\n");}catch(e){if(alive())status.textContent=e.message;}}):null,
+      can&&r?.current&&r.state==="approved"?btn("Prévisualiser dossier transfert",async()=>{try{const x=await call({action:"marketing_handoff",key:row.entity_key});if(alive())out.textContent=JSON.stringify(x,null,2);}catch(e){if(alive())status.textContent=e.message;}}):null,out);
+  }
+  function calendarControls(){
+    const a=field("Début filtre calendrier","", "date"),z=field("Fin filtre calendrier","","date");
+    const c=select("Campagne filtre calendrier",[["","Toutes"],...board.campaigns.map(x=>[x.entity_key,x.data.name])],"");
+    const s=select("État filtre calendrier",[["","Tous"],...Object.entries(labels)],"");
+    const results=h("div",{class:"v2stack","aria-label":"Résultats calendrier filtré"});
+    return h("div",{class:"box v2stack"},h("h4",{},"Filtrer le calendrier"),h("div",{class:"topactions"},wrap("Début filtre calendrier",a),wrap("Fin filtre calendrier",z),wrap("Campagne filtre calendrier",c),wrap("État filtre calendrier",s),btn("Filtrer calendrier",async()=>{try{const r=await call({action:"marketing_calendar",start:a.value,end:z.value,campaign_key:c.value||null,state:s.value||null});if(alive())put(results,h("p",{"data-calendar-count":r.items.length},r.items.length+" contenus"),...r.items.map(x=>h("p",{},x.data.planned_on+" · "+x.data.title+" · "+labels[x.state])));}catch(e){if(alive()){put(results);status.textContent=e.message;}}})),results);
+  }
+  function card(kind,row){const d=row.data,history=h("div",{class:"v2stack"}),change=state=>run({action:"marketing_save",kind,key:row.entity_key,revision:row.revision,digest:row.digest,state,data:d});
+    return h("div",{class:"box","data-marketing-kind":kind,"data-marketing-state":row.state},h("strong",{},d.name||d.title),h("p",{class:"small"},labels[row.state]+" · version "+row.revision+(row.references_current?"":" · Référence périmée")),
+      h("p",{},d.positioning||d.objective||d.brief),kind==="brand"?h("p",{class:"small"},d.tone+" · "+d.language):kind==="campaign"?h("p",{class:"small"},d.start_on+" → "+d.end_on+" · "+d.channel+" · tag "+(d.segment_tag||"—")):h("p",{class:"small"},d.planned_on),
+      row.audience?h("div",{class:"v2stack"},h("p",{"data-audience":row.audience.not_excluded_count,class:"small"},row.audience.sample_count+" contacts examinés (segment exhaustif), "+row.audience.excluded_count+" exclus ; "+row.audience.not_excluded_count+" non exclus."),
+        h("p",{"data-audience-evidence":row.audience.evidence_status,class:"small"},row.audience.evidence_status==="declared_only"?"Déclarations CRM email courantes : "+row.audience.declared_evidence_count+" (déclaratif, non vérifié juridiquement).":"Déclarations CRM indisponibles pour ce canal : contrat natif non pris en charge."),
+        h("p",{class:"small"},"Aucun droit d’envoi ni de publication.")):null,
+      h("div",{class:"topactions"},row.state!=="archived"?btn("Modifier "+title[kind].toLowerCase(),()=>{editing[kind]=row;draw();forms.scrollIntoView({block:"start"});}):null,
+        row.state==="draft"?btn("Préparer "+title[kind].toLowerCase(),()=>change("prepared")):null,row.state!=="archived"?btn("Archiver "+title[kind].toLowerCase(),()=>change("archived")):null,
+        btn("Historique "+title[kind].toLowerCase(),async()=>{try{const r=await call({action:"marketing_history",kind,key:row.entity_key});if(alive())put(history,...r.versions.map(v=>h("p",{class:"small"},"v"+v.revision+" · "+labels[v.state]+" · "+v.created_at+" · "+v.digest)));}catch(e){if(alive())status.textContent=e.message;}})),history,kind==="item"?reviewPanel(row):null);
+  }
+  function draw(){put(forms,...["brand","campaign","item"].map(form));put(content,...["brand","campaign","item"].flatMap(kind=>[h("h3",{},kind==="item"?"Calendrier éditorial fictif":title[kind]+"s"),kind==="item"?calendarControls():null,...board[plural[kind]].map(row=>card(kind,row))]));}
+  put(root,h("p",{class:"box"},"Marketing Hub — préparation fictive locale. Aucun envoi, achat, publication, planificateur ni activation. Un état préparé ne confère aucune autorisation."),status,forms,content);
+  modal("Marketing Hub · Démo",root);try{await load();if(alive())status.textContent="Données fictives uniquement.";}catch(e){if(alive())status.textContent=e.message;}
+}
+
+async function openSupport(){
+  const epoch=navEpoch,alive=()=>PAGE==="support"&&epoch===navEpoch;
+  const root=h("div",{class:"v2stack"}),status=h("p",{role:"status","aria-label":"État support"},"Chargement…"),content=h("div",{class:"v2stack"});
+  const call=p=>api("POST","/api/business/demo",p);
+  const btn=(label,fn)=>h("button",{class:"btn",type:"button",onclick:fn},label);
+  const input=(label,max=500)=>h("input",{type:"text","aria-label":label,maxlength:max});
+  const field=(control)=>h("label",{class:"support-field"},h("span",{},control.getAttribute("aria-label")),control);
+  let busy=false,board=null;
+  async function load(after=0){const r=await call({action:"support_board",after});if(alive()){board=r;draw();}}
+  async function run(payload){
+    if(busy||!alive()||!confirm("Confirmer cette opération fictive exacte ? Aucun envoi réel."))return;
+    busy=true;status.textContent="Opération en cours…";
+    try{await call({...payload,confirm:true});if(alive()){await load(board.after);status.textContent="Preuve fictive enregistrée."}}
+    catch(e){if(alive())status.textContent=e.message;}finally{busy=false;}
+  }
+  const transitions={open:["in_progress"],in_progress:["resolved"],resolved:["closed","open"],closed:["open"]};
+  const labels={open:"Ouvert",in_progress:"En cours",resolved:"Résolu",closed:"Clôturé"};
+  function ticket(t){
+    const reason=input("Motif ticket "+t.id);
+    return h("div",{class:"box","data-support-ticket":t.id,"data-ticket-state":t.state},h("strong",{},"Ticket "+t.id+" · "+t.title),
+      h("p",{},labels[t.state]+" · révision "+t.revision),h("div",{class:"topactions support-form"},field(reason),...transitions[t.state].map(s=>btn(labels[s]+" ticket "+t.id,()=>run({action:"support_transition",id:t.id,revision:t.revision,digest:t.current_digest,state:s,reason:reason.value})))),
+      h("details",{},h("summary",{},"Historique ticket "+t.id),...t.history.map(e=>h("p",{class:"small"},labels[e.state]+" · "+e.reason+" · "+e.created_at))));
+  }
+  function draw(){
+    const rows=board.orders.map(o=>{
+      const note=input("Retour client fictif "+o.id,800),title=input("Titre ticket "+o.id,160);
+      const manualKey="manual-"+crypto.randomUUID();
+      const current=o.current,delivery=current.delivery,feedback=current.feedback;
+      const reason=input("Motif révision support "+o.id);
+      const revise=(kind,data)=>run({action:"support_revise",order_id:o.id,revision:current.revision,digest:current.digest,kind,data});
+      const amendment=delivery&&o.candidate&&o.candidate.id!==delivery.deliverable_id?btn("Simuler redélivrance "+o.id,()=>revise("redelivery",{deliverable_id:o.candidate.id,deliverable_digest:o.candidate.digest,reason:reason.value})):null;
+      const feedbackButtons=(label,satisfied)=>btn(label+" "+o.id,()=>revise("feedback",{satisfied,note:note.value,reason:reason.value}));
+
+      return h("div",{class:"box","data-support-order":o.id},h("h3",{},o.number),
+        delivery?h("p",{"data-support-delivered":"true","data-deliverable-id":delivery.deliverable_id},"Livraison fictive enregistrée · livrable "+delivery.deliverable_id):o.candidate?btn("Simuler livraison "+o.id,()=>run({action:"support_deliver",order_id:o.id,order_digest:o.digest,deliverable_id:o.candidate.id,deliverable_digest:o.candidate.digest})):h("p",{},"Dernier livrable approuvé requis."),
+        feedback?h("p",{"data-support-feedback":String(Number(feedback.satisfied))},"Retour fictif : "+(feedback.satisfied?"Satisfait":"Insatisfait")+" · "+feedback.note):null,
+        delivery?h("div",{class:"topactions support-form"},field(note),(current.revision>0||feedback||amendment)?field(reason):null,amendment,
+          current.revision===0&&!feedback?btn("Satisfait "+o.id,()=>run({action:"support_feedback",delivery_id:o.delivery.id,digest:o.delivery.digest,satisfied:true,note:note.value})):feedbackButtons(feedback?"Rectifier satisfait":"Satisfait",true),
+          current.revision===0&&!feedback?btn("Insatisfait "+o.id,()=>run({action:"support_feedback",delivery_id:o.delivery.id,digest:o.delivery.digest,satisfied:false,note:note.value})):feedbackButtons(feedback?"Rectifier insatisfait":"Insatisfait",false)):null,
+        current.history.length?h("details",{},h("summary",{},"Historique des révisions support"),...current.history.map(e=>h("p",{class:"small"},e.revision+" · "+e.kind+" · "+e.payload.reason))):null,
+        h("div",{class:"topactions support-form"},field(title),btn("Créer ticket "+o.id,()=>run({action:"support_ticket",order_id:o.id,order_digest:o.digest,request_key:manualKey,title:title.value}))),
+        ...o.tickets.map(ticket));
+    });
+    put(content,rows.length?rows:h("p",{},"Aucune commande fictive sur cette page."),h("div",{class:"topactions"},btn("Première page support",()=>load()),board.next_after==null?null:btn("Page support suivante",()=>load(board.next_after))));
+  }
+  put(root,h("p",{class:"box"},"Customer Support — démonstration isolée. Aucun envoi, notification, remboursement ni lancement d’agent. Les retours sont des saisies fictives explicites."),status,content);
+  modal("Customer Support · Démo",root);await load();if(alive())status.textContent="Données fictives uniquement.";
+}
+
+async function openBilling(){
+  const epoch=navEpoch,alive=()=>PAGE==="billing"&&epoch===navEpoch;
+  const root=h("div",{class:"v2stack"}),status=h("p",{role:"status","aria-label":"État facturation"},"Chargement…"),content=h("div",{class:"v2stack"}),detail=h("pre",{class:"pre","aria-label":"Détails facturation"}),versions=h("div",{class:"topactions"});
+  let board=null,busy=false,historyPage=null;
+  const scope=h("select",{"aria-label":"Type historique facturation"},...["documents","versions","intents","events","decisions"].map(x=>h("option",{value:x},x)));
+  const path="/api/business/demo",call=p=>api("POST",path,p);
+  const money=n=>new Intl.NumberFormat("fr-FR",{style:"currency",currency:"EUR"}).format(n/100);
+  const input=(label,value="",attrs={})=>h("input",{"aria-label":label,value,...attrs});
+  const btn=(label,fn)=>h("button",{class:"btn",type:"button",onclick:fn},label);
+  const num=e=>e.value.trim()===""?null:Number(e.value);
+  const dateDefault=()=>new Date(Date.now()+30*86400000).toISOString().slice(0,10);
+  const labels={invoice:"Facture",deposit:"Acompte",balance:"Solde",credit:"Avoir"};
+  const report=r=>{detail.textContent=JSON.stringify(r,null,2);put(versions);};
+  async function reload(){const r=await call({action:"billing_board"});if(alive()){board=r;draw();invalidateIndicators();}}
+  async function run(payload,after){
+    if(busy||!alive())return;busy=true;status.textContent="Opération en cours…";
+    try{const r=await call(payload);if(!alive())return;if(after)await after(r);else await reload();if(alive())status.textContent="Opération fictive enregistrée.";}
+    catch(e){if(alive())status.textContent=e.message;}finally{busy=false;}
+  }
+  function decision(payload){if(confirm("Confirmer cette décision fictive exacte ? Aucun paiement réel."))run({...payload,confirm:true});}
+  function download(d,v=d.version){run({action:"billing_pdf",id:d.id,version_id:v.id},r=>{
+    const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.data),c=>c.charCodeAt(0))],{type:"application/pdf"}));
+    const a=h("a",{href:url,download:r.filename});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  });}
+  function plan(o){
+    const percent=input("Acompte points de base "+o.id,3000,{type:"number",min:0,max:9999,step:1});
+    const due=input("Échéance initiale "+o.id,dateDefault(),{type:"date"});
+    const balance=input("Échéance solde "+o.id,dateDefault(),{type:"date"});
+    const terms=input("Conditions facturation "+o.id,"Conditions fictives sans demande de paiement.",{maxlength:1000});
+    return h("div",{class:"topactions"},percent,due,balance,terms,btn("Préparer facturation "+o.id,()=>run({action:"billing_plan",id:o.id,digest:o.digest,deposit_bps:num(percent),due_on:due.value,balance_due_on:balance.value,terms:terms.value})));
+  }
+  function eventButtons(i){
+    const buttons=["processing","succeeded","failed"].map(kind=>btn("Préparer événement "+kind+" "+i.id,()=>run({action:"billing_event_fixture",id:i.id,kind},event=>{
+      report(event);put(versions,btn("Appliquer événement "+kind+" "+i.id,()=>{if(confirm("Appliquer uniquement cet événement simulé ?"))run({action:"billing_event_apply",id:i.id,event,confirm:true},async r=>{report(r);await reload();});}));
+    })));
+    return h("div",{class:"topactions"},...buttons);
+  }
+  function intention(i){
+    const p={action:"billing_decide_payment",id:i.id,revision:i.revision,digest:i.digest};
+    return h("div",{class:"box","data-billing-intent":i.id,"data-intent-state":i.state},
+      h("p",{},(i.data.kind==="refund"?"Remboursement ":"Intention ")+i.id+" · "+i.state+" · "+money(i.data.amount_cents)),h("p",{class:"small"},i.digest),
+      i.state==="proposed"?btn("Autoriser règlement "+i.id,()=>decision({...p,decision:"approve"})):null,
+      ["proposed","authorized"].includes(i.state)?btn("Refuser règlement "+i.id,()=>decision({...p,decision:"reject"})):null,
+      ["authorized","succeeded","failed"].includes(i.state)?eventButtons(i):null);
+  }
+  function refundForm(d){
+    const b=d.balance,v=d.version;
+    const receipts=d.intents.filter(i=>i.state==="succeeded"&&i.data.kind!=="refund");
+    const credits=board.documents.filter(c=>c.kind==="credit"&&c.state==="issued"&&c.original_id===d.id);
+    const receipt=h("select",{"aria-label":"Reçu original "+d.id},...receipts.map(i=>h("option",{value:String(i.id)},"Reçu "+i.id+" · "+money(i.data.amount_cents))));
+    const credit=h("select",{"aria-label":"Avoir remboursement "+d.id},...credits.map(c=>h("option",{value:String(c.id)},c.number)));
+    const amount=input("Remboursement centimes "+d.id,b.refund_available_cents,{type:"number",min:1,step:1});
+    const key=crypto.randomUUID();
+    return h("div",{class:"topactions"},receipt,credit,amount,btn("Proposer remboursement "+d.id,()=>run({action:"billing_propose_refund",id:d.id,digest:v.digest,receipt_intent_id:Number(receipt.value),credit_id:Number(credit.value),amount_cents:num(amount),request_key:key})));
+  }
+  function doc(d){
+    const v=d.version,x=v.data,b=d.balance,p="Document "+d.id;
+    const due=input(p+" échéance",x.due_on,{type:"date"}),terms=input(p+" conditions",x.terms,{maxlength:1000});
+    const pay=input("Règlement centimes "+d.id,b?.available_cents??0,{type:"number",min:1,step:1});
+    const credit=input("Avoir centimes "+d.id,b?.available_cents??0,{type:"number",min:1,step:1}),reason=input("Motif avoir "+d.id,"",{maxlength:1000});
+    const paidCredit=input("Avoir après paiement centimes "+d.id,1,{type:"number",min:1,step:1}),paidReason=input("Motif avoir après paiement "+d.id,"",{maxlength:1000});
+    const key=crypto.randomUUID();
+    return h("article",{class:"box","data-billing-document":d.id,"data-billing-kind":d.kind,"data-billing-state":d.state,"data-billing-total":x.total_cents},
+      h("h3",{},labels[d.kind]+" · "+(d.number||"Brouillon")+" · v"+v.seq),h("p",{},x.order_number+" · "+x.customer.email+" · "+d.state),
+      h("p",{},"HT "+money(x.net_cents)+" · Taxes "+money(x.tax_cents)+" · TTC "+money(x.total_cents)),
+      x.original_number?h("p",{},"Avoir lié à "+x.original_number):null,h("p",{class:"small"},v.digest),
+      d.state==="draft"?h("div",{class:"topactions"},due,terms,btn("Enregistrer version facture "+d.id,()=>run({action:"billing_revise",id:d.id,revision:d.revision,digest:v.digest,due_on:due.value,terms:terms.value})),btn("Émettre document "+d.id,()=>decision({action:"billing_issue",id:d.id,revision:d.revision,digest:v.digest}))):null,
+      h("div",{class:"topactions"},btn("PDF facture "+d.id,()=>download(d)),btn("Qualité facture "+d.id,()=>run({action:"billing_quality",id:d.id,version_id:v.id},report)),
+      btn("Versions facture "+d.id,()=>run({action:"billing_versions",id:d.id},r=>{report(r);put(versions,...r.versions.map(v=>btn("PDF facture version "+v.seq,()=>download(d,v))));}))),
+      b?h("div",{"data-billing-due":b.due_cents,"data-billing-received":b.received_cents,"data-billing-credit":b.credit_cents,"data-billing-reserved":b.reserved_cents,"data-billing-refund-due":b.refund_due_cents,"data-billing-refunded":b.refunded_cents},
+        h("p",{},"Règlements fictifs : "+money(b.received_cents)+" · Avoirs : "+money(b.credit_cents)+" · Reste : "+money(b.due_cents)+" · Réservé : "+money(b.reserved_cents)+" · Remboursé : "+money(b.refunded_cents)+" · À restituer : "+money(b.refund_due_cents)),
+        b.available_cents>0?h("div",{class:"topactions"},pay,btn("Proposer règlement "+d.id,()=>run({action:"billing_propose_payment",id:d.id,digest:v.digest,amount_cents:num(pay),request_key:key})),credit,reason,btn("Préparer avoir "+d.id,()=>run({action:"billing_credit",id:d.id,digest:v.digest,amount_cents:num(credit),reason:reason.value}))):null,
+        b.received_cents>0&&b.total_cents>b.credit_cents?h("div",{class:"topactions"},paidCredit,paidReason,btn("Préparer avoir après paiement "+d.id,()=>decision({action:"billing_credit_paid",id:d.id,digest:v.digest,amount_cents:num(paidCredit),reason:paidReason.value}))):null,
+        b.refund_available_cents>0?refundForm(d):null,
+        ...d.intents.map(intention)):null);
+  }
+  const indicators=h("div",{class:"v2stack","aria-label":"Indicateurs commerciaux"});
+  const indicatorStart=input("Début période indicateurs","",{type:"date"}),indicatorEnd=input("Fin période indicateurs","",{type:"date"});
+  const periodArgs=()=>indicatorStart.value||indicatorEnd.value?{start:indicatorStart.value,end:indicatorEnd.value}:{};
+  const invalidateIndicators=()=>put(indicators,h("p",{class:"small muted","data-indicators-stale":"true"},"Actualiser pour obtenir un nouvel instantané."));
+  indicatorStart.oninput=invalidateIndicators;indicatorEnd.oninput=invalidateIndicators;
+  function refreshIndicators(){
+    if(busy||!alive())return;
+    const args=periodArgs(),key=JSON.stringify(args);
+    invalidateIndicators();
+    run({action:"billing_indicators",...args},r=>{if(JSON.stringify(periodArgs())===key)showIndicators(r);});
+  }
+  const exportIndicators=fmt=>run({action:"billing_indicators_export",...periodArgs(),format:fmt},r=>{
+    const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.data),c=>c.charCodeAt(0))],{type:fmt==="csv"?"text/csv":"application/json"}));
+    const a=h("a",{href:url,download:r.filename});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  });
+  function indicatorTable(headers,rows){
+    const wrapper=dossierTable(headers,rows);
+    wrapper.classList.add("indicator-table");
+    const table=wrapper.querySelector("table");
+    table.setAttribute("role","table");
+    for(const group of table.querySelectorAll("thead,tbody"))group.setAttribute("role","rowgroup");
+    for(const row of table.querySelectorAll("tr"))row.setAttribute("role","row");
+    for(const head of table.querySelectorAll("th"))head.setAttribute("role","columnheader");
+    for(const row of rows)Array.from(row.cells).forEach((cell,i)=>{
+      cell.setAttribute("role","cell");
+      const value=h("span",{class:"indicator-cell-value"});
+      while(cell.firstChild)value.append(cell.firstChild);
+      cell.append(h("span",{class:"indicator-cell-label","aria-hidden":"true"},headers[i]),value);
+    });
+    return wrapper;
+  }
+  function showIndicators(r){
+    const f=r.finance,p=r.pipeline.stats,c=r.commercial;
+    const percent=n=>n==null?"—":(n/100).toLocaleString("fr-FR")+" %";
+    const tile=(key,label,value,display)=>h("div",{class:"box","data-indicator":key,"data-value":value==null?"":String(value)},h("span",{class:"small muted"},label),h("strong",{class:"gro metricvalue"},display));
+    put(indicators,h("h3",{},"Indicateurs commerciaux — données fictives"),h("p",{class:"small muted"},"Historique intégral à la date "+r.as_of+" ; prévisions, commandes et encaissements ne s’additionnent pas. Aucun chiffre d’affaires réel."),
+      h("div",{class:"metricgrid"},tile("contacts","Contacts actifs",r.crm.active_contacts,r.crm.active_contacts),tile("open","Opportunités ouvertes",p.open,p.open),tile("weighted","Prévision pondérée",p.weighted_cents,money(p.weighted_cents)),tile("win_rate","Taux gagné sur clôturées",r.pipeline.closed_win_rate_bps,percent(r.pipeline.closed_win_rate_bps)),tile("orders","Commandes fictives",c.orders,c.orders),tile("ordered","Commandé TTC",c.ordered_cents,money(c.ordered_cents)),tile("quote_rate","Devis acceptés sur décidés",c.accepted_rate_bps,percent(c.accepted_rate_bps)),tile("issued","Facturé TTC brut",f.issued_cents,money(f.issued_cents)),tile("credits","Avoirs émis",f.credit_cents,money(f.credit_cents)),tile("gross","Encaissements bruts",f.received_cents,money(f.received_cents)),tile("refunds","Remboursements",f.refunded_cents,money(f.refunded_cents)),tile("net","Encaissements nets",f.net_received_cents,money(f.net_received_cents)),tile("due","Créances",f.due_cents,money(f.due_cents)),tile("refund_due","À restituer",f.refund_due_cents,money(f.refund_due_cents))),
+      h("p",{"data-indicator":"reconciled","data-value":String(r.reconciled)},"Rapprochement documents, commandes et reçus : vérifié."),
+      h("h3",{},"Prévisions par horizon"),indicatorTable(["Horizon","Nombre","Montant","Pondéré"],r.pipeline.horizons.map(x=>h("tr",{},h("td",{},x.label),h("td",{},x.count),h("td",{},money(x.amount_cents)),h("td",{},money(x.weighted_cents))))),
+      h("h3",{},"Encaissements par mois d’enregistrement"),indicatorTable(["Mois","Brut","Remboursé","Net"],r.receipt_months.map(x=>h("tr",{},h("td",{},x.month),h("td",{},money(x.received_cents)),h("td",{},money(x.refunded_cents)),h("td",{},money(x.net_received_cents))))));
+    const w=r.periods.current,prev=r.periods.previous,profit=r.profitability;
+    indicatorStart.value=w.start;indicatorEnd.value=w.end;
+    const fmt=(n,key)=>key.endsWith("_cents")?(n==null?"—":money(n)):String(n??"—");
+    const labels={quotes_created:"Devis créés",quotes_accepted:"Devis acceptés",quotes_refused:"Devis refusés",orders:"Commandes",ordered_cents:"Commandé TTC",issued_cents:"Facturé TTC",credit_cents:"Avoirs",received_cents:"Encaissements bruts",refunded_cents:"Remboursements",net_received_cents:"Encaissements nets"};
+    indicators.append(h("h3",{},"Comparaison des flux datés"),h("p",{class:"small muted"},"Période "+w.start+" au "+w.end+" · précédente "+prev.start+" au "+prev.end+" ; les soldes ci-dessus restent actuels."),
+      indicatorTable(["Mesure","Période","Précédente","Écart"],Object.entries(labels).map(([k,label])=>h("tr",{},h("td",{},label),h("td",{"data-period-metric":k,"data-value":w.flow[k]},fmt(w.flow[k],k)),h("td",{},fmt(prev.flow[k],k)),h("td",{},fmt(r.periods.delta[k],k))))),
+      h("h3",{},"Cohortes de devis — mois de création, état actuel"),indicatorTable(["Mois","Créés","Ouverts","Acceptés","Convertis","Refusés","Taux décidés"],r.quote_cohorts.map(x=>h("tr",{},h("td",{},x.month),h("td",{},x.created),h("td",{},x.open),h("td",{},x.accepted),h("td",{},x.converted),h("td",{},x.refused),h("td",{},percent(x.accepted_rate_bps))))),
+      h("h3",{},"Cohortes d’opportunités — état actuel"),indicatorTable(["Mois","Créées","Ouvertes","Gagnées","Perdues"],r.pipeline_cohorts.map(x=>h("tr",{},h("td",{},x.month),h("td",{},x.created),h("td",{},x.open),h("td",{},x.won),h("td",{},x.lost)))),
+      h("h3",{},"Offres commandées sur la période"),indicatorTable(["Offre","Commandes","Quantité","HT","TTC","Coût estimé","Marge estimée"],r.offers.map(x=>h("tr",{},h("td",{},x.reference),h("td",{},x.orders),h("td",{},x.quantity),h("td",{},money(x.net_cents)),h("td",{},money(x.total_cents)),h("td",{},fmt(x.estimated_cost_cents,"_cents")),h("td",{},fmt(x.estimated_margin_cents,"_cents"))))),
+      metricTiles([["Coût estimé total",fmt(profit.estimated_cost_cents,"_cents")],["Marge estimée totale",fmt(profit.estimated_margin_cents,"_cents")],["Composantes sans coût",profit.unknown_components],["Coût / marge réalisés","Non disponibles"]]),
+      h("p",{class:"small muted"},"Estimations HT issues des versions figées, non des dépenses API en USD. Une composante inconnue rend l’estimation totale indisponible. Export recalculé sur un instantané au moment du téléchargement."),
+      h("h3",{},"Cohortes de commandes — mois de création, soldes actuels"),
+      indicatorTable(["Mois","Commandes","Commandé TTC","Net encaissé","Créance","À restituer","Sans plan","Qualité approuvée"],r.order_cohorts.map(x=>h("tr",{},h("td",{},x.month),h("td",{"data-order-cohort-count":x.orders},x.orders),h("td",{},money(x.ordered_cents)),h("td",{},money(x.net_received_cents)),h("td",{},money(x.due_cents)),h("td",{},money(x.refund_due_cents)),h("td",{},x.unbilled),h("td",{},x.quality_approved)))),
+      h("h3",{},"Échéancier des créances actuelles"),
+      indicatorTable(["Échéance","Documents","Créance"],r.receivable_ageing.map(x=>h("tr",{},h("td",{},x.label),h("td",{},x.count),h("td",{"data-ageing":x.key,"data-value":x.due_cents},money(x.due_cents))))),
+      h("h3",{},"Qualité des livrables — dernière version"),
+      metricTiles([["Livraisons fictives",r.support.delivered_orders],["Retours fictifs",r.support.responded_orders],["Satisfaction fictive",percent(r.support.satisfaction_demo_bps)],["Tickets ouverts",r.support.open_tickets+r.support.in_progress_tickets]]),
+      h("p",{"data-demo-satisfaction":r.support.satisfaction_demo_bps==null?"":String(r.support.satisfaction_demo_bps)},"Satisfaction de démonstration uniquement ; ne constitue pas un avis réel."),
+      metricTiles([["Approuvés",r.quality.approved],["Refusés",r.quality.rejected],["En attente",r.quality.pending],["Sans revue",r.quality.without_review],["Coût d’acquisition","Non disponible"],["Satisfaction client","Non disponible"]]),
+      h("p",{class:"small muted"},"Une revue qualité interne ne constitue pas un avis client. Aucun coût d’acquisition ni satisfaction sans source qualifiée."));
+  }
+  function history(after=0,until=null){run({action:"billing_history",kind:scope.value,after,until,size:20},r=>{report(r);historyPage=r;});}
+  function exportHistory(fmt){if(!historyPage||historyPage.kind!==scope.value){status.textContent="Consulter d’abord une page d’historique.";return;}run({action:"billing_export",kind:historyPage.kind,after:historyPage.after,until:historyPage.until,size:20,format:fmt},r=>{const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.data),c=>c.charCodeAt(0))],{type:fmt==="csv"?"text/csv":"application/json"}));const a=h("a",{href:url,download:r.filename});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});}
+  function draw(){
+    const orders=board.orders.map(o=>h("div",{class:"box","data-billing-order":o.id},h("h3",{},o.number+" · "+money(o.total_cents)),h("p",{},"Mission "+o.mission.status+" · aucune exécution"),
+      o.plan_id? h("p",{"data-order-due":o.billing_summary.due_cents},o.billing_summary.status+" · Émis "+money(o.billing_summary.issued_cents)+" · Règlements fictifs "+money(o.billing_summary.received_cents)+" · Reste "+money(o.billing_summary.due_cents)+" · Brouillon "+money(o.billing_summary.draft_cents)+" · Net encaissé "+money(o.billing_summary.net_received_cents)+" · À restituer "+money(o.billing_summary.refund_due_cents)):plan(o)));
+    put(content,h("h3",{},"Commandes et réconciliation"),btn("Vérifier réconciliation",()=>run({action:"billing_reconcile"},report)),...orders,h("h3",{},"Documents de facturation"),...board.documents.map(doc),
+      h("h3",{},"Événements webhook fictifs"),dossierTable(["Événement","Intention","Résultat"],board.events.map(e=>h("tr",{},h("td",{},e.event_key),h("td",{},e.intent_id),h("td",{},JSON.parse(e.result).status)))));
+  }
+  put(root,h("p",{class:"box"},"Finance Center — démonstration non fiscale. Aucun paiement, remboursement, transport Stripe, envoi ou lancement de mission réel."),status,h("div",{class:"topactions"},indicatorStart,indicatorEnd,btn("Actualiser les indicateurs commerciaux",refreshIndicators),btn("Exporter indicateurs CSV",()=>exportIndicators("csv")),btn("Exporter indicateurs JSON",()=>exportIndicators("json"))),indicators,content,h("h3",{},"Prévisualisation et historique"),h("div",{class:"topactions"},scope,btn("Historique facturation",()=>history()),btn("Page historique suivante",()=>{if(historyPage?.next_after!=null&&historyPage.kind===scope.value)history(historyPage.next_after,historyPage.until);}),btn("Exporter historique CSV",()=>exportHistory("csv")),btn("Exporter historique JSON",()=>exportHistory("json"))),detail,versions);
+  modal("Finance Center · Facturation démo",root);await reload();if(alive())status.textContent="Données fictives uniquement.";
+}
+
+async function openCommercial(){
+  const epoch=navEpoch, alive=()=>PAGE==="commercial"&&epoch===navEpoch;
+  const root=h("div",{class:"v2stack"}), status=h("p",{role:"status","aria-label":"État devis"},"Chargement…"), content=h("div",{class:"v2stack"}), detail=h("pre",{class:"pre","aria-label":"Détails commerciaux"}), versions=h("div",{class:"topactions"});
+  let board=null,busy=false,historyCursor=null;
+  const path="/api/business/demo",call=p=>api("POST",path,p);
+  const money=n=>new Intl.NumberFormat("fr-FR",{style:"currency",currency:"EUR"}).format(n/100);
+  const input=(label,value="",attrs={})=>h("input",{"aria-label":label,value,...attrs});
+  const select=(label,opts,value)=>{const e=h("select",{"aria-label":label},opts.map(([v,t])=>h("option",{value:String(v)},t)));e.value=String(value??"");return e;};
+  const button=(label,fn)=>h("button",{class:"btn",type:"button",onclick:fn},label);
+  const number=e=>e.value.trim()===""?null:Number(e.value);
+  const report=r=>{detail.textContent=JSON.stringify(r,null,2);put(versions);historyCursor=null;};
+  function showHistory(entity,id,after=0){run({action:"commercial_history",entity,id,after},r=>{report(r);historyCursor={entity,id,next:r.next_after};});}
+  async function reload(){const r=await call({action:"commercial_board"});if(alive()){board=r;draw();}}
+  async function run(payload,after){
+    if(busy||!alive())return;busy=true;status.textContent="Opération en cours…";
+    try{const r=await call(payload);if(!alive())return;if(after)await after(r);else await reload();if(alive())status.textContent="Opération fictive enregistrée.";}
+    catch(e){if(alive())status.textContent=e.message;}finally{busy=false;}
+  }
+  function decision(action,id,revision,digest,choice){
+    if(!confirm("Confirmer cette décision fictive ? Aucun paiement, envoi ni engagement réel."))return;
+    run({action,id,revision,digest,decision:choice,confirm:true});
+  }
+  function offerForm(item=null){
+    const p=item?"Offre "+item.offer_id:"Nouvelle offre",d=item?.current_version?.data||{};
+    const ref=input(p+" référence",item?.reference||"",{maxlength:40,required:true,disabled:!!item});
+    const name=input(p+" nom",d.name||"",{maxlength:120,required:true});
+    const kind=select(p+" type",board.kinds.map(x=>[x,x]),d.kind||"service");
+    const description=input(p+" description",d.description||"",{maxlength:1000});
+    const price=input(p+" prix centimes",d.price_cents??0,{type:"number",min:0,max:100000000,step:1,required:true});
+    const tax=input(p+" taxe points de base",d.tax_bps??0,{type:"number",min:0,max:10000,step:1});
+    const agent=select(p+" rôle",board.agents.map(x=>[x,x]),d.agent||"atelier");
+    const delay=input(p+" délai heures",d.delay_hours??72,{type:"number",min:1,max:87600,step:1});
+    const cost=input(p+" coût estimé centimes",d.cost_cents??"",{type:"number",min:0,max:100000000,step:1});
+    const variants=h("textarea",{"aria-label":p+" variantes JSON",rows:3},JSON.stringify(d.variants||[]));
+    const options=h("textarea",{"aria-label":p+" options JSON",rows:3},JSON.stringify(d.options||[]));
+    const promos=h("textarea",{"aria-label":p+" promotions JSON",rows:3},JSON.stringify(d.promotions||[]));
+    return h("form",{class:"topactions",onsubmit:e=>{e.preventDefault();try{run({action:"commercial_offer",reference:ref.value,id:item?.offer_id,revision:item?.revision,fields:{name:name.value,kind:kind.value,description:description.value,price_cents:number(price),tax_bps:number(tax),agent:agent.value,delay_hours:number(delay),cost_cents:number(cost),variants:JSON.parse(variants.value),options:JSON.parse(options.value),promotions:JSON.parse(promos.value)}});}catch(e){status.textContent="JSON catalogue invalide : "+e.message;} }},ref,name,kind,description,price,tax,agent,delay,cost,h("details",{},h("summary",{},"Variantes, options et promotions"),h("p",{class:"small"},"Variantes/options : tableau de {code,name,price_cents,cost_cents} (coût null si inconnu). Variante = prix de remplacement, option = supplément. Promotions : {code,discount_bps,start_on,end_on}, dates AAAA-MM-JJ, non cumulables."),variants,options,promos),h("button",{class:"btn pri",type:"submit"},item?"Proposer nouvelle version "+item.offer_id:"Proposer offre"));
+  }
+  function quoteForm(q=null){
+    const p=q?"Devis "+q.id:"Nouveau devis",old=q?.version?.data;
+    const email=input(p+" email client",old?.customer.email||"demo@example.invalid",{type:"email",required:true,disabled:!!q});
+    const until=input(p+" validité",old?.valid_until||new Date(Date.now()+30*86400000).toISOString().slice(0,10),{type:"date",required:true});
+    const terms=input(p+" conditions",old?.terms||"Conditions fictives, aucun paiement.",{maxlength:1000});
+    const delivery=input(p+" livraison",old?.delivery||"Délai fictif à confirmer.",{maxlength:300});
+    const fee=input(p+" frais centimes",old?.fee_cents??0,{type:"number",min:0,step:1});
+    const tax=input(p+" taxe frais points de base",old?.fee_tax_bps??0,{type:"number",min:0,max:10000,step:1});
+    const feeCost=input(p+" coût frais centimes",old?.fee_cost_cents??"",{type:"number",min:0,step:1});
+    const opportunity=select(p+" opportunité",[["","Sans opportunité"],...board.opportunities.map(o=>[o.id+":"+o.revision,o.title+" · #"+o.id+" · contact "+o.contact_id])],old?.opportunity?old.opportunity.id+":"+old.opportunity.revision:"");
+    const lines=h("div",{class:"v2stack"}), rows=[];
+    function add(row={}){
+      if(rows.length>=30)return;
+      const n=rows.length+1;
+      const choices=board.catalog.filter(x=>!x.archived&&x.current_version).map(x=>[x.offer_id+":"+x.current_version.id,x.current_version.data.name+" · "+money(x.current_version.data.price_cents)+" · v"+x.current_version.seq]);
+      const offer=select(p+" offre "+n,[["","Choisir un tarif validé"],...choices],row.offer_id?row.offer_id+":"+row.version_id:"");
+      const qty=input(p+" quantité "+n,row.quantity??1,{type:"number",min:1,max:1000,step:1,required:true});
+      const discount=input(p+" remise points de base "+n,row.manual_discount_bps??row.discount_bps??0,{type:"number",min:0,max:10000,step:1});
+      const variant=select(p+" variante "+n,[["","Base"]],"");
+      const opts=h("select",{"aria-label":p+" options "+n,multiple:true,size:3});
+      const promo=select(p+" promotion "+n,[["","Sans promotion"]],"");
+      function choicesForLine(initial=false){const v=board.catalog.find(x=>x.offer_id+":"+x.current_version?.id===offer.value)?.current_version?.data;
+        put(variant,h("option",{value:""},"Base"),...(v?.variants||[]).map(x=>h("option",{value:x.code},x.name+" · "+money(x.price_cents))));
+        put(opts,...(v?.options||[]).map(x=>h("option",{value:x.code},x.name+" · +"+money(x.price_cents))));
+        put(promo,h("option",{value:""},"Sans promotion"),...(v?.promotions||[]).map(x=>h("option",{value:x.code},x.code+" · "+x.discount_bps/100+" %")));
+        if(initial){variant.value=row.variant?.code||"";promo.value=row.promotion?.code||"";for(const opt of opts.options)opt.selected=(row.options||[]).some(x=>x.code===opt.value);}}
+      choicesForLine(true);offer.addEventListener("change",()=>choicesForLine());
+      rows.push({offer,qty,discount,variant,opts,promo});lines.append(h("div",{class:"topactions"},offer,qty,discount,variant,opts,promo));
+    }
+    for(const r of old?.lines||[{}])add(r);
+    return h("form",{class:"v2stack",onsubmit:async e=>{
+      e.preventDefault();if(busy||!alive())return;busy=true;status.textContent="Opération en cours…";
+      try{const c=await call({action:"lookup",entity:"contact",key:email.value});if(!alive())return;
+        await call({action:"commercial_quote",contact_id:c.row.id,contact_revision:c.row.revision,id:q?.id,revision:q?.revision,fields:{
+          lines:rows.map(r=>{const [oid,vid]=r.offer.value.split(":").map(Number);return {offer_id:oid,version_id:vid,quantity:number(r.qty),discount_bps:number(r.discount),variant:r.variant.value,options:Array.from(r.opts.selectedOptions,x=>x.value),promotion:r.promo.value};}),
+          valid_until:until.value,terms:terms.value,delivery:delivery.value,fee_cents:number(fee),fee_tax_bps:number(tax),fee_cost_cents:number(feeCost)??(number(fee)===0?0:null),opportunity:opportunity.value?{id:Number(opportunity.value.split(":")[0]),revision:Number(opportunity.value.split(":")[1])}:null}});
+        await reload();if(alive())status.textContent="Opération fictive enregistrée.";
+      }catch(err){if(alive())status.textContent=err.message;}finally{busy=false;}
+    }},h("div",{class:"topactions"},email,until,terms,delivery,fee,tax,feeCost,opportunity),lines,button("Ajouter ligne",()=>add()),h("button",{class:"btn pri",type:"submit"},q?"Enregistrer version devis "+q.id:"Créer devis"));
+  }
+  function download(q,v=q.version){run({action:"commercial_pdf",id:q.id,version_id:v.id},r=>{
+    const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.data),c=>c.charCodeAt(0))],{type:"application/pdf"}));
+    const a=h("a",{href:url,download:r.filename});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  });}
+  function reviewPanel(o){
+    const title=input("Titre livrable "+o.id,"",{maxlength:120});
+    const body=h("textarea",{"aria-label":"Texte livrable "+o.id,maxlength:12000,rows:5});
+    const last=o.deliverables.at(-1),reason=input("Motif qualité "+o.id,"",{maxlength:500});
+    return h("div",{class:"v2stack"},h("h4",{},"Qualité des livrables fictifs"),...o.deliverables.map(d=>h("div",{"data-deliverable":d.id,"data-verdict":d.verdict||"pending"},h("p",{},"Version "+d.seq+" · "+(d.verdict||"À décider")),button("Rapport livrable "+d.id,()=>run({action:"commercial_deliverable_read",id:o.id,deliverable_id:d.id},report)),!d.verdict&&d.id===last?.id?h("div",{class:"topactions"},reason,...["approve","reject"].map(verdict=>button((verdict==="approve"?"Valider livrable ":"Refuser livrable ")+d.id,()=>{if(confirm("Décision qualité fictive, aucune livraison ?"))run({action:"commercial_deliverable_decide",id:o.id,deliverable_id:d.id,digest:d.digest,verdict,reason:reason.value,confirm:true});}))):null)),
+      !last||last.verdict?h("div",{class:"v2stack"},title,body,button("Soumettre livrable "+o.id,()=>run({action:"commercial_deliverable",id:o.id,previous:last?.seq||0,title:title.value,text:body.value}))):null);
+  }
+  function draw(){
+    const items=board.catalog.map(i=>{
+      const v=i.current_version,p=i.pending_version;
+      return h("article",{class:"box","data-commercial-offer":i.offer_id},h("h3",{},i.reference+" · "+(v?.data.name||p?.data.name||"Sans tarif validé")),
+        h("p",{},v?"Tarif validé v"+v.seq+" : "+money(v.data.price_cents):"Aucun tarif validé",i.archived?" · Archivée":""),
+        p?h("div",{},h("p",{},"Proposition v"+p.seq+" · "+money(p.data.price_cents)),h("p",{class:"small"},p.digest),
+          button("Valider tarif "+i.offer_id,()=>decision("commercial_offer_decide",i.offer_id,i.revision,p.digest,"approve")),
+          button("Refuser tarif "+i.offer_id,()=>decision("commercial_offer_decide",i.offer_id,i.revision,p.digest,"reject"))):null,
+        !i.archived&&!p?h("details",{},h("summary",{},"Modifier offre"),offerForm(i)):null,
+        !i.archived&&!p&&v?button("Archiver offre "+i.offer_id,()=>decision("commercial_offer_decide",i.offer_id,i.revision,v.digest,"archive")):null,
+        v&&!i.archived?button("Dupliquer offre "+i.offer_id,()=>{const reference=prompt("Nouvelle référence ASCII majuscule");if(reference&&confirm("Créer une copie en brouillon fictif ?"))run({action:"commercial_duplicate",id:i.offer_id,revision:i.revision,digest:v.digest,reference,confirm:true});}):null,
+        button("Historique offre "+i.offer_id,()=>showHistory("offer",i.offer_id)),button("Versions offre "+i.offer_id,()=>run({action:"commercial_versions",entity:"offer",id:i.offer_id},report)));
+    });
+    const quotes=board.quotes.map(q=>{
+      const v=q.version,d=v.data;
+      const actions={draft:[["Soumettre","submit"]],submitted:[["Valider devis","validate"],["Revenir au brouillon","revise"]],validated:[["Accepter fictivement","accept"],["Refuser fictivement","refuse"]]}[q.state]||[];
+      const lineTable=dossierTable(["Offre","Quantité","Prix HT","Net HT","Total TTC"],d.lines.map(l=>h("tr",{},h("td",{},[l.name,l.variant?.name,...(l.options||[]).map(x=>x.name),l.promotion?.code].filter(Boolean).join(" · ")),h("td",{},l.quantity),h("td",{},money(l.unit_cents)),h("td",{},money(l.net_cents)),h("td",{},money(l.total_cents)))));
+      const versionButton=button("Versions devis "+q.id,()=>run({action:"commercial_versions",entity:"quote",id:q.id},r=>{report(r);put(versions,...r.versions.map(v=>button("PDF version "+v.seq,()=>download(q,v))));}));
+      return h("article",{class:"box","data-commercial-quote":q.id,"data-quote-state":q.state,"data-quote-total":d.total_cents},h("h3",{},q.number+" · "+q.state),
+        h("p",{},d.customer.email+" · Version "+v.seq+" · Révision "+q.revision),
+        h("p",{},"HT "+money(d.net_cents)+" · Taxes "+money(d.tax_cents)+" · TTC "+money(d.total_cents)),h("p",{"data-estimated-margin":d.estimated_margin_cents??""},"Marge prévisionnelle HT : "+(d.estimated_margin_cents==null?"Coûts incomplets":money(d.estimated_margin_cents))+(d.opportunity?" · Opportunité #"+d.opportunity.id:"")),lineTable,
+        h("p",{class:"small"},v.digest),
+        q.state==="draft"?h("details",{},h("summary",{},"Modifier devis"),quoteForm(q)):null,
+        h("div",{class:"topactions"},...actions.map(([label,choice])=>button(label+" "+q.id,()=>decision("commercial_quote_decide",q.id,q.revision,v.digest,choice)))),
+        q.state==="accepted"?button("Convertir en commande "+q.id,()=>{if(confirm("Créer une commande fictive non payée et une mission en pause ?"))run({action:"commercial_convert",id:q.id,revision:q.revision,digest:v.digest,confirm:true});}):null,
+        button("Télécharger PDF "+q.id,()=>download(q)),button("Contrôle qualité "+q.id,()=>run({action:"commercial_quality",id:q.id,version_id:v.id},report)),
+        button("Historique devis "+q.id,()=>showHistory("quote",q.id)),versionButton);
+    });
+    put(content,h("h3",{},"Catalogue fictif versionné"),h("p",{class:"small muted"},"Montants en centimes EUR ; taxes et remises en points de base (2000 = 20 %). Aucune publication ou modification de tarif réel."),
+      offerForm(),...board.legacy.map(o=>button("Adopter offre historique "+o.name,()=>run({action:"commercial_offer",legacy_id:o.id}))),...items,
+      h("h3",{},"Devis fictifs"),quoteForm(),...quotes,h("h3",{},"Commandes non payées"),
+      ...board.orders.map(o=>h("article",{class:"box","data-commercial-order":o.id},h("h3",{},o.number),h("p",{},"En attente de paiement simulé · "+money(o.total_cents)),
+        h("p",{},"Mission "+o.mission.id+" · "+o.mission.status),button("Référence mission "+o.id,()=>run({action:"commercial_mission",id:o.id},report)),button("Historique commande "+o.id,()=>showHistory("order",o.id)),reviewPanel(o))));
+  }
+  put(root,h("p",{class:"box"},"Démonstration exclusivement fictive — aucun envoi, aucune signature, aucun paiement, aucune mission lancée."),status,content,h("h3",{},"Détails et contrôle qualité"),button("Historique commercial suivant",()=>{if(historyCursor?.next!=null)showHistory(historyCursor.entity,historyCursor.id,historyCursor.next);}),detail,versions);
+  modal("Sales Center · Catalogue et devis démo",root);await reload();if(alive())status.textContent="Données fictives uniquement.";
+}
+
+async function openPipeline(){
+  const epoch=navEpoch, alive=()=>PAGE==="pipeline"&&epoch===navEpoch;
+  const root=h("div",{class:"v2stack"}), status=h("p",{role:"status","aria-label":"État pipeline"},"Chargement…"), content=h("div",{class:"v2stack"}), history=h("pre",{class:"pre","aria-label":"Historique pipeline"});
+  let board=null,busy=false,drag=null,historyPage=null;
+  const path="/api/business/demo",call=payload=>api("POST",path,payload);
+  const money=c=>new Intl.NumberFormat("fr-FR",{style:"currency",currency:"EUR"}).format(c/100);
+  const input=(label,value="",attrs={})=>h("input",{"aria-label":label,value,...attrs});
+  function select(label,opts,value){const e=h("select",{"aria-label":label},opts.map(([v,t])=>h("option",{value:String(v)},t)));e.value=String(value??"");return e;}
+  function button(label,fn,disabled=false){return h("button",{class:"btn",type:"button",onclick:fn,disabled},label);}
+  function activeStages(){return board.stages.filter(s=>!s.archived);}
+  function fields(prefix,o={}){
+    const title=input(prefix+" titre",o.title||"",{maxlength:160,required:true});
+    const agent=select(prefix+" agent",[["","Non attribué"],...board.agents.map(a=>[a,a])],o.agent||"");
+    const amount=input(prefix+" montant en centimes",o.amount_cents??0,{type:"number",min:0,max:100000000000,step:1,required:true});
+    const close=input(prefix+" date de conclusion",o.close_on||"",{type:"date"});
+    const priority=select(prefix+" priorité",[1,2,3,4,5].map(v=>[v,String(v)]),o.priority??3);
+    const next=input(prefix+" prochaine action",o.next_action||"",{maxlength:300});
+    const notes=h("textarea",{"aria-label":prefix+" notes",maxlength:2000},o.notes||"");
+    return {nodes:[title,agent,amount,close,priority,next,notes],read:()=>({title:title.value,agent:agent.value,amount_cents:amount.value===""?null:Number(amount.value),close_on:close.value,priority:Number(priority.value),next_action:next.value,notes:notes.value})};
+  }
+  async function reload(){const r=await call({action:"pipeline_board"});if(!alive())return;board=r;draw();}
+  async function action(payload,after){
+    if(busy||!alive())return;busy=true;status.textContent="Opération en cours…";
+    try{const r=await call(payload);if(!alive())return;if(after)await after(r);else await reload();if(alive())status.textContent="Opération enregistrée (démo).";}
+    catch(e){if(alive())status.textContent=e.message;}finally{busy=false;}
+  }
+  function move(o,s,revision){
+    if(!s||s.id===o.stage_id)return;
+    let reason="";
+    if(s.kind==="lost"){reason=prompt("Motif de perte fictif");if(!reason||!reason.trim())return;}
+    if(s.kind!=="open"&&!confirm("Clôturer cette opportunité fictive ? Aucun paiement ni envoi."))return;
+    return action({action:"pipeline_move",id:o.id,revision:o.revision,stage_id:s.id,board_revision:revision,loss_reason:reason});
+  }
+  function showHistory(entity,id,after=0){return action({action:"pipeline_history",entity,id,after},r=>{historyPage={entity,id,next:r.next_after};history.textContent=JSON.stringify(r.rows,null,2);});}
+  let selectedCohort="";
+  function analyticsPanel(){
+    const a=board.analytics;
+    const percent=bps=>bps==null?"—":new Intl.NumberFormat("fr-FR",{style:"percent",maximumFractionDigits:2}).format(bps/10000);
+    const horizonTable=h("div",{class:"tablewrap"},h("table",{"aria-label":"Prévisions par horizon"},
+      h("thead",{},h("tr",{},["Horizon","Opportunités ouvertes","Potentiel","Pondéré"].map(x=>h("th",{scope:"col"},x)))),
+      h("tbody",{},a.horizons.map(r=>h("tr",{"data-pipeline-horizon":r.key,"data-weighted-cents":r.weighted_cents,"data-amount-cents":r.amount_cents},
+        h("th",{scope:"row"},r.label),h("td",{},r.count),h("td",{},money(r.amount_cents)),h("td",{},money(r.weighted_cents)))))));
+    if(!a.cohorts.some(c=>c.month===selectedCohort))selectedCohort=a.cohorts[0]?.month||"";
+    const cohort=select("Cohorte de création",a.cohorts.map(c=>[c.month,c.month]),selectedCohort);
+    const detail=h("div",{class:"v2stack","aria-label":"Détail cohorte"});
+    function renderCohort(){
+      selectedCohort=cohort.value;
+      const c=a.cohorts.find(x=>x.month===selectedCohort);
+      if(!c){put(detail,h("p",{class:"small muted"},"Aucune opportunité créée."));return;}
+      put(detail,h("div",{"data-pipeline-cohort":c.month,"data-created":c.created,"data-won":c.won,"data-lost":c.lost,"data-open":c.open},
+        metricTiles([["Créées",c.created],["Ouvertes",c.open],["Gagnées",c.won],["Perdues",c.lost],
+          ["Gagnées / créées",percent(c.won_rate_bps)],["Gagnées / clôturées",percent(c.closed_win_rate_bps)]])),
+        h("h3",{},"Étapes réellement atteintes"),
+        dossierTable(["Étape","Opportunités distinctes","Part de la cohorte"],c.stages.map(s=>h("tr",{"data-reached-stage":s.stage_id},h("td",{},s.name+(s.archived?" (archivée)":"")),h("td",{},s.reached),h("td",{},percent(s.share_bps))))),
+        h("h3",{},"Transitions directes observées"),
+        dossierTable(["Origine","Destination","Opportunités distinctes","Part des opportunités ayant atteint l’origine"],c.transitions.map(t=>h("tr",{"data-transition":t.from_id+"-"+t.to_id},h("td",{},t.from_name),h("td",{},t.to_name),h("td",{},t.count),h("td",{},percent(t.share_bps))))));
+    }
+    cohort.onchange=renderCohort;renderCohort();
+    return h("div",{class:"v2stack"},h("h3",{},"Prévisions par horizon"),h("p",{class:"small muted"},"Date de référence "+a.as_of+" · classes disjointes, opportunités ouvertes uniquement. La date dépassée et l’absence de date sont isolées."),horizonTable,
+      h("h3",{},"Conversions par cohorte mensuelle"),h("p",{class:"small muted"},"Cohorte du mois de création, état actuel. Les retours et passages répétés ne gonflent pas les comptes ; les étapes sautées ne sont pas inventées. Les taux de transitions ne constituent pas une distribution de probabilités."),cohort,detail);
+  }
+  function draw(){
+    const stages=activeStages(),revision=board.revision,stats=board.stats;
+    const email=input("Email contact opportunité","demo@example.invalid",{type:"email",required:true}), create=fields("Nouvelle opportunité");
+    const initial=select("Étape initiale",stages.filter(s=>s.kind==="open").map(s=>[s.id,s.name]),stages.find(s=>s.kind==="open")?.id);
+    const form=h("form",{class:"topactions",onsubmit:async e=>{
+      e.preventDefault();if(busy||!alive())return;busy=true;status.textContent="Opération en cours…";
+      try{const c=await call({action:"lookup",entity:"contact",key:email.value});if(!alive())return;
+        await call({action:"pipeline_create",contact_id:c.row.id,stage_id:Number(initial.value),board_revision:revision,fields:create.read()});
+        await reload();if(alive())status.textContent="Opération enregistrée (démo).";
+      }catch(err){if(alive())status.textContent=err.message;}finally{busy=false;}
+    }},email,initial,...create.nodes,h("button",{class:"btn pri",type:"submit"},"Créer opportunité"));
+    const newName=input("Nom nouvelle étape","",{maxlength:80}),newProb=input("Probabilité nouvelle étape",30,{type:"number",min:0,max:100,step:1});
+    const config=h("details",{},h("summary",{},"Personnaliser les étapes"),
+      h("div",{class:"topactions"},newName,newProb,button("Ajouter étape",()=>action({action:"pipeline_configure",operation:"create",revision,name:newName.value,probability:Number(newProb.value)}))),
+      ...stages.map((s,i)=>{
+        const name=input("Nom étape "+s.id,s.name,{maxlength:80}),prob=input("Probabilité étape "+s.id,s.probability,{type:"number",min:0,max:100,step:1,disabled:s.kind!=="open"});
+        function reorder(delta){const order=stages.map(x=>x.id);[order[i],order[i+delta]]=[order[i+delta],order[i]];action({action:"pipeline_configure",operation:"reorder",revision,order});}
+        return h("div",{class:"topactions","data-pipeline-stage-config":s.id},name,prob,
+          button("Enregistrer étape",()=>action({action:"pipeline_configure",operation:"update",revision,stage_id:s.id,name:name.value,probability:Number(prob.value)})),
+          button("Monter étape",()=>reorder(-1),i===0),button("Descendre étape",()=>reorder(1),i===stages.length-1),
+          button("Archiver étape",()=>{if(confirm("Archiver cette étape vide ?"))action({action:"pipeline_configure",operation:"archive",revision,stage_id:s.id});},s.kind!=="open"||board.opportunities.some(o=>o.stage_id===s.id)));
+      }),button("Historique des étapes",()=>showHistory("board",1)));
+    function card(o,s){
+      const edit=fields("Opportunité "+o.id,o),target=select("Destination opportunité "+o.id,stages.filter(t=>t.id!==s.id).map(t=>[t.id,t.name]),"");
+      const reminderLabel=input("Libellé rappel "+o.id,"",{maxlength:200}),due=input("Échéance rappel "+o.id,board.today,{type:"date"});
+      const documentRef=input("Référence document "+o.id,"",{type:"number",min:1,step:1});
+      const reminders=o.reminders.map(r=>h("div",{class:"small"},r.label+" · "+r.due_on+" · "+r.state+(r.state==="pending"&&r.due_on<=board.today?" · Échu":""),
+        r.state==="pending"?button("Terminer rappel "+r.id,()=>action({action:"pipeline_resolve",id:o.id,revision:o.revision,reminder_id:r.id,state:"done"})):null,
+        r.state==="pending"?button("Annuler rappel "+r.id,()=>action({action:"pipeline_resolve",id:o.id,revision:o.revision,reminder_id:r.id,state:"cancelled"})):null));
+      return h("article",{class:"box","data-pipeline-opportunity":o.id,draggable:s.kind==="open"?"true":"false",
+        ondragstart:e=>{if(s.kind!=="open"||busy){e.preventDefault();return;}drag={o,revision};e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",String(o.id));},
+        ondragend:()=>{drag=null;}},
+        h("strong",{},o.title),h("div",{class:"small"},o.email+" · "+(o.agent||"Non attribué")),
+        h("div",{},money(o.amount_cents)+" · Révision "+o.revision),
+        h("div",{class:"small muted"},o.opposed?"Opposition enregistrée — aucun envoi":o.contact_archived?"Contact historique archivé":"Contact CRM"),
+        h("div",{class:"small"},o.close_on||"Sans date", " · Priorité "+o.priority),
+        o.loss_reason?h("p",{},o.loss_reason):null,
+        s.kind==="open"?h("div",{class:"topactions"},target,button("Déplacer opportunité "+o.id,()=>move(o,stages.find(t=>t.id===Number(target.value)),revision))):null,
+        s.kind==="open"?h("details",{},h("summary",{},"Modifier la fiche"),...edit.nodes,button("Enregistrer opportunité "+o.id,()=>action({action:"pipeline_update",id:o.id,revision:o.revision,fields:edit.read()}))):null,
+        h("details",{},h("summary",{},"Rappels ("+o.reminders.length+")"),...reminders,s.kind==="open"?h("div",{},reminderLabel,due,button("Créer rappel "+o.id,()=>action({action:"pipeline_reminder",id:o.id,revision:o.revision,label:reminderLabel.value,due_on:due.value}))):null),
+        h("details",{},h("summary",{},"Documents ("+o.documents.length+")"),...o.documents.map(d=>h("p",{class:"small"}, "Validation "+d.approval_id+" · SHA-256 "+d.sha256)),documentRef,button("Associer référence "+o.id,()=>action({action:"pipeline_link_document",id:o.id,revision:o.revision,approval_id:Number(documentRef.value)}))),
+        button("Historique opportunité "+o.id,()=>showHistory("opportunity",o.id)));
+    }
+    const columns=h("div",{class:"tablewrap",style:{display:"flex",gap:"12px",alignItems:"flex-start",paddingBottom:"12px"}},...stages.map(s=>{
+      const items=board.opportunities.filter(o=>o.stage_id===s.id);
+      return h("section",{"data-pipeline-stage":s.id,style:{flex:"0 0 270px",minWidth:"0",overflowWrap:"anywhere"},
+        ondragover:e=>{if(drag&&drag.o.stage_id!==s.id){e.preventDefault();e.dataTransfer.dropEffect="move";}},
+        ondrop:e=>{e.preventDefault();const captured=drag;drag=null;if(captured&&e.dataTransfer.getData("text/plain")===String(captured.o.id))move(captured.o,s,captured.revision);}},
+        h("h3",{},s.name+" ("+items.length+")"),h("p",{class:"small muted"},s.probability+" % indicatifs"),...items.map(o=>card(o,s)));
+    }));
+    put(content,metricTiles([["Potentiel ouvert",money(stats.open_cents)],["Prévision pondérée",money(stats.weighted_cents)],["Gagné fictif",money(stats.won_cents)],["Conversions clôturées",stats.won+stats.lost?Math.round(stats.won*100/(stats.won+stats.lost))+" %":"—"],["Rappels échus",stats.due]]),
+      h("p",{class:"small muted"},"Probabilités réglables et indicatives, pas des probabilités statistiques ni du chiffre d’affaires réel. Montants en centimes EUR."),
+      h("h3",{},"Nouvelle opportunité"),form,config,h("h3",{},"Kanban commercial"),columns,analyticsPanel());
+  }
+  put(root,h("p",{class:"box"},"Pipeline commercial fictif — attribution indicative, aucun agent lancé, aucune action extérieure. Glisser-déposer ou sélectionner une destination."),
+    status,content,h("h3",{},"Historique"),button("Historique suivant",()=>{if(historyPage?.next!=null)showHistory(historyPage.entity,historyPage.id,historyPage.next);}),history);
+  modal("Sales Center · Pipeline démo",root);await reload();if(alive())status.textContent="Données fictives uniquement.";
+}
+
+async function openCRM(){
+  const epoch=navEpoch, d=await viewApi("/api/business/demo");
+  const alive=()=>PAGE==="crm"&&navEpoch===epoch;
+  if(!alive())return;
+  const root=h("div",{class:"v2stack"}), status=h("p",{role:"status",class:"small muted"},"Données fictives uniquement — aucun envoi.");
+  const legacyNotice=h("p",{class:"small muted"},"Les références historiques affichées appartiennent au store fictif CRM. Elles ne désignent pas les identifiants de votre installation ni une synchronisation avec Prospection.");
+  const email=h("input",{type:"email","aria-label":"Email fictif",placeholder:"contact@example.invalid",required:true});
+  const name=h("input",{type:"text","aria-label":"Nom du contact",placeholder:"Nom fictif",maxlength:200});
+  const query=h("input",{type:"search","aria-label":"Rechercher un contact",placeholder:"Rechercher…"});
+  const orgQuery=h("input",{type:"search","aria-label":"Rechercher une entreprise",placeholder:"Rechercher une entreprise…"});
+  const table=h("tbody"), orgTable=h("tbody"), history=h("pre",{class:"pre","aria-label":"Historique CRM"}), file=h("input",{type:"file",accept:".csv,.xlsx","aria-label":"Fichier CRM fictif"});
+  let contacts=[], archived=[], orgs=[], busy=false;
+  let contactPage=1, orgPage=1, contactNext=false, orgNext=false, requestSeq=0;
+  const contactCount=h("p",{"aria-label":"Page contacts"}), orgCount=h("p",{"aria-label":"Page entreprises"});
+  const lookupOrgs=new Map(), lookupContacts=new Map();
+  const kinds=["contact","prospect","client","fournisseur","partenaire","interlocuteur"], orgKinds=["entreprise","prospect","client","fournisseur","partenaire"];
+  const statuses=["nouveau","qualifie","actif","inactif"];
+  function select(label, options, value){
+    const el=h("select",{"aria-label":label},...options.map(([v,t])=>h("option",{value:v},t)));
+    el.value=String(value??"");return el;
+  }
+  const opts=values=>values.map(v=>[v,v]);
+  const filterKind=select("Type de contact",[["","Tous les types"],...opts(kinds)],"");
+  const filterOpp=select("Filtrer les oppositions",[["","Toutes les oppositions"],["yes","Opposés"],["no","Sans opposition enregistrée"]],"");
+  const filterStatus=select("Statut du contact",[["","Tous les statuts"],...opts(statuses)],"");
+  const filterArchived=select("État des fiches",[["active","Contacts actifs"],["archived","Contacts archivés"]],"active");
+  const sort=select("Trier les contacts",[["id","Création"],["name","Nom"],["email","Email"],["revision","Révision décroissante"]],"id");
+  const orgFilter=select("Filtrer par entreprise",[["","Toutes les entreprises"],["none","Sans entreprise"]],"");
+  const orgState=select("État des entreprises",[["","Toutes"],["active","Actives"],["archived","Archivées"]],"");
+  const createOrg=select("Entreprise du nouveau contact",[["","Sans entreprise"]],"");
+  const orgName=h("input",{"aria-label":"Nom entreprise fictive",placeholder:"Entreprise fictive",maxlength:200,required:true});
+  const orgCreateKind=select("Type nouvelle entreprise",opts(orgKinds),"entreprise");
+  const orgCreateSector=h("input",{"aria-label":"Secteur nouvelle entreprise",placeholder:"Secteur",maxlength:120});
+  const orgCreateSite=h("input",{"aria-label":"Site nouvelle entreprise",placeholder:"https://exemple.invalid",maxlength:254});
+  const orgCreateAddress=h("input",{"aria-label":"Adresse nouvelle entreprise",placeholder:"Adresse fictive",maxlength:300});
+  function refill(el,choices){
+    const old=el.value;put(el,choices.map(([v,t])=>h("option",{value:v},t)));
+    if(choices.some(([v])=>String(v)===old))el.value=old;
+  }
+  const activeOrgs=()=>[...new Map([...lookupOrgs.values(),...orgs].filter(o=>!o.archived).map(o=>[o.id,o])).values()];
+  function refreshOrgs(){
+    refill(createOrg,[["","Sans entreprise"],...activeOrgs().map(o=>[String(o.id),o.name])]);
+    refill(orgFilter,[["","Toutes les entreprises"],["none","Sans entreprise"],...[...new Map([...orgs,...lookupOrgs.values()].map(o=>[o.id,o])).values()].map(o=>[String(o.id),o.name+(o.archived?" (archivée)":"")])]);
+  }
+  const company=c=>orgs.find(o=>o.id===c.organization_id)||lookupOrgs.get(c.organization_id)||(c.organization_id?{id:c.organization_id,name:c.organization_name,archived:c.organization_archived}:null);
+  async function reload(){
+    const seq=++requestSeq, isArchived=filterArchived.value==="archived", chosen=orgFilter.value;
+    const cOpts={entity:"contact",page:contactPage,size:25,query:query.value,archived:isArchived,kind:filterKind.value,status:filterStatus.value,opposed:filterOpp.value,organization:chosen===""||chosen==="none"?chosen:Number(chosen),sort:sort.value};
+    const oOpts={entity:"organization",page:orgPage,size:25,query:orgQuery.value,archived:orgState.value===""?null:orgState.value==="archived"};
+    const [c,o]=await Promise.all([api("POST","/api/business/demo",{action:"page",options:cOpts}),api("POST","/api/business/demo",{action:"page",options:oOpts})]);
+    if(!alive()||seq!==requestSeq)return;
+    if((!c.rows.length&&contactPage>1)||(!o.rows.length&&orgPage>1)){if(!c.rows.length)contactPage=1;if(!o.rows.length)orgPage=1;return reload();}
+    contacts=isArchived?[]:c.rows;archived=isArchived?c.rows:[];orgs=o.rows;
+    contactNext=c.has_next;orgNext=o.has_next;
+    contactCount.textContent="Page "+c.page+" · "+c.total+" contact(s)";
+    orgCount.textContent="Page "+o.page+" · "+o.total+" entreprise(s)";
+    for(const o of orgs)if(lookupOrgs.has(o.id))lookupOrgs.set(o.id,o);
+    for(const c of [...contacts,...archived])if(c.organization_id&&!orgs.some(o=>o.id===c.organization_id)&&!lookupOrgs.has(c.organization_id))lookupOrgs.set(c.organization_id,{id:c.organization_id,name:c.organization_name,archived:c.organization_archived});
+    refreshOrgs();refreshProofContacts();drawOrganizations();draw();
+  }
+  async function refresh(){try{await reload();}catch(e){if(alive())status.textContent=e.message;}}
+  async function findOrg(el){
+    const key=prompt("Nom exact de l’entreprise active");if(!key)return;
+    await action({action:"lookup",entity:"organization",key},r=>{lookupOrgs.set(r.row.id,r.row);refill(el,[...Array.from(el.options,x=>[x.value,x.text]),[String(r.row.id),r.row.name]].filter((x,i,a)=>a.findIndex(y=>y[0]===x[0])===i));el.value=String(r.row.id);});
+  }
+  async function findTarget(el){
+    const key=prompt("Email fictif exact du contact cible");if(!key)return;
+    await action({action:"lookup",entity:"contact",key},r=>{lookupContacts.set(r.row.id,r.row);refill(el,[...Array.from(el.options,x=>[x.value,x.text]),[String(r.row.id),r.row.email]].filter((x,i,a)=>a.findIndex(y=>y[0]===x[0])===i));el.value=String(r.row.id);});
+  }
+  async function action(payload,after){
+    if(busy||!alive())return;busy=true;status.textContent="Opération en cours…";
+    try{const r=await api("POST","/api/business/demo",payload);if(!alive())return;if(after)await after(r);else await reload();status.textContent="Opération enregistrée (démo).";}
+    catch(e){if(alive())status.textContent=e.message;}finally{busy=false;}
+  }
+  function showHistory(payload){return action(payload,r=>{history.textContent=JSON.stringify(r.history,null,2);});}
+  function input(label,value,max){return h("input",{"aria-label":label,value:value||"",maxlength:max});}
+  function drawOrganizations(){
+    const term=orgQuery.value.trim().toLowerCase(),state=orgState.value;
+    const rows=orgs;
+    put(orgTable,rows.length?rows.map(o=>{
+      const oid=String(o.id);
+      if(o.archived)return h("tr",{"data-crm-org":oid},h("td",{},o.name),h("td",{},o.kind+" · "+o.sector),h("td",{},"Archivée · Révision "+o.revision),h("td",{},h("button",{class:"btn",onclick:()=>showHistory({action:"organization_history",id:o.id})},"Historique entreprise")));
+      const n=input("Nom entreprise "+oid,o.name,200), k=select("Type entreprise "+oid,opts(orgKinds),o.kind);
+      const sector=input("Secteur entreprise "+oid,o.sector,120), site=input("Site entreprise "+oid,o.website,254), address=input("Adresse entreprise "+oid,o.professional_address,300);
+      return h("tr",{"data-crm-org":oid},
+        h("td",{},n,h("div",{class:"small muted"},"Révision "+o.revision)),
+        h("td",{},k,sector,site,address),
+        h("td",{},o.active_contacts+" contact(s) actif(s)"),
+        h("td",{},h("button",{class:"btn",onclick:()=>action({action:"organization_update",id:o.id,revision:o.revision,name:n.value,profile:{kind:k.value,sector:sector.value,website:site.value,professional_address:address.value}})},"Modifier entreprise"),
+          h("button",{class:"btn",onclick:()=>showHistory({action:"organization_history",id:o.id})},"Historique entreprise"),
+          h("button",{class:"btn",disabled:o.active_contacts>0,onclick:()=>{if(confirm("Archiver cette entreprise fictive ?"))action({action:"organization_archive",id:o.id,revision:o.revision});}},"Archiver entreprise")));
+    }):h("tr",{},h("td",{colspan:4,class:"empty"},"Aucune entreprise pour ces critères.")));
+  }
+  function draw(){
+    const term=query.value.trim().toLowerCase(), a=filterArchived.value==="archived";
+    const rows=a?archived:contacts;
+    put(table,rows.length?rows.map(c=>{
+      if(a)return h("tr",{"data-crm-email":c.email},h("td",{},c.email),h("td",{},c.name+" · "+(company(c)?.name||"Sans entreprise")),h("td",{},c.tags.join(", ")),h("td",{},c.opposed?"Opposition enregistrée":"Archivé"),h("td",{},h("button",{class:"btn",onclick:()=>showHistory({action:"history",id:c.id})},"Historique"),h("button",{class:"btn",onclick:()=>openRights(c.id)},"Dossier de droits")));
+      const edit=input("Nom "+c.email,c.name,200), affiliation=select("Entreprise "+c.email,[["","Sans entreprise"],...activeOrgs().map(o=>[String(o.id),o.name])],c.organization_id??"");
+      const tags=input("Tags "+c.email,c.tags.join(", "),1500);
+      const kind=select("Type "+c.email,opts(kinds),c.kind), stat=select("Statut "+c.email,opts(statuses),c.status);
+      const preference=select("Préférence "+c.email,[["","Non renseignée"],...opts(["email","telephone","aucune"])],c.preference);
+      const fields=[["first_name","Prénom",100],["function","Fonction",120],["phone","Téléphone fictif",60],["website","Site fictif",254],["sector","Secteur",120],["professional_address","Adresse fictive",300],["responsible_agent","Responsable (indicatif)",80],["notes","Notes fictives",2000]];
+      const inputs=Object.fromEntries(fields.map(([key,label,max])=>[key,input(label+" "+c.email,c[key],max)]));
+      const target=select("Fusionner vers "+c.email,[["","Choisir la fiche cible"],...contacts.filter(x=>x.id!==c.id).map(x=>[String(x.id),x.email])],"");
+      const profile=h("details",{},h("summary",{},"Fiche détaillée"),h("div",{class:"topactions"},kind,stat,preference,...Object.values(inputs)),h("p",{class:"small muted"},"Une préférence ne vaut pas consentement."));
+      return h("tr",{"data-crm-email":c.email},h("td",{},c.email,h("div",{class:"small muted"},"Révision "+c.revision),c.legacy_prospect_id!=null?h("div",{class:"small muted","data-crm-legacy":c.legacy_prospect_id},"Prospect historique #"+c.legacy_prospect_id):null),h("td",{},edit,affiliation,h("button",{class:"btn",onclick:()=>findOrg(affiliation)},"Chercher autre entreprise"),profile,h("button",{class:"btn",onclick:()=>action({action:"update",id:c.id,revision:c.revision,name:edit.value,organization_id:affiliation.value?Number(affiliation.value):null,profile:{kind:kind.value,status:stat.value,preference:preference.value,...Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value]))}})},"Modifier")),h("td",{},tags,h("button",{class:"btn",onclick:()=>action({action:"tags",id:c.id,revision:c.revision,tags:tags.value.split(",").map(x=>x.trim()).filter(Boolean)})},"Enregistrer tags")),h("td",{},c.opposed?"Opposition enregistrée":"Aucune opposition enregistrée",h("button",{class:"btn",disabled:c.opposed,onclick:()=>{if(confirm("Enregistrer définitivement cette opposition fictive ?"))action({action:"suppress",email:c.email});}},"Opposition")),h("td",{},h("button",{class:"btn",onclick:()=>showHistory({action:"history",id:c.id})},"Historique"),h("button",{class:"btn",onclick:()=>openRights(c.id)},"Dossier de droits"),h("button",{class:"btn",onclick:()=>{if(confirm("Archiver cette fiche fictive ?"))action({action:"archive",id:c.id,revision:c.revision});}},"Archiver"),target,h("button",{class:"btn",onclick:()=>findTarget(target)},"Chercher cible par email"),h("button",{class:"btn",onclick:()=>{const t=contacts.find(x=>x.id===Number(target.value))||lookupContacts.get(Number(target.value));if(t&&confirm("Fusionner ces fiches fictives ?"))action({action:"merge",target:t.id,target_revision:t.revision,source:c.id,source_revision:c.revision});}},"Fusionner")));
+    }):h("tr",{},h("td",{colspan:5,class:"empty"},"Aucun contact pour ces critères.")));
+  }
+  let filterTimer;
+  function changeFilters(){contactPage=1;orgPage=1;clearTimeout(filterTimer);filterTimer=setTimeout(refresh,100);}
+  query.oninput=changeFilters;orgQuery.oninput=changeFilters;orgState.onchange=changeFilters;
+  [filterKind,filterOpp,filterStatus,filterArchived,sort,orgFilter].forEach(el=>el.onchange=changeFilters);
+  // Server-paged directory: global search/filter independent of the legacy editing window.
+  const pageQuery=h("input",{"aria-label":"Recherche globale CRM",placeholder:"Recherche serveur…",maxlength:200});
+  const pageEntity=select("Entité pagination",[["contact","Contacts"],["organization","Entreprises"]],"contact");
+  const pageArchive=select("État pagination",[["","Tous"],["active","Actifs"],["archived","Archivés"]],"");
+  const pageSort=select("Tri global CRM",[["id","Création"],["name","Nom"],["revision","Révision"]],"id");
+  const pageRows=h("tbody"), pageLabel=h("p",{role:"status","aria-label":"Pagination CRM"},"Recherche non lancée");
+  let currentPage=1, canNext=false;
+  async function loadPage(n){
+    const entity=pageEntity.value;
+    await action({action:"page",options:{entity,page:n,size:25,query:pageQuery.value,archived:pageArchive.value===""?null:pageArchive.value==="archived",sort:pageSort.value}},r=>{
+      currentPage=r.page;canNext=r.has_next;
+      pageLabel.textContent="Page "+r.page+" · "+r.total+" résultat(s)";
+      put(pageRows,r.rows.map(c=>h("tr",{},h("td",{},c.name),h("td",{},c.email||c.kind),h("td",{},c.archived?"Archivé":"Actif"),
+        h("td",{},h("button",{class:"btn",onclick:()=>showHistory({action:entity==="contact"?"history":"organization_history",id:c.id})},"Historique"),
+          entity==="contact"?h("button",{class:"btn",onclick:()=>showReferences(c.id)},"Références"):null,entity==="contact"?h("button",{class:"btn",onclick:()=>openRights(c.id)},"Dossier de droits"):null))));
+    });
+  }
+  let referenceContact=null, referencePage=null;
+  function showReferences(id,cursors={}){return action({action:"references",id,...cursors},r=>{referenceContact=id;referencePage=r;history.textContent=JSON.stringify(r,null,2);});}
+  const proofPurpose=h("input",{"aria-label":"Finalité fictive",maxlength:120,placeholder:"Finalité fictive"});
+  const proofRef=h("input",{"aria-label":"Référence de preuve fictive",maxlength:300,placeholder:"Référence déclarative"});
+  const proofDate=h("input",{type:"date","aria-label":"Date de revue"});
+  const proofBasis=select("Base légale déclarée",opts(["consent","legitimate_interest","contract","legal_obligation"]),"consent");
+  const proofChannel=select("Canal déclaré",opts(["email","telephone","contract"]),"email");
+  const proofContact=select("Contact pour la preuve",[["","Choisir un contact"]],"");
+  const proofId=h("input",{type:"number",min:1,"aria-label":"Identifiant de preuve à retirer"});
+  function proofTarget(){return contacts.find(c=>String(c.id)===proofContact.value);}
+  const retentionCategory=select("Catégorie de conservation",opts(["prospection","relation_contractuelle","preuve_opposition","document_contractuel","piece_financiere","preuve_base_legale"]),"prospection");
+  const retentionDecision=select("Décision de conservation",opts(["conserver","restreindre","soumettre_revue"]),"soumettre_revue");
+  const retentionReason=h("input",{"aria-label":"Motif de conservation",maxlength:500,placeholder:"Motif fictif de revue"});
+  const proofPanel=h("div",{class:"topactions"},proofContact,proofPurpose,proofBasis,proofChannel,proofRef,proofDate,
+    h("button",{class:"btn",onclick:()=>{const c=proofTarget();if(c)action({action:"legal_record",id:c.id,revision:c.revision,purpose:proofPurpose.value,channel:proofChannel.value,basis:proofBasis.value,evidence_ref:proofRef.value,review_on:proofDate.value});}},"Enregistrer preuve fictive"),
+    h("button",{class:"btn",onclick:()=>{const c=proofTarget();if(c)action({action:"legal_list",id:c.id},r=>{history.textContent=JSON.stringify(r,null,2);});}},"Voir preuves"),
+    proofId,h("button",{class:"btn",onclick:()=>{const c=proofTarget();if(c&&confirm("Retirer cette preuve fictive et enregistrer une opposition ?"))action({action:"legal_withdraw",id:c.id,revision:c.revision,evidence_id:Number(proofId.value)});}},"Retirer preuve"),
+    h("button",{class:"btn",onclick:()=>action({action:"legal_review_queue"},r=>{history.textContent=JSON.stringify(r,null,2);})},"Revues échues"));
+  const retentionPanel=h("div",{class:"topactions"},retentionCategory,retentionDecision,retentionReason,
+    h("button",{class:"btn",onclick:()=>{const c=proofTarget();if(c&&confirm("Enregistrer cette décision locale de conservation ?"))action({action:"retention_decide",id:c.id,revision:c.revision,category:retentionCategory.value,decision:retentionDecision.value,reason:retentionReason.value});}},"Enregistrer revue de conservation"),
+    h("button",{class:"btn",onclick:()=>{const c=proofTarget();if(c)action({action:"retention_list",id:c.id},r=>{history.textContent=JSON.stringify(r,null,2);});}},"Historique conservation"),
+    h("button",{class:"btn",onclick:()=>{const c=proofTarget();if(c)openRights(c.id);}},"Consulter dossier de preuves"));
+  const rightsSection=select("Section dossier de droits",[
+    ["contacts","Contacts"],["organizations","Entreprises associées"],["history","Historique"],["legal","Preuves légales"],
+    ["retention","Conservation"],["merges","Fusions"],["oppositions","Oppositions"],["prospects","Prospects historiques"],
+    ["messages","Messages reçus"],["outgoing","Emails exécutés"],["documents","Références documentaires"],["sales","Références ventes"]
+  ],"contacts");
+  const rightsStatus=h("p",{"aria-label":"État dossier de droits"},"Choisir une fiche CRM.");
+  let rightsId=null, rightsPage=null, rightsCursor=0, rightsBack=[];
+  function rightsDownload(bytes,name){
+    const url=URL.createObjectURL(new Blob([bytes],{type:"application/json"})),a=h("a",{href:url,download:name});
+    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  async function readRights(id,section,after,back){
+    await action({action:"rights_page",id,section,after,size:25},r=>{
+      rightsId=id;rightsPage=r;rightsCursor=after;rightsBack=back;
+      rightsSection.value=section;
+      rightsStatus.textContent="Dossier "+id+" · "+section+" · "+r.rows.length+" élément(s)"+(r.next_after!==null?" · suite disponible":" · fin");
+      history.textContent=JSON.stringify(r,null,2);
+    });
+  }
+  function openRights(id){return readRights(id,"contacts",0,[]);}
+  rightsSection.onchange=()=>{if(rightsId!==null)readRights(rightsId,rightsSection.value,0,[]);};
+  const rightsPanel=h("div",{class:"v2stack"},h("h3",{},"Dossier de droits — consultation et export local"),
+    h("p",{class:"small muted"},"Métadonnées des identités fusionnées. Aucune autorisation, aucun corps de message ni fichier joint. Export intégral borné ; les pages restent exportables séparément."),
+    h("div",{class:"topactions"},rightsSection,h("button",{class:"btn",onclick:()=>{if(rightsId!==null&&rightsBack.length)readRights(rightsId,rightsPage.section,rightsBack[rightsBack.length-1],rightsBack.slice(0,-1));}},"Dossier page précédente"),
+    h("button",{class:"btn",onclick:()=>{if(rightsId!==null&&rightsPage?.next_after!=null)readRights(rightsId,rightsPage.section,rightsPage.next_after,[...rightsBack,rightsCursor]);}},"Dossier page suivante"),
+    h("button",{class:"btn",onclick:()=>{if(rightsPage)rightsDownload(JSON.stringify(rightsPage,null,2),"crm-droits-page.json");}},"Exporter page de droits"),
+    h("button",{class:"btn",onclick:()=>{if(rightsId!==null)action({action:"rights_export",id:rightsId},r=>rightsDownload(Uint8Array.from(atob(r.data),c=>c.charCodeAt(0)),"crm-droits.json"));}},"Exporter dossier de droits")),rightsStatus);
+  function refreshProofContacts(){refill(proofContact,[["","Choisir un contact"],...contacts.map(c=>[String(c.id),c.email])]);}
+  const pagingPanel=h("div",{class:"v2stack"},h("h3",{},"Annuaire global paginé (consultation)"),
+    h("div",{class:"topactions"},pageEntity,pageQuery,pageArchive,pageSort,h("button",{class:"btn",onclick:()=>loadPage(1)},"Rechercher globalement"),
+      h("button",{class:"btn",onclick:()=>{if(currentPage>1)loadPage(currentPage-1);}},"Page précédente"),
+      h("button",{class:"btn",onclick:()=>{if(canNext)loadPage(currentPage+1);}},"Page suivante")),pageLabel,
+    h("div",{class:"tablewrap"},h("table",{},h("thead",{},h("tr",{},["Nom","Identité","État","Actions"].map(x=>h("th",{},x)))),pageRows)));
+  const exchangeVersion=select("Version des échanges",[["1","v1 · quatre colonnes"],["2","v2 · profils, tags, entreprises"],["3","v3 · annuaire et oppositions historiques"]],"1");
+  refreshOrgs();refreshProofContacts();drawOrganizations();draw();
+  const orgForm=h("form",{class:"topactions",onsubmit:e=>{e.preventDefault();action({action:"organization_create",name:orgName.value,profile:{kind:orgCreateKind.value,sector:orgCreateSector.value,website:orgCreateSite.value,professional_address:orgCreateAddress.value}},async()=>{orgName.value="";orgCreateSector.value="";orgCreateSite.value="";orgCreateAddress.value="";await reload();});}},orgName,orgCreateKind,orgCreateSector,orgCreateSite,orgCreateAddress,h("button",{class:"btn pri",type:"submit"},"Créer entreprise"));
+  const form=h("form",{class:"topactions",onsubmit:e=>{e.preventDefault();action({action:"create",email:email.value,name:name.value,organization_id:createOrg.value?Number(createOrg.value):null},async()=>{email.value="";name.value="";await reload();});}},email,name,createOrg,h("button",{class:"btn",type:"button",onclick:()=>findOrg(createOrg)},"Chercher entreprise exacte"),h("button",{class:"btn pri",type:"submit"},"Créer un contact"));
+  async function upload(){const f=file.files[0];if(!f||f.size>60000){status.textContent="Choisir un fichier de 60 ko maximum.";return;}const bytes=new Uint8Array(await f.arrayBuffer());if(!alive())return;const data=btoa(Array.from(bytes,x=>String.fromCharCode(x)).join(""));action({action:(f.name.toLowerCase().endsWith(".xlsx")?"import_xlsx":"import_csv")+(exchangeVersion.value==="1"?"":"_v"+exchangeVersion.value),data});}
+  function download(ext){action({action:"export_"+ext+(exchangeVersion.value==="1"?"":"_v"+exchangeVersion.value)},r=>{const bytes=Uint8Array.from(atob(r.data),c=>c.charCodeAt(0)),url=URL.createObjectURL(new Blob([bytes]));const a=h("a",{href:url,download:(exchangeVersion.value==="1"?"contacts-demo.":"crm-demo-v"+exchangeVersion.value+".")+ext});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});}
+  put(root,h("p",{class:"box"},"Sales Center — démonstration isolée. Contacts et entreprises fictifs uniquement. Aucune connexion commerciale réelle."),
+    h("h3",{},"Entreprises"),orgForm,h("div",{class:"topactions"},orgQuery,orgState,orgCount,h("button",{class:"btn",onclick:()=>{if(orgPage>1){orgPage--;refresh();}}},"Entreprises précédentes"),h("button",{class:"btn",onclick:()=>{if(orgNext){orgPage++;refresh();}}},"Entreprises suivantes")),h("div",{class:"tablewrap"},h("table",{},h("thead",{},h("tr",{},["Nom","Profil","Rattachements","Actions"].map(x=>h("th",{scope:"col"},x)))),orgTable)),
+    h("h3",{},"Contacts"),h("button",{class:"btn",onclick:()=>navigate("pipeline")},"Ouvrir pipeline commercial"),form,h("div",{class:"topactions"},query,filterKind,filterStatus,filterOpp,orgFilter,filterArchived,sort,h("button",{class:"btn",onclick:()=>{findOrg(orgFilter).then(changeFilters);}},"Chercher filtre entreprise"),contactCount,h("button",{class:"btn",onclick:()=>{if(contactPage>1){contactPage--;refresh();}}},"Contacts précédents"),h("button",{class:"btn",onclick:()=>{if(contactNext){contactPage++;refresh();}}},"Contacts suivants")),
+    h("p",{class:"small muted"},"Édition paginée côté serveur (25 fiches par page) ; recherche, filtres et tri globaux. Échanges versionnés, hors sauvegarde exhaustive."),
+    h("div",{class:"tablewrap"},h("table",{},h("thead",{},h("tr",{},["Email","Fiche / entreprise","Tags","Opposition","Actions"].map(x=>h("th",{scope:"col"},x)))),table)),
+    h("div",{class:"topactions"},exchangeVersion,file,h("button",{class:"btn",onclick:upload},"Importer"),h("button",{class:"btn",onclick:()=>download("csv")},"Exporter CSV"),h("button",{class:"btn",onclick:()=>download("xlsx")},"Exporter Excel")),pagingPanel,h("h3",{},"Preuves déclaratives et revue de conservation"),h("p",{class:"small muted"},"Aucune preuve déclarée ne donne un droit d’envoi. Aucune suppression automatique."),proofPanel,retentionPanel,rightsPanel,h("button",{class:"btn",onclick:()=>action({action:"retention_due"},r=>{history.textContent=JSON.stringify(r,null,2);})},"Revues de conservation échues"),status,h("h3",{},"Historique détaillé"),h("div",{class:"topactions"},h("button",{class:"btn",onclick:()=>{if(referencePage?.next_message_before)showReferences(referenceContact,{message_before:referencePage.next_message_before});}},"Échanges précédents"),h("button",{class:"btn",onclick:()=>{if(referencePage?.next_document_before)showReferences(referenceContact,{document_before:referencePage.next_document_before});}},"Documents précédents")),history);
+  root.insertBefore(legacyNotice,root.firstChild);
+  modal("Sales Center · CRM démo",root);
+  await refresh();
+}
+
+
 async function openMissions(filter){
   let list; try { list = await viewApi("/api/missions"); } catch(e){ return toast(e.message,false); }
   filter = filter || "todo";
@@ -713,7 +1480,8 @@ async function openMissions(filter){
     h("span",{style:{flex:"1"}}), h("button",{class:"link",onclick:()=>openTasks()},"Toutes les tâches →"));
   modal("Missions — avancement et vérification", h("div",{}, tabs,
     h("div",{class:"small muted",style:{marginBottom:"10px"}},"« À vérifier » : missions déclarées terminées par les agents, ou dont toutes les tâches sont finies sans rien en attente. Ouvre-les pour confirmer, les renvoyer au PDG, ou les archiver (doublon, essai, abandon)."),
-    h("div",{style:{overflowX:"auto"}}, h("table",{}, h("thead",{}, h("tr",{}, ["Mission","État (agents)","Avancement","Anomalies","Ta vérification","Coût","Activité"].map(x=>h("th",{},x)))),
+    h("p",{class:"small muted mission-scroll-hint"},"Fais défiler le tableau horizontalement pour voir toutes les colonnes."),
+    h("div",{class:"missiontable",role:"region","aria-label":"Tableau des missions",tabindex:"0"}, h("table",{}, h("thead",{}, h("tr",{}, ["Mission","État (agents)","Avancement","Anomalies","Ta vérification","Coût","Activité"].map(x=>h("th",{scope:"col"},x)))),
       h("tbody",{}, shown.length ? shown.map(m => h("tr",{class:"click",onclick:()=>openMission(m.kind, m.id)},
         h("td",{style:{maxWidth:"340px"}}, h("b",{}, m.kind==="objectif" ? `#${m.id} ` : ""), m.title, m.test ? h("span",{class:"pill",style:{marginLeft:"6px"}},"essai") : null,
           m.pm ? h("span",{class:"pill",title:"Pilotée par un chef de projet",style:{marginLeft:"6px",color:"#A5B4FC"}},"chef de projet") : null),
@@ -775,8 +1543,21 @@ async function openTask(id){
   const t = await viewApi(`/api/tasks/${id}`);
   const retry = ["failed","blocked"].includes(t.status) ? h("button",{class:"btn",onclick:async()=>{ try{ await api("POST",`/api/tasks/${id}/retry`,{}); toast("Tâche remise en attente"); closeModal(); refresh(); }catch(e){ toast(e.message,false); } }},"Relancer") : null;
   const pill = (txt, cls) => h("span",{class:cls||"",style:{fontSize:"12px",border:"1px solid rgba(130,150,255,.25)",borderRadius:"999px",padding:"3px 10px"}}, txt);
+  const plan = t.selected_text_preview;
+  const preview = plan && plan.eligible ? h("div",{class:"box"},
+    h("span",{class:"lab"},"Exécution textuelle individuelle — préparation"),
+    h("p",{class:"small muted"},"Lecture locale uniquement. Aucun appel IA, aucun outil, aucune réservation et aucune autorisation d’exécution."),
+    h("div",{}, "Fournisseur : " + (plan.provider || "non reconnu")),
+    h("div",{}, "Modèle déclaré : " + (plan.model || "non qualifié")),
+    h("div",{}, "Clé : " + (plan.credential_present ? "présente, non validée" : "absente ou non contrôlée")),
+    plan.custom_endpoint ? h("p",{class:"small muted"},"Destination personnalisée : validation distincte requise.") : null,
+    plan.estimated_usd == null ? null : h("div",{}, "Estimation locale pour la sortie maximale configurée : " + money4(plan.estimated_usd)),
+    plan.task_cap_usd == null ? null : h("div",{}, "Plafond effectif de la tâche : " + money4(plan.task_cap_usd)),
+    h("p",{class:"small muted"}, plan.budget_not_exhausted ? "Budget non épuisé à la lecture ; la réservation reste indispensable." : "Budget non confirmé ou épuisé."),
+    h("p",{class:"small muted"},"Modèle et tarifs réels non vérifiés. Exécution indisponible dans ce lot.")
+  ) : null;
   modal(`#${t.id} · ${t.title}`, h("div",{style:{display:"flex",flexDirection:"column",gap:"12px"}}, h("div",{style:{display:"flex",gap:"8px",flexWrap:"wrap",alignItems:"center"}}, pill(t.agent), pill(STATUS[t.status],"st-"+t.status), t.outcome?pill(({verified:"Vérifié",partial:"Partiel",rejected:"À reprendre"})[t.outcome]||t.outcome):null, pill("coût "+money4(t.cost_usd)), pill("par "+t.created_by), retry),
-    h("span",{class:"lab"},"Consigne"), h("div",{class:"pre"}, t.description||"—"), h("span",{class:"lab"},"Résultat"), h("div",{class:"pre",style:{maxHeight:"420px"}}, t.result||"(pas encore de résultat)"),
+    preview, h("span",{class:"lab"},"Consigne"), h("div",{class:"pre"}, t.description||"—"), h("span",{class:"lab"},"Résultat"), h("div",{class:"pre",style:{maxHeight:"420px"}}, t.result||"(pas encore de résultat)"),
     t.children.length ? h("div",{}, h("span",{class:"lab"},"Tâches créées"), t.children.map(c => h("div",{style:{cursor:"pointer",padding:"4px 0"},onclick:()=>openTask(c.id)}, `#${c.id} [${STATUS[c.status]}] ${c.agent} : ${c.title}`))) : null,
     h("span",{class:"lab"},"Journal"), h("div",{class:"pre"}, t.events.map(e => `${hhmm(e.ts)} ${e.kind} — ${e.message}`).join("\n") || "—")));
 }
@@ -847,6 +1628,98 @@ async function openLibrary(tabs, query){
     h("div",{style:{display:"flex",gap:"8px",marginBottom:"10px"}}, search, h("button",{class:"btn",onclick:()=>openLibrary(tabs, search.value)},"Chercher")),
     h("div",{style:{overflowX:"auto"}}, h("table",{}, h("tbody",{}, lib.items.length ? lib.items.map(row) : h("tr",{}, h("td",{class:"empty"}, query ? "Rien pour ces mots-clés." : "Aucune recherche enregistrée pour l’instant.")))))));
 }
+// ------------------------------------------------ Creative (simulation locale uniquement)
+async function openCreative(offset=0){
+  const d=await viewApi("/api/creative-demo?offset="+offset), epoch=navEpoch;
+  const root=h("div",{class:"v2stack"}), result=h("p",{role:"status",id:"creative-result"},"");
+  const field=(label,control)=>h("label",{class:"box",style:{gap:"5px"}},h("span",{class:"small"},label),control);
+  const options=(values)=>values.map(v=>h("option",{value:String(v)},String(v)));
+  const provider=h("select",{id:"creative-provider","aria-label":"Fournisseur Creative"},options([...new Set(d.catalog.filter(x=>x.simulation_available).map(x=>x.provider))]));
+  provider.value=d.settings.preferred_provider;
+  const mode=h("select",{id:"creative-mode","aria-label":"Mode de génération"});
+  const model=h("select",{id:"creative-model","aria-label":"Modèle Creative"});
+  const duration=h("select",{id:"creative-duration","aria-label":"Durée Creative"});
+  const ratio=h("select",{id:"creative-ratio","aria-label":"Format Creative"});
+  const durationField=field("Durée (secondes)",duration), ratioField=field("Ratio",ratio);
+  const prompt=h("textarea",{id:"creative-prompt","aria-label":"Prompt Creative",maxlength:"1000",rows:"4",placeholder:"Décris une scène fictive"});
+  const ref=h("select",{"aria-label":"Image de référence fictive"});
+  const refField=field("Référence image",ref);
+  const quote=h("p",{id:"creative-quote",role:"status"},"Estimation indicative : —");
+  const live=h("p",{class:"box",role:"note"},"SIMULATION UNIQUEMENT — Génération réelle verrouillée. Aucun débit API.");
+  const fmt=n=>money(n/1000000);
+  const selectedModel=()=>d.catalog.find(x=>x.provider===provider.value&&x.mode===mode.value&&x.model===model.value);
+  const req=()=>({provider:provider.value,model:model.value,mode:mode.value,prompt:prompt.value,
+                  duration:Number(duration.value),ratio:ratio.value,reference_id:selectedModel()?.reference_ids?.length?ref.value:null});
+  const updateQuote=()=>{const m=d.catalog.find(x=>x.provider===provider.value&&x.mode===mode.value&&x.model===model.value);
+    quote.textContent=m?"Estimation indicative : "+fmt((m.unit==="image"?m.microusd_per_image:m.microusd_per_second)*Number(duration.value))+" · payable : 0,00 $"+(m.unit==="image"?" · PNG fictif "+(m.dimensions[ratio.value]||[]).join(" × "):m.media_kind==="audio"?" · WAV fictif PCM16 mono 16 kHz · tarif commercial non évalué":m.media_kind==="text"?" · Transcription JSON fictive · tarif commercial non évalué":""):"Modèle indisponible";};
+  function updateParams(){
+    const m=d.catalog.find(x=>x.provider===provider.value&&x.mode===mode.value&&x.model===model.value);
+    put(duration,...options(m?m.durations:[]));put(ratio,...options(m?m.ratios:[]));
+    const image=m&&m.unit==="image";durationField.querySelector("span").textContent=image?"Nombre d’images":"Durée (secondes)";
+    duration.setAttribute("aria-label",image?"Nombre d’images Creative":"Durée Creative");
+    const audio=m&&["audio","text"].includes(m.media_kind), previous=ref.value;
+    const refs=m?.reference_ids||[];
+    const labels={"fixture-image":"Image de démonstration (aucun fichier envoyé)","fixture-voice-a":"Voix fictive A (signal sonore)","fixture-voice-b":"Voix fictive B (signal sonore)","fixture-audio":"Audio de démonstration A (français fictif)","fixture-audio-b":"Audio de démonstration B (anglais fictif)","fixture-dialogue-ab":"Intervenants fictifs A et B"};
+    put(ref,...refs.map(id=>h("option",{value:id},labels[id]||id)));
+    if(refs.includes(previous))ref.value=previous;
+    ref.setAttribute("aria-label",audio?"Référence audio fictive":"Image de référence fictive");
+    refField.querySelector("span").textContent=audio?"Référence audio fictive":"Référence image";
+    ratioField.querySelector("span").textContent=m?.media_kind==="text"?"Format du résultat":audio?"Format audio":"Ratio";
+    refField.hidden=!refs.length;refField.style.display=refField.hidden?"none":"flex";updateQuote();
+  }
+  function updateModels(){const previous=model.value;put(model,...options(d.catalog.filter(x=>x.provider===provider.value&&x.mode===mode.value).map(x=>x.model)));
+    if([...model.options].some(o=>o.value===previous))model.value=previous;updateParams();}
+  function updateModes(){const previous=mode.value;put(mode,...options([...new Set(d.catalog.filter(x=>x.provider===provider.value&&x.simulation_available).map(x=>x.mode))]));
+    if([...mode.options].some(o=>o.value===previous))mode.value=previous;updateModels();}
+  provider.onchange=updateModes;mode.onchange=updateModels;model.onchange=updateParams;duration.onchange=ratio.onchange=ref.onchange=prompt.oninput=updateQuote;updateModes();
+  const preference=h("select",{"aria-label":"Fournisseur préféré"},options(d.settings.providers.filter(p=>p.simulation_available).map(p=>p.id)));preference.value=d.settings.preferred_provider;
+  let busy=false, pendingKey=null, pendingPayload=null;
+  async function act(fn,refresh=true){if(busy)return;busy=true;const buttons=[...root.querySelectorAll("button,input,select,textarea")], prior=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);
+    try{const msg=await fn();if(epoch!==navEpoch)return;if(refresh)await openCreative(offset);else if(msg)result.textContent=msg;}
+    catch(e){if(epoch===navEpoch){const labels={poll_too_soon:"Attends au moins cinq secondes entre deux demandes de suivi Runway.",queue_busy:"Une autre tâche est active ou incertaine.",operation_busy:"Une opération est déjà en cours.",media_integrity:"Le média ne correspond plus à son empreinte.",confirmation_required:"Une confirmation explicite est requise."};result.textContent="Action refusée : "+(labels[e.message]||e.message);}}
+    finally{busy=false;buttons.forEach((b,i)=>b.disabled=prior[i]);}}
+  const settings=h("div",{class:"box"},h("h3",{},"Fournisseurs"),h("p",{class:"small muted"},"Démo locale · ElevenLabs simulé (aucune clé) · Runway simulé · clé serveur "+(d.settings.providers.find(p=>p.id==="runway").secret_configured?"présente":"absente")+". Les secrets ne sont ni affichés ni modifiables ici."),
+    field("Fournisseur préféré",preference),h("button",{class:"btn",onclick:()=>act(async()=>{await api("POST","/api/creative-demo/settings",{preferred_provider:preference.value});return "Préférence enregistrée.";},false)},"Enregistrer la préférence"));
+  const create=h("button",{class:"btn pri",id:"creative-create",onclick:()=>act(async()=>{
+    const r=req(), serialized=JSON.stringify(r);if(serialized!==pendingPayload){pendingKey=crypto.randomUUID();pendingPayload=serialized;}
+    await api("POST","/api/creative-demo/jobs",{...r,request_key:pendingKey});pendingKey=null;pendingPayload=null;
+  })},"Préparer la demande");
+  const form=h("div",{class:"box"},h("h3",{},"Nouvelle génération multimédia"),field("Fournisseur",provider),field("Mode",mode),field("Modèle",model),field("Prompt",prompt),
+    durationField,ratioField,refField,quote,
+    h("p",{class:"small muted"},"ElevenLabs : sons de test, aucune voix réelle ni clonage. Transcription prédéfinie fictive, sans reconnaissance vocale ni fichier envoyé."),
+    h("button",{class:"btn",onclick:()=>act(async()=>{const snapshot=req(), q=await api("POST","/api/creative-demo/estimate",snapshot);if(JSON.stringify(snapshot)===JSON.stringify(req()))quote.textContent="Devis vérifié : "+fmt(q.estimated_microusd)+" · payable : 0,00 $";},false)},"Vérifier le devis"),create);
+  const stateNames={draft:"Brouillon",awaiting_approval:"À valider",ready:"Prêt",submitting:"Soumission interrompue ou active",accepted:"Accepté",running:"En cours",succeeded:"Terminé",failed:"Échec",cancelled:"Annulé",uncertain:"Incertain"};
+  const jobCard=j=>{
+    const route="/api/creative-demo/jobs/"+j.id+"/";
+    const button=(label,action,body={})=>h("button",{class:"btn",onclick:()=>act(()=>api("POST",route+action,body))},label);
+    const card=h("div",{class:"box","data-creative-job":j.id},h("b",{},j.request.model+" · "+stateNames[j.state]),h("code",{class:"small"},"Job : "+j.id),h("p",{class:"pre",style:{overflowWrap:"anywhere"}},j.request.prompt),
+      h("span",{class:"small muted"},j.request.mode+" · "+j.request.duration+(j.media_kind==="image"?" image":" s")+" · "+j.request.ratio+" · "+fmt(j.estimated_microusd)+" indicatifs · 0,00 $ débités"),
+      j.error_code?h("p",{class:"small"},j.error_code):null,j.media_state?h("p",{class:"small"},"Média : "+j.media_state+(j.media_error?" · "+j.media_error:"")):null);
+    const actions=h("div",{class:"topactions"});
+    if(j.state==="awaiting_approval"){
+      const check=h("input",{type:"checkbox","aria-label":"Confirmer cette simulation"});
+      // Confirmation evaluated at click, not inferred from navigation or creation.
+      const actual=h("button",{class:"btn pri",disabled:true,onclick:()=>{if(check.checked)act(()=>api("POST",route+"approve",{confirmed:true,request_hash:j.request_hash}));}},"Valider la simulation");
+      check.onchange=()=>actual.disabled=!check.checked;
+      card.append(h("label",{},check," Je confirme cette demande fictive et son estimation."),actual);
+    }
+    if(j.state==="ready")actions.append(button("Soumettre la simulation","submit"));
+    if(["accepted","running"].includes(j.state))actions.append(button("Suivre la génération","poll"));
+    if(["draft","awaiting_approval","ready","accepted","running"].includes(j.state))actions.append(h("button",{class:"btn",onclick:()=>{if(confirm("Confirmer l’annulation de cette simulation ?"))act(()=>api("POST",route+"cancel",{confirmed:true}));}},"Annuler"));
+    if(j.state==="uncertain")actions.append(h("button",{class:"btn",onclick:()=>{if(confirm("Confirmer la récupération fictive sans nouvelle soumission ?"))act(()=>api("POST",route+"resolve",{confirmed:true}));}},"Résoudre l’incertitude"));
+    if(j.state==="succeeded"&&j.media_state!=="verified")actions.append(button("Récupérer le média","download"));
+    if(j.media_state==="verified")card.append(h("p",{class:"small muted"},"Média vérifié. Aucun accès générique aux octets : utiliser le consentement, le transfert et l'aperçu du projet Studio / Creative."),h("a",{class:"btn",href:"/studio-creative"},"Ouvrir Studio / Creative — espace propriétaire"));
+    const history=h("details",{},h("summary",{},"Historique de la tâche"));history.addEventListener("toggle",async()=>{if(!history.open||history.dataset.loaded)return;try{const x=await api("GET",route+"history");history.dataset.loaded="1";history.append(h("div",{class:"small"},x.events.map(e=>h("p",{},stateNames[e.state]||e.state," · ",new Date(e.at).toLocaleString("fr-FR")))));}catch(e){history.append(h("p",{},e.message));}});
+    card.append(actions,history);
+    // Le contrat financier réel demeure distinct, non exposé dans la recette fictive.
+    return card;};
+  root.append(live,h("p",{class:"small muted"},"Les droits, la finance réelle et le rendu restent verrouillés. Toute lecture de média réservé passe par le brouillon propriétaire."),settings,form,result,h("h3",{},"Historique persistant"),...d.jobs.map(jobCard),
+    h("div",{class:"topactions"},h("button",{class:"btn",onclick:()=>openCreative(offset).catch(e=>toast(e.message,false))},"Actualiser"),
+      offset>0?h("button",{class:"btn",onclick:()=>openCreative(Math.max(0,offset-50)).catch(e=>toast(e.message,false))},"Précédent"):null,
+      d.jobs.length===50?h("button",{class:"btn",onclick:()=>openCreative(offset+50).catch(e=>toast(e.message,false))},"Suivant"):null));
+  modal("Command HQ Creative",root);
+}
+
 async function openStudio(initial="videos", channelId=null){
   const d=await viewApi("/api/studio"),statusNames={rendering:"Rendu en cours",rendered:"Rendue",failed:"Échec",replaced:"Remplacée",proposed:"À valider",published:"Publiée",rejected:"Refusée",pending:"À valider",approved:"Validée"};
   const current=h("div"),tabs=h("div",{class:"topactions"});
@@ -858,7 +1731,7 @@ async function openStudio(initial="videos", channelId=null){
     else put(current,d.medias.length?d.medias.map(m=>h("div",{class:"box"},h("b",{},m.title||"Image #"+m.id),h("span",{class:"small muted"},(statusNames[m.status]||m.status)+" · "+m.source+" · "+(m.width||"—")+" × "+(m.height||"—")),h("p",{},m.description||""),h("div",{class:"topactions"},m.approval_id?h("a",{class:"btn",href:"/api/approvals/"+m.approval_id+"/media",target:"_blank",rel:"noopener"},"Aperçu vérifié"):null,m.status==="pending"?h("button",{class:"btn pri",onclick:()=>navigate("decisions")},"Examiner"):null))):h("p",{class:"empty"},"Aucune image enregistrée."));
   }
   put(tabs,...[["channels","Chaînes"],["videos","Vidéos"],["media","Médiathèque"],["settings","Réglages"]].map(([k,t])=>h("button",{class:"btn","data-tab":k,onclick:()=>show(k)},t)));show(initial);
-  modal("Studio vidéo",h("div",{class:"v2stack"},metricTiles([["Chaînes",d.channels.length],["Vidéos récentes",d.videos.length],["À valider",d.videos.filter(v=>v.status==="proposed").length],["Médias récents",d.medias.length]]),h("p",{class:"small muted"},"Productions, médias et réglages des chaînes. Toute publication reste soumise au centre de décisions. Les séquences natives sont créées dans IA locales."),h("button",{class:"btn",onclick:()=>navigate("local-ai")},"Génération vidéo locale"),tabs,current));
+  modal("Studio vidéo",h("div",{class:"v2stack"},metricTiles([["Chaînes",d.channels.length],["Vidéos récentes",d.videos.length],["À valider",d.videos.filter(v=>v.status==="proposed").length],["Médias récents",d.medias.length]]),h("p",{class:"small muted"},"Productions, médias et réglages des chaînes. Toute publication reste soumise au centre de décisions. Les séquences natives sont créées dans IA locales."),h("button",{class:"btn",onclick:()=>navigate("local-ai")},"Génération vidéo locale"),h("a",{class:"btn",href:"/studio/index.html"},"Montage natif"),h("button",{class:"btn",id:"creative-demo-open",onclick:()=>openCreative().catch(e=>toast(e.message,false))},"Creative Cloud · simulation"),h("a",{class:"btn",href:"/studio-creative"},"Studio / Creative — espace propriétaire"),tabs,current));
 }
 async function renderVideoSettings(root,channelId,isCurrent,reload){
   const st=await viewApi("/api/video/settings");if(!isCurrent())return;
@@ -919,15 +1792,19 @@ async function openLocalAI(){
     put(hw,h("p",{class:"small muted"},x.hardware.error||"Mesures NVIDIA · "+new Date(x.hardware.sampled_at*1000).toLocaleTimeString()),...g.map(a=>h("div",{class:"box"},h("b",{},a.name),h("span",{class:"small muted"},a.uuid),h("span",{},"VRAM "+fmt(a.used_mib," MiB")+" / "+fmt(a.total_mib," MiB")),bar(a.used_mib,a.total_mib),h("span",{},"Charge "+fmt(a.utilization," %")),bar(a.utilization,100),h("span",{class:"small muted"},"Température "+fmt(a.temperature," °C")+" · "+fmt(a.power_w," W")+" · Ventilateur "+fmt(a.fan_pct," %")))),metricTiles([["RAM totale",fmt(r.total_mib," MiB")],["RAM disponible",fmt(r.available_mib," MiB")],["Disque libre",fmt(x.disk_free_mib," MiB")]]));
     if(!checks.childNodes.length)put(checks,...g.map(a=>{const c=h("input",{type:"checkbox",checked:selected.has(a.uuid)});c.onchange=()=>c.checked?selected.add(a.uuid):selected.delete(a.uuid);return h("label",{class:"prefrow"},c,a.name+" · "+fmt(a.total_mib," MiB"));}),g.length?null:h("p",{class:"muted"},"Aucun GPU NVIDIA détecté."));
   }
-  async function act(kind,extra,btn){btn.disabled=true;try{const r=await api("POST","/api/local-ai/jobs",{kind,...extra});if(current()){msg.textContent="Opération #"+r.id+" ajoutée.";await refreshLocal();}}catch(e){if(current())msg.textContent=e.message;}finally{btn.disabled=false;}}
+  const retryKeys=new Map();
+  async function act(kind,extra,btn){btn.disabled=true;try{const fingerprint=JSON.stringify({kind,...extra});let key=retryKeys.get(fingerprint);if(!key){key=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");retryKeys.set(fingerprint,key);}const r=await api("POST","/api/local-ai/jobs",{kind,...extra,request_id:key});retryKeys.delete(fingerprint);if(current()){msg.textContent="Opération #"+r.id+(r.reused?" retrouvée.":" ajoutée.");await refreshLocal();}}catch(e){if(current())msg.textContent=e.message;}finally{btn.disabled=false;}}
   function renderJobs(x){
-    put(queue,x.jobs.length?x.jobs.map(j=>h("div",{class:"box"},h("b",{},"#"+j.id+" · "+({install:"Installation",download:"Modèle",generate:"Vidéo"}[j.kind]||j.kind)+" · "+({queued:"En attente",running:"En cours",done:"Terminée",failed:"Échec",cancelled:"Annulée"}[j.state]||j.state)),h("span",{class:"small muted"},j.message||"En attente du moteur"),bar(j.progress,100),j.gpu?h("span",{class:"small muted"},j.gpu):null,j.state==="done"&&j.kind==="generate"?h("video",{controls:"",preload:"none",src:"/api/local-ai/output/"+j.id,style:{maxWidth:"100%",maxHeight:"400px"}}):null,j.state==="queued"?h("button",{class:"btn",onclick:async()=>{try{await api("POST","/api/local-ai/jobs/"+j.id+"/cancel",{});await refreshLocal();}catch(e){msg.textContent=e.message;}}},"Annuler l’attente"):null)):h("p",{class:"empty"},"Aucune opération."));
+    put(queue,x.jobs.length?x.jobs.map(j=>h("div",{class:"box"},h("b",{},"#"+j.id+" · "+({install:"Installation",download:"Modèle",generate:"Vidéo"}[j.kind]||j.kind)+" · "+({queued:"En attente",running:"En cours",done:"Terminée",failed:"Échec",cancelled:"Annulée",interrupted:"Interrompue"}[j.state]||j.state)),h("span",{class:"small muted"},j.message||"En attente du moteur"),j.state==="interrupted"&&j.acknowledged_at?h("span",{class:"small muted"},"Interruption vérifiée par le propriétaire ; tâche non relancée."):null,bar(j.progress,100),j.gpu?h("span",{class:"small muted"},j.gpu):null,j.state==="done"&&j.kind==="generate"?h("video",{controls:"",preload:"none",src:"/api/local-ai/output/"+j.id,style:{maxWidth:"100%",maxHeight:"400px"}}):null,j.state==="queued"?h("button",{class:"btn",onclick:async()=>{try{await api("POST","/api/local-ai/jobs/"+j.id+"/cancel",{});await refreshLocal();}catch(e){msg.textContent=e.message;}}},"Annuler l’attente"):null)):h("p",{class:"empty"},"Aucune opération."));
     put(models,h("span",{},x.runtime_ready?"Environnement natif installé (CUDA à vérifier par génération)":"Environnement natif non installé"),x.runtime_ready?null:h("button",{class:"btn",onclick:e=>{if(confirm("Installer PyTorch CUDA et Diffusers ? Téléchargements de plusieurs Go sur disque."))act("install",{},e.currentTarget);}},"Installer le moteur"),...x.models.map(m=>h("div",{class:"box"},h("b",{},m.name),h("span",{class:"small muted"},m.installed?"Poids téléchargés":"Non installé"),m.installed?null:h("button",{class:"btn",disabled:!x.runtime_ready,onclick:e=>{if(confirm("Télécharger "+m.name+" ? Plusieurs dizaines de Go peuvent être nécessaires."))act("download",{model:m.id},e.currentTarget);}},"Télécharger le modèle"))));
   }
   async function refreshLocal(){if(!current())return;try{const x=await api("GET","/api/local-ai");if(current()){renderHardware(x);renderJobs(x);}}catch(e){if(current())msg.textContent="Supervision non actualisée : "+e.message;}}
   const save=h("button",{class:"btn pri",onclick:async()=>{save.disabled=true;try{const [width,height]=size.value.split("x").map(Number);await api("POST","/api/local-ai/profile",{model:model.value,gpus:[...selected],strategy:strategy.value,width,height,frames:Number(frames.value),steps:Number(steps.value),guidance:Number(guidance.value),offload:offload.value});if(current())msg.textContent="Profil enregistré.";}catch(e){msg.textContent=e.message;}finally{save.disabled=false;}}},"Enregistrer le profil");
+  async function recoverLocal(resume,btn){btn.disabled=true;try{const x=await api("POST",resume?"/api/local-ai/resume":"/api/local-ai/recover",resume?{confirm:true}:{});if(current()){msg.textContent=x.interrupted+" interruption(s) détectée(s) · "+x.queued+" en attente · "+x.unresolved+" à vérifier.";await refreshLocal();}}catch(e){if(current())msg.textContent=e.message;}finally{btn.disabled=false;}}
+  const inspect=h("button",{class:"btn",onclick:e=>recoverLocal(false,e.currentTarget)},"Détecter les interruptions");
+  const resume=h("button",{class:"btn",onclick:e=>{if(confirm("Confirme que tous les anciens processus sont arrêtés et que les fichiers interrompus ont été vérifiés. Seules les tâches en attente seront lancées ; aucune tâche interrompue ne sera rejouée."))recoverLocal(true,e.currentTarget);}},"Reprendre les tâches en attente");
   const generate=h("button",{class:"btn pri",onclick:e=>{if(confirm("Générer une vidéo avec le dernier profil enregistré ? Le GPU et la RAM seront sollicités."))act("generate",{prompt:prompt.value,negative:negative.value,seed:Number(seed.value)},e.currentTarget);}},"Générer une séquence");
-  modal("IA locales",h("div",{class:"v2stack"},h("p",{class:"muted"},"Moteur natif PyTorch / Diffusers. Aucun ComfyUI. Version expérimentale, une opération lourde à la fois."),h("h3",{},"Supervision matérielle"),hw,h("h3",{},"Modèles et installation"),models,h("h3",{},"Profil de génération"),h("p",{class:"small muted"},"Coche les cartes autorisées. Une seule carte est affectée à chaque séquence ; la VRAM n’est pas additionnée. Aucune carte n’est autorisée automatiquement."),checks,label("Répartition",strategy),label("Modèle",model),label("Résolution",size),label("Images",frames),label("Étapes",steps),label("Guidance",guidance),label("Optimisation mémoire",offload),save,h("h3",{},"Génération manuelle — texte vers vidéo"),label("Prompt",prompt),label("Prompt négatif",negative),label("Seed",seed),generate,msg,h("h3",{},"File persistante et résultats"),queue,h("button",{class:"btn",onclick:refreshLocal},"Actualiser")));
+  modal("IA locales",h("div",{class:"v2stack"},h("p",{class:"muted"},"Moteur natif PyTorch / Diffusers. Aucun ComfyUI. Version expérimentale, une opération lourde à la fois."),h("h3",{},"Supervision matérielle"),hw,h("h3",{},"Modèles et installation"),models,h("h3",{},"Profil de génération"),h("p",{class:"small muted"},"Coche les cartes autorisées. Une seule carte est affectée à chaque séquence ; la VRAM n’est pas additionnée. Aucune carte n’est autorisée automatiquement."),checks,label("Répartition",strategy),label("Modèle",model),label("Résolution",size),label("Images",frames),label("Étapes",steps),label("Guidance",guidance),label("Optimisation mémoire",offload),save,h("h3",{},"Génération manuelle — texte vers vidéo"),label("Prompt",prompt),label("Prompt négatif",negative),label("Seed",seed),generate,msg,h("h3",{},"File persistante et résultats"),queue,h("div",{class:"topactions"},inspect,resume,h("button",{class:"btn",onclick:refreshLocal},"Actualiser"))));
   renderHardware(d);renderJobs(d);
   const timer=setInterval(()=>{if(!current())clearInterval(timer);else refreshLocal();},5000);
 }
@@ -983,12 +1860,55 @@ async function openInbox(){
     h("div",{class:"small muted",style:{margin:"6px 0"}}, m.from_addr, m.task_id ? h("button",{class:"link",style:{marginLeft:"10px"},onclick:()=>openTask(m.task_id)}, `tâche #${m.task_id} →`) : null),
     h("div",{class:"pre"}, m.body || "(vide)"))) : h("div",{class:"empty"},"Aucun email reçu depuis la connexion de la boîte. Seuls les messages arrivés après la connexion sont traités.")));
 }
-function openEvents(details){
-  const list = details ? EVENTS : EVENTS.filter(e => e.kind !== "tool");
-  modal("Toute l’activité", h("div",{},
-    h("label",{class:"small muted",style:{display:"flex",gap:"8px",alignItems:"center",marginBottom:"10px",cursor:"pointer"}},
-      h("input",{type:"checkbox",checked:!!details,onchange:e=>openEvents(e.target.checked)}), "Afficher le détail des outils utilisés par les agents"),
-    list.length ? list.map(evRow) : h("div",{class:"empty"},"Pas encore d’activité."))); }
+async function openEvents(){
+  const agent=h("select",{"aria-label":"Filtrer par agent"},h("option",{value:""},"Tous les agents"));
+  const kind=h("select",{"aria-label":"Filtrer par type"},h("option",{value:""},"Tous les types"));
+  const level=h("select",{"aria-label":"Niveau d’importance"},...[["nontechnical","Tous sauf outils"],["","Tous les événements"],["alert","Attention / alertes"],["important","Événements importants"],["routine","Suivi courant"],["technical","Outils techniques"]].map(([v,l])=>h("option",{value:v},l)));
+  level.value="nontechnical";
+  const missionType=h("select",{"aria-label":"Type de mission"},h("option",{value:"objectif"},"Mission"),h("option",{value:"commande"},"Commande"));
+  const mission=h("input",{type:"text",inputmode:"numeric",pattern:"[0-9]*","aria-label":"Numéro de mission ou commande",placeholder:"N° (facultatif)",style:{maxWidth:"135px"}});
+  const rows=h("div",{}),status=h("p",{class:"small muted",role:"status"},"Chargement…"), catalogStatus=h("p",{class:"small muted",role:"status"});
+  let cursors=[0],index=0,next=null,seq=0,busy=false;
+  const previous=h("button",{class:"btn",onclick:()=>{if(index>0&&!busy){index--;load();}}},"← Plus récents");
+  const older=h("button",{class:"btn",onclick:()=>{if(next!==null&&!busy){cursors=cursors.slice(0,index+1);cursors.push(next);index++;load();}}},"Plus anciens →");
+  const controls=()=>{previous.disabled=busy||index===0;older.disabled=busy||next===null;};
+  const reset=()=>{cursors=[0];index=0;next=null;};
+  async function load(){
+    const n=mission.value.trim();
+    const id=n.replace(/^0+/,"");
+    if(n&&!/^[1-9][0-9]{0,18}$/.test(id)){status.textContent="Indique un numéro de mission positif.";return;}
+    const current=++seq;busy=true;controls();status.textContent="Chargement du journal…";
+    const p=new URLSearchParams({journal:"1",limit:"50",before:String(cursors[index]),agent:agent.value,kind:kind.value,importance:level.value,mission:n?missionType.value+":"+id:""});
+    try{
+      const data=await viewApi("/api/events?"+p.toString());
+      if(current!==seq)return;
+      next=data.next_before??null;
+      put(rows,data.items.length?data.items.map(e=>evRow(e,true)):h("p",{class:"empty"},"Aucun événement pour ces filtres."));
+      status.textContent="Page "+(index+1)+" · "+data.items.length+" événement(s)"+(next===null?" · fin de l’historique correspondant":"");
+    }catch(e){if(current===seq){next=null;put(rows,h("p",{role:"alert"},"Journal indisponible : "+e.message));status.textContent="Actualise pour réessayer.";}}
+    finally{if(current===seq){busy=false;controls();}}
+  }
+  async function catalog(){
+    try{
+      const data=await viewApi("/api/events?journal=1&catalog=1");
+      const av=agent.value,kv=kind.value;
+      put(agent,h("option",{value:""},"Tous les agents"),...data.agents.map(v=>h("option",{value:v},v)));
+      put(kind,h("option",{value:""},"Tous les types"),...data.kinds.map(v=>h("option",{value:v},EVENT_KIND[v]||v)));
+      agent.value=av;kind.value=kv;catalogStatus.textContent="";
+    }catch(e){catalogStatus.textContent="Liste des filtres non actualisée : "+e.message;}
+  }
+  const refreshPage=()=>{reset();return load();};
+  agent.onchange=refreshPage;level.onchange=refreshPage;missionType.onchange=refreshPage;
+  kind.onchange=()=>{if(kind.value==="tool"&&level.value==="nontechnical")level.value="technical";else if(kind.value!=="tool"&&level.value==="technical")level.value="nontechnical";refreshPage();};
+  const form=h("form",{class:"topactions",style:{flexWrap:"wrap",alignItems:"end"},onsubmit:e=>{e.preventDefault();refreshPage();}},
+    h("label",{class:"brief-field"},"Agent",agent),h("label",{class:"brief-field"},"Type d’événement",kind),h("label",{class:"brief-field"},"Importance",level),
+    h("label",{class:"brief-field"},"Dossier",missionType),h("label",{class:"brief-field"},"Numéro",mission),
+    h("button",{class:"btn pri",type:"submit"},"Appliquer"),h("button",{class:"btn",type:"button",onclick:()=>{agent.value="";kind.value="";level.value="nontechnical";missionType.value="objectif";mission.value="";refreshPage();}},"Réinitialiser"),
+    h("button",{class:"btn",type:"button",onclick:()=>{catalog();refreshPage();}},"Actualiser"));
+  modal("Journal d’activité",h("div",{class:"v2stack"},h("p",{class:"muted"},"Historique enregistré de l’entreprise, du plus récent au plus ancien. Les niveaux sont indicatifs, déduits des types de logs."),
+    form,catalogStatus,h("div",{class:"topactions"},status,previous,older),rows));
+  controls();await Promise.all([catalog(),load()]);
+}
 
 // ------------------------------------------------ rafraîchissement
 async function refresh(){

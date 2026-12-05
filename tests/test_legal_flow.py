@@ -9,6 +9,7 @@ from pathlib import Path
 from test_commerce import Base
 from test_core import FakeLLM
 
+from legal_fixtures import read_all
 from ai_studio import commerce, legal, notify
 from ai_studio.agents import ROLES
 from ai_studio.db import iso, now
@@ -33,7 +34,9 @@ class LegalFlowTest(Base):
 
     def verdict(self, a, v, notes="Ajouter « TVA non applicable, art. 293 B du CGI » dans la description."):
         t = self.db.one("SELECT * FROM tasks WHERE id=?", (a["review_task"],))
-        return run_tool("legal_review", self.ctx_for(t["id"]), {"approval_id": a["id"], "verdict": v, "notes": notes})
+        ctx = self.ctx_for(t["id"])
+        self.assertTrue(read_all(ctx, a["id"]))
+        return run_tool("legal_review", ctx, {"approval_id": a["id"], "verdict": v, "notes": notes})
 
     def test_runner_puts_request_in_review_before_owner_sees_it(self):
         from ai_studio.llm import BudgetGuard
@@ -103,11 +106,11 @@ class LegalFlowTest(Base):
         self.assertEqual((a3["status"], a3["legal_block"]), ("pending", 1))   # 2e échec : transmise BLOQUÉE
         self.assertIn("Relecture juridique non faite (tâche de relecture en échec)", a3["review"])
         b = self.submit(self.db.add_task("Autre", "ventes"))
-        self.db.run("UPDATE approvals SET created_at=? WHERE id=?", (iso(now() - timedelta(hours=4)), b["id"]))
+        self.db.run("UPDATE approvals SET legal_started_at=? WHERE id=?", (iso(now() - timedelta(hours=4)), b["id"]))
         legal.release_stale(self.cfg, self.db)
         b = self.db.approval(b["id"])
         self.assertIn("pas d'avis après 3 h", b["review"]); self.assertEqual(b["legal_block"], 1)
-        legal.apply_verdict(self.cfg, self.db, b, "ok", "rien à signaler")    # avis favorable tardif : débloquée
+        self.assertIn("Avis enregistré", self.verdict(b, "ok", "rien à signaler"))    # avis favorable tardif : débloquée
         self.assertEqual(self.db.approval(b["id"])["legal_block"], 0)
 
     def test_mission_with_request_in_review_is_not_stalled(self):

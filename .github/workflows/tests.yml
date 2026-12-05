@@ -1,10 +1,10 @@
-# Tests automatiques (audit QA-01) : à chaque push et à chaque PR, sous Windows (le PC du propriétaire) et Linux.
+# Tests automatiques (audit QA-01) : push main/intégration V3, pull_request et déclenchement manuel, Windows et Linux.
 # Aucun secret n'est utilisé : les tests emploient un faux modèle, un faux Stripe, un faux SMTP et un serveur local.
 name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, integration-command-hq-v3]
   pull_request:
   workflow_dispatch:
 
@@ -19,7 +19,7 @@ jobs:
   tests:
     name: ${{ matrix.os }} · Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -29,10 +29,19 @@ jobs:
       PYTHONIOENCODING: utf-8
       PYTHONUTF8: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0 (Node.js 24)
         with:
           python-version: ${{ matrix.python }}
+      - name: Vérifier la référence exacte du checkout de test
+        run: python -m outils.audit_architecture_0801 --checkout source
+      - name: Vérifier tôt l'empreinte CSP du cockpit (sans serveur ni réseau)
+        run: python -c "from ai_studio.server import WEB_DIR, _dashboard_csp; _dashboard_csp((WEB_DIR / 'index.html').read_bytes())"
+      - name: Vérifier tôt la concordance source et cockpit généré (recette existante)
+        run: python -m unittest discover -s tests -p test_dashboard_build.py
       - name: Bac à sable de Chrome (Ubuntu 24.04)
         if: runner.os == 'Linux'
         # Ubuntu 24.04 restreint les espaces de noms utilisateur (AppArmor) : Chrome ne peut plus créer son bac à sable.
@@ -45,35 +54,341 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
       - name: ffmpeg pour le Studio vidéo (Windows, comme sur le PC du propriétaire)
         if: runner.os == 'Windows'
-        run: choco install ffmpeg -y --no-progress > $null
-      - name: Outils du Studio vidéo
-        run: python -c "from ai_studio import video; print(video.tools_status(None))"
+        shell: pwsh
+        run: |
+          choco install ffmpeg -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Installation FFmpeg échouée" }
+          $bins = Get-ChildItem "$env:ChocolateyInstall\lib\ffmpeg\tools" -Recurse -Filter ffmpeg.exe -ErrorAction SilentlyContinue | Where-Object { Test-Path (Join-Path $_.DirectoryName "ffprobe.exe") }
+          if ($bins) { $bins[0].DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8 }
+      - name: Outils du Studio vidéo (exécution obligatoire)
+        run: python -c "import subprocess; from ai_studio import video; t=video.tools_status(None); print(t); assert t['ffmpeg'] and t['ffprobe']; [subprocess.run([t[k],'-version'],check=True) for k in ('ffmpeg','ffprobe')]"
+      - name: Poppler Windows (version propriétaire, archive et SHA-256 épinglés)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'poppler-26.09.0.zip'
+          $root = Join-Path $env:RUNNER_TEMP 'poppler-26.09.0'
+          Invoke-WebRequest -Uri 'https://github.com/oschwartz10612/poppler-windows/releases/download/v26.09.0-0/Release-26.09.0-0.zip' -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '7A6F256A0DDF7536182246A5733331BF4677CBCC34F4663774947AD34556C8D0') { throw 'SHA-256 Poppler incorrect' }
+          Expand-Archive -Path $archive -DestinationPath $root
+          $bins = @(Get-ChildItem $root -Recurse -Filter pdftotext.exe -File)
+          if ($bins.Count -ne 1) { throw 'pdftotext unique introuvable' }
+          $bins[0].DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Identifier et vérifier le lecteur PDF réel
+        run: python -c "import shutil, subprocess; p=shutil.which('pdftotext'); assert p, 'pdftotext absent'; print(p, flush=True); subprocess.run([p,'-v'],check=True); h=subprocess.run([p,'-h'],capture_output=True); assert b'-bbox' in h.stdout+h.stderr, 'Poppler sans géométrie PDF'"
       - name: Navigateur utilisé pour les PDF
         run: python -c "from ai_studio import pdf; print(pdf.find_browser() or 'aucun (test de conversion réelle ignoré)')"
       - name: Compilation
         run: python -m compileall -q ai_studio tests
-      - name: Tests
-        run: python -m unittest discover -s tests -v
+      - name: Tests socle (851 sans exclusion, dont scénarios de mission documentaire de bout en bout)
+        run: python -m outils.ci_socle_tests --expected 851
+      - name: Toutes les suites des modules sur le code intégré (cliquet de quarantaine, sans Excel)
+        run: python -m outils.ci_modules_tests --strict
+      - name: Suites des modules avec l'import/export Excel (Linux, Python 3.11)
+        if: runner.os == 'Linux' && matrix.python == '3.11'
+        # Environnement virtuel séparé : les étapes suivantes de ce job restent sans openpyxl.
+        run: |
+          python -m venv "$RUNNER_TEMP/excel"
+          "$RUNNER_TEMP/excel/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-excel.txt
+          "$RUNNER_TEMP/excel/bin/python" -m outils.ci_modules_tests --strict
+      - name: Source native studio (lecture seule)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
+        with:
+          ref: 812958fb44689ad86e571c6076d87bfe0cc25128
+          path: .native-p2/studio
+          persist-credentials: false
+      - name: Source native automation (lecture seule)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
+        with:
+          ref: f51433c99926d530b975ccfdb6efc04546571dfc
+          path: .native-p2/automation
+          persist-credentials: false
+      - name: Source native cloud (lecture seule)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
+        with:
+          ref: 05ecf7c28542e627fd7b277e1daaacb265526d1a
+          path: .native-p2/cloud
+          persist-credentials: false
+      - name: Source native crm (lecture seule)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
+        with:
+          ref: 74ab7b468187671fae3a0ef519bedcd58be59634
+          path: .native-p2/crm
+          persist-credentials: false
+      - name: Recettes natives P2 obligatoires (quatre branches épinglées)
+        run: python -m outils.recette_native_p2
+      - name: Recettes B1 natives sur les sources adoptées (six sans exclusion)
+        run: python -m outils.recette_integration_b
+      - name: Recettes B2 natives (six sans exclusion)
+        run: python -m outils.recette_integration_b2
+      - name: Recettes B3 natives (six sans exclusion)
+        run: python -m outils.recette_integration_b3
+      - name: Recettes B4 plages natives (trois sans exclusion)
+        run: python -m outils.recette_integration_b4
+      - name: Recettes B5 consentement historique (deux sans exclusion)
+        run: python -m outils.recette_integration_b5
+      - name: Recettes B6 historique et dossier distinct (trois sans exclusion)
+        run: python -m outils.recette_integration_b6
+      - name: Recette B7 contexte propriétaire natif (une sans exclusion)
+        run: python -m outils.recette_integration_b7
+      - name: Bibliothèque cryptographique existante Distribution (recette B8)
+        run: |
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-crypto.txt
+      - name: Recette B8 dossier technique versionné (une sans exclusion)
+        run: python -m outils.recette_integration_b8
+      - name: Suites historiques B (107 Linux, 108 Windows, zéro skip)
+        run: python -m outils.recette_integration_historique_b
+      - name: Automation native adoptée (10 recettes source composées)
+        run: python -m outils.recette_automation_hote
+      - name: CRM et commerce démo adoptés (18 recettes HTTP source)
+        run: python -m outils.recette_business_hote
+      - name: Dépendances du vrai lanceur Windows (Python 3.11)
+        if: runner.os == 'Windows' && matrix.python == '3.11'
+        run: |
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-recette.txt
+          python -c "from zoneinfo import ZoneInfo; print(ZoneInfo('Europe/Paris'),ZoneInfo('America/New_York'))"
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: --force-reinstall -r qualification/integration-v3/requirements-browser-source.txt
+          python -m pip check
+          python -c "from importlib.metadata import version, requires; assert version('playwright') == '1.65.3' and version('greenlet') == '3.5.6'; print('COMMANDHQ SOURCE BROWSER LOCK', version('playwright'), version('greenlet'), requires('playwright'), requires('greenlet'))"
+          python -m playwright install chromium
+      - name: Véritable recette locale Windows (DACL, CRM, Studio et Creative)
+        if: runner.os == 'Windows' && matrix.python == '3.11'
+        run: python -m outils.tableau.smoke_recette_locale
+      - name: Véritable lanceur individuel Windows (profil neuf, fournisseur fictif)
+        if: runner.os == 'Windows' && matrix.python == '3.11'
+        run: python -m outils.tableau.smoke_recette_individuelle
 
   browser:
     name: UX · Chromium (données fictives)
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0 (Node.js 24)
         with:
           python-version: "3.11"
+      - name: Vérifier le checkout et inventorier l'architecture (sans exécution du moteur)
+        run: python -m outils.audit_architecture_0801 --checkout source --inventory
       - name: Dépendance de test navigateur
         run: |
-          python -m pip install playwright
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: --force-reinstall -r qualification/integration-v3/requirements-browser-source.txt
+          python -m pip check
+          python -c "from importlib.metadata import version, requires; assert version('playwright') == '1.65.3' and version('greenlet') == '3.5.6'; print('COMMANDHQ SOURCE BROWSER LOCK', version('playwright'), version('greenlet'), requires('playwright'), requires('greenlet'))"
           python -m playwright install --with-deps chromium
+      - name: Référence P2 pour mesures P3 (lecture seule)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
+        with:
+          ref: 7e714b45ac0c1a68dae3f1456f0faa60b060e40e
+          path: .p3-baseline
+          persist-credentials: false
+      - name: Mesures P3, référence et candidat sur mêmes fixtures
+        run: python -m outils.tableau.perf_socle
       - name: Parcours UX
         run: python -m outils.tableau.smoke_browser
+      - name: Parcours individuel propriétaire (Chromium, fournisseur scripté)
+        run: python -m outils.tableau.smoke_selected_text
+      - name: Véritable lanceur individuel Linux (profil neuf, fournisseur fictif)
+        run: python -m outils.tableau.smoke_recette_individuelle
+      - name: FFmpeg et FFprobe réels pour Chromium B2
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          ffmpeg -version
+          ffprobe -version
+      - name: Parcours propriétaire Creative B2
+        run: python -m outils.tableau.smoke_creative_draft
+      - name: Parcours propriétaire Creative B3
+        run: python -m outils.tableau.smoke_creative_owner
+      - name: Placement natif d'un clip Creative B4
+        run: python -m outils.tableau.smoke_creative_timeline
+      - name: Montage plages et récupération de consentement B5
+        run: python -m outils.tableau.smoke_creative_edit_recovery
+      - name: Historique natif propriétaire B6
+        run: python -m outils.tableau.smoke_creative_history
+      - name: Véritable éditeur Studio scoped B7
+        run: python -m outils.tableau.smoke_creative_native_editor
+      - name: Moniteur natif Creative B8
+        id: b8_browser
+        run: python -m outils.tableau.smoke_creative_monitor
+      - name: Parcours réel du lanceur local consolidé
+        run: python -m outils.tableau.smoke_recette_locale
+      - name: Composition Marketing G4 native sur le véritable hôte (une recette source)
+        id: marketing_g4
+        if: ${{ !cancelled() && steps.b8_browser.outcome == 'success' }}
+        run: python -m outils.recette_marketing_hote
+      - name: Vérificateur indépendant G4 source sur les octets et préimages fictifs
+        if: ${{ !cancelled() && steps.marketing_g4.outcome == 'success' }}
+        run: python qualification/integration-v3/business/outils/verify_marketing_native_artifact.py artifacts/ux-smoke/marketing-native
       - name: Captures de démonstration
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node.js 24)
         with:
           name: command-hq-ux-smoke
           path: artifacts/ux-smoke/
           if-no-files-found: ignore
+
+  p4_distribution:
+    name: P4 executable · ${{ matrix.os }}
+    # Même qualification P4 pour un push d'intégration et une PR interne autorisée.
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/integration-command-hq-v3') ||
+      (github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'consolidation-socle-v3' || github.event.pull_request.head.ref == 'integration-command-hq-v3') && github.event.pull_request.head.repo.full_name == github.repository)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            python: '3.14.10'
+            build-lock: requirements-build-windows.txt
+          - os: ubuntu-24.04
+            python: '3.11.18'
+            build-lock: requirements-build.txt
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      COMMANDHQ_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
+        with:
+          persist-credentials: false
+          ref: 6af61d2a29a8a6649d5dba1e06d808fa3b84d5a0
+          path: .p4-distribution
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0 (Node.js 24)
+        with:
+          python-version: ${{ matrix.python }}
+          architecture: x64
+      - name: Vérifier la référence exacte de l'hôte P4
+        run: python -m outils.audit_architecture_0801 --checkout p4
+      - name: Compose pinned native distribution
+        run: python -m outils.tableau.compose_distribution_p4
+      - name: Prepare Linux FFmpeg test dependency (not bundled)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          echo "COMMANDHQ_REQUIRE_FFMPEG=1" >> "$GITHUB_ENV"
+          ffmpeg -version
+          ffprobe -version
+      - name: Prepare Windows FFmpeg test dependency (not bundled)
+        if: runner.os == 'Windows'
+        run: |
+          choco install ffmpeg --version=9.1.0 -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg installation failed" }
+          $root = Join-Path $env:ChocolateyInstall 'lib\ffmpeg\tools'
+          $candidate = Get-ChildItem -LiteralPath $root -Recurse -File -Filter ffmpeg.exe |
+            Where-Object { Test-Path -LiteralPath (Join-Path $_.DirectoryName 'ffprobe.exe') } |
+            Select-Object -First 1
+          if (-not $candidate) { throw "Installed FFmpeg/FFprobe pair missing" }
+          $candidate.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "COMMANDHQ_CI_FFMPEG=$($candidate.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "COMMANDHQ_REQUIRE_FFMPEG=1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          & $candidate.FullName -version
+          if ($LASTEXITCODE -ne 0) { throw "FFmpeg executable failed" }
+          & (Join-Path $candidate.DirectoryName 'ffprobe.exe') -version
+          if ($LASTEXITCODE -ne 0) { throw "FFprobe executable failed" }
+      - name: Cross-contract tests (two mandatory)
+        run: python -m outils.tableau.recette_distribution_p4
+      - name: Distribution tests (native applicable cases only)
+        run: python -m outils.tableau.ci_distribution_p4
+      - name: Install hash-locked build wheels
+        run: |
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r distribution/packaging/${{ matrix.build-lock }}
+      - name: Install same hash-locked Creative cryptography for the native package
+        run: |
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r qualification/integration-v3/requirements-crypto.txt
+      - name: Build one-folder
+        run: python -m PyInstaller --noconfirm --clean distribution/packaging/commandhq.spec
+      - name: Smoke executable and inventory
+        run: python distribution/packaging/smoke_build.py dist/CommandHQ-Development
+      - name: Verify HQ icon in actual Windows executable
+        if: runner.os == 'Windows'
+        run: python distribution/packaging/verify_windows_icon.py dist/CommandHQ-Development/CommandHQ-Development.exe
+      - name: Actual Windows packaged FFmpeg diagnostic
+        if: runner.os == 'Windows'
+        run: python distribution/packaging/smoke_ffmpeg.py dist/CommandHQ-Development
+      - name: Enable Chromium sandbox on Ubuntu runner
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Browser harness Python (separate from packaged Windows runtime)
+        if: runner.os == 'Windows'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0 (Node.js 24)
+        with:
+          python-version: '3.13.17'
+          architecture: x64
+      - name: Browser test dependencies (not bundled)
+        run: |
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r distribution/packaging/requirements-browser.txt
+      - name: Chromium actual packaged executable
+        run: python distribution/packaging/smoke_browser.py dist/CommandHQ-Development
+      - name: Verify manifest and SBOM after real executable tests
+        run: python distribution/packaging/verify_inventory.py dist ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node.js 24)
+        with:
+          name: P4-DEVELOPMENT-NOT-FOR-PRODUCTION-${{ matrix.os }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            dist/CommandHQ-Development/
+            dist/build-manifest.json
+            dist/build-sbom.cdx.json
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Stage verified fresh host payload for pinned native installer
+        if: runner.os == 'Windows'
+        run: python -m outils.tableau.stage_installer_p4
+      - name: Build native development installer from verified composed payload
+        if: runner.os == 'Windows'
+        working-directory: .p4-distribution
+        run: |
+          $e = Get-Content -LiteralPath '../p4-installer-input.json' -Raw | ConvertFrom-Json
+          if ($e.host -ne $env:COMMANDHQ_HEAD_SHA -or $e.distribution -ne '6af61d2a29a8a6649d5dba1e06d808fa3b84d5a0') { throw 'Wrong P4 provenance' }
+          Get-ChildItem -LiteralPath 'distribution/installer' -Filter '*.ps1' -File | ForEach-Object {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$tokens,[ref]$errors)
+            if ($errors.Count -ne 0) { throw 'Native installer syntax error' }
+          }
+          ./distribution/installer/build_installer.ps1 -Commit $e.host -RecipeCommit $e.distribution -InputArchiveSha256 $e.sha256
+      - name: Verify HQ icon in actual Windows Setup
+        if: runner.os == 'Windows'
+        working-directory: .p4-distribution
+        run: python distribution/packaging/verify_windows_icon.py dist-installer/CommandHQ-Development-Setup.exe
+      - name: Real installation under standard Windows user
+        if: runner.os == 'Windows'
+        working-directory: .p4-distribution
+        run: ./distribution/installer/test_installer.ps1
+      - name: Collect verified installer evidence
+        if: runner.os == 'Windows'
+        run: |
+          if (Test-Path -LiteralPath 'dist-installer') { throw 'Unexpected installer output' }
+          Copy-Item -LiteralPath '.p4-distribution/dist-installer' -Destination 'dist-installer' -Recurse
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node.js 24)
+        if: runner.os == 'Windows'
+        with:
+          name: P4-INSTALLER-DEVELOPMENT-NOT-FOR-PRODUCTION-${{ github.event.pull_request.head.sha || github.sha }}
+          path: dist-installer/
+          retention-days: 3
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node.js 24)
+        with:
+          name: P4-SOURCE-COMPOSITION-${{ matrix.os }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: p4-composition.json
+          retention-days: 7
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node.js 24)
+        if: runner.os == 'Windows'
+        with:
+          name: P4-INSTALLER-INPUT-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            p4-installer-input.json
+            p4-payload.zip
+          retention-days: 7
+          if-no-files-found: error

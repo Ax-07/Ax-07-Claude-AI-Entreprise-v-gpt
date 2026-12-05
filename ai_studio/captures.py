@@ -130,11 +130,10 @@ def capture_app(cfg, db, views=None, browser=None, echo=print) -> list[int]:
         seed_demo(demo_db)
         port = _free_port()
         srv = serve_in_thread(demo_cfg, port)
-        key = auth.get_key(demo_cfg)
         ids = []
         for k, vue, title, desc in (views or VIEWS):
             out = dest / f"{k}.png"
-            url = f"http://127.0.0.1:{port}/?cle={key}" + (f"&vue={vue}" if vue else "")
+            url = auth.login_url(demo_cfg, f"http://127.0.0.1:{port}") + (f"&vue={vue}" if vue else "")
             _shot(cfg, browser, url, out)
             ids.append(medias.register(cfg, db, out, title, desc, "auto", key=f"auto-{k}", status="approved"))
             echo(f"  {title} → {out}")
