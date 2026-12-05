@@ -85,7 +85,11 @@ def _audit(db,reference,*,native=False):
     check(not any(state[k] for k in ("active_runs","ready_schedules","unresolved_mock_operations","pending_designs")),
           "nonterminal or pending fixture state")
     if native:
-        check(state["non_disabled_schedules"]==0,"native coordination requires disabled schedules")
+        # Hôte (05/12/2026) : une planification en pause ne se réveille que par une reprise explicite du
+        # propriétaire (aucun planificateur automatique dans l'hôte) ; seules les planifications prêtes,
+        # déjà refusées ci-dessus, bloquent la coordination.
+        check(db.execute("SELECT COUNT(*) FROM automation_schedules WHERE state NOT IN ('disabled','paused')").fetchone()[0]==0,
+              "native coordination requires paused or disabled schedules")
     repo=Repository(reference)
     for row in db.execute("SELECT id FROM automation_workflows"):
         repo._head(db,row["id"])

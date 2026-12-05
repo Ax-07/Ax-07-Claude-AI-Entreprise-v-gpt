@@ -179,14 +179,15 @@ def _automation_check(path):
         # Audit natif V10 : référence de schéma temporaire indépendante, pas
         # de migration du store. Le coordinateur détient la barrière P0 et
         # le verrou d'écriture sur la source pendant la capture.
+        # Contrat hôte : aucun réveil de planificateur. Une planification en pause ne repart que sur
+        # reprise explicite du propriétaire ; une planification prête bloque la capture (05/12/2026).
+        with closing(mc._open(path)) as db:
+            if db.execute("SELECT 1 FROM automation_schedules WHERE state NOT IN ('disabled','paused')").fetchone():
+                _fail("Planification Automation prête : la mettre en pause avant la sauvegarde.")
         from .automation.native_contract import validate_store
         report=validate_store(path)
-        if report["schema_version"]!=10 or report["authorization"] is not False or report["global_restore_allowed"] is not False or report["real_cost_microusd"]!=0 or report["non_disabled_schedules"]!=0:
+        if report["schema_version"]!=10 or report["authorization"] is not False or report["global_restore_allowed"] is not False or report["real_cost_microusd"]!=0 or report["ready_schedules"]!=0:
             _fail("Contrat de diagnostic Automation divergent.")
-        # Contrat hôte plus restrictif : aucun réveil de planificateur.
-        with closing(mc._open(path)) as db:
-            if db.execute("SELECT 1 FROM automation_schedules WHERE state!='disabled'").fetchone():
-                _fail("Planification Automation non désactivée.")
         return
     with closing(mc._open(path)) as db:
         db.row_factory = sqlite3.Row
@@ -195,8 +196,8 @@ def _automation_check(path):
             _fail("Proposition Automation non terminale.")
         if db.execute("SELECT 1 FROM automation_runs WHERE state IN ('queued','running','paused')").fetchone():
             _fail("Exécution Automation non terminale.")
-        if db.execute("SELECT 1 FROM automation_schedules WHERE state!='disabled'").fetchone():
-            _fail("Planification Automation non désactivée.")
+        if db.execute("SELECT 1 FROM automation_schedules WHERE state NOT IN ('disabled','paused')").fetchone():
+            _fail("Planification Automation prête : la mettre en pause avant la sauvegarde.")
         if db.execute("SELECT 1 FROM automation_mock_operations WHERE state NOT IN ('denied','settled','released')").fetchone():
             _fail("Autorisation Automation non terminale.")
         for row in db.execute("SELECT id,head FROM automation_workflows"):
