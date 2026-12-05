@@ -208,6 +208,17 @@ def main():
                     expect(page.locator("#workbody")).not_to_contain_text("Chargement…")
                 # IA locales retiré (05/12/2026) : ni menu, ni route.
                 expect(page.locator('[data-page="local-ai"]')).to_have_count(0)
+                # Profil légal modifiable depuis Paramètres (05/12/2026).
+                page.locator('[data-page="settings"]').click()
+                expect(page.locator("#workbody")).to_contain_text("Entreprise et mentions légales")
+                expect(page.get_by_label("État du profil légal")).to_contain_text("À compléter")
+                page.get_by_label("Nom et prénom (suivis de « EI » sur les documents)").fill("Jean Dupont")
+                page.get_by_label("SIREN ou SIRET").fill("123 456 789 00012")
+                page.get_by_label("Adresse", exact=True).fill("1 rue de Paris, 75001 Paris")
+                page.get_by_label("Email de contact").fill("contact@exemple.fr")
+                page.get_by_label("Type de clientèle").select_option("pro")
+                page.get_by_role("button", name="Enregistrer le profil légal").click()
+                expect(page.get_by_label("État du profil légal")).to_contain_text("Profil complet")
                 page.locator('[data-page="integrations"]').click()
                 expect(page.locator("#workbody")).to_contain_text("Fournisseur de voix par défaut")
                 expect(page.locator("#workbody")).to_contain_text("Clé absente")

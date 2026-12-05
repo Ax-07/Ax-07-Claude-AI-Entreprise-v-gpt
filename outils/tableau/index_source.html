@@ -1788,12 +1788,53 @@ async function openIntegrations(){
 function pref(key,value){try{if(value!==undefined)localStorage.setItem("hq-"+key,value?"1":"0");return localStorage.getItem("hq-"+key)==="1";}catch(e){return !!value;}}
 function applyPrefs(){document.body.classList.toggle("compact-ui",pref("compact"));document.body.classList.toggle("quiet-ui",pref("quiet"));}
 function prefControl(label,key){const c=h("input",{type:"checkbox",checked:pref(key)});c.onchange=()=>{pref(key,c.checked);applyPrefs();};return h("label",{class:"prefrow"},c,label);}
+async function companySettings(){
+  // Profil légal de la micro-entreprise (config.json local) : utilisé pour les devis et factures.
+  const d=await viewApi("/api/settings/company"),L=d.legal,f={};
+  const status=h("p",{role:"status",class:"small muted","aria-label":"État du profil légal"});
+  const showState=x=>put(status,x.ready?"Profil complet : les devis et factures pourront porter toutes les mentions obligatoires.":"À compléter : "+x.missing.join(", ")+".");
+  const field=(key,label,type="text",extra={})=>{f[key]=h("input",{type,"aria-label":label,value:String(L[key]??""),...extra});return h("label",{class:"small",style:{display:"flex",flexDirection:"column",gap:"2px"}},label,f[key]);};
+  const choice=(key,label,options,value)=>{f[key]=h("select",{"aria-label":label},options.map(([v,t])=>h("option",{value:v,selected:v===value?"selected":null},t)));return h("label",{class:"small",style:{display:"flex",flexDirection:"column",gap:"2px"}},label,f[key]);};
+  const grid=(...kids)=>h("div",{style:{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:"8px"}},...kids);
+  showState(d);
+  const save=h("button",{class:"btn pri",type:"submit"},"Enregistrer le profil légal");
+  const form=h("form",{class:"v2stack",onsubmit:async e=>{e.preventDefault();save.disabled=true;try{
+    const num=k=>Number.parseInt(f[k].value||"0",10);
+    const body={name:f.name.value,trade_name:f.trade_name.value,siret:f.siret.value,address:f.address.value,email:f.email.value,phone:f.phone.value,
+      vat_exempt:f.vat_exempt.value==="franchise",vat_mention:f.vat_mention.value,vat_number:f.vat_number.value,vat_rate_bps:Math.round(Number.parseFloat((f.vat_rate.value||"0").replace(",","."))*100),
+      clientele:f.clientele.value,payment_days:num("payment_days"),quote_validity_days:num("quote_validity_days"),late_penalty:f.late_penalty.value,discount:f.discount.value,
+      mediator:f.mediator.value,mediator_url:f.mediator_url.value,insurance:f.insurance.value,cgv_url:f.cgv_url.value};
+    const x=await api("POST","/api/settings/company",body);showState(x);toast("Profil légal enregistré.",true);
+  }catch(err){toast(err.message,false);}finally{save.disabled=false;}}},
+    h("h4",{},"Identité"),
+    grid(field("name","Nom et prénom (suivis de « EI » sur les documents)"),field("trade_name","Nom commercial (facultatif)"),field("siret","SIREN ou SIRET"),field("email","Email de contact","email"),field("phone","Téléphone (facultatif)")),
+    field("address","Adresse"),
+    h("h4",{},"TVA"),
+    grid(choice("vat_exempt","Régime de TVA",[["franchise","Franchise en base (pas de TVA facturée)"],["assujetti","Assujetti à la TVA"]],L.vat_exempt?"franchise":"assujetti"),
+      field("vat_number","N° de TVA intracommunautaire (si assujetti)"),
+      (()=>{f.vat_rate=h("input",{type:"text","aria-label":"Taux de TVA par défaut (%)",value:String((L.vat_rate_bps||0)/100)});return h("label",{class:"small",style:{display:"flex",flexDirection:"column",gap:"2px"}},"Taux de TVA par défaut (%) (si assujetti)",f.vat_rate);})()),
+    field("vat_mention","Mention de franchise de TVA"),
+    h("p",{class:"small muted"},"Formulation officielle depuis le 1er septembre 2026 : « "+d.default_vat_mention+" » (l’ancienne référence « art. 293 B du CGI » reste tolérée jusqu’au 31/12/2027 selon service-public.fr). Vérifie-la avec ton expert-comptable."),
+    h("h4",{},"Clients et paiement"),
+    grid(choice("clientele","Type de clientèle",[["","— à choisir —"],["pro","Professionnels"],["particuliers","Particuliers"],["mixte","Professionnels et particuliers"]],L.clientele),
+      field("payment_days","Délai de paiement (jours)","number",{min:0,max:60}),field("quote_validity_days","Validité des devis (jours)","number",{min:0,max:365}),field("discount","Escompte pour paiement anticipé")),
+    field("late_penalty","Pénalités de retard (clients professionnels)"),
+    h("p",{class:"small muted"},"Clients professionnels : l’indemnité forfaitaire de 40 € pour frais de recouvrement est ajoutée automatiquement."),
+    grid(field("mediator","Médiateur de la consommation (obligatoire avec des particuliers)"),field("mediator_url","Site du médiateur (https://…)","url")),
+    grid(field("insurance","Assurance professionnelle (si obligatoire pour ton activité)"),field("cgv_url","Conditions générales de vente (https://…)","url")),
+    h("div",{class:"topactions"},save));
+  return h("div",{class:"v2stack box"},h("h3",{},"Entreprise et mentions légales"),
+    h("p",{class:"small muted"},"Ces informations restent sur ton ordinateur (config.json, jamais publié). Elles servent aux devis et factures ; les agents les relisent au prochain démarrage du moteur. Aide à la conformité, pas un conseil juridique."),
+    status,form);
+}
 async function openSettings(){
   const b = ST.budget || {};
   let rules = []; try { rules = await viewApi("/api/agent-rules"); } catch(e){if(e.message==="Navigation interrompue")return;toast(e.message,false);}
+  let company = null; try { company = await companySettings(); } catch(e){if(e.message==="Navigation interrompue")return;toast(e.message,false);}
   const rm = async r => { try { const x = await api("POST",`/api/agent-rules/${r.id}/remove`,{}); toast(x.message, true); openSettings(); } catch(e){ toast(e.message,false); } };
   modal("Paramètres", h("div",{style:{display:"flex",flexDirection:"column",gap:"8px"}},h("h3",{},"Préférences de cet appareil"),prefControl("Affichage compact","compact"),prefControl("Réduire les animations et les lueurs","quiet"),h("button",{class:"btn",onclick:()=>navigate("studio",true,"settings")},"Studio vidéo : voix, chaîne et captures →"),h("h3",{},"Configuration du moteur"), h("div",{}, h("b",{},"Fournisseur : "), `${ST.provider} (${Object.values(ST.models||{}).join(" / ")})`), h("div",{}, h("b",{},"Plafonds : "), `${money(b.day_limit)} par jour, ${money(b.month_limit)} par mois, ${b.searches_limit} recherches web par jour`),
     h("p",{class:"small muted"},"Ces réglages se modifient dans config.json, puis on redémarre le moteur. Les modifier depuis cette page viendra dans une prochaine version."),
+    company,
     h("span",{class:"lab",style:{marginTop:"10px"}},"Consignes permanentes des agents (proposées par l’auditeur RH, validées par toi)"),
     rules.length ? h("table",{}, h("tbody",{}, rules.map(r => h("tr",{title:r.reason||""}, h("td",{}, h("span",{class:"pill",style:{color:C[r.agent]}}, r.agent)),
       h("td",{style:{fontSize:"13px"}}, r.rule), h("td",{class:"muted small",style:{whiteSpace:"nowrap"}}, ago(r.created_at)),
