@@ -271,7 +271,13 @@ def main():
                 # Envoi au client : demande créée dans le centre de décisions, rien ne part sans validation.
                 page.once("dialog", lambda dialog: dialog.accept())
                 page.get_by_role("button", name="Envoyer FAC-000001 au client").click()
-                expect(page.locator("[data-invoice-state=issued] [data-send-state=pending]")).to_contain_text("en attente de ta validation")
+                # Le PDF est généré par le navigateur local avant la mise au coffre : démarrage à froid lent en CI.
+                try:
+                    expect(page.locator("[data-invoice-state=issued] [data-send-state=pending]")).to_contain_text(
+                        "en attente de ta validation", timeout=30000)
+                except AssertionError:
+                    print("Messages de la page :", page.locator("[role=status],[role=alert],.toast").all_inner_texts())
+                    raise
                 expect(page.get_by_role("button", name="Envoyer FAC-000001 au client")).to_have_count(0)
                 db = DB(cfg.db_path)
                 try:
