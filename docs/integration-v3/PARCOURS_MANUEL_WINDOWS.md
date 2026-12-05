@@ -28,7 +28,7 @@ Suivre [RECETTE_LOCALE.md](RECETTE_LOCALE.md) : dépôt séparé, Python 3.11 x6
 ## B — Studio ordinaire et Creative
 | ID | Interface / manipulation | Attendu |
 |---|---|---|
-| B01 | Studio vidéo > Montage natif · démo isolée > Montage fictif | Projet révision 2 et média bleu local ; aucun média réservé dans ce projet |
+| B01 | Studio vidéo > Montage natif > Montage fictif | Projet révision 2 et média bleu local ; aucun média réservé dans ce projet |
 | B02 | Ouvrir montage, moniteur, lecture, pause, recherche temporelle, plein écran | Aperçu réel du clip synthétique |
 | B03 | Sélectionner clip, inspecteur, déplacement, scission à 1 s | Modifications natives, nouvelle révision |
 | B04 | Undo, redo, historique et rechargement | Révisions conservées, aucune perte |
