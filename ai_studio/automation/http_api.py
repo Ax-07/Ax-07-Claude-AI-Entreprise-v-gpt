@@ -380,7 +380,7 @@ def handle(cfg,handler,method,path,qs,*,native=False):
         parts=path.split("/")[3:]
         if native:
             from .native_entry import native_profile
-            guard=native_profile(cfg)
+            guard=native_profile(cfg,create=True)
         else:
             guard=profile_access(cfg)
         with guard:
