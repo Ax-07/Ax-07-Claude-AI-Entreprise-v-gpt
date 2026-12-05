@@ -25,6 +25,19 @@ def _ordinary(path, *, directory=False):
     if not correct or getattr(st, "st_file_attributes", 0) & 0x400:
         raise HostMaintenance("nonordinary native profile path")
 
+def _captured(snapshots):
+    """A missing store that a coordinated capture already holds was lost: restore, never recreate.
+
+    Bundles of other native stores (Studio, Cloud) alone do not prove that Automation ever existed.
+    """
+    if not _present(snapshots):
+        return False
+    try:
+        _ordinary(snapshots, directory=True)
+        return any(_present(bundle / STORE_NAME) for bundle in snapshots.iterdir())
+    except OSError as exc:
+        raise HostMaintenance("native snapshots inaccessible") from exc
+
 def _host():
     try:
         from .. import process_lock
@@ -59,6 +72,7 @@ def access(path, *, require_common=False):
         return
     if path.name != STORE_NAME:
         raise HostMaintenance("unexpected native automation store")
+    inside = False
     try:
         _ordinary(root, directory=True)
         _ordinary(common)
@@ -73,12 +87,16 @@ def access(path, *, require_common=False):
                 # silently initialize a fresh database.
                 if any(_present(Path(str(path) + suffix)) for suffix in ("-wal", "-shm", "-journal")):
                     raise HostMaintenance("missing native store with SQLite sidecar")
-                if _present(root / "coordination-snapshots"):
+                if _captured(root / "coordination-snapshots"):
                     raise HostMaintenance("missing native store: owner recovery required")
+            inside = True
             yield
     except host.MaintenanceBusy as exc:
         raise HostMaintenance("native maintenance or recovery in progress") from exc
     except OSError as exc:
+        if inside:
+            # Raised by the guarded operation itself (e.g. PermissionError → 403), not by the profile.
+            raise
         raise HostMaintenance("native profile inaccessible") from exc
 
 @contextmanager

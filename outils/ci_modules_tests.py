@@ -34,6 +34,7 @@ EXCLUDED = {
     **{name: "remplacé par adapted/tests/test_studio_edit_hote.py (studio-edit ouvert, origine et session de l'hôte)"
        for name in ("test_studio_api.py", "test_studio_arrangement_api.py", "test_studio_render_api.py",
                     "test_studio_stream.py", "test_studio_templates_api.py")},
+    "test_automation_http.py": "remplacé par adapted/tests/test_automation_http_hote.py (session de l'hôte pour les requêtes brutes)",
     "test_business_demo_api.py": "exécuté par outils/recette_business_hote.py avec le lanceur de démonstration (18 tests)",
 }
 QUARANTINE = BASE / "quarantaine-modules.json"

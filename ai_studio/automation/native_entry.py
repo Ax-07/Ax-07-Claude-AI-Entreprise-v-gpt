@@ -10,8 +10,12 @@ from pathlib import Path
 from .native_contract import profile_access, HostMaintenance, _host, _ordinary, SCHEMA_VERSION
 
 @contextmanager
-def native_profile(cfg):
+def native_profile(cfg, *, create=False):
     """Existing native stores, common R09 and P2 checks under actual P0.
+
+    create=True (owner HTTP session only, host adoption of 05/12/2026): a store that never existed
+    is initialized at V10 under the shared P0 gate. profile_access already refuses orphan SQLite
+    sidecars, a restoration journal and a store held by a coordinated capture (lost: restore it).
 
     Hold the common writer reservation from witness validation through the
     bounded Automation operation. It is rolled back, never used for writes.
@@ -23,7 +27,11 @@ def native_profile(cfg):
     with profile_access(cfg):
         common=Path(cfg.db_path).absolute()
         store=common.with_name("automation.db")
+        inside=False
         try:
+            if create and not (store.exists() or store.is_symlink()):
+                from .workflows import Repository
+                Repository(store)
             _ordinary(store)
             with closing(sqlite3.connect(store.as_uri()+"?mode=ro",uri=True,timeout=1)) as probe:
                 if probe.execute("PRAGMA user_version").fetchone()[0]!=SCHEMA_VERSION:
@@ -35,10 +43,14 @@ def native_profile(cfg):
                     if schema.check_version(db,schema.STUDIO_MIGRATIONS)!=len(schema.STUDIO_MIGRATIONS):
                         raise HostMaintenance("common R09 migration required")
                     witness.check(common,db)
+                    inside=True
                     yield
                 finally:
                     db.rollback()
         except (sqlite3.Error,OSError,witness.WitnessError) as exc:
+            if inside:
+                # Erreur de l'opération elle-même (ex. PermissionError → 403) : pas une panne du profil.
+                raise
             raise HostMaintenance("common profile unavailable or P2 witness divergent") from exc
 
 def http_hook(cfg,handler,method,path,qs):
