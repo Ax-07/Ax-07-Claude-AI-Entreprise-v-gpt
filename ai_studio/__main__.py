@@ -769,7 +769,7 @@ def main(argv=None):
     sub.add_parser("notifier-test"); sub.add_parser("sauvegardes"); sub.add_parser("lien")
     s = sub.add_parser("sauvegarder"); s.add_argument("--hors-ligne", action="store_true", help="capture exclusive, moteur et serveur arrêtés")
     sub.add_parser("recuperer-restauration")
-    s = sub.add_parser("restaurer"); s.add_argument("nom"); s.add_argument("--forcer", action="store_true", help="même si le moteur semble tourner")
+    s = sub.add_parser("restaurer"); s.add_argument("nom"); s.add_argument("--forcer", action="store_true", help="même si le moteur semble tourner, ou si le CRM a changé depuis la sauvegarde (les oppositions actuelles sont conservées, les fiches plus récentes perdues)")
     s = sub.add_parser("verifier-sauvegarde"); s.add_argument("nom", nargs="?")
     s = sub.add_parser("verifier-preuves-sauvegarde"); s.add_argument("nom")
     s = sub.add_parser("recuperer-livrable"); s.add_argument("nom"); s.add_argument("tache",type=int)

@@ -26,7 +26,7 @@ import sqlite3
 from . import schema_migrations as schema
 import stat
 import zipfile
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -775,7 +775,7 @@ def _restore(cfg, name: str, force: bool) -> dict:
             raise BackupError("Store P2 fictif actuel incohérent.") from exc
     from .module_maintenance import require_safe_restore, CoordinationError
     try:
-        require_safe_restore(cfg, src / "studio.db")
+        crm_diverged = require_safe_restore(cfg, src / "studio.db", crm_override=force)
     except CoordinationError as exc:
         raise BackupError(str(exc)) from exc
     # Une lecture SQLite classique en mode WAL peut créer elle-même les sidecars.
@@ -807,6 +807,9 @@ def _restore(cfg, name: str, force: bool) -> dict:
                     if stage.resolve() not in target.parents and target != stage.resolve():
                         raise BackupError(f"{zname} : chemin refusé ({member})")
                 z.extractall(stage)
+    if crm_diverged:
+        # Restauration forcée d'un CRM réel : aucune opposition actuelle ne doit disparaître.
+        reapply_oppositions(db_path, keep / "studio.db.restauration")
     if ms.STORE in extra:
         try:
             ms.validate_tree(keep / (ms.STORE + ".restauration"))
@@ -842,6 +845,45 @@ def _restore(cfg, name: str, force: bool) -> dict:
             "media_restored": [key for key in extra if key in MEDIA_ARCHIVES],
             "legacy_media_preserved": not set(MEDIA_ARCHIVES) <= set(extra),
             "local_ai_restored": "engine.sqlite" in extra}
+
+
+def _oppositions(conn) -> set[str]:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type IN ('table','view')")}
+    emails = set()
+    if "crm_blocked_emails" in tables:
+        emails.update(r[0] for r in conn.execute("SELECT email FROM crm_blocked_emails"))
+    elif "crm_suppressions" in tables:
+        emails.update(r[0] for r in conn.execute("SELECT email FROM crm_suppressions"))
+    if "prospects" in tables:
+        emails.update(r[0] for r in conn.execute("SELECT lower(trim(email)) FROM prospects WHERE status='stop'"))
+    return {e for e in emails if isinstance(e, str) and e}
+
+
+def reapply_oppositions(live_db: Path, staged_db: Path) -> int:
+    """Copie dans la base restaurée (préparée, pas encore en place) toutes les oppositions de la base
+    actuelle : registre CRM (alias compris) et STOP historiques des prospects. Vérifie le résultat."""
+    with closing(sqlite3.connect(live_db.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)) as live:
+        wanted = _oppositions(live)
+    from .business import suppression
+    conn = sqlite3.connect(staged_db, isolation_level=None)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            suppression.install(conn)
+            stamp = datetime.now().isoformat(timespec="seconds")
+            for email in sorted(wanted):
+                conn.execute("INSERT OR IGNORE INTO crm_suppressions VALUES (?,?)", (email, stamp))
+            suppression.enforce(conn)
+            missing = wanted - _oppositions(conn)
+            if missing:
+                raise BackupError("Oppositions non réappliquées : restauration annulée.")
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+    finally:
+        conn.close()
+    return len(wanted)
 
 
 def _restore_entries(cfg, keep, extra=()):

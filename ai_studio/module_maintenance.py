@@ -58,13 +58,17 @@ def _snapshot(path):
         return approvals, ledger, costs
 
 
-def require_safe_restore(cfg, archived_db):
-    """Sous verrou P0 exclusif et sans sidecars : pas de retour arrière du ledger P2."""
+def require_safe_restore(cfg, archived_db, *, crm_override=False):
+    """Sous verrou P0 exclusif et sans sidecars : pas de retour arrière du ledger P2.
+
+    Retourne True si un CRM divergent a été accepté (crm_override) : l'appelant doit alors
+    réappliquer les oppositions actuelles à la base restaurée.
+    """
     require_covered(cfg)
     from .module_witness import before_open, check, WitnessError
     from .module_coordination import guard_shared_restore
     try:
-        guard_shared_restore(cfg, archived_db)
+        diverged = bool(guard_shared_restore(cfg, archived_db, crm_override=crm_override))
         before_open(cfg.db_path)
         for path in (Path(cfg.db_path), Path(archived_db)):
             if path.exists():
@@ -74,3 +78,4 @@ def require_safe_restore(cfg, archived_db):
             raise CoordinationError("Historique financier P2 différent : restauration refusée.")
     except (sqlite3.Error, WitnessError) as exc:
         raise CoordinationError("Historique financier P2 illisible ou témoin divergent.") from exc
+    return diverged
