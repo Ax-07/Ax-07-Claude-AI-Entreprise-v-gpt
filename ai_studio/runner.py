@@ -57,6 +57,12 @@ def compact_history(messages: list, keep_last: int = 2, max_chars: int = 600) ->
     return saved
 
 
+def _is_server_tool_block(block) -> bool:
+    """Bloc d'un outil exécuté chez le fournisseur (web_search, web_fetch…) : contenu externe non vérifié."""
+    kind = block.get("type", "") if isinstance(block, dict) else ""
+    return kind == "server_tool_use" or (kind.endswith("_tool_result") and kind != "tool_result")
+
+
 def _clean_for_api(messages: list) -> list:
     """Retire les marqueurs internes avant l'envoi à l'API."""
     out = []
@@ -321,8 +327,8 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
 
     ctx = ToolContext(cfg, db, role.name, task, list(ROLES.keys()))
     ctx.claimed_attempt = task["attempts"] + 1
-    from .commerce import UNTRUSTED_START
-    ctx.tainted = UNTRUSTED_START in (task["description"] or "")     # tâche née d'un email reçu (audit SEC-03)
+    from .commerce import is_untrusted_task
+    ctx.tainted = is_untrusted_task(task["description"])     # née d'un email reçu ou d'une tâche exposée (audit SEC-03)
     ctx.allowed = frozenset(n for n in role.granted_tools() if n in REGISTRY and REGISTRY[n].available())
     isolated = task["execution_scope"] == "isolated_document"
     if isolated:
@@ -421,6 +427,8 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
                 guard.mark_uncertain(rid)
                 raise LLMError("Règlement interrompu : réconciliation financière requise.", uncertain=True) from None
             content = resp.get("content", [])
+            if any(_is_server_tool_block(b) for b in content):
+                ctx.tainted = True     # page lue par un outil serveur (recherche web) : mémoire de confiance réduite (SEC-03)
             messages.append({"role": "assistant", "content": content})
             texts = [b.get("text", "") for b in content if b.get("type") == "text"]
             if texts:

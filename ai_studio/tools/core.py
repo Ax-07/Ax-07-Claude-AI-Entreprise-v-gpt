@@ -48,6 +48,15 @@ def complete_task(ctx: ToolContext, result: str, outcome: str = "completed", del
     return "Tâche clôturée avec résultat partiel." if ctx.partial else "Tâche marquée comme terminée."
 
 
+def _mark_untrusted_origin(ctx: ToolContext, text: str) -> str:
+    """Consigne écrite par une tâche exposée à un contenu externe : la tâche créée hérite de la confiance
+    réduite (audit SEC-03), sans que la consigne elle-même soit présentée comme une donnée à ignorer."""
+    if not ctx.tainted or not text:
+        return text
+    from ..commerce import UNTRUSTED_ORIGIN, is_untrusted_task
+    return text if is_untrusted_task(text) else UNTRUSTED_ORIGIN + "\n\n" + text
+
+
 @tool("delegate_task",
       "Crée une tâche pour un autre agent (ou pour toi-même plus tard). Utilise-la pour découper le travail. "
       "Sois précis : objectif, contexte, livrable attendu. Consulte les tâches existantes avant de déléguer ; les doublons textuels ouverts dans la même mission sont refusés. "
@@ -121,6 +130,9 @@ def delegate_task(ctx: ToolContext, agent: str, title: str, description: str, pr
                     or current["status"] != "running" or not m or mission_of(current) != m
                     or not has_pm(ctx.db, *m)):
                 return "Refusé : prérequis réservés au responsable de la mission pilotée en cours."
+        if not isolated:
+            # Le mode documentaire isolé n'a ni mémoire ni action externe : sa consigne reste inchangée.
+            description = _mark_untrusted_origin(ctx, description)
         # Même transaction que la création : deux délégations concurrentes ne
         # peuvent pas créer le même travail. Aucun rapprochement sémantique implicite.
         if m:
@@ -248,7 +260,7 @@ def launch_mission(ctx: ToolContext, title: str, instructions: str, agent: str =
                    activity: str = "", priority: int = 2) -> str:
     from ..activities import exists
     from ..missions import assign_pm
-    title, instructions = " ".join(title.split())[:150], instructions.strip()[:3000]
+    title, instructions = " ".join(title.split())[:150], _mark_untrusted_origin(ctx, instructions.strip()[:3000])
     if len(title) < 5:
         return "Intitulé trop vague."
     agent = agent.strip().lower()
@@ -284,6 +296,7 @@ def launch_mission(ctx: ToolContext, title: str, instructions: str, agent: str =
        "brief": {"type": "string", "description": "consignes de lancement : priorités, contraintes, livrable attendu"}}, ["kind", "id"])
 def assign_project_manager(ctx: ToolContext, kind: str, id: int, brief: str = "") -> str:
     from ..missions import assign_pm, has_pm, detail
+    brief = _mark_untrusted_origin(ctx, brief)
     try:
         mission = detail(ctx.db, kind, int(id))
     except KeyError:

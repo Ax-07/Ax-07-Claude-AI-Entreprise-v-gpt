@@ -42,8 +42,24 @@ def _http_post_json(url: str, body: dict, headers: dict, timeout: int) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
+OVERLOAD_RETRY_SECONDS = (3, 10)   # 529 « overloaded » : requête refusée avant traitement, relancée deux fois
+_sleep = time.sleep                # remplacé dans les tests
+
+
 def _post_with_retries(url: str, body: dict, headers: dict, timeout: int, transport=None) -> dict:
-    """Nom historique : un seul envoi, jamais de rejeu automatique après issue ambiguë."""
+    """Jamais de rejeu automatique après issue ambiguë. Seule exception : la surcharge explicite (HTTP 529),
+    refus du fournisseur avant tout traitement, relancée au plus deux fois puis classée comme refus certain."""
+    for delay in (*OVERLOAD_RETRY_SECONDS, None):
+        try:
+            return _post_once(url, body, headers, timeout, transport)
+        except LLMError as e:
+            if e.status != 529 or delay is None:
+                raise
+            _sleep(delay)
+    raise AssertionError("inaccessible")
+
+
+def _post_once(url: str, body: dict, headers: dict, timeout: int, transport=None) -> dict:
     send = transport or _http_post_json
     try:
         return send(url, body, headers, timeout)
@@ -54,7 +70,9 @@ def _post_with_retries(url: str, body: dict, headers: dict, timeout: int, transp
                   and any(x in msg for x in ("unsupported", "not supported", "unrecognized"))
                   and "function tools" not in msg else "requête refusée")
         # Seuls les refus explicites ci-dessous sont traités comme non facturés.
-        uncertain = e.code not in (400, 401, 403, 404, 422, 429)
+        uncertain = e.code not in (400, 401, 403, 404, 422, 429, 529)
+        if e.code == 529:
+            reason = "fournisseur surchargé (requête non traitée)"
         if uncertain:
             reason = "issue financière incertaine ; réconciliation requise"
         raise LLMError(f"API {e.code} : {reason}", status=e.code, uncertain=uncertain) from None
@@ -516,6 +534,10 @@ class BudgetGuard:
         if owner_limit_micros is not None and (type(owner_limit_micros) is not int or owner_limit_micros <= 0):
             raise ValueError("Plafond propriétaire invalide.")
         prices = self.cfg["prices"]
+        if not isinstance(prices.get(model), dict):
+            # Sans tarif, le coût serait estimé au prix d'un autre modèle et les plafonds pourraient être dépassés.
+            raise LLMError(f"Prix inconnu pour le modèle « {model} » : ajoute-le dans « prices » de config.json.",
+                           status=400)
         in_tokens = estimate_input_tokens(system, messages, tools)
         search_tools = [t for t in (tools or []) if isinstance(t, dict) and t.get("type", "").startswith("web_search")]
         if any(type(t.get("max_uses")) is not int or t["max_uses"] <= 0 for t in search_tools):

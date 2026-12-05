@@ -1,6 +1,7 @@
 """Le cœur qui tourne 24 h/24 : revues d'objectifs par le PDG, exécution des tâches, respect des budgets."""
 from __future__ import annotations
 
+import logging
 import time
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
@@ -373,7 +374,30 @@ class Studio:
                 # Erreur de configuration : inutile d'essayer les autres tâches, on s'arrête pour ce cycle.
                 stats["error"] = str(e)
                 break
+            except Exception as e:
+                # Un défaut imprévu dans une tâche ne doit pas arrêter tout le moteur : la tâche est bloquée
+                # (effets éventuels à vérifier avant relance, comme après un crash) et le cycle continue.
+                self._task_crashed(t["id"], e)
         return stats
+
+    def _task_crashed(self, task_id: int, exc: Exception) -> None:
+        conn = self.db.conn
+        if conn.in_transaction:
+            conn.rollback()
+        name = type(exc).__name__
+        frames, tb = [], exc.__traceback__
+        while tb is not None:
+            frames.append(f"{tb.tb_frame.f_code.co_name}:{tb.tb_lineno}")
+            tb = tb.tb_next
+        # Ni message ni données : seulement le type et la pile d'appels (même règle que server._incident).
+        logging.getLogger(__name__).error("Tâche #%s : %s frames=%s", task_id, name, ">".join(frames[-12:]))
+        current = self.db.task(task_id)
+        if current is not None and current["status"] == "running":
+            self.db.set_task(task_id, status="blocked",
+                             result=(current["result"] + "\n\n" if current["result"] else "") +
+                             f"Erreur interne du moteur ({name}) : vérifier les effets déjà produits "
+                             "avant une relance explicite par le propriétaire.")
+        self.db.log("systeme", "error", f"Tâche #{task_id} : erreur interne ({name}), moteur maintenu", task_id)
 
     def run_forever(self, echo=print) -> None:
         if self.cfg.get("runtime", "selected_text_enabled", default=False) is True:
@@ -408,3 +432,14 @@ class Studio:
             except KeyboardInterrupt:
                 echo("Arrêt demandé. À bientôt.")
                 return
+            except Exception as e:
+                # Défaut hors tâche (service périodique, base verrouillée…) : journalisé, nouvel essai plus tard.
+                logging.getLogger(__name__).error("Cycle interrompu : %s", type(e).__name__)
+                try:
+                    if self.db.conn.in_transaction:
+                        self.db.conn.rollback()
+                    self.db.log("systeme", "error", f"Cycle interrompu ({type(e).__name__}), nouvel essai dans 10 min")
+                except Exception:
+                    pass
+                echo(f"[{datetime.now():%H:%M:%S}] ERREUR interne ({type(e).__name__}), nouvel essai dans 10 min.")
+                time.sleep(600)
