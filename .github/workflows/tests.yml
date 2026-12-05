@@ -80,8 +80,8 @@ jobs:
         run: python -c "from ai_studio import pdf; print(pdf.find_browser() or 'aucun (test de conversion réelle ignoré)')"
       - name: Compilation
         run: python -m compileall -q ai_studio tests
-      - name: Tests socle (878 sans exclusion, dont scénarios de mission documentaire de bout en bout)
-        run: python -m outils.ci_socle_tests --expected 878
+      - name: Tests socle (884 sans exclusion, dont scénarios de mission documentaire de bout en bout)
+        run: python -m outils.ci_socle_tests --expected 884
       - name: Toutes les suites des modules sur le code intégré (cliquet de quarantaine, sans Excel)
         run: python -m outils.ci_modules_tests --strict
       - name: Lint (erreurs réelles seulement, ruff épinglé ; Linux, Python 3.11)
@@ -168,6 +168,8 @@ jobs:
           persist-credentials: false
       - name: Mesures P3, référence et candidat sur mêmes fixtures
         run: python -m outils.tableau.perf_socle
+      - name: Bac à sable Chromium pour les PDF (Ubuntu 24.04, comme les jobs socle)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Parcours UX
         run: python -m outils.tableau.smoke_browser
       - name: Parcours individuel propriétaire (Chromium, fournisseur scripté)

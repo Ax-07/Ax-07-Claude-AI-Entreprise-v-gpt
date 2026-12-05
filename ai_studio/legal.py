@@ -33,7 +33,8 @@ def needs_review(cfg, a) -> bool:
         return True
     if a["action"] == "send_email" and c.get("prospection_emails", False):
         p = json.loads(a["payload"])
-        return not p.get("in_reply_to") and not p.get("order")       # premier contact = prospection
+        # Premier contact = prospection ; un devis, une facture ou un avoir envoyé à son client n'en est pas.
+        return not p.get("in_reply_to") and not p.get("order") and not p.get("business_document")
     return False
 
 
