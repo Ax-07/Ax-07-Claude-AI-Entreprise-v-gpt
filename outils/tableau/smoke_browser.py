@@ -268,6 +268,18 @@ def main():
                 page.once("dialog", lambda dialog: dialog.accept())
                 page.get_by_role("button", name="Enregistrer le remboursement AV-000001").click()
                 expect(page.locator('[data-credit="AV-000001"]')).to_contain_text("remboursé le")
+                # Envoi au client : demande créée dans le centre de décisions, rien ne part sans validation.
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.get_by_role("button", name="Envoyer FAC-000001 au client").click()
+                expect(page.locator("[data-invoice-state=issued] [data-send-state=pending]")).to_contain_text("en attente de ta validation")
+                expect(page.get_by_role("button", name="Envoyer FAC-000001 au client")).to_have_count(0)
+                db = DB(cfg.db_path)
+                try:
+                    row = db.one("SELECT action,status,payload FROM approvals WHERE json_extract(payload,'$.business_document')='FAC-000001'")
+                    assert (row["action"], row["status"]) == ("send_email", "pending"), dict(row)
+                    assert json.loads(row["payload"])["attachment"] == "FAC-000001.pdf"
+                finally:
+                    db.conn.close()
                 page.locator('[data-page="integrations"]').click()
                 expect(page.locator("#workbody")).to_contain_text("Fournisseur de voix par défaut")
                 expect(page.locator("#workbody")).to_contain_text("Clé absente")

@@ -1103,6 +1103,12 @@ async function openCommercial(){
   const today=()=>new Date().toISOString().slice(0,10);
   const fileDownload=r=>{const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.data),c=>c.charCodeAt(0))],{type:"application/pdf"}));
     const a=h("a",{href:url,download:r.filename});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  // Envoi au client : crée une demande dans le centre de décisions ; rien ne part avant ta validation.
+  const SEND_LABEL={pending:"en attente de ta validation",review:"relecture en cours",processing:"envoi en cours",uncertain:"résultat incertain",executed:"envoyé",error:"échec d’envoi",rejected:"envoi refusé"};
+  const sendState=list=>list&&list.length?h("span",{class:"small muted","data-send-state":list[list.length-1].status},"Envoi : "+(SEND_LABEL[list[list.length-1].status]||list[list.length-1].status)):null;
+  const sendButton=(label,payload,list)=>list&&list.some(x=>["pending","review","processing","uncertain"].includes(x.status))?null:
+    button(label,()=>{if(confirm("Préparer l’envoi au client ? La demande apparaîtra dans le centre de décisions : objet et texte modifiables, rien ne part avant ta validation."))
+      run(payload,r=>{reload().then(()=>{if(alive())status.textContent="Demande d’envoi n° "+r.approval_id+" créée pour "+r.to+" : à valider dans le centre de décisions.";});});});
   function invoiceStart(q,v){
     const when=input("Date de la prestation, devis "+q.id,today(),{type:"date",required:true});
     return h("form",{class:"topactions",onsubmit:e=>{e.preventDefault();run({action:"invoice_create",quote_id:q.id,revision:q.revision,digest:v.digest,service_date:when.value});}},
@@ -1119,6 +1125,7 @@ async function openCommercial(){
         button("Émettre la facture "+i.id,()=>{if(confirm("Émettre cette facture ? Elle recevra le numéro suivant et ne pourra plus être modifiée ni supprimée (correction par avoir)."))run({action:"invoice_issue",id:i.id,revision:i.revision,digest:i.digest,confirm:true});}),
         button("Annuler le brouillon "+i.id,()=>{if(confirm("Annuler ce brouillon ? Il n’a pas de numéro."))run({action:"invoice_cancel",id:i.id,revision:i.revision,confirm:true});})):null,
       i.state==="issued"?h("div",{class:"topactions"},button("PDF "+i.number,()=>run({action:"invoice_pdf",id:i.id},fileDownload)),
+        sendButton("Envoyer "+i.number+" au client",{action:"invoice_send",id:i.id},i.sends),sendState(i.sends),
         !i.paid&&i.due_cents>0?h("span",{class:"topactions"},paidOn,method,button("Enregistrer le règlement "+i.number,()=>{if(confirm("Enregistrer le règlement complet reçu le "+paidOn.value+" ? Aucun paiement n’est déclenché."))run({action:"invoice_paid",id:i.id,revision:i.revision,paid_on:paidOn.value,method:method.value,confirm:true});})):null):null,
       i.state==="issued"&&i.due_cents>0?h("form",{class:"topactions",onsubmit:e=>{e.preventDefault();const cents=Math.round(Number.parseFloat(creditAmount.value.replace(",","."))*100);
         if(!Number.isFinite(cents)||cents<=0){status.textContent="Montant d’avoir invalide.";return;}
@@ -1127,6 +1134,7 @@ async function openCommercial(){
       ...(i.credits||[]).map(c=>{const on=refundOn(c),how=refundMethod(c);return h("div",{class:"topactions","data-credit":c.number},
         h("span",{},c.number+" · "+money(c.amount_cents)+" · "+c.data.reason+(c.refunded?" · remboursé le "+c.refunded_on:"")),
         button("PDF "+c.number,()=>run({action:"credit_pdf",id:c.id},fileDownload)),
+        sendButton("Envoyer "+c.number+" au client",{action:"credit_send",id:c.id},c.sends),sendState(c.sends),
         i.paid&&!c.refunded?h("span",{class:"topactions"},on,how,button("Enregistrer le remboursement "+c.number,()=>{if(confirm("Enregistrer le remboursement de "+money(c.amount_cents)+" ? Aucun virement n’est déclenché."))run({action:"credit_refund",id:c.id,refunded_on:on.value,method:how.value,confirm:true});})):null);}),
       button("Historique facture "+i.id,()=>run({action:"invoice_history",id:i.id},report)));
   }
@@ -1167,7 +1175,9 @@ async function openCommercial(){
         h("div",{class:"topactions"},...actions.map(([label,choice])=>button(label+" "+q.id,()=>decision("commercial_quote_decide",q.id,q.revision,v.digest,choice)))),
         q.state==="accepted"&&!demo()&&!(board.invoices||[]).some(i=>i.quote_id===q.id&&i.state!=="cancelled")?invoiceStart(q,v):null,
         q.state==="accepted"&&demo()?button("Convertir en commande "+q.id,()=>{if(confirm("Créer une commande fictive non payée et une mission en pause ?"))run({action:"commercial_convert",id:q.id,revision:q.revision,digest:v.digest,confirm:true});}):null,
-        button("Télécharger PDF "+q.id,()=>download(q)),button("Contrôle qualité "+q.id,()=>run({action:"commercial_quality",id:q.id,version_id:v.id},report)),
+        button("Télécharger PDF "+q.id,()=>download(q)),
+        !demo()&&["validated","accepted"].includes(q.state)?sendButton("Envoyer le devis "+q.number+" au client",{action:"quote_send",id:q.id,version_id:v.id},q.sends):null,
+        !demo()?sendState(q.sends):null,button("Contrôle qualité "+q.id,()=>run({action:"commercial_quality",id:q.id,version_id:v.id},report)),
         button("Historique devis "+q.id,()=>showHistory("quote",q.id)),versionButton);
     });
     put(intro,demo()?"Démonstration exclusivement fictive — aucun envoi, aucune signature, aucun paiement, aucune mission lancée.":"Catalogue et devis réels : numéros DEV continus, mentions légales issues de Paramètres. Rien n’est envoyé au client : télécharge le PDF et envoie-le toi-même."+(board.vat_exempt?" Franchise de TVA : taux à 0 % sur toutes les offres.":""));
