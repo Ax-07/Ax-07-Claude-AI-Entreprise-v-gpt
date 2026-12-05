@@ -168,6 +168,8 @@ jobs:
           persist-credentials: false
       - name: Mesures P3, référence et candidat sur mêmes fixtures
         run: python -m outils.tableau.perf_socle
+      - name: Bac à sable Chromium pour les PDF (Ubuntu 24.04, comme les jobs socle)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Parcours UX
         run: python -m outils.tableau.smoke_browser
       - name: Parcours individuel propriétaire (Chromium, fournisseur scripté)
