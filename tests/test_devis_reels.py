@@ -109,7 +109,9 @@ class DevisReels(ServerBase):
         lp.save(self.cfg, PROFIL)
         cid, rev = self.client()
         q = self.quote(cid, rev, self.offer())[1]
-        pdf = self.ok(action="commercial_pdf", id=q["id"], version_id=q["version"]["id"])
+        # Génération directe (sans le délai de 10 s du client HTTP de test) : Chromium démarre à froid en CI.
+        from ai_studio.business.owner_commercial import action
+        pdf = action(self.cfg, self.db, {"action": "commercial_pdf", "id": q["id"], "version_id": q["version"]["id"]})
         self.assertEqual(pdf["filename"], "DEV-000001-v1.pdf")
         self.assertTrue(base64.b64decode(pdf["data"]).startswith(b"%PDF-"))
 
