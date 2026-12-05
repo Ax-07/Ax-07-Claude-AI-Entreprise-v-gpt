@@ -16,5 +16,8 @@ Le propriétaire parle français : réponds en français et tutoie-le.
 ## Repères
 - Ajouter un agent : `ai_studio/agents.py` (ROLES).
 - Ajouter un outil : décorateur `@tool` dans `ai_studio/tools/core.py` ou `business.py`, puis l'ajouter aux rôles concernés.
+- Tests : socle `python -m outils.ci_socle_tests --expected <N>` (N = valeur de `.github/workflows/tests.yml`, à mettre à jour quand on ajoute des tests) ; modules `python -m outils.ci_modules_tests` (quarantaine à cliquet : `qualification/integration-v3/QUARANTAINE_MODULES.md`). Vérifier aussi sans `openpyxl` (absent en CI).
+- Base principale : migrations versionnées dans `ai_studio/schema_migrations.py` (`STUDIO_MIGRATIONS`, une étape `DB._…` par version, jamais de réécriture d'une étape publiée).
+- Modules intégrés : `automation/`, `business/` (CRM adopté dans la base principale, migration v4), `multimedia/` (Creative, Runway en sommeil), `studio/` (montage `studio-edit` réservé à la démonstration isolée) ; modes parallèle et isolé (`parallel_*`, `isolated_*`, `module_*`) désactivés par défaut (`runtime.*_enabled`).
 - Documentation de conception : [docs/CONCEPTION.md](docs/CONCEPTION.md) (version en ligne : https://claude.ai/artifact/5HJkzTKdme1Dr48Cui2UPh)
 - Maquette du tableau de bord : https://claude.ai/artifact/CvRpS2tPDf75zQ9GG3chXB

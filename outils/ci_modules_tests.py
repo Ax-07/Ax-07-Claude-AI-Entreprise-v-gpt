@@ -31,6 +31,7 @@ EXCLUDED = {
     "test_studio_ci_guard.py": "garde CI propre à la branche Studio (outil absent de l'hôte intégré)",
     "test_studio_archive.py": "remplacé par adapted/tests/test_studio_archive_p0.py (fixture P0, 11 cas inchangés)",
     "test_studio_template_archives.py": "remplacé par adapted/tests/test_studio_template_archives_p0.py (fixture P0)",
+    "test_business_demo_api.py": "exécuté par outils/recette_business_hote.py avec le lanceur de démonstration (18 tests)",
 }
 QUARANTINE = BASE / "quarantaine-modules.json"
 # Seules exclusions admises en CI : un test réservé à l'autre système d'exploitation, et sous Windows
