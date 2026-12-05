@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 from ai_studio.automation import scheduler
 from ai_studio.automation.fuseau_paris import PARIS, _transitions_utc
+from ai_studio.automation.validation import InvalidWorkflow
 
 UTC = timezone.utc
 
@@ -63,7 +64,7 @@ class FuseauParisTest(unittest.TestCase):
             first = ts("2026-10-25T00:30:00")
             self.assertEqual(scheduler.daily_after(d, ts("2026-10-24T23:00:00")), first)
             self.assertEqual(scheduler.daily_after(d, first), ts("2026-10-26T01:30:00"))
-            with self.assertRaises(Exception):      # autres fuseaux : erreur explicite inchangée
+            with self.assertRaisesRegex(InvalidWorkflow, "install IANA tzdata"):   # autres fuseaux : inchangé
                 scheduler.zone("America/New_York")
 
     def test_matches_iana_where_available(self):
