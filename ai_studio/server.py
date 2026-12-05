@@ -1201,7 +1201,7 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
             try:
                 parts = path.split("/")[2:]          # /api/<a>/<b>
                 # En démonstration isolée, le CRM du tableau de bord (/api/business/crm) reste la démo fictive.
-                if path == "/api/business/demo" or (path == "/api/business/crm" and demo_path is not None):
+                if path == "/api/business/demo" or (path in ("/api/business/crm", "/api/business/commercial") and demo_path is not None):
                     if demo_path is None:
                         return self._send(503, {"error":"Démonstration indisponible : utiliser le lanceur local isolé."})
                     from .business.demo_api import dispatch
@@ -1383,6 +1383,18 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                             return self._send(200, legal_save(cfg, body))
                         except ValueError as exc:
                             raise ApiError(400, str(exc)[:200]) from None
+                    if parts == ["business", "commercial"]:
+                        # Catalogue et devis réels (05/12/2026) ; en démonstration isolée, route servie plus haut.
+                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                            raise ApiError(403, "Origine explicite requise")
+                        from .business.owner_commercial import action as commercial_owner_action
+                        from .business.crm import Conflict as CommercialConflict
+                        try:
+                            return self._send(200, commercial_owner_action(cfg, db, body))
+                        except CommercialConflict as exc:
+                            raise ApiError(409, str(exc)[:200] or "Conflit : recharger") from None
+                        except (ValueError, TypeError) as exc:
+                            raise ApiError(400, str(exc)[:200] or "Paramètres refusés") from None
                     if parts == ["business", "crm"]:
                         if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
                             raise ApiError(403, "Origine explicite requise")

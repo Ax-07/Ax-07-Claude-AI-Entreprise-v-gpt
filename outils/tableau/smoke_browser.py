@@ -219,6 +219,11 @@ def main():
                 page.get_by_label("Type de clientèle").select_option("pro")
                 page.get_by_role("button", name="Enregistrer le profil légal").click()
                 expect(page.get_by_label("État du profil légal")).to_contain_text("Profil complet")
+                # Catalogue et devis réels (05/12/2026) : mode réel, profil complet donc aucune alerte.
+                page.locator('[data-page="commercial"]').click()
+                expect(page.locator("#workbody")).to_contain_text("Catalogue et devis réels", timeout=20000)
+                expect(page.locator("#workbody")).not_to_contain_text("Profil légal incomplet")
+                expect(page.get_by_label("Nouveau devis type de client")).to_be_visible()
                 page.locator('[data-page="integrations"]').click()
                 expect(page.locator("#workbody")).to_contain_text("Fournisseur de voix par défaut")
                 expect(page.locator("#workbody")).to_contain_text("Clé absente")

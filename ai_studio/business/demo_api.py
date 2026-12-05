@@ -27,6 +27,34 @@ def fictional_profile(data):
     return data
 
 
+def commercial_action(c, action, body, cfg=None, *, allowed=None):
+    """Opérations catalogue et devis communes à la démonstration et au mode réel (c : Commercial).
+    allowed : sous-ensemble autorisé (mode réel : pas de commande, livrable ni mission)."""
+    from . import quote_pdf, deliverable_review
+    operations={"commercial_board","commercial_offer","commercial_offer_decide","commercial_quote","commercial_quote_decide",
+                "commercial_convert","commercial_pdf","commercial_quality","commercial_mission","commercial_history","commercial_versions","commercial_duplicate","commercial_deliverable","commercial_deliverable_decide","commercial_deliverable_read"}
+    if action not in operations or (allowed is not None and action not in allowed): raise ValueError("Unknown commercial action")
+    if action=="commercial_board": return c.board()
+    if action=="commercial_offer": return c.propose_offer(body.get("reference"),body.get("fields"),body.get("id"),body.get("revision"),body.get("legacy_id"))
+    if action=="commercial_duplicate": return c.duplicate_offer(body.get("id"),body.get("revision"),body.get("digest"),body.get("reference"),body.get("confirm"))
+    if action=="commercial_offer_decide": return c.decide_offer(body.get("id"),body.get("revision"),body.get("digest"),body.get("decision"),body.get("confirm"))
+    if action=="commercial_quote": return c.save_quote(body.get("contact_id"),body.get("contact_revision"),body.get("fields"),body.get("id"),body.get("revision"))
+    if action=="commercial_quote_decide": return c.decide_quote(body.get("id"),body.get("revision"),body.get("digest"),body.get("decision"),body.get("confirm"))
+    if action=="commercial_convert": return c.convert(body.get("id"),body.get("revision"),body.get("digest"),body.get("confirm"))
+    if action=="commercial_deliverable": return deliverable_review.submit(c,body.get("id"),body.get("previous"),body.get("title"),body.get("text"))
+    if action=="commercial_deliverable_decide": return deliverable_review.decide(c,body.get("id"),body.get("deliverable_id"),body.get("digest"),body.get("verdict"),body.get("reason"),body.get("confirm"))
+    if action=="commercial_deliverable_read": return deliverable_review.read(c,body.get("id"),body.get("deliverable_id"))
+    if action=="commercial_mission": return c.mission(body.get("id"))
+    if action=="commercial_history": return c.history(body.get("entity"),body.get("id"),body.get("after",0))
+    if action=="commercial_versions": return {"versions":c.versions(body.get("entity"),body.get("id"))}
+    if action in ("commercial_pdf","commercial_quality"):
+        number,v=c.quote_document(body.get("id"),body.get("version_id"))
+        if action=="commercial_quality": return quote_pdf.inspect(number,v["seq"],v["data"])
+        raw=quote_pdf.render(number,v["seq"],v["data"],cfg)
+        return {"data":base64.b64encode(raw).decode("ascii"),"filename":number+"-v"+str(v["seq"])+".pdf"}
+    raise ValueError("Unknown commercial action")
+
+
 def crm_action(crm, action, body, *, email, profile, source):
     """Opérations CRM communes à la démonstration et à la vraie base.
 
@@ -230,29 +258,7 @@ def dispatch(path, method, query, body, cfg=None):
                 return {"data":base64.b64encode(raw).decode("ascii"),"filename":name+"-v"+str(v["seq"])+".pdf"}
         if isinstance(action,str) and action.startswith("commercial_"):
             from .commercial import Commercial
-            from . import quote_pdf, deliverable_review
-            operations={"commercial_board","commercial_offer","commercial_offer_decide","commercial_quote","commercial_quote_decide",
-                        "commercial_convert","commercial_pdf","commercial_quality","commercial_mission","commercial_history","commercial_versions","commercial_duplicate","commercial_deliverable","commercial_deliverable_decide","commercial_deliverable_read"}
-            if action not in operations: raise ValueError("Unknown commercial action")
-            c=Commercial(db,crm)
-            if action=="commercial_board": return c.board()
-            if action=="commercial_offer": return c.propose_offer(body.get("reference"),body.get("fields"),body.get("id"),body.get("revision"),body.get("legacy_id"))
-            if action=="commercial_duplicate": return c.duplicate_offer(body.get("id"),body.get("revision"),body.get("digest"),body.get("reference"),body.get("confirm"))
-            if action=="commercial_offer_decide": return c.decide_offer(body.get("id"),body.get("revision"),body.get("digest"),body.get("decision"),body.get("confirm"))
-            if action=="commercial_quote": return c.save_quote(body.get("contact_id"),body.get("contact_revision"),body.get("fields"),body.get("id"),body.get("revision"))
-            if action=="commercial_quote_decide": return c.decide_quote(body.get("id"),body.get("revision"),body.get("digest"),body.get("decision"),body.get("confirm"))
-            if action=="commercial_convert": return c.convert(body.get("id"),body.get("revision"),body.get("digest"),body.get("confirm"))
-            if action=="commercial_deliverable": return deliverable_review.submit(c,body.get("id"),body.get("previous"),body.get("title"),body.get("text"))
-            if action=="commercial_deliverable_decide": return deliverable_review.decide(c,body.get("id"),body.get("deliverable_id"),body.get("digest"),body.get("verdict"),body.get("reason"),body.get("confirm"))
-            if action=="commercial_deliverable_read": return deliverable_review.read(c,body.get("id"),body.get("deliverable_id"))
-            if action=="commercial_mission": return c.mission(body.get("id"))
-            if action=="commercial_history": return c.history(body.get("entity"),body.get("id"),body.get("after",0))
-            if action=="commercial_versions": return {"versions":c.versions(body.get("entity"),body.get("id"))}
-            if action in ("commercial_pdf","commercial_quality"):
-                number,v=c.quote_document(body.get("id"),body.get("version_id"))
-                if action=="commercial_quality": return quote_pdf.inspect(number,v["seq"],v["data"])
-                raw=quote_pdf.render(number,v["seq"],v["data"],cfg)
-                return {"data":base64.b64encode(raw).decode("ascii"),"filename":number+"-v"+str(v["seq"])+".pdf"}
+            return commercial_action(Commercial(db,crm),action,body,cfg)
         if isinstance(action,str) and action.startswith("pipeline_"):
             from .pipeline import Pipeline
             operations={"pipeline_board","pipeline_configure","pipeline_create","pipeline_update","pipeline_move","pipeline_reminder","pipeline_resolve","pipeline_history","pipeline_link_document"}
