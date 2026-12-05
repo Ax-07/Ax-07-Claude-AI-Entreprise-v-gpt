@@ -146,10 +146,9 @@ def main():
         try:
             with sync_playwright() as p:
                 browser = p.chromium.launch(headless=True)
-                # PDF des documents commerciaux : sans Edge/Chrome système, utiliser le Chromium de Playwright.
-                from ai_studio.pdf import find_browser
-                if find_browser(cfg) is None:
-                    cfg.data.setdefault("delivery", {})["pdf_browser"] = p.chromium.executable_path
+                # PDF des documents commerciaux : le Chromium de Playwright, déjà démarré avec succès dans ce job
+                # (le Chrome système de l'image CI plante ici au démarrage, alors qu'il fonctionne dans les jobs socle).
+                cfg.data.setdefault("delivery", {})["pdf_browser"] = p.chromium.executable_path
                 page = browser.new_page(viewport={"width": 1440, "height": 1000}, accept_downloads=True)
                 errors = []
                 page.on("pageerror", lambda err: errors.append(str(err)))
