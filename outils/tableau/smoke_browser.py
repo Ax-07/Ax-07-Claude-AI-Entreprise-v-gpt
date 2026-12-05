@@ -201,11 +201,13 @@ def main():
                     page.get_by_role("link", name="Télécharger", exact=True).first.click()
                 assert download.value.suggested_filename == "rapport-demo.txt"
                 for key, title in (("sales", "Clients et commandes"), ("studio", "Studio vidéo"),
-                                   ("maintenance", "Maintenance"), ("local-ai", "IA locales"), ("settings", "Paramètres"),
+                                   ("maintenance", "Maintenance"), ("settings", "Paramètres"),
                                    ("objectives", "Objectifs")):
                     page.locator(f'[data-page="{key}"]').click()
                     expect(page.locator("#worktitle")).to_have_text(title)
                     expect(page.locator("#workbody")).not_to_contain_text("Chargement…")
+                # IA locales retiré (05/12/2026) : ni menu, ni route.
+                expect(page.locator('[data-page="local-ai"]')).to_have_count(0)
                 page.locator('[data-page="integrations"]').click()
                 expect(page.locator("#workbody")).to_contain_text("Fournisseur de voix par défaut")
                 expect(page.locator("#workbody")).to_contain_text("Clé absente")
