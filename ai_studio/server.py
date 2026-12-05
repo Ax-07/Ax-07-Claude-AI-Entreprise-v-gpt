@@ -1275,6 +1275,9 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                     }
                     if len(parts) == 2 and parts[0] == "sales" and parts[1].isdigit():
                         return self._send(200, order_detail(cfg, db, int(parts[1])))
+                    if parts == ["settings", "company"]:
+                        from .business.legal_profile import view as legal_view
+                        return self._send(200, legal_view(cfg))
                     if parts == ["business", "crm"]:
                         # CRM sur la vraie base (05/12/2026) ; en démonstration isolée, route servie plus haut.
                         from .business.owner_crm import board as crm_board
@@ -1371,6 +1374,15 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                         from .studio.creative_api import owner
                         return owner(self,cfg,db,parts[1])
                     body = self._body()
+                    if parts == ["settings", "company"]:
+                        # Profil légal (company.legal de config.json, fichier local) depuis Paramètres.
+                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                            raise ApiError(403, "Origine explicite requise")
+                        from .business.legal_profile import save as legal_save
+                        try:
+                            return self._send(200, legal_save(cfg, body))
+                        except ValueError as exc:
+                            raise ApiError(400, str(exc)[:200]) from None
                     if parts == ["business", "crm"]:
                         if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
                             raise ApiError(403, "Origine explicite requise")
@@ -1481,7 +1493,7 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                 family = parts[0] if parts and parts[0] in {
                     "status", "agents", "tasks", "events", "approvals", "studio",
                     "studio-edit", "studio-creative", "creative", "creative-demo",
-                    "objectives", "chat", "business", "files",
+                    "objectives", "chat", "business", "settings", "files",
                     "download", "file", "module-finance", "video", "map",
                     "sales", "missions", "library", "insights", "report",
                     "costs", "inbox", "integrations", "maintenance", "prospects",
