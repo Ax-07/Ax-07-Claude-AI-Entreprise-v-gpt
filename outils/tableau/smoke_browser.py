@@ -293,6 +293,29 @@ def main():
                     page.get_by_role("button", name="Livre des recettes (CSV)").click()
                 ledger = Path(dl.value.path()).read_text(encoding="utf-8-sig")
                 assert "FAC-000001" in ledger and "AV-000001" in ledger, ledger
+                # Dépense d'IA incertaine : alerte d'accueil puis réconciliation depuis Finances.
+                from ai_studio.llm import BudgetGuard
+                db = DB(cfg.db_path)
+                try:
+                    guard = BudgetGuard(cfg, db)
+                    rid = guard.reserve_fixed("recherche", db.add_task("Appel coupé (parcours)", "recherche"),
+                                              "claude-haiku-5-5", 0.02, searches=0)
+                    guard.mark_uncertain(rid)
+                finally:
+                    db.conn.close()
+                page.locator('[data-page="analyses"]').click()
+                row = page.locator(f'[data-uncertain="{rid}"]')
+                expect(row).to_contain_text("Appel coupé (parcours)")
+                row.get_by_label(f"Montant vérifié en dollars pour la dépense {rid}").fill("0,015")
+                page.once("dialog", lambda dialog: dialog.accept())
+                row.get_by_role("button", name=f"Enregistrer le montant vérifié #{rid}").click()
+                expect(page.locator(f'[data-uncertain="{rid}"]')).to_have_count(0)
+                db = DB(cfg.db_path)
+                try:
+                    state = db.one("SELECT state, actual_usd FROM budget_operations WHERE reservation_id=?", (rid,))
+                    assert (state[0], state[1]) == ("settled", 0.015), tuple(state)
+                finally:
+                    db.conn.close()
                 page.locator('[data-page="integrations"]').click()
                 expect(page.locator("#workbody")).to_contain_text("Fournisseur de voix par défaut")
                 expect(page.locator("#workbody")).to_contain_text("Clé absente")
@@ -362,7 +385,8 @@ def main():
                 db = DB(cfg.db_path)
                 try:
                     assert receipt(cfg, db, req["id"])["status"] == "rejected"
-                    assert db.one("SELECT COUNT(*) FROM budget_operations")[0] == 0
+                    # Seule la dépense réconciliée plus haut existe : la simulation refusée n'a rien réservé.
+                    assert db.one("SELECT COUNT(*) FROM budget_operations WHERE reservation_id<>?", (rid,))[0] == 0
                 finally:
                     db.conn.close()
                 page.set_viewport_size({"width": 1440, "height": 1000})
