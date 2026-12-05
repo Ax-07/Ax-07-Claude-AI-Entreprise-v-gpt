@@ -11,6 +11,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 INTEGRATION_BRANCHES = {"consolidation-socle-v3", "integration-command-hq-v3"}
+# Qualification P4 aussi pour main (05/12/2026) : PR internes vers main et push sur main.
+P4_PR_BASES = {"main"}
+P4_PUSH_REFS = {"refs/heads/integration-command-hq-v3", "refs/heads/main"}
 GENERATED = (
     ".venv/Scripts/python.exe", ".native-p2/studio/.git",
     ".p3-baseline/ai_studio/server.py", ".p4-distribution/distribution/packaging/entry.py",
@@ -58,7 +61,8 @@ def checkout(kind: str) -> dict:
         integration = same_repo and pr["head"]["ref"] in INTEGRATION_BRANCHES
         result.update(pr_head=head, pr_base=base, integration=integration)
         if kind == "p4":
-            require(integration and actual == head, "P4 : référence hôte divergente")
+            p4_allowed = integration or (same_repo and pr["base"]["ref"] in P4_PR_BASES)
+            require(p4_allowed and actual == head, "P4 : référence hôte divergente")
         else:
             require(actual == expected, "Checkout du commit de test divergent")
             if integration:
@@ -70,7 +74,7 @@ def checkout(kind: str) -> dict:
     elif kind == "p4":
         # Aucun build P4 hors PR interne autorisée ou push de l'intégration.
         # L'empreinte doit être celle de l'événement, jamais une branche flottante.
-        require(event == "push" and os.environ.get("GITHUB_REF") == "refs/heads/integration-command-hq-v3"
+        require(event == "push" and os.environ.get("GITHUB_REF") in P4_PUSH_REFS
                 and actual == expected and os.environ.get("COMMANDHQ_HEAD_SHA") == expected,
                 "P4 : référence hôte du push divergente")
         result["integration"] = True
