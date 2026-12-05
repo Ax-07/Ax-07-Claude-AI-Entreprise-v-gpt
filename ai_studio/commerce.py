@@ -535,7 +535,9 @@ def revenue(db) -> dict:
     r = db.one("SELECT COALESCE(SUM(amount),0), COUNT(*), COALESCE(SUM(livemode=0),0) FROM sales "
                "WHERE substr(created_at,1,7)=? AND currency='EUR'", (month,))
     total = db.one("SELECT COALESCE(SUM(amount),0), COUNT(*) FROM sales WHERE currency='EUR'")
-    return {"month": round(r[0], 2), "count_month": r[1], "test_month": r[2], "total": round(total[0], 2), "count": total[1]}
+    from .business import receipts            # factures réelles réglées (hors Stripe), hors taxes
+    return {"month": round(r[0], 2), "count_month": r[1], "test_month": r[2], "total": round(total[0], 2), "count": total[1],
+            "invoices_month": receipts.month_net_eur(db.conn, month), "invoices_total": receipts.total_net_eur(db.conn)}
 
 
 # ============================================================================ Boîte de réception (IMAP, Gmail)
