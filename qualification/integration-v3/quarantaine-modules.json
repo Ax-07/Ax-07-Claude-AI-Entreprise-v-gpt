@@ -1,7 +1,4 @@
 {
- "test_business_b2.B2Test.test_pending_email_refused": "Business : services appelés avec une configuration factice incompatible avec l'hôte intégré",
- "test_business_b2.B2Test.test_smtp_guard_no_connection": "Business : services appelés avec une configuration factice incompatible avec l'hôte intégré",
- "test_business_b2.B2Test.test_smtp_multiple_recipient_refused_before_connection": "Business : services appelés avec une configuration factice incompatible avec l'hôte intégré",
  "test_business_billing.BillingTest.test_pdf_version_and_real_pdf": {
   "cause": "PDF réel impossible en root : le navigateur refuse de tourner sans bac à sable (machine de développement)",
   "si": [
@@ -26,27 +23,6 @@
    "sans:openpyxl"
   ]
  },
- "test_multimedia_audio.AudioHTTP.test_catalog_consent_real_wav_range_and_no_charges": "Creative : routes de catalogue non exposées par l'hôte intégré",
- "test_multimedia_audio.AudioHTTP.test_rejects_live_cloning_transcription_and_external_sources": "Intégration : route fermée hors démonstration isolée ou origine exacte exigée",
- "test_multimedia_creative.CreativeTests.test_auth_csrf_and_live_refusal": "Intégration : route fermée hors démonstration isolée ou origine exacte exigée",
- "test_multimedia_creative.CreativeTests.test_catalog_preferences_and_no_secret_leak": "Creative : routes de catalogue non exposées par l'hôte intégré",
- "test_multimedia_creative.CreativeTests.test_concurrent_preview_waits_for_real_mutex_without_replay": "Creative : l'hôte intégré exige l'Origin exacte puis refuse le fournisseur fictif « demo » (seul Runway, en sommeil, est accepté) — décision produit",
- "test_multimedia_creative.CreativeTests.test_concurrent_requests_and_targeted_submit": "Creative : l'hôte intégré exige l'Origin exacte puis refuse le fournisseur fictif « demo » (seul Runway, en sommeil, est accepté) — décision produit",
- "test_multimedia_creative.CreativeTests.test_estimate_and_reference_validation": "Intégration : route fermée hors démonstration isolée ou origine exacte exigée",
- "test_multimedia_creative.CreativeTests.test_human_approval_and_targeted_submission": "Creative : l'hôte intégré exige l'Origin exacte puis refuse le fournisseur fictif « demo » (seul Runway, en sommeil, est accepté) — décision produit",
- "test_multimedia_creative.CreativeTests.test_idempotent_creation_and_no_paths": "Creative : l'hôte intégré exige l'Origin exacte puis refuse le fournisseur fictif « demo » (seul Runway, en sommeil, est accepté) — décision produit",
- "test_multimedia_creative.CreativeTests.test_preview_bytes_integrity_and_auth": "Creative : l'hôte intégré exige l'Origin exacte puis refuse le fournisseur fictif « demo » (seul Runway, en sommeil, est accepté) — décision produit",
- "test_multimedia_creative.CreativeTests.test_preview_persistent_mutex_refusal_is_not_bypassed": "Creative : l'hôte intégré exige l'Origin exacte puis refuse le fournisseur fictif « demo » (seul Runway, en sommeil, est accepté) — décision produit",
- "test_multimedia_creative.CreativeTests.test_runway_cancel_remains_uncertain_no_replay": "Creative : l'hôte intégré exige l'Origin exacte puis refuse le fournisseur fictif « demo » (seul Runway, en sommeil, est accepté) — décision produit",
- "test_multimedia_creative.CreativeTests.test_runway_persistent_fixture_and_media": "Creative : l'hôte intégré exige l'Origin exacte puis refuse le fournisseur fictif « demo » (seul Runway, en sommeil, est accepté) — décision produit",
- "test_multimedia_creative.CreativeTests.test_server_restart_preserves_validation_preference_and_media": "Creative : l'hôte intégré exige l'Origin exacte puis refuse le fournisseur fictif « demo » (seul Runway, en sommeil, est accepté) — décision produit",
- "test_multimedia_creative.CreativeTests.test_strict_json_and_size_limits": "Harnais HTTP : session propriétaire de l'intégration (jeton 8 h) au lieu de la clé",
- "test_multimedia_finance.FinanceLegacyTests.test_legacy_guard_refused_without_any_financial_write": "Creative : l'hôte intégré exige l'Origin exacte puis refuse le fournisseur fictif « demo » (seul Runway, en sommeil, est accepté) — décision produit",
- "test_multimedia_finance.FinanceOwnerRouteTests.test_owner_origin_and_legacy_refusal": "Creative : l'hôte intégré exige l'Origin exacte puis refuse le fournisseur fictif « demo » (seul Runway, en sommeil, est accepté) — décision produit",
- "test_multimedia_finance.LegacyBackupCreativeTests.test_legacy_restore_refused_and_backup_scope_explicit": "Creative : sauvegarde commune exigée pour le store métier (intégration)",
- "test_multimedia_images.ImageHTTP.test_api_rejects_live_invalid_reference_and_wrong_model": "Creative : l'hôte intégré exige l'Origin exacte puis refuse le fournisseur fictif « demo » (seul Runway, en sommeil, est accepté) — décision produit",
- "test_multimedia_images.ImageHTTP.test_catalog_quote_confirmation_preview_and_no_finance": "Creative : routes de catalogue non exposées par l'hôte intégré",
- "test_multimedia_transcript.TranscriptHTTP.test_owner_consent_persisted_json_and_no_cost": "Creative : l'hôte intégré exige l'Origin exacte puis refuse le fournisseur fictif « demo » (seul Runway, en sommeil, est accepté) — décision produit",
  "unittest.loader._FailedTest.test_business_excel": {
   "cause": "Dépendances optionnelles openpyxl/defusedxml absentes de l'environnement de CI",
   "si": [
