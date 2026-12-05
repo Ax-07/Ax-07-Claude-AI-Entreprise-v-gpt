@@ -5,6 +5,7 @@ Dépendance de test uniquement : pip install playwright && python -m playwright 
 """
 from __future__ import annotations
 
+import re
 import os
 import json
 import tempfile
@@ -224,6 +225,39 @@ def main():
                 expect(page.locator("#workbody")).to_contain_text("Catalogue et devis réels", timeout=20000)
                 expect(page.locator("#workbody")).not_to_contain_text("Profil légal incomplet")
                 expect(page.get_by_label("Nouveau devis type de client")).to_be_visible()
+                # Facture réelle depuis un devis accepté (préparé côté serveur), puis émission et règlement par l'écran.
+                from datetime import date as _date, timedelta as _td
+                from ai_studio.business.crm import CRM as _CRM
+                from ai_studio.business.owner_commercial import action as _commercial
+                db = DB(cfg.db_path)
+                try:
+                    crm = _CRM(db)
+                    org = crm.organization("ACME SAS", {"professional_address": "5 avenue Test, 69000 Lyon"})
+                    cid = crm.contact("achat@acme.example", "Marie Martin", organization_id=org, source="owner")
+                    act = lambda **body: _commercial(cfg, db, body)
+                    offer = act(action="commercial_offer", reference="SITE", fields={"name": "Site vitrine", "kind": "service",
+                                "description": "Site 5 pages", "price_cents": 120000, "tax_bps": 0, "agent": "developpement", "delay_hours": 72})
+                    offer = act(action="commercial_offer_decide", id=offer["offer_id"], revision=offer["revision"],
+                                digest=offer["pending_version"]["digest"], decision="approve", confirm=True)
+                    quote = act(action="commercial_quote", contact_id=cid, contact_revision=crm._snapshot(cid)["revision"],
+                                fields={"client_type": "pro", "lines": [{"offer_id": offer["offer_id"], "version_id": offer["current_version"]["id"],
+                                "quantity": 1, "discount_bps": 0}], "valid_until": (_date.today() + _td(days=30)).isoformat(),
+                                "terms": "Acompte de 30 %.", "delivery": "3 semaines", "fee_cents": 0, "fee_tax_bps": 0})
+                    for decision in ("submit", "validate", "accept"):
+                        quote = act(action="commercial_quote_decide", id=quote["id"], revision=quote["revision"],
+                                    digest=quote["version"]["digest"], decision=decision, confirm=True)
+                finally:
+                    db.conn.close()
+                page.locator('[data-page="settings"]').click()
+                page.locator('[data-page="commercial"]').click()
+                page.get_by_role("button", name=f"Créer la facture du devis {quote['id']}").click()
+                expect(page.locator("[data-invoice-state=draft]")).to_contain_text("Brouillon de facture")
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.locator("[data-invoice-state=draft]").get_by_role("button", name=re.compile("^Émettre la facture")).click()
+                expect(page.locator("[data-invoice-state=issued]")).to_contain_text("FAC-000001")
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.get_by_role("button", name="Enregistrer le règlement FAC-000001").click()
+                expect(page.locator("[data-invoice-state=issued]")).to_contain_text("réglée le")
                 page.locator('[data-page="integrations"]').click()
                 expect(page.locator("#workbody")).to_contain_text("Fournisseur de voix par défaut")
                 expect(page.locator("#workbody")).to_contain_text("Clé absente")

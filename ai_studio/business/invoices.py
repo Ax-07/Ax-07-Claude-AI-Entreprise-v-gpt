@@ -1,0 +1,163 @@
+"""Factures réelles depuis un devis accepté (05/12/2026). Aucun paiement en ligne ni envoi au client.
+
+- Une facture naît en brouillon depuis un devis accepté (au plus une facture active par devis).
+- Le numéro FAC-000001 n'est attribué qu'à l'émission, dans l'ordre d'émission : séquence
+  continue et chronologique, sans trou (les brouillons annulés ne sont jamais numérotés).
+- À l'émission, la date, l'échéance et les mentions légales du profil (Paramètres) sont figées.
+  Une facture émise ne peut plus être modifiée ni supprimée (déclencheurs SQLite) ; seul le
+  règlement (date, montant, moyen) s'enregistre ensuite, une fois. Correction : avoir (à venir).
+"""
+import json
+from datetime import date, timedelta
+
+from .commercial import canonical, check_digest, confirmed, fingerprint
+from .crm.store import Conflict
+from .pipeline import day, integer
+from ..db import iso
+
+METHODS = ("virement", "carte", "cheque", "especes", "autre")
+DDL = (
+    """CREATE TABLE IF NOT EXISTS crm_invoices(id INTEGER PRIMARY KEY,quote_id INTEGER NOT NULL REFERENCES crm_quotes(id),
+    quote_version_id INTEGER NOT NULL REFERENCES crm_quote_versions(id),revision INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('draft','issued','cancelled')),payload TEXT NOT NULL,digest TEXT NOT NULL,
+    issue_seq INTEGER UNIQUE,issued_at TEXT,paid_on TEXT,paid_cents INTEGER,payment_method TEXT,created_at TEXT NOT NULL,
+    CHECK((state='issued')=(issue_seq IS NOT NULL)))""",
+    "CREATE UNIQUE INDEX IF NOT EXISTS crm_invoices_one_active ON crm_invoices(quote_id) WHERE state<>'cancelled'",
+    """CREATE TABLE IF NOT EXISTS crm_invoice_history(id INTEGER PRIMARY KEY,invoice_id INTEGER NOT NULL REFERENCES crm_invoices(id),
+    revision INTEGER NOT NULL,event TEXT NOT NULL,digest TEXT NOT NULL,created_at TEXT NOT NULL)""",
+)
+TRIGGERS = (
+    "CREATE TRIGGER IF NOT EXISTS crm_invoices_no_delete BEFORE DELETE ON crm_invoices "
+    "BEGIN SELECT RAISE(ABORT,'Facture immuable'); END",
+    "CREATE TRIGGER IF NOT EXISTS crm_invoice_history_no_update BEFORE UPDATE ON crm_invoice_history "
+    "BEGIN SELECT RAISE(ABORT,'Historique immuable'); END",
+    "CREATE TRIGGER IF NOT EXISTS crm_invoice_history_no_delete BEFORE DELETE ON crm_invoice_history "
+    "BEGIN SELECT RAISE(ABORT,'Historique immuable'); END",
+    # Émise : seuls les champs de règlement peuvent passer de NULL à une valeur, une seule fois.
+    """CREATE TRIGGER IF NOT EXISTS crm_invoices_issued_frozen BEFORE UPDATE ON crm_invoices WHEN OLD.state='issued' AND (
+    NEW.state<>OLD.state OR NEW.payload<>OLD.payload OR NEW.digest<>OLD.digest OR NEW.issue_seq IS NOT OLD.issue_seq
+    OR NEW.issued_at IS NOT OLD.issued_at OR NEW.quote_id<>OLD.quote_id OR NEW.quote_version_id<>OLD.quote_version_id
+    OR (OLD.paid_on IS NOT NULL AND (NEW.paid_on IS NOT OLD.paid_on OR NEW.paid_cents IS NOT OLD.paid_cents
+        OR NEW.payment_method IS NOT OLD.payment_method)))
+    BEGIN SELECT RAISE(ABORT,'Facture émise immuable'); END""",
+    "CREATE TRIGGER IF NOT EXISTS crm_invoices_cancelled_frozen BEFORE UPDATE ON crm_invoices WHEN OLD.state='cancelled' "
+    "BEGIN SELECT RAISE(ABORT,'Brouillon annulé immuable'); END",
+    # Numérotation continue : chaque émission prend exactement le numéro suivant.
+    """CREATE TRIGGER IF NOT EXISTS crm_invoices_sequence BEFORE UPDATE OF issue_seq ON crm_invoices
+    WHEN NEW.issue_seq IS NOT NULL AND OLD.issue_seq IS NULL
+    AND NEW.issue_seq<>(SELECT COALESCE(MAX(issue_seq),0)+1 FROM crm_invoices)
+    BEGIN SELECT RAISE(ABORT,'Numérotation de facture non continue'); END""",
+    "CREATE TRIGGER IF NOT EXISTS crm_invoices_born_draft BEFORE INSERT ON crm_invoices WHEN NEW.state<>'draft' "
+    "OR NEW.issue_seq IS NOT NULL BEGIN SELECT RAISE(ABORT,'Une facture naît en brouillon'); END",
+)
+
+
+def number(seq):
+    return f"FAC-{seq:06d}"
+
+
+class Invoices:
+    def __init__(self, commercial):
+        if commercial.mode != "owner":
+            raise ValueError("Factures réelles : mode réel requis")
+        self.c = commercial
+        self.conn = commercial.conn
+        with commercial.crm.transaction():
+            for sql in DDL + TRIGGERS:
+                self.conn.execute(sql)
+
+    def get(self, iid):
+        r = self.conn.execute("SELECT * FROM crm_invoices WHERE id=?", (integer(iid),)).fetchone()
+        if not r:
+            raise Conflict("Facture inconnue")
+        r = dict(r)
+        r["data"] = json.loads(r.pop("payload"))
+        check_digest(r["digest"], fingerprint(r["data"]))
+        r["number"] = number(r["issue_seq"]) if r["issue_seq"] else None
+        r["paid"] = r["paid_on"] is not None
+        return r
+
+    def event(self, iid, revision, name, digest):
+        self.conn.execute("INSERT INTO crm_invoice_history(invoice_id,revision,event,digest,created_at) VALUES (?,?,?,?,?)",
+                          (iid, revision, name, digest, iso()))
+
+    def create(self, qid, revision, digest, service_date):
+        """Brouillon depuis la version acceptée d'un devis. service_date : date de la prestation (AAAA-MM-JJ)."""
+        with self.c.crm.transaction():
+            q = self.c.quote(qid)
+            v = q["version"]
+            check_digest(digest, v["digest"])
+            if q["state"] != "accepted" or q["revision"] != integer(revision):
+                raise Conflict("Devis accepté et à jour requis")
+            if "seller" not in v["data"]:
+                raise Conflict("Devis de démonstration : facture réelle impossible")
+            if self.conn.execute("SELECT 1 FROM crm_invoices WHERE quote_id=? AND state<>'cancelled'", (q["id"],)).fetchone():
+                raise Conflict("Ce devis a déjà une facture")
+            d = v["data"]
+            data = {"quote_id": q["id"], "quote_number": q["number"], "quote_version": v["seq"], "customer": d["customer"],
+                    "client_type": d["seller"]["client_type"], "currency": d["currency"], "lines": d["lines"],
+                    "fee_cents": d["fee_cents"], "fee_tax_bps": d["fee_tax_bps"], "fee_tax_cents": d["fee_tax_cents"],
+                    "net_cents": d["net_cents"], "tax_cents": d["tax_cents"], "total_cents": d["total_cents"],
+                    "service_date": day(service_date), "terms": d["terms"]}
+            dg = fingerprint(data)
+            iid = self.conn.execute("INSERT INTO crm_invoices(quote_id,quote_version_id,revision,state,payload,digest,created_at) "
+                                    "VALUES (?,?,1,'draft',?,?,?)", (q["id"], v["id"], canonical(data), dg, iso())).lastrowid
+            self.event(iid, 1, "draft", dg)
+            return self.get(iid)
+
+    def issue(self, iid, revision, digest, confirm):
+        """Attribue le numéro suivant, fige date, échéance et mentions légales du moment."""
+        confirmed(confirm)
+        from . import legal_profile
+        with self.c.crm.transaction():
+            inv = self.get(iid)
+            check_digest(digest, inv["digest"])
+            if inv["state"] != "draft" or inv["revision"] != integer(revision):
+                raise Conflict("Brouillon à jour requis")
+            data = dict(inv["data"])
+            mentions = legal_profile.mentions(self.c.legal, document="facture", client=data["client_type"])
+            today = date.today()
+            data.update(issued_on=today.isoformat(), due_on=(today + timedelta(days=self.c.legal["payment_days"])).isoformat(),
+                        seller={"vat_exempt": self.c.legal["vat_exempt"], "mentions": mentions})
+            if data["service_date"] > data["issued_on"]:
+                raise ValueError("Date de prestation postérieure à la date d'émission")
+            seq = self.conn.execute("SELECT COALESCE(MAX(issue_seq),0)+1 FROM crm_invoices").fetchone()[0]
+            dg = fingerprint(data)
+            self.conn.execute("UPDATE crm_invoices SET state='issued',payload=?,digest=?,issue_seq=?,issued_at=?,revision=revision+1 "
+                              "WHERE id=? AND state='draft' AND revision=?", (canonical(data), dg, seq, iso(), inv["id"], inv["revision"]))
+            self.event(inv["id"], inv["revision"] + 1, "issued:" + number(seq), dg)
+            return self.get(inv["id"])
+
+    def cancel(self, iid, revision, confirm):
+        confirmed(confirm)
+        with self.c.crm.transaction():
+            inv = self.get(iid)
+            if inv["state"] != "draft" or inv["revision"] != integer(revision):
+                raise Conflict("Seul un brouillon à jour peut être annulé ; une facture émise se corrige par un avoir")
+            self.conn.execute("UPDATE crm_invoices SET state='cancelled',revision=revision+1 WHERE id=?", (inv["id"],))
+            self.event(inv["id"], inv["revision"] + 1, "cancelled", inv["digest"])
+            return self.get(inv["id"])
+
+    def mark_paid(self, iid, revision, paid_on, method, confirm):
+        """Enregistre un règlement reçu hors de l'application (montant total). Aucun paiement n'est déclenché."""
+        confirmed(confirm)
+        if method not in METHODS:
+            raise ValueError("Moyen de paiement inconnu")
+        with self.c.crm.transaction():
+            inv = self.get(iid)
+            if inv["state"] != "issued" or inv["paid"] or inv["revision"] != integer(revision):
+                raise Conflict("Facture émise, non réglée et à jour requise")
+            paid = day(paid_on)
+            if paid > date.today().isoformat():
+                raise ValueError("Date de règlement dans le futur")
+            self.conn.execute("UPDATE crm_invoices SET paid_on=?,paid_cents=?,payment_method=?,revision=revision+1 WHERE id=?",
+                              (paid, inv["data"]["total_cents"], method, inv["id"]))
+            self.event(inv["id"], inv["revision"] + 1, "paid:" + method, inv["digest"])
+            return self.get(inv["id"])
+
+    def history(self, iid):
+        return [dict(r) for r in self.conn.execute(
+            "SELECT * FROM crm_invoice_history WHERE invoice_id=? ORDER BY id", (integer(iid),))]
+
+    def listing(self):
+        return [self.get(r[0]) for r in self.conn.execute("SELECT id FROM crm_invoices ORDER BY id DESC LIMIT 500")]

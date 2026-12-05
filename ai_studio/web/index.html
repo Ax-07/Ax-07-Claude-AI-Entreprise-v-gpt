@@ -1100,6 +1100,26 @@ async function openCommercial(){
       }catch(err){if(alive())status.textContent=err.message;}finally{busy=false;}
     }},h("div",{class:"topactions"},email,clientType,until,terms,delivery,fee,tax,feeCost,opportunity),lines,button("Ajouter ligne",()=>add()),h("button",{class:"btn pri",type:"submit"},q?"Enregistrer version devis "+q.id:"Créer devis"));
   }
+  const today=()=>new Date().toISOString().slice(0,10);
+  const fileDownload=r=>{const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.data),c=>c.charCodeAt(0))],{type:"application/pdf"}));
+    const a=h("a",{href:url,download:r.filename});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  function invoiceStart(q,v){
+    const when=input("Date de la prestation, devis "+q.id,today(),{type:"date",required:true});
+    return h("form",{class:"topactions",onsubmit:e=>{e.preventDefault();run({action:"invoice_create",quote_id:q.id,revision:q.revision,digest:v.digest,service_date:when.value});}},
+      when,h("button",{class:"btn pri",type:"submit"},"Créer la facture du devis "+q.id));
+  }
+  function invoiceCard(i){
+    const d=i.data,label=i.number||("Brouillon de facture "+i.id),stateLabel={draft:"brouillon",issued:i.paid?"émise · réglée le "+i.paid_on:"émise · à régler avant le "+d.due_on,cancelled:"annulée"}[i.state];
+    const paidOn=input("Date du règlement, facture "+i.id,today(),{type:"date"}),method=select("Moyen de règlement, facture "+i.id,[["virement","Virement"],["carte","Carte"],["cheque","Chèque"],["especes","Espèces"],["autre","Autre"]],"virement");
+    return h("article",{class:"box","data-invoice":i.id,"data-invoice-state":i.state},h("h3",{},label+" · "+stateLabel),
+      h("p",{},d.customer.name+" · "+d.customer.email+" · devis "+d.quote_number+" · "+money(d.total_cents)),
+      i.state==="draft"?h("div",{class:"topactions"},
+        button("Émettre la facture "+i.id,()=>{if(confirm("Émettre cette facture ? Elle recevra le numéro suivant et ne pourra plus être modifiée ni supprimée (correction par avoir)."))run({action:"invoice_issue",id:i.id,revision:i.revision,digest:i.digest,confirm:true});}),
+        button("Annuler le brouillon "+i.id,()=>{if(confirm("Annuler ce brouillon ? Il n’a pas de numéro."))run({action:"invoice_cancel",id:i.id,revision:i.revision,confirm:true});})):null,
+      i.state==="issued"?h("div",{class:"topactions"},button("PDF "+i.number,()=>run({action:"invoice_pdf",id:i.id},fileDownload)),
+        !i.paid?h("span",{class:"topactions"},paidOn,method,button("Enregistrer le règlement "+i.number,()=>{if(confirm("Enregistrer le règlement complet reçu le "+paidOn.value+" ? Aucun paiement n’est déclenché."))run({action:"invoice_paid",id:i.id,revision:i.revision,paid_on:paidOn.value,method:method.value,confirm:true});})):null):null,
+      button("Historique facture "+i.id,()=>run({action:"invoice_history",id:i.id},report)));
+  }
   function download(q,v=q.version){run({action:"commercial_pdf",id:q.id,version_id:v.id},r=>{
     const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.data),c=>c.charCodeAt(0))],{type:"application/pdf"}));
     const a=h("a",{href:url,download:r.filename});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -1135,6 +1155,7 @@ async function openCommercial(){
         h("p",{class:"small"},v.digest),
         q.state==="draft"?h("details",{},h("summary",{},"Modifier devis"),quoteForm(q)):null,
         h("div",{class:"topactions"},...actions.map(([label,choice])=>button(label+" "+q.id,()=>decision("commercial_quote_decide",q.id,q.revision,v.digest,choice)))),
+        q.state==="accepted"&&!demo()&&!(board.invoices||[]).some(i=>i.quote_id===q.id&&i.state!=="cancelled")?invoiceStart(q,v):null,
         q.state==="accepted"&&demo()?button("Convertir en commande "+q.id,()=>{if(confirm("Créer une commande fictive non payée et une mission en pause ?"))run({action:"commercial_convert",id:q.id,revision:q.revision,digest:v.digest,confirm:true});}):null,
         button("Télécharger PDF "+q.id,()=>download(q)),button("Contrôle qualité "+q.id,()=>run({action:"commercial_quality",id:q.id,version_id:v.id},report)),
         button("Historique devis "+q.id,()=>showHistory("quote",q.id)),versionButton);
@@ -1143,7 +1164,10 @@ async function openCommercial(){
     put(legalWarn,!demo()&&board.legal_missing?.length?h("p",{role:"alert"},"Profil légal incomplet — "+board.legal_missing.join(", ")+". À compléter dans Paramètres → Entreprise et mentions légales avant de créer un devis."):null);
     put(content,h("h3",{},demo()?"Catalogue fictif versionné":"Catalogue versionné"),h("p",{class:"small muted"},demo()?"Montants en centimes EUR ; taxes et remises en points de base (2000 = 20 %). Aucune publication ou modification de tarif réel.":"Montants en centimes EUR ; taxes et remises en points de base (2000 = 20 %). Une offre doit être approuvée avant d’entrer dans un devis."),
       offerForm(),...board.legacy.map(o=>button("Adopter offre historique "+o.name,()=>run({action:"commercial_offer",legacy_id:o.id}))),...items,
-      h("h3",{},demo()?"Devis fictifs":"Devis"),quoteForm(),...quotes,demo()?h("h3",{},"Commandes non payées"):null,
+      h("h3",{},demo()?"Devis fictifs":"Devis"),quoteForm(),...quotes,
+      demo()?null:h("h3",{},"Factures"),demo()?null:h("p",{class:"small muted"},"Numéros FAC continus attribués à l’émission. Une facture émise ne se modifie plus ; rien n’est envoyé au client."),
+      ...(demo()?[]:(board.invoices||[]).map(invoiceCard)),
+      demo()?h("h3",{},"Commandes non payées"):null,
       ...board.orders.map(o=>h("article",{class:"box","data-commercial-order":o.id},h("h3",{},o.number),h("p",{},"En attente de paiement simulé · "+money(o.total_cents)),
         h("p",{},"Mission "+o.mission.id+" · "+o.mission.status),button("Référence mission "+o.id,()=>run({action:"commercial_mission",id:o.id},report)),button("Historique commande "+o.id,()=>showHistory("order",o.id)),reviewPanel(o))));
   }
