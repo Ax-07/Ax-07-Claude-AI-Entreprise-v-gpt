@@ -761,7 +761,7 @@ class FullBackupTest(Base):
             self.assertTrue(backup.restore(self.cfg, "r09-ancienne")["local_ai_restored"])
             self.assertEqual([version(p, n) for p, n in zip(paths, names)], [0, 0])
             self.db = DB(self.cfg.db_path)
-            self.assertEqual(schema.check_version(self.db.conn, names[0]), 3)
+            self.assertEqual(schema.check_version(self.db.conn, names[0]), len(names[0]))
             self.assertEqual(self.db.one("SELECT COUNT(*) FROM objectives")[0], 1)
             self.assertEqual(self.db.one("SELECT text FROM chat")[0], "héritage fictif")
             self.assertIsNotNone(self.db.one("SELECT thread_id FROM chat")[0])

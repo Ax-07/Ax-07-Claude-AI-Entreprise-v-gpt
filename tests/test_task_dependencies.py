@@ -119,7 +119,7 @@ class TaskDependenciesTest(Base):
         self.db.run("PRAGMA user_version=1")
         other = DB(self.cfg.db_path)
         try:
-            self.assertEqual(schema.check_version(other.conn, schema.STUDIO_MIGRATIONS), 3)
+            self.assertEqual(schema.check_version(other.conn, schema.STUDIO_MIGRATIONS), len(schema.STUDIO_MIGRATIONS))
             self.assertEqual(other.task(a)["title"], "Recherche")
             self.assertEqual(other.one("SELECT COUNT(*) FROM task_dependencies")[0], 0)
             with self.assertRaises(schema.SchemaError):

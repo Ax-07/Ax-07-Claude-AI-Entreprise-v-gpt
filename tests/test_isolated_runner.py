@@ -97,12 +97,12 @@ class IsolatedRunnerTest(Base):
         # moderne permet DROP COLUMN, sans conserver le trigger du lot v3.
         self.db.run("DROP TRIGGER task_execution_scope_immutable")
         self.db.run("ALTER TABLE tasks DROP COLUMN execution_scope")
-        self.db.run("DELETE FROM _hq_schema_migrations WHERE version=3")
+        self.db.run("DELETE FROM _hq_schema_migrations WHERE version>=3")
         self.db.run("PRAGMA user_version=2")
         other = DB(self.cfg.db_path)
         try:
             self.assertEqual(other.task(self.pm)["execution_scope"], "legacy")
-            self.assertEqual(schema.check_version(other.conn,schema.STUDIO_MIGRATIONS),3)
+            self.assertEqual(schema.check_version(other.conn,schema.STUDIO_MIGRATIONS),len(schema.STUDIO_MIGRATIONS))
             with self.assertRaises(schema.SchemaError):
                 schema.check_version(other.conn,schema.STUDIO_MIGRATIONS[:2])
         finally:

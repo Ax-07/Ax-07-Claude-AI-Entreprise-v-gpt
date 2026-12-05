@@ -80,8 +80,8 @@ jobs:
         run: python -c "from ai_studio import pdf; print(pdf.find_browser() or 'aucun (test de conversion réelle ignoré)')"
       - name: Compilation
         run: python -m compileall -q ai_studio tests
-      - name: Tests socle (822 sans exclusion, dont scénarios de mission documentaire de bout en bout)
-        run: python -m outils.ci_socle_tests --expected 822
+      - name: Tests socle (827 sans exclusion, dont scénarios de mission documentaire de bout en bout)
+        run: python -m outils.ci_socle_tests --expected 827
       - name: Toutes les suites des modules sur le code intégré (cliquet de quarantaine)
         run: python -m outils.ci_modules_tests --strict
       - name: Source native studio (lecture seule)
