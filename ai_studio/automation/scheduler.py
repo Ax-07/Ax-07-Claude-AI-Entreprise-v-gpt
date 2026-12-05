@@ -30,6 +30,10 @@ def zone(name):
     try:
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError,ValueError):
+        if name=="Europe/Paris":
+            # Windows sans base IANA : règles françaises intégrées (voir fuseau_paris).
+            from .fuseau_paris import PARIS
+            return PARIS
         require(False,"timezone unavailable; install IANA tzdata")
 
 def validate_definition(d):
