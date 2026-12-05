@@ -82,10 +82,49 @@ def receipt(cfg, db, module_id, operation_id):
 
 
 def reconcile_owner(cfg, db, rid, usd, *, confirmed, searches=None):
-    """Appel réservé au point d'entrée propriétaire existant (CLI locale).
-    confirmed est une confirmation, PAS une authentification.
+    """Appel réservé aux points d'entrée propriétaire : CLI locale et tableau de bord (session propriétaire,
+    en-tête X-AI-Studio et Origin exacte vérifiés par le serveur). confirmed est une confirmation, PAS une
+    authentification.
     """
     _check_db(cfg, db)
     if confirmed is not True:
         raise ValueError("Vérifier la facture fournisseur puis indiquer --confirmer.")
     return BudgetGuard(cfg, db).reconcile(rid, usd, searches=searches)
+
+
+def uncertain_spend(cfg, db):
+    """Dépenses d'IA dont l'issue est inconnue (coupure, réponse sans usage) : à vérifier sur la facture du
+    fournisseur. S'y ajoutent les réservations restées actives au-delà de leur durée de vie (moteur arrêté
+    pendant l'appel) ; un appel actif récent, peut-être en cours, n'apparaît pas."""
+    from datetime import timedelta
+    from .db import iso, now
+    from .llm import RESERVATION_TTL_MIN
+    _check_db(cfg, db)
+    cutoff = iso(now() - timedelta(minutes=RESERVATION_TTL_MIN))
+    rows = [dict(r) for r in BudgetGuard(cfg, db).unresolved()
+            if r["state"] == "uncertain" or (r["state"] == "active" and r["updated_at"] < cutoff)]
+    for r in rows:
+        task = db.one("SELECT title,status FROM tasks WHERE id=?", (r["task_id"],)) if r["task_id"] else None
+        r["task_title"], r["task_status"] = (task[0], task[1]) if task else (None, None)
+    return {"items": rows}
+
+
+def reconcile_from_dashboard(cfg, db, body):
+    if not isinstance(body, dict) or set(body) - {"id", "usd", "searches", "confirm"}:
+        raise ValueError("Champs inattendus")
+    rid, usd, searches = body.get("id"), body.get("usd"), body.get("searches")
+    if type(rid) is not int or rid <= 0:
+        raise ValueError("Réservation invalide")
+    if not isinstance(usd, str) or not re.fullmatch(r"\d{1,4}(\.\d{1,6})?", usd.strip()):
+        raise ValueError("Montant en dollars attendu, par exemple 0.0123 (0 si rien n'a été facturé)")
+    if searches is not None and (type(searches) is not int or not 0 <= searches <= 1000):
+        raise ValueError("Nombre de recherches invalide")
+    if rid not in {r["reservation_id"] for r in uncertain_spend(cfg, db)["items"]}:
+        raise ValueError("Cette dépense n'est plus incertaine")
+    from .process_lock import MaintenanceBusy
+    try:
+        amount = reconcile_owner(cfg, db, rid, usd.strip(), confirmed=body.get("confirm") is True, searches=searches)
+    except MaintenanceBusy:
+        raise ValueError("Un appel au modèle ou une maintenance est en cours : réessaie dans un instant.") from None
+    db.log("systeme", "budget", f"Dépense incertaine #{rid} réconciliée depuis le tableau de bord : {amount:.6f} USD")
+    return {"id": rid, "usd": amount}

@@ -178,7 +178,17 @@ def status(cfg, db) -> dict:
         "achievements": achievements(db, verified),
         "stripe": bool(os.environ.get("STRIPE_SECRET_KEY")),
         "revenue": revenue(db),
+        "uncertain_spend": _uncertain_spend_count(db),
     }
+
+
+def _uncertain_spend_count(db) -> int:
+    """Dépenses d'IA incertaines ; 0 si la base scellée de la distribution P4 interdit la lecture de la table."""
+    import sqlite3
+    try:
+        return db.one("SELECT COUNT(*) FROM budget_operations WHERE state='uncertain'")[0]
+    except sqlite3.DatabaseError:
+        return 0
 
 
 def revenue(db) -> dict:
@@ -1309,6 +1319,9 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                         if m and not _re.fullmatch(r"\d{4}-\d{2}", m):
                             raise ApiError(400, "Mois au format AAAA-MM")
                         return self._send(200, monthly(cfg, db, m))
+                    if parts == ["costs", "uncertain"]:
+                        from .module_finance import uncertain_spend
+                        return self._send(200, uncertain_spend(cfg, db))
                     if parts == ["finances", "receipts"]:
                         import base64 as _b64
                         from .business import receipts
@@ -1395,6 +1408,15 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                         from .business.legal_profile import save as legal_save
                         try:
                             return self._send(200, legal_save(cfg, body))
+                        except ValueError as exc:
+                            raise ApiError(400, str(exc)[:200]) from None
+                    if parts == ["costs", "reconcile"]:
+                        # Dépense d'IA incertaine : le propriétaire déclare le montant vérifié sur la facture du fournisseur.
+                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                            raise ApiError(403, "Origine explicite requise")
+                        from .module_finance import reconcile_from_dashboard
+                        try:
+                            return self._send(200, reconcile_from_dashboard(cfg, db, body))
                         except ValueError as exc:
                             raise ApiError(400, str(exc)[:200]) from None
                     if parts == ["business", "commercial"]:
