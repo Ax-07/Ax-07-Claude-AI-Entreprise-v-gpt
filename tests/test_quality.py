@@ -127,6 +127,11 @@ class QualityTest(Base):
         out = pdf.html_to_pdf(self.cfg, src, src.with_suffix(".pdf"))
         self.assertTrue(out.read_bytes().startswith(b"%PDF-"))
         self.assertGreaterEqual(pdf.page_count(out), 2)
+        from ai_studio import pdf_reader
+        if pdf_reader.available():  # Poppler installé sur les runners Linux ; mocks séparés sur tous les OS
+            self.assertIn("Diagnostic SEO local", pdf_reader.read_text(out))
+            self.assertIn("Page 1 :", pdf_reader.inspect(out, 1, 1))
+            self.assertTrue(pdf_reader.compare_source(out, src.read_text(encoding="utf-8"), pdf.page_count(out))[0])
         self.assertFalse(any(p.name.startswith(".impression-") for p in src.parent.iterdir()))   # fichier temporaire supprimé
 
 if __name__ == "__main__":

@@ -67,20 +67,31 @@ Segoe UI Bold (Windows). Tu peux en choisir une autre dans `config.json` : `"vid
 ### 2. Voix off (ElevenLabs recommandé)
 
 Les voix d'OpenAI sont optimisées pour l'anglais et sonnent artificielles en français. Elles restent la voix par
-défaut (voix `marin`) tant qu'aucune voix ElevenLabs n'est choisie.
+défaut uniquement si OpenAI est explicitement choisi. ElevenLabs est le fournisseur par défaut ; choisis une voix de ton compte avant la production. Aucun basculement automatique si la clé ou la voix manque.
 
 1. Crée un compte sur [ElevenLabs](https://elevenlabs.io). Un abonnement payant (Starter ou plus) est nécessaire :
    l'offre gratuite n'autorise pas l'usage commercial. Copie ta clé API dans `.env` : `ELEVENLABS_API_KEY=...`.
 2. Facultatif : dans **Voices > Voice Library**, filtre « French » et ajoute 2 ou 3 voix qui te plaisent à ton compte
    (« Add to my voices »).
-3. Écoute et choisis :
+3. Écoute et choisis, **depuis le tableau de bord** : Studio vidéo › Réglages (ou Paramètres › « Studio vidéo : voix, chaîne et captures »).
+   Choisis le fournisseur et la voix, clique sur « ▶ Écouter » (≈ 2 centimes, gratuit si déjà écoutée), puis sur
+   « Enregistrer les réglages ». Le réglage est immédiat dans le processus partagé ; redémarre le moteur s'il tourne séparément. Le même panneau active la chaîne, règle la cadence,
+   met à jour les captures de l'app et montre ce qui manque (ffmpeg, clés, connexion YouTube).
+
+   **Permissions de la clé** : chez ElevenLabs, les clés sont restreintes par défaut. Sur elevenlabs.io › Developers ›
+   API Keys, active au moins **Text to Speech** et **Voices** (lecture) pour ta clé, sinon l'app reçoit une erreur 401.
+
+   Une **clé gratuite** ElevenLabs suffit pour essayer les voix. Pour publier des vidéos (usage commercial), il faut un
+   abonnement payant.
+
+   En ligne de commande, si tu préfères :
    ```
    python -m ai_studio voix-liste                      # voix de ton compte, françaises en premier
    python -m ai_studio voix-essai                      # la même phrase lue par 4 voix françaises (≈ 0,02 $ chacune)
    python -m ai_studio voix-essai --voix ID1 ID2       # ou les voix de ton choix
    python -m ai_studio voix-choisir promo-fr ID        # enregistre la voix dans config.json
    ```
-   Les fichiers sont dans `data/videos/essais-voix/`. Redémarre ensuite le moteur.
+   Les fichiers sont dans `data/videos/essais-voix/`.
 
 Avec ElevenLabs, chaque scène est lue avec le texte des scènes voisines : l'intonation reste continue d'une scène à
 l'autre. Le coût est compté au caractère (0,10 $ les 1 000 caractères, environ 0,08 $ par Short), réservé avant

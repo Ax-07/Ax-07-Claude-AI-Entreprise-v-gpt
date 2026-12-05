@@ -1,9 +1,9 @@
 """Validation des offres : un agent propose, la marge est calculée, le propriétaire décide.
 
-Une offre créée par un agent est un brouillon (status 'draft') : elle ne peut être ni vendue (lien de paiement, page,
-modèle d'email) ni livrée avant validation. La modification d'une offre active (prix, délai, contenu…) est mise en
-attente dans `offers.pending` : l'offre continue d'être vendue telle quelle jusqu'à la décision.
-Les offres importées par le propriétaire (catalogue/offres.json) sont actives directement.
+Une offre créée par un agent est un brouillon, puis active pour le catalogue descriptif après validation.
+La vente exige une autorisation séparée, liée à la version et à un avis juridique favorable.
+Une modification proposée reste pending jusqu’à décision. Les imports historiques explicites du propriétaire
+restent utilisables pour compatibilité. Les commandes déjà payées ne sont pas annulées.
 """
 from __future__ import annotations
 
@@ -15,6 +15,87 @@ FIELDS = ("price_eur", "summary", "deliverable", "delay_hours", "required_info",
 LABELS = {"price_eur": "Prix", "summary": "Résumé", "deliverable": "Livrable", "delay_hours": "Délai",
           "required_info": "Infos à demander au client", "producer": "Producteur", "activity": "Activité",
           "next_offer": "Offre suivante proposée après livraison"}
+
+
+def sale_snapshot(offer):
+    """Version exacte approuvée ; jamais le brouillon pending ni les liens Stripe."""
+    return {"id": offer["id"], "name": offer["name"], **{k: offer[k] for k in FIELDS}}
+
+
+def sale_ready(db, offer):
+    if not offer or offer["status"] != "active":
+        return False
+    # Compatibilité : import explicite par le propriétaire, sauf modification
+    # ultérieure par le circuit agent. Les imports historiques restent utilisables.
+    if offer["created_by"] == "proprietaire" and not db.kv_get(f"offer_sale_required:{offer['id']}"):
+        return True
+    raw = db.kv_get(f"offer_sale:{offer['id']}")
+    if not raw:
+        return False
+    try:
+        receipt = json.loads(raw)
+        a = db.approval(receipt["approval_id"])
+        from .legal import review_matches, material_count
+        return bool(a and a["action"] == "offer_sale" and a["status"] == "approved"
+                    and review_matches(a) and int(a["legal_read_next"] or 0) == material_count(a)
+                    and a["legal_verdict"] == "ok" and not a["legal_block"]
+                    and json.loads(a["payload"])["snapshot"] == sale_snapshot(offer))
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
+def sale_request(db, offer_id, terms):
+    o = db.one("SELECT * FROM offers WHERE id=?", (offer_id,))
+    if not o or o["status"] != "active":
+        return "Refusé : offre inexistante ou non validée."
+    if sale_ready(db, o):
+        return "Cette version dispose déjà d'une autorisation commerciale."
+    keys = ("client_scope", "price_tax", "contract", "withdrawal", "data", "feasibility")
+    if not isinstance(terms, dict) or set(terms) != set(keys) or any(
+            not isinstance(terms[k], str) or not 5 <= len(terms[k].strip()) <= 2000 for k in keys):
+        return "Refusé : six rubriques précises requises (clientèle, prix/taxes, conditions de commande, rétractation, données, faisabilité)."
+    snap = sale_snapshot(o)
+    for row in db.q("SELECT id,payload FROM approvals WHERE action='offer_sale' AND status IN ('pending','review','processing')"):
+        old = json.loads(row["payload"])
+        if old.get("offer_id") == offer_id:
+            return f"Une autorisation commerciale est déjà en cours (#{row['id']}). Consulte-la avant toute nouvelle proposition."
+    context = "\n\n".join(f"{k} : {terms[k]}" for k in keys)
+    payload = {"offer_id": offer_id, "snapshot": snap, "terms": terms,
+               "question": f"Autoriser commercialement l'offre #{offer_id} — {o['name']} ?",
+               "context": json.dumps(snap, ensure_ascii=False, indent=2) + "\n\n" + context}
+    return payload
+
+
+def current_payment_url(db, offer):
+    """Ne redistribue pas un ancien lien après modification. Le lien distant reste à vérifier chez Stripe."""
+    if not sale_ready(db, offer) or not offer["payment_link_url"]:
+        return ""
+    raw = db.kv_get(f"offer_payment_version:{offer['id']}")
+    if raw:
+        try:
+            return offer["payment_link_url"] if json.loads(raw) == sale_snapshot(offer) else ""
+        except (ValueError, TypeError):
+            return ""
+    return offer["payment_link_url"] if offer["created_by"] == "proprietaire" and not db.kv_get(f"offer_sale_required:{offer['id']}") else ""
+
+
+def sale_request_error(db, payload):
+    o = db.one("SELECT * FROM offers WHERE id=?", (payload.get("offer_id"),))
+    if not o or o["status"] != "active" or payload.get("snapshot") != sale_snapshot(o):
+        return "Version de l'offre modifiée ou non validée : nouvelle demande commerciale nécessaire."
+    return None
+
+
+def payment_error(db, payload):
+    o = db.one("SELECT * FROM offers WHERE id=?", (payload.get("offer_id"),))
+    if not sale_ready(db, o):
+        return "Vente non autorisée pour cette offre."
+    if (payload.get("product_name") != o["name"] or payload.get("amount_eur") != o["price_eur"]
+            or ("offer_snapshot" in payload and payload["offer_snapshot"] != sale_snapshot(o))):
+        return "Offre modifiée depuis la proposition de paiement : nouvelle validation requise."
+    if "offer_snapshot" not in payload and o["created_by"] != "proprietaire":
+        return "Ancienne demande sans version d’offre : prépare une nouvelle demande de paiement."
+    return None
 
 
 def margin(cfg, db, price_eur: float, offer_id: int | None = None) -> dict:
@@ -80,8 +161,8 @@ def submit(cfg, db, agent: str, task_id, values: dict, name: str) -> str:
                           + ("" if m["ok"] else " ⚠ faible"))
     db.log(agent, "offre", f"Offre « {name} » soumise à validation (#{aid}) : marge {m['pct']:.0f} %")
     return (f"Offre « {name} » soumise à la validation du propriétaire (#{aid}) avec le calcul de marge : {margin_text(m)}. "
-            + ("Elle reste en brouillon et ne peut pas être vendue avant sa décision." if kind == "new" else
-               "La version actuelle reste en vente jusqu'à sa décision."))
+            + ("Elle reste en brouillon ; une validation descriptive puis une autorisation commerciale distincte seront nécessaires." if kind == "new" else
+               "La version actuelle conserve son état commercial jusqu’à sa décision."))
 
 
 def decide(db, payload: dict, approve: bool) -> str:
@@ -96,11 +177,13 @@ def decide(db, payload: dict, approve: bool) -> str:
                    (*changes.values(), t, o["id"]))
         else:
             db.run("UPDATE offers SET status='active', pending=NULL, updated_at=? WHERE id=?", (t, o["id"]))
-        db.log("proprietaire", "offre", f"Offre « {o['name']} » validée : elle peut être vendue")
-        return f"offre « {o['name']} » validée et active"
+        db.kv_set(f"offer_sale_required:{o['id']}", "1")
+        db.run("DELETE FROM kv WHERE k IN (?,?)", (f"offer_sale:{o['id']}", f"offer_payment_version:{o['id']}"))
+        db.log("proprietaire", "offre", f"Offre « {o['name']} » validée : autorisation commerciale distincte requise")
+        return f"offre « {o['name']} » validée et active (catalogue descriptif ; vente à autoriser séparément)"
     if payload["kind"] == "update":
         db.run("UPDATE offers SET pending=NULL, updated_at=? WHERE id=?", (t, o["id"]))
-        return f"modification de « {o['name']} » refusée, la version actuelle reste en vente"
+        return f"modification de « {o['name']} » refusée, la version actuelle conserve son état commercial"
     db.run("UPDATE offers SET status='archived', updated_at=? WHERE id=?", (t, o["id"]))
     return f"offre « {o['name']} » refusée (archivée)"
 

@@ -56,9 +56,12 @@ def offer_values(db, name: str) -> dict:
     o = db.one("SELECT * FROM offers WHERE lower(name)=lower(?) AND status='active'", (name.strip(),))
     if not o:
         raise ValueError(f"Offre « {name} » absente du catalogue actif (list_offers)")
+    from .offers import sale_ready, current_payment_url
+    if not sale_ready(db, o):
+        raise ValueError(f"Offre « {name} » validée pour le catalogue mais vente non autorisée.")
     return {"offre": o["name"], "prix": _price(o["price_eur"]), "delai": _delay(o["delay_hours"]),
             "infos_requises": o["required_info"] or "les informations utiles à la réalisation",
-            "lien_paiement": f"\n\nVous pouvez régler en ligne ici : {o['payment_link_url']}" if o["payment_link_url"] else ""}
+            "lien_paiement": f"\n\nVous pouvez régler en ligne ici : {current_payment_url(db, o)}" if current_payment_url(db, o) else ""}
 
 
 def answer_form(infos: str) -> str:
@@ -85,7 +88,8 @@ def order_values(cfg, db, n: int) -> dict:
         out["lien_avis"] = f"\n\nSi vous le souhaitez, vous pouvez aussi laisser un avis ici : {url}"
     nxt = db.one("SELECT * FROM offers WHERE lower(name)=lower(?) AND status='active'", (o["next_offer"],)) if o and o["next_offer"] else None
     bought = nxt and db.one("SELECT 1 FROM sales WHERE lower(customer_email)=lower(?) AND offer_id=?", (s["customer_email"] or "", nxt["id"]))
-    if nxt and not bought and s["satisfied"] != 0:
+    from .offers import sale_ready
+    if nxt and not bought and s["satisfied"] != 0 and sale_ready(db, nxt):
         v = offer_values(db, nxt["name"])
         out["suite"] = (f"\n\nPour aller plus loin, nous réalisons aussi un {v['offre']} : {nxt['summary'][:200].rstrip('.')}. "
                         f"Livré sous {v['delai']}, pour {v['prix']}. Il suffit de répondre à cet email si cela vous intéresse.")

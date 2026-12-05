@@ -63,7 +63,10 @@ def send(cfg, db, title: str, message: str) -> bool:
         ok = runner(toast_xml(title, message, url))
     except Exception as e:  # PowerShell absent, délai dépassé…
         ok = False
-        db.log("systeme", "notification", f"Notification impossible : {e}")
+        detail = str(e).casefold()
+        category = ("Accès refusé" if "accès refusé" in detail or "access denied" in detail
+                    or isinstance(e, PermissionError) else "erreur du canal")
+        db.log("systeme", "notification", f"Notification impossible ({category})")
     return ok
 
 
@@ -73,14 +76,18 @@ def check(cfg, db, stats: dict) -> list[str]:
     n = cfg["notifications"]
 
     if n.get("approvals", True):
-        new = [a for a in db.pending_approvals() if not a["notified"]]     # y compris celles sorties de relecture juridique
+        from .legal import ready_for_owner
+        eligible = [a for a in db.pending_approvals() if ready_for_owner(cfg, a)]
+        new = [a for a in eligible if not a["notified"]]
         if new:
             db.run(f"UPDATE approvals SET notified=1 WHERE id IN ({','.join('?' * len(new))})", tuple(a["id"] for a in new))
-            total = len(db.pending_approvals())
+            total = len(eligible)
             if len(new) == 1:
                 a = new[0]
                 title = f"Validation demandée : {ACTIONS.get(a['action'], a['action'])}"
-                msg = f"Agent {a['agent']} — {a['reason'] or 'à valider dans le tableau de bord'}"
+                preview = ("à valider dans le tableau de bord" if n.get("private_previews", False)
+                           else a["reason"] or "à valider dans le tableau de bord")
+                msg = f"Agent {a['agent']} — {preview}"
             else:
                 title = f"{len(new)} nouvelles validations demandées"
                 msg = ", ".join(f"{ACTIONS.get(a['action'], a['action'])} ({a['agent']})" for a in new[:4])

@@ -81,7 +81,10 @@ class ProspectsTest(Base):
         self.assertEqual(prospects.on_reply(self.db, "a@b.fr", "Bonjour, quel est le délai exact ?" + q), "repondu")   # « STOP » cité ≠ opposition
         self.assertEqual(prospects.on_reply(self.db, "c@d.fr", "STOP" + q), "stop")
         self.assertEqual(prospects.on_reply(self.db, "e@f.fr", "Merci mais pas intéressé pour le moment." + q), "refus")
-        self.assertIsNone(prospects.on_reply(self.db, "inconnu@x.fr", "STOP"))
+        # Registre d'opposition CRM adopté : un STOP d'un inconnu est enregistré avant tout premier contact.
+        self.assertEqual(prospects.on_reply(self.db, "inconnu@x.fr", "STOP"), "stop")
+        self.assertIsNone(prospects.get(self.db, "inconnu@x.fr"))
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM crm_suppressions WHERE email='inconnu@x.fr'")[0], 1)
         self.assertFalse(prospects.set_status(self.db, "c@d.fr", "interesse"))       # opposition définitive
         self.assertIn("plus être contacté", self.send("c@d.fr"))
         self.assertIn("plus être contacté", self.send("e@f.fr"))

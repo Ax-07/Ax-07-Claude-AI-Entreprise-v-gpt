@@ -7,7 +7,7 @@ import shutil
 import stat
 from pathlib import Path
 
-from . import ToolContext, tool
+from . import ToolContext, tool, submit_approval
 from .core import _safe_path
 
 AI_NOTE = {"fr": "Vidéo réalisée avec l'aide d'outils d'intelligence artificielle (voix de synthèse et montage automatisé), "
@@ -41,6 +41,7 @@ def _line(r) -> str:
       {"channel": {"type": "string", "description": "identifiant de la chaîne, ex. promo-fr"}})
 def channel_brief(ctx: ToolContext, channel: str = "") -> str:
     from ..video import channels, tools_status
+    from ..tts import provider_of, voice_of
     chs = channels(ctx.cfg)
     if not channel:
         return "Chaînes : " + ("; ".join(f"{c} ({v.get('name')}, {v.get('language')}, {v.get('format')})" for c, v in chs.items())
@@ -51,7 +52,7 @@ def channel_brief(ctx: ToolContext, channel: str = "") -> str:
     st = tools_status(ctx.cfg)
     pend = ctx.db.one("SELECT COUNT(*) FROM videos WHERE channel=? AND status='proposed'", (channel,))[0]
     lines = [f"Chaîne {channel} — {ch.get('name')} | langue {ch.get('language', 'fr')} | format {ch.get('format', 'short')} | "
-             f"voix {ch.get('tts_provider', 'openai')}:{ch.get('voice') or '(à choisir)'} | cadence {ch.get('cadence_per_week', 0)}/semaine",
+             f"voix {provider_of(ch)}:{voice_of(ch) or '(à choisir)'} | cadence {ch.get('cadence_per_week', 0)}/semaine",
              f"Outils : ffmpeg {'OK' if st['ffmpeg'] else 'ABSENT'}, police {'OK' if st['font'] else 'ABSENTE'} ; "
              f"{pend} vidéo(s) en attente de validation (max {ctx.cfg.get('video', 'max_pending', default=3)}).",
              "", "LIGNE ÉDITORIALE :", ch.get("editorial") or "(aucune : catalogue/chaines/" + channel + ".md)", "",
@@ -246,8 +247,9 @@ def propose_video(ctx: ToolContext, video_id: int, reason: str, publish_at: str 
                "description": desc[:5000], "tags": [str(t) for t in sb.get("tags", [])][:30],
                "category_id": str(ch.get("category_id", "27")), "language": lang,
                "privacy": ch.get("privacy", "private"), "token_env": ch.get("token_env", "YOUTUBE_REFRESH_TOKEN"),
-               "storyboard": r["storyboard"], "narration": r["narration"], "publish_at": publish_at.strip()}
-    aid = ctx.db.add_approval(ctx.agent, _task_id(ctx), "youtube_upload", payload, reason)
+               "storyboard": r["storyboard"], "storyboard_snapshot": sb,
+               "narration": r["narration"], "publish_at": publish_at.strip()}
+    aid = submit_approval(ctx, "propose_video", payload, reason)
     ctx.db.run("UPDATE videos SET status='proposed', approval_id=?, updated_at=? WHERE id=?", (aid, iso(), r["id"]))
     ctx.db.log(ctx.agent, "approval", f"Vidéo n°{r['id']} « {payload['title']} » proposée à la publication (#{aid})", _task_id(ctx))
     return (f"Vidéo n°{r['id']} soumise (demande #{aid}) : relecture juridique, puis validation du propriétaire. "

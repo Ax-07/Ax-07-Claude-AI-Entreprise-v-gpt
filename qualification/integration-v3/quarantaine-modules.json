@@ -1,0 +1,32 @@
+{
+ "test_business_billing.BillingTest.test_pdf_version_and_real_pdf": {
+  "cause": "PDF réel impossible en root : le navigateur refuse de tourner sans bac à sable (machine de développement)",
+  "si": [
+   "root"
+  ]
+ },
+ "test_business_commercial.CommercialTest.test_real_pdf": {
+  "cause": "PDF réel impossible en root : le navigateur refuse de tourner sans bac à sable (machine de développement)",
+  "si": [
+   "root"
+  ]
+ },
+ "test_business_exchange.ExchangeTest.test_roundtrip_csv_and_xlsx": {
+  "cause": "Export xlsx : dépendances optionnelles openpyxl/defusedxml absentes de l'environnement de CI",
+  "si": [
+   "sans:openpyxl"
+  ]
+ },
+ "test_business_exchange_v3.ExchangeV3Test.test_archived_company_merge_and_unknown_stop_roundtrip": {
+  "cause": "Export xlsx : dépendances optionnelles openpyxl/defusedxml absentes de l'environnement de CI",
+  "si": [
+   "sans:openpyxl"
+  ]
+ },
+ "unittest.loader._FailedTest.test_business_excel": {
+  "cause": "Dépendances optionnelles openpyxl/defusedxml absentes de l'environnement de CI",
+  "si": [
+   "sans:openpyxl"
+  ]
+ }
+}

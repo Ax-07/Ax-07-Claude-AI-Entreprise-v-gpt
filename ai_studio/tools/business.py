@@ -12,7 +12,7 @@ import re
 import urllib.parse
 import urllib.request
 
-from . import tool, ToolContext
+from . import tool, ToolContext, submit_approval
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -93,6 +93,12 @@ def send_email(ctx: ToolContext, to: str, reason: str, subject: str = "", body: 
                attachment: str = "", template: str = "", fields: dict | None = None) -> str:
     if not EMAIL_RE.match(to.strip()):
         return "Adresse email invalide."
+    from ..business.suppression import host_blocked
+    try:
+        if host_blocked(ctx.db.conn, to):
+            return "Refusé : ce prospect ne doit plus être contacté (opposition commerciale)."
+    except ValueError:
+        return "Refusé : destinataire ou registre d'opposition invalide."
     dup = duplicate_contact(ctx.cfg, ctx.db, to)
     if dup:
         return f"Refusé : {dup}"
@@ -154,13 +160,13 @@ def send_email(ctx: ToolContext, to: str, reason: str, subject: str = "", body: 
     today = ctx.db.one("SELECT COUNT(*) FROM approvals WHERE action='send_email' AND substr(created_at,1,10)=substr(datetime('now'),1,10)")[0]
     if today >= int(ctx.cfg.get("email", "daily_limit", default=20)):
         return "Refusé : limite quotidienne de brouillons d'emails atteinte."
-    aid = ctx.db.add_approval(ctx.agent, ctx.task["id"] if ctx.task is not None else None, "send_email",
+    aid = submit_approval(ctx, "send_email",
                               {"to": to.strip(), "subject": subject, "body": body, **extra,
                                **({"template": used["id"]} if used else {}), **({"prospect": to.strip().lower()} if prospect else {})},
                               reason)
     if prospect:
         prospects.set_status(ctx.db, to, "a_valider", f"email #{aid} soumis" + (f" (modèle {used['id']})" if used else ""))
-    ctx.db.log(ctx.agent, "approval", f"Email pour {to} en attente de validation (#{aid})")
+    ctx.db.log(ctx.agent, "approval", f"Email en attente de validation (#{aid})")
     from ..approvals import missing_setup
     later = missing_setup("send_email")
     note = (f" La boîte d'envoi n'est pas encore configurée ({later}) : l'email partira dès que le propriétaire "
@@ -230,12 +236,15 @@ def propose_payment_link(ctx: ToolContext, reason: str, offer: str = "", recurri
     if not o or o["status"] != "active":
         return (f"Offre « {offer} » " + ("en attente de validation du propriétaire : pas de lien de paiement avant sa décision."
                                        if o and o["status"] == "draft" else "absente du catalogue validé (list_offers)."))
+    from ..offers import sale_ready, sale_snapshot
+    if not sale_ready(ctx.db, o):
+        return "Refusé : fiche descriptive validée mais vente non autorisée. Prépare propose_offer_sale avant le lien de paiement."
     offer_id, product_name, amount_eur = o["id"], o["name"], o["price_eur"]
     if not 1 <= float(amount_eur) <= 5000:
         return "Montant hors limites (1 à 5000 €)."
-    aid = ctx.db.add_approval(ctx.agent, ctx.task["id"] if ctx.task is not None else None, "stripe_payment_link",
+    aid = submit_approval(ctx, "propose_payment_link",
                               {"product_name": product_name, "amount_eur": float(amount_eur), "recurring": recurring,
-                               "offer_id": offer_id}, reason)
+                               "offer_id": offer_id, "offer_snapshot": sale_snapshot(o)}, reason)
     note = ""
     return f"Lien de paiement #{aid} en attente de validation : il sera créé automatiquement dès que le propriétaire validera.{note}"
 

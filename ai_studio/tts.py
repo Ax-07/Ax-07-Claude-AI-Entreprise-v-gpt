@@ -9,8 +9,8 @@
 - OpenAI : les voix sont optimisées pour l'anglais (marin et cedar sont les meilleures) ; le coût est estimé sur la
   durée de l'audio produit.
 - Le coût maximal est RÉSERVÉ avant chaque appel, avec les mêmes plafonds stricts que les appels au modèle (audit
-  FIN-01). Une erreur ne coûte rien (réservation libérée).
-- Cache : un même texte, avec la même voix et le même contexte, n'est jamais payé deux fois.
+  FIN-01). Un refus confirmé libère la réserve ; une issue ambiguë exige réconciliation.
+- Cache : réutilisation si présent ; les appels identiques actifs/incertains sont protégés.
 """
 from __future__ import annotations
 
@@ -24,8 +24,12 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from .provider_registry import PROVIDERS as PROVIDER_CATALOG, provider_ids
+
 TTS_URL = "https://api.openai.com/v1/audio/speech"
 DEFAULT_MODEL = "gpt-4o-mini-tts"
+DEFAULT_PROVIDER = "elevenlabs"
+OPENAI_VOICE_IDS = frozenset(("marin", "cedar", "coral", "sage", "ash", "ballad", "verse", "alloy", "echo", "fable", "nova", "onyx", "shimmer"))
 DEFAULT_VOICE = "marin"                 # OpenAI : marin et cedar sont les voix recommandées pour la qualité
 SAFETY = 2.0                            # OpenAI : la réservation couvre deux fois la durée estimée
 
@@ -33,11 +37,36 @@ EL_BASE = "https://api.elevenlabs.io/v1"
 EL_MODEL = "eleven_multilingual_v2"
 EL_CONTEXT_MODELS = ("eleven_multilingual", "eleven_turbo", "eleven_flash")   # acceptent previous_text / next_text
 EL_SETTINGS = {"stability": 0.45, "similarity_boost": 0.8, "style": 0.15, "use_speaker_boost": True}
-PROVIDERS = ("openai", "elevenlabs")
+PROVIDERS = provider_ids("tts")
 
 
 class TTSError(RuntimeError):
-    pass
+    def __init__(self, message, *, uncertain=True):
+        super().__init__(message)
+        self.uncertain = uncertain
+
+
+def _detail(e) -> str:
+    """Message d'erreur lisible renvoyé par le fournisseur (ex. ElevenLabs : permission manquante), sans la clé."""
+    try:
+        raw = e.read().decode("utf-8", "replace") if e.fp else ""
+    except Exception:
+        return ""
+    try:
+        d = json.loads(raw).get("detail", raw)
+    except (ValueError, AttributeError):
+        d = raw
+    detail = " — ".join(str(d.get(k)) for k in ("status", "message") if d.get(k)) if isinstance(d, dict) else str(d)
+    for name in ("ELEVENLABS_API_KEY", "OPENAI_API_KEY"):
+        secret = os.environ.get(name)
+        if secret:
+            detail = detail.replace(secret, "[masqué]")
+    return detail[:300]
+
+
+PERMISSIONS_HELP = ("Sur elevenlabs.io › Developers › API Keys, modifie ta clé : active au moins « Text to Speech » "
+                    "et « Voices » (lecture). Conserve les autres restrictions. Puis redémarre le moteur si tu as "
+                    "changé de clé.")
 
 
 def _post(url: str, body: dict, headers: dict, timeout: int) -> bytes:
@@ -53,20 +82,30 @@ def _get(url: str, headers: dict, timeout: int = 30) -> bytes:
 
 
 def provider_of(ch: dict) -> str:
-    p = str(ch.get("tts_provider") or "openai").lower()
-    return p if p in PROVIDERS else "openai"
+    p = str(ch.get("tts_provider") or DEFAULT_PROVIDER).lower()
+    return p if p in PROVIDERS else DEFAULT_PROVIDER
+
+
+def voice_of(ch: dict) -> str:
+    """Ne jamais envoyer une ancienne voix OpenAI implicite à ElevenLabs."""
+    voice = str(ch.get("voice") or "").strip()
+    if provider_of(ch) == "openai":
+        return voice or DEFAULT_VOICE
+    if voice.lower() in OPENAI_VOICE_IDS:
+        return ""
+    return voice
 
 
 def settings(cfg, ch: dict) -> dict:
     provider = provider_of(ch)
     if provider == "elevenlabs":
-        return {"provider": provider, "voice": str(ch.get("voice") or ""),
+        return {"provider": provider, "voice": voice_of(ch),
                 "model": str(ch.get("tts_model") or cfg.get("video", "elevenlabs_model", default=EL_MODEL) or EL_MODEL),
                 "voice_settings": {**EL_SETTINGS, **(ch.get("voice_settings") or {})},
                 "language": str(ch.get("language") or "")[:2],
                 "usd_per_1k_chars": float(cfg.get("prices", "elevenlabs_usd_per_1k_chars", default=0.10) or 0.10)}
     return {"provider": provider, "model": cfg.get("video", "tts_model", default=DEFAULT_MODEL) or DEFAULT_MODEL,
-            "voice": str(ch.get("voice") or DEFAULT_VOICE),
+            "voice": voice_of(ch),
             "instructions": str(ch.get("voice_instructions") or ""),
             "usd_per_minute": float(cfg.get("prices", "tts_usd_per_minute", default=0.015) or 0.015)}
 
@@ -82,28 +121,25 @@ def chars_usd(text: str, usd_per_1k: float) -> float:
 
 
 def _key(provider: str) -> str:
-    return os.environ.get("ELEVENLABS_API_KEY" if provider == "elevenlabs" else "OPENAI_API_KEY", "")
+    return os.environ.get(PROVIDER_CATALOG[provider].credential_env, "")
 
 
 def _call(send, url: str, body: dict, headers: dict) -> bytes:
-    audio = None
-    for attempt in range(3):
-        try:
-            audio = send(url, body, headers, 120)
-            break
-        except urllib.error.HTTPError as e:
-            detail = e.read().decode("utf-8", "replace")[:300] if e.fp else ""
-            if e.code in (429, 500, 502, 503) and attempt < 2:
-                time.sleep(4 * (attempt + 1)); continue
-            if e.code == 401:
-                raise TTSError("synthèse vocale refusée (401) : clé API invalide ou sans droit de synthèse") from None
-            raise TTSError(f"synthèse vocale refusée ({e.code}) : {detail}") from None
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            if attempt < 2:
-                time.sleep(4 * (attempt + 1)); continue
-            raise TTSError(f"synthèse vocale injoignable : {e}") from None
+    try:
+        audio = send(url, body, headers, 120)
+    except urllib.error.HTTPError as e:
+        detail = _detail(e)
+        if e.code == 401:
+            help_ = PERMISSIONS_HELP if "elevenlabs" in url else "vérifie la clé dans .env"
+            raise TTSError(f"synthèse vocale refusée (401) : clé invalide ou sans permission"
+                           f"{' (' + detail + ')' if detail else ''}. {help_}", uncertain=False) from None
+        uncertain = e.code not in (400, 401, 403, 404, 422, 429)
+        raise TTSError(f"synthèse vocale refusée ({e.code}) : " +
+                       ("issue financière incertaine" if uncertain else detail), uncertain=uncertain) from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise TTSError("synthèse vocale : issue financière incertaine") from None
     if not audio:
-        raise TTSError("synthèse vocale : réponse vide")
+        raise TTSError("synthèse vocale : réponse vide, issue financière incertaine")
     return audio
 
 
@@ -118,7 +154,7 @@ def speaker(cfg, db, agent: str, task_id, ch: dict, transport=None, duration=Non
         name = "ELEVENLABS_API_KEY" if st["provider"] == "elevenlabs" else "OPENAI_API_KEY"
         raise TTSError(f"voix off impossible : {name} absente de .env (voix {st['provider']} de la chaîne)")
     if st["provider"] == "elevenlabs" and not st["voice"]:
-        raise TTSError("voix ElevenLabs non choisie pour la chaîne : `python -m ai_studio voix-essai` puis `voix-choisir`")
+        raise TTSError("Voix ElevenLabs non choisie pour la chaîne : Studio vidéo > Réglages, ou `voix-liste` puis `voix-choisir`. Aucun basculement automatique vers OpenAI.")
     guard = BudgetGuard(cfg, db)
     send = transport or _post
     measure = duration or (lambda p: media_duration(cfg, p))
@@ -149,23 +185,34 @@ def speaker(cfg, db, agent: str, task_id, ch: dict, transport=None, duration=Non
         if cached.is_file() and cached.stat().st_size > 0:
             shutil.copyfile(cached, out)
             return
-        rid = guard.reserve_fixed(agent, task_id, f"{st['provider']}:{st['model']}", usd_max)
+        rid = guard.reserve_fixed(agent, task_id, f"{st['provider']}:{st['model']}", usd_max, operation_key="tts:" + sig)
         try:
+            # Un autre appel a pu publier le cache entre le premier contrôle et la réservation.
+            if cached.is_file() and cached.stat().st_size > 0:
+                guard.release(rid)
+                shutil.copyfile(cached, out)
+                return
             audio = _call(send, url, body, headers)
-        except BaseException:
-            guard.release(rid)                     # rien de produit : rien à payer (une erreur 4xx n'est pas facturée)
+        except BaseException as exc:
+            guard.fail(rid, confirmed=isinstance(exc, TTSError) and not exc.uncertain)
             raise
-        out.write_bytes(audio)
-        if st["provider"] == "elevenlabs":
-            usd = chars_usd(text, st["usd_per_1k_chars"])
-        else:
-            try:
-                usd = measure(out) / 60 * st["usd_per_minute"]
-            except Exception:                      # audio payé mais illisible : on compte l'estimation, pas zéro
-                usd = estimate_usd(text, st["usd_per_minute"]) / SAFETY
-        guard.settle_fixed(rid, agent, task_id, f"{st['provider']}:{st['model']}", usd, len(text))
-        cache.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(out, cached)
+        try:
+            out.write_bytes(audio)
+            if st["provider"] == "elevenlabs":
+                usd = chars_usd(text, st["usd_per_1k_chars"])
+            else:
+                try:
+                    usd = measure(out) / 60 * st["usd_per_minute"]
+                except Exception:
+                    usd = estimate_usd(text, st["usd_per_minute"]) / SAFETY
+            cache.mkdir(parents=True, exist_ok=True)
+            staged = cached.with_suffix(f".{rid}.tmp")
+            shutil.copyfile(out, staged)
+            os.replace(staged, cached)
+            guard.settle_fixed(rid, agent, task_id, f"{st['provider']}:{st['model']}", usd, len(text))
+        except BaseException:
+            guard.mark_uncertain(rid)
+            raise
 
     return speak
 
@@ -178,7 +225,9 @@ def elevenlabs_voices(get=None) -> list[dict]:
     try:
         raw = (get or _get)(f"{EL_BASE}/voices", {"xi-api-key": key})
     except urllib.error.HTTPError as e:
-        raise TTSError(f"liste des voix refusée ({e.code}) : vérifie ELEVENLABS_API_KEY") from None
+        detail = _detail(e)
+        hint = PERMISSIONS_HELP if e.code in (401, 403) else "réessaie dans un moment"
+        raise TTSError(f"liste des voix refusée ({e.code}){' : ' + detail if detail else ''}. {hint}") from None
     voices = json.loads(raw.decode("utf-8")).get("voices", [])
     out = []
     for v in voices:

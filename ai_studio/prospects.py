@@ -54,17 +54,22 @@ def set_status(db, email: str, status: str, note: str = "", **dates) -> bool:
         return False                        # une opposition est définitive
     sets, vals = ["status=?", "updated_at=?"], [status, iso()]
     for k, v in dates.items():
+        if k not in {"first_contact_at", "last_contact_at", "next_action_at", "replied_at"}:
+            raise ValueError("Invalid date field")
         sets.append(f"{k}=?"); vals.append(v)
     if note:
         sets.append("notes=trim(notes || char(10) || ?)"); vals.append(f"[{iso()[:10]}] {note}"[:500])
     db.run(f"UPDATE prospects SET {', '.join(sets)} WHERE id=?", (*vals, p["id"]))
     if p["status"] != status:
-        db.log("systeme", "prospect", f"Prospect {p['email']} : {STATUSES[p['status']]} → {STATUSES[status]}" + (f" ({note[:80]})" if note else ""))
+        db.log("systeme", "prospect", f"Prospect : {STATUSES[p['status']]} → {STATUSES[status]}")
     return True
 
 
 def check_send(db, email: str, template: str) -> str | None:
     """Raison de refuser un email de prospection vers cette adresse, ou None."""
+    from .business.suppression import host_blocked
+    if host_blocked(db.conn, email):
+        return "ce prospect ne doit plus être contacté (opposition)"
     p = get(db, email)
     if not p:
         return ("prospect non enregistré : appelle d'abord save_prospect (adresse, source publique où tu l'as trouvée, "
@@ -117,10 +122,23 @@ def own_text(body: str) -> str:
 def on_reply(db, email: str, body: str) -> str | None:
     """Email reçu d'un prospect. → nouveau statut (stop, refus, repondu) ou None si ce n'est pas un prospect."""
     p = get(db, email)
-    if not p or p["status"] in ("stop", "client"):
-        return None
     text = own_text(body)
     first = "\n".join(text.splitlines()[:6])
+    if STOP_RE.search(first):
+        from .business.suppression import host_guard_present, recipient_key
+        if host_guard_present(db.conn):
+            try:
+                key = recipient_key(email)
+            except ValueError:
+                return None
+            if p and p["status"] != "stop":
+                set_status(db, email, "stop", "a demandé à ne plus être contacté",
+                           replied_at=iso(), next_action_at=None)
+            else:
+                db.run("INSERT OR IGNORE INTO crm_suppressions VALUES (?,?)", (key, iso()))
+            return "stop"
+    if not p or p["status"] in ("stop", "client"):
+        return None
     status = "stop" if STOP_RE.search(first) else "refus" if REFUS_RE.search(first) else "repondu"
     if status == "repondu" and p["status"] in ("interesse",):
         status = "interesse"
@@ -147,7 +165,7 @@ def due_followups(cfg, db) -> dict:
                           "C'est la seule relance : s'il ne répond pas, il sera classé sans suite automatiquement.",
                           priority=3, created_by="systeme", objective_id=p["objective_id"])
         db.run("UPDATE prospects SET next_action_at=NULL, updated_at=? WHERE id=?", (t, p["id"]))
-        db.log("systeme", "prospect", f"Relance de {p['email']} à préparer (tâche #{tid})", tid)
+        db.log("systeme", "prospect", f"Relance de prospect à préparer (tâche #{tid})", tid)
         out["followups"].append(p["email"])
     for p in db.q("SELECT * FROM prospects WHERE status='relance' AND next_action_at IS NOT NULL AND next_action_at<=?", (t,)):
         set_status(db, p["email"], "sans_suite", "pas de réponse après la relance", next_action_at=None)

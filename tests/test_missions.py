@@ -86,7 +86,14 @@ class MissionsTest(Base):
         self.assertEqual(missions.detail(self.db, "objectif", oid)["tasks"][0]["cost_usd"], 0.15)
         c = costs(self.cfg, self.db)
         order = next(r for r in c["by_mission"] if r["kind"] == "commande")
-        self.assertEqual((order["revenue_eur"], order["margin_eur"]), (89, round(89 - (89 * 0.028 + 0.25) - 89 * 0.256 - 0.5 * 0.92, 2)))   # Stripe, cotisations, API
+        expected = (89, round(89 - (89 * 0.028 + 0.25) - 89 * 0.256 - 0.5 * 0.92, 2))
+        self.assertNotIn("revenue_eur", order)
+        self.assertNotIn("margin_eur", order)
+        self.assertEqual((order["simulated_revenue_eur"], order["simulated_margin_eur"]), expected)
+        self.db.run("UPDATE sales SET livemode=1 WHERE rowid=?", (n,))
+        real = next(r for r in costs(self.cfg, self.db)["by_mission"] if r["kind"] == "commande")
+        self.assertEqual((real["revenue_eur"], real["margin_eur"]), expected)
+        self.assertNotIn("simulated_revenue_eur", real)
         self.assertEqual(c["outside_missions_month_usd"], 0.02)
 
     def test_stuck_and_idle_signals(self):
@@ -181,8 +188,9 @@ class ProjectManagerTest(Base):
         # le propriétaire (via le PDG) peut toujours relancer avec une consigne
         out = __import__("ai_studio.tools", fromlist=["run_tool"]).run_tool(
             "assign_project_manager", self.ctx("pdg"), {"kind": "objectif", "id": oid, "brief": "Rédige et soumets l'email maintenant"})
-        self.assertIn("relancé", out)
-        self.assertIn("Rédige et soumets", self.db.one("SELECT description FROM tasks ORDER BY id DESC LIMIT 1")[0])
+        self.assertIn("Consigne enregistrée", out)
+        self.assertIn("Rédige et soumets", missions.current_instruction(self.db, "objectif", oid))
+        self.assertEqual(self.db.one("SELECT status FROM approvals WHERE action='decision'")[0], "pending")
 
     def test_interleaved_relaunches_still_escalate(self):
         # cas réel : à chaque relance le chef de projet délègue une étape qui ne débloque rien
@@ -304,6 +312,154 @@ class ProjectManagerTest(Base):
         Studio(self.cfg, self.db, None).schedule_reviews()
         self.assertEqual(self.db.one("SELECT agent FROM tasks WHERE objective_id=? AND status='pending'", (oid,))[0], "chef_projet")
         self.assertIsNone(self.db.one("SELECT 1 FROM tasks WHERE agent='pdg' AND title LIKE 'Revue de l''objectif #%' AND objective_id=?", (oid,)))
+
+    def test_archived_mission_cannot_restart_after_running_step(self):
+        from ai_studio.tools import run_tool
+        from ai_studio.runner import run_task
+        from ai_studio.llm import BudgetGuard
+        from test_core import FakeLLM
+        oid = self.db.add_objective("Mission à abandonner")
+        kick = missions.assign_pm(self.db, "objectif", oid)
+        self.db.set_task(kick, status="done", result="Plan")
+        tid = self.db.add_task("Étape en cours", "atelier", parent_id=kick)
+        self.assertIsNotNone(self.db.claim_task(tid, 0))
+        blocked = self.db.add_task("Incident", "atelier", parent_id=kick)
+        self.db.set_task(blocked, status="blocked", result="Dépense incertaine : preuve à conserver")
+        missions.verify(self.cfg, self.db, "objectif", oid, "archive", "Abandon")
+        self.assertIn("Dépense incertaine", self.db.task(blocked)["result"])
+        self.db.set_task(tid, status="done", result="Résultat arrivé après archivage")
+        self.assertIsNone(missions.wake_pm(self.db, self.db.task(tid)))
+        self.assertIsNone(missions.relaunch_mission(self.db, "objectif", oid))
+        self.assertIn("archivée", run_tool("delegate_task", self.ctx("chef_projet", kick),
+                                         {"agent": "atelier", "title": "Nouvelle étape", "description": "x"}))
+        self.assertIn("refusée", missions.close(self.db, "objectif", oid, "Bilan tardif de la mission"))
+        self.assertIn("Refusé", run_tool("set_objective_status", self.ctx("pdg"),
+                                        {"objective_id": oid, "status": "active", "note": "relance agent"}))
+        self.assertEqual(self.db.one("SELECT status FROM objectives WHERE id=?", (oid,))[0], "archived")
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM tasks WHERE objective_id=?", (oid,))[0], 3)
+        # Simuler un reliquat ancien remis en attente : même sélection périmée refusée au claim.
+        self.db.set_task(blocked, status="pending", attempts=0)
+        self.assertNotIn(blocked, [t["id"] for t in self.db.next_tasks(50)])
+        fake = FakeLLM([])
+        self.assertEqual(run_task(self.cfg, self.db, fake, BudgetGuard(self.cfg, self.db),
+                                  self.db.task(blocked)), "skipped")
+        self.assertEqual(fake.calls, [])
+        self.assertEqual(self.db.task(blocked)["attempts"], 0)
+
+    def test_archived_order_uses_same_execution_boundary(self):
+        from pathlib import Path
+        from ai_studio import commerce
+        from ai_studio.tools import run_tool
+        commerce.import_offers(self.db, Path(__file__).resolve().parents[1] / "catalogue" / "offres.json")
+        oid = commerce.test_order(self.cfg, self.db, "Site vitrine", "proprio@studio.fr")
+        kick = self.db.one("SELECT id FROM tasks WHERE order_ref=? AND agent='chef_projet'", (oid,))[0]
+        tid = self.db.add_task("Étape en cours", "atelier", parent_id=kick)
+        self.assertIsNotNone(self.db.claim_task(tid, 0))
+        missions.verify(self.cfg, self.db, "commande", oid, "archive", "Abandon fictif")
+        self.db.set_task(tid, status="done", result="Résultat tardif")
+        self.assertIsNone(missions.wake_pm(self.db, self.db.task(tid)))
+        self.assertIn("archivée", run_tool("delegate_task", self.ctx("chef_projet", kick),
+                                          {"agent": "atelier", "title": "Étape tardive", "description": "x"}))
+        self.assertIn("refusée", missions.close(self.db, "commande", oid, "Bilan tardif de la commande"))
+        self.db.set_task(kick, status="pending", attempts=0)
+        self.assertIsNone(self.db.claim_task(kick, 0))
+        self.assertNotIn(kick, [t["id"] for t in self.db.next_tasks(50)])
+
+    def test_pm_nomination_refuses_archived_objective_and_order(self):
+        from pathlib import Path
+        from ai_studio import commerce
+        from ai_studio.tools import run_tool
+        oid = self.db.add_objective("Objectif archivé avant nomination")
+        commerce.import_offers(self.db, Path(__file__).resolve().parents[1] / "catalogue" / "offres.json")
+        order = commerce.test_order(self.cfg, self.db, "Site vitrine", "proprio@studio.fr")
+        for kind, mid, column in (("objectif", oid, "objective_id"), ("commande", order, "order_ref")):
+            with self.subTest(kind=kind):
+                missions.verify(self.cfg, self.db, kind, mid, "archive", "Abandon")
+                before = missions.detail(self.db, kind, mid)
+                self.assertIsNone(missions.assign_pm(self.db, kind, mid))
+                self.assertIn("archivée", run_tool("assign_project_manager", self.ctx("pdg"),
+                                                   {"kind": kind, "id": mid}))
+                self.assertEqual(missions.detail(self.db, kind, mid), before)
+                self.assertIsNone(self.db.one(f"SELECT 1 FROM tasks WHERE {column}=? AND status='pending'", (mid,)))
+
+    def test_pm_nomination_concurrent_is_unique(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from ai_studio.db import DB
+        oid = self.db.add_objective("Mission avec nomination concurrente")
+        barrier = Barrier(2, timeout=15)
+
+        def nominate(brief):
+            db = DB(self.cfg.db_path)
+            try:
+                barrier.wait()
+                return missions.assign_pm(db, "objectif", oid, brief)
+            finally:
+                db.conn.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            result = list(pool.map(nominate, ("Consigne A", "Consigne B")))
+        winners = [tid for tid in result if tid is not None]
+        self.assertEqual(len(winners), 1)
+        self.assertTrue(missions.has_pm(self.db, "objectif", oid))
+        self.assertEqual([r["id"] for r in self.db.q("SELECT id FROM tasks WHERE objective_id=?", (oid,))], winners)
+        self.assertIsNone(missions.assign_pm(self.db, "objectif", oid))
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM tasks WHERE objective_id=?", (oid,))[0], 1)
+
+    def test_pm_nomination_rolls_back_if_task_creation_fails(self):
+        from unittest.mock import patch
+        oid = self.db.add_objective("Mission sans nomination partielle")
+        with patch.object(self.db, "add_task", side_effect=RuntimeError("incident fictif")):
+            with self.assertRaisesRegex(RuntimeError, "incident fictif"):
+                missions.assign_pm(self.db, "objectif", oid)
+        self.assertFalse(missions.has_pm(self.db, "objectif", oid))
+        self.assertIsNone(self.db.one("SELECT 1 FROM tasks WHERE objective_id=?", (oid,)))
+        self.assertFalse(self.db.conn.in_transaction)
+        self.assertIsNotNone(missions.assign_pm(self.db, "objectif", oid))
+
+    def test_native_runner_multiagent_journey(self):
+        from ai_studio import chat
+        from ai_studio.runner import run_task
+        from ai_studio.llm import BudgetGuard
+        from unittest.mock import patch
+        from test_core import FakeLLM, tu
+        self.cfg.data["runtime"]["max_output_tokens"] = 1024
+        director = FakeLLM([[tu("launch_mission", {"title": "Dossier fictif", "instructions": "Deux notes locales",
+                                                   "project_manager": True})],
+                            [{"type": "text", "text": "Mission confiée au chef de projet."}]], usage={"input_tokens": 40, "output_tokens": 20})
+        with patch.object(chat, "LLM_FACTORY", lambda cfg: director):
+            reply = chat.send(self.cfg, self.db, "Prépare deux notes fictives.")
+        self.assertEqual(len(reply["actions"]), 1)
+        kick = self.db.one("SELECT * FROM tasks WHERE agent='chef_projet'")
+        oid = kick["objective_id"]
+        manager = FakeLLM([[tu("delegate_task", {"agent": "atelier", "title": "Note A", "description": "Écrire a.md"}),
+                           tu("delegate_task", {"agent": "marketing", "title": "Note B", "description": "Écrire b.md"})],
+                          [tu("complete_task", {"result": "Deux étapes confiées."})]], usage={"input_tokens": 40, "output_tokens": 20})
+        guard = BudgetGuard(self.cfg, self.db)
+        self.assertEqual(run_task(self.cfg, self.db, manager, guard, kick), "done")
+        steps = self.db.q("SELECT * FROM tasks WHERE parent_id=? ORDER BY id", (kick["id"],))
+        self.assertEqual([x["agent"] for x in steps], ["atelier", "marketing"])
+        for task, path, body in zip(steps, ("a.md", "b.md"), ("# Note A", "# Note B")):
+            worker = FakeLLM([[tu("write_file", {"path": path, "content": body})],
+                              [tu("complete_task", {"result": "Fichier : " + path})]], usage={"input_tokens": 40, "output_tokens": 20})
+            self.assertEqual(run_task(self.cfg, self.db, worker, guard, task), "done")
+            self.assertEqual((self.cfg.workspace / path).read_text(encoding="utf-8"), body)
+        follow = self.db.q("SELECT * FROM tasks WHERE objective_id=? AND agent='chef_projet' AND status='pending'", (oid,))
+        self.assertEqual(len(follow), 1)
+        self.assertIn("Note A", follow[0]["description"])
+        self.assertIn("Note B", follow[0]["description"])
+        reviewer = FakeLLM([[tu("read_file", {"path": "a.md"}), tu("read_file", {"path": "b.md"})],
+                            [tu("close_mission", {"summary": "Les deux notes fictives a.md et b.md ont été produites et relues."})],
+                            [tu("complete_task", {"result": "Dossier prêt à être vérifié."})]], usage={"input_tokens": 40, "output_tokens": 20})
+        self.assertEqual(run_task(self.cfg, self.db, reviewer, guard, follow[0]), "done")
+        detail = missions.detail(self.db, "objectif", oid)
+        self.assertEqual(detail["status"], "done")
+        self.assertTrue(detail["to_check"])
+        self.assertEqual(detail["counts"]["pending"], 0)
+        self.assertGreater(detail["cost_usd"], 0)
+        missions.verify(self.cfg, self.db, "objectif", oid, "ok", "Deux notes relues")
+        self.assertEqual(missions.detail(self.db, "objectif", oid)["owner_check"], "ok")
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations WHERE state!='settled'")[0], 0)
 
 
 if __name__ == "__main__":

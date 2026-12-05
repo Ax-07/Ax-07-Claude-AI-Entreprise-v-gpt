@@ -1,14 +1,19 @@
 """Exécution des actions validées par le propriétaire."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
 import smtplib
+import sqlite3
 import urllib.error
 import uuid
 from email.message import EmailMessage
 
 from .db import iso
+from .process_lock import approval_gate, task_gate, MaintenanceBusy
+from .parallel_incident import KEY as INCIDENT_KEY
 from .tools.business import stripe_request
 
 
@@ -27,6 +32,10 @@ MAX_RECONCILE = 5
 def send_email(cfg, payload: dict) -> str:
     from .outgoing import check_recipient, frozen_path
     check_recipient(cfg, payload.get("to"))              # mode test : contrôle final, quel que soit le chemin suivi
+    from .business.suppression import check_path, send_gate
+    check_path(cfg.db_path, payload.get("to"), host_legacy=True)
+    if payload.get("prospect"):
+        check_path(cfg.db_path, payload["prospect"], host_legacy=True)
     attached = frozen_path(cfg, payload) if payload.get("attachment") else None   # empreinte vérifiée AVANT toute connexion
     host = os.environ.get("SMTP_HOST"); user = os.environ.get("SMTP_USER"); pwd = os.environ.get("SMTP_PASSWORD")
     if not (host and user and pwd):
@@ -57,8 +66,17 @@ def send_email(cfg, payload: dict) -> str:
         if port != 465:
             s.starttls()
         s.login(user, pwd)
+        accepted = False
         try:
-            s.send_message(msg)
+            # Native B3 gate holds the same SQLite write transaction against
+            # STOP/alias changes during final SMTP DATA. No new transport.
+            with send_gate(cfg.db_path, payload["to"], payload.get("prospect"), host_legacy=True):
+                s.send_message(msg)
+                accepted = True
+        except sqlite3.Error as e:
+            if accepted:
+                raise Uncertain("Contrôle local interrompu après acceptation SMTP.") from e
+            raise
         except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused, smtplib.SMTPDataError,
                 smtplib.SMTPNotSupportedError, smtplib.SMTPHeloError):
             raise                                        # refus explicite du serveur : pas envoyé
@@ -127,6 +145,10 @@ class LegalBlocked(ValueError):
     """Demande sans avis juridique favorable : validable seulement avec une dérogation explicite du propriétaire."""
 
 
+class AuthorizationDenied(ValueError):
+    """Une demande ne possède pas d'autorisation humaine exploitable."""
+
+
 class NotReady(Exception):
     """L'action ne peut pas encore être exécutée : un réglage manque dans .env."""
 
@@ -184,6 +206,8 @@ def _after_success(cfg, db, action: str, payload: dict) -> None:
     if action == "stripe_payment_link" and payload.get("offer_id") and payload.get("_result"):
         db.run("UPDATE offers SET payment_link_id=?, payment_link_url=? WHERE id=?",
                (payload["_result"]["id"], payload["_result"]["url"], payload["offer_id"]))
+        if payload.get("offer_snapshot"):
+            db.kv_set(f"offer_payment_version:{payload['offer_id']}", json.dumps(payload["offer_snapshot"], ensure_ascii=False))
 
 
 def _mark_executed(cfg, db, approval_id: int, action: str, payload: dict, res: str) -> None:
@@ -193,29 +217,91 @@ def _mark_executed(cfg, db, approval_id: int, action: str, payload: dict, res: s
     try:
         _after_success(cfg, db, action, payload)
     except Exception as e:
-        db.log("systeme", "erreur", f"Demande #{approval_id} exécutée, mais sa suite locale a échoué : {e}")
+        db.log("systeme", "erreur", f"Demande #{approval_id} exécutée, mais sa suite locale a échoué")
 
 
 def _notify_uncertain(cfg, db, approval_id: int, action: str, why: str) -> None:
     from . import notify
-    db.log("systeme", "incertain", f"Demande #{approval_id} ({action}) : issue incertaine — {why}")
+    db.log("systeme", "incertain", f"Demande #{approval_id} ({action}) : issue incertaine")
     notify.send(cfg, db, f"Demande #{approval_id} : issue incertaine",
                 "Coupure pendant l'exécution. Rien ne sera relancé sans vérification : voir le tableau de bord.")
 
 
+INTERNAL_ACTIONS = frozenset({"decision", "agent_rule", "offer", "media", "offer_sale"})
+EXTERNAL_ACTIONS = frozenset({"send_email", "stripe_payment_link", "publish_page", "youtube_upload"})
+
+
+def _canonical(payload):
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _authorization(row, payload, key):
+    """Empreinte du contenu validé ; SQLite et les appels Python internes sont de confiance."""
+    bound = [row["id"], row["agent"], row["task_id"], row["action"], key,
+             row["legal_block"], row["review"], payload]
+    return hashlib.sha256(_canonical(bound).encode("utf-8")).hexdigest()
+
+
+def _authorized(row, payload):
+    if not row or not row["owner_authorization"] or not row["exec_key"]:
+        return False
+    try:
+        stored = json.loads(row["payload"])
+        return (isinstance(payload, dict) and _canonical(stored) == _canonical(payload)
+                and hmac.compare_digest(row["owner_authorization"], _authorization(row, payload, row["exec_key"])))
+    except (ValueError, TypeError):
+        return False
+
+
 def execute(cfg, db, approval_id: int, action: str, payload: dict) -> tuple[str, str]:
+    """Seul un reçu de décision correspondant exactement à la demande permet un appel externe."""
+    try:
+        with task_gate(cfg.db_path), approval_gate(cfg.db_path):
+            if db.kv_get(INCIDENT_KEY) is not None:
+                raise NotReady("Incident documentaire non résolu : exécution externe suspendue.")
+            return _execute(cfg, db, approval_id, action, payload)
+    except MaintenanceBusy as exc:
+        raise NotReady("Une autre décision ou reprise est en cours.") from exc
+
+
+def _execute(cfg, db, approval_id: int, action: str, payload: dict) -> tuple[str, str]:
     """Exécute une opération externe validée (audit FIN-03). Renvoie (statut, texte) : executed, error ou uncertain.
 
     La clé d'exécution et le Message-ID sont enregistrés AVANT l'appel externe : après une coupure, on sait quoi
     vérifier (email dans « Messages envoyés ») ou on relance sans doublon (Stripe et GitHub, même clé)."""
+    from .legal import ready_for_owner
     row = db.approval(approval_id)
-    key = row["exec_key"] or uuid.uuid4().hex
+    if (not row or action not in EXTERNAL_ACTIONS or action not in EXECUTORS
+            or row["action"] != action or not _authorized(row, payload) or not ready_for_owner(cfg, row)):
+        raise AuthorizationDenied("Exécution refusée : autorisation humaine absente ou demande modifiée.")
+    retry = row["status"] == "uncertain"
+    if retry:
+        if action not in SAFE_RETRY or int(row["exec_attempts"] or 0) >= MAX_RECONCILE:
+            raise AuthorizationDenied("Nouvelle validation humaine nécessaire.")
+    elif row["status"] != "processing" or row["started_at"] is not None:
+        raise AuthorizationDenied("Exécution refusée : demande non disponible.")
+    key = row["exec_key"]
     if action == "send_email" and not payload.get("message_id"):
-        payload["message_id"] = _message_id(approval_id, key)
-    db.set_approval(approval_id, status="processing", exec_key=key, started_at=iso(),
-                    payload=json.dumps(payload, ensure_ascii=False))
+        raise AuthorizationDenied("Identifiant d'envoi absent de la demande validée.")
+    cur = db.conn.execute(
+        "UPDATE approvals SET status='processing',started_at=?,exec_attempts=COALESCE(exec_attempts,0)+? "
+        "WHERE id=? AND status=? AND started_at IS ? AND owner_authorization=? AND payload=? AND exec_key=?",
+        (iso(), int(retry), approval_id, row["status"], row["started_at"], row["owner_authorization"], row["payload"], key))
+    db.conn.commit()
+    if cur.rowcount != 1:
+        raise AuthorizationDenied("Autorisation déjà prise ou modifiée.")
     run = dict(payload, _exec_key=key)
     try:
+        if action == "stripe_payment_link" and run.get("offer_id"):
+            from .offers import payment_error
+            error = payment_error(db, run)
+            if error:
+                raise ValueError(error)
+        if action == "send_email":
+            from .business.suppression import host_blocked
+            if (host_blocked(db.conn, run.get("to")) or
+                    (run.get("prospect") and host_blocked(db.conn, run["prospect"]))):
+                raise ValueError("Opposition commerciale : envoi bloqué")
         res = EXECUTORS[action](cfg, run)
     except Uncertain as e:
         db.set_approval(approval_id, status="uncertain", result=str(e))
@@ -269,6 +355,16 @@ def sent_copy_exists(message_id: str, connect=None) -> bool | None:
 
 
 def reconcile(cfg, db, sent_lookup=sent_copy_exists) -> dict:
+    try:
+        with task_gate(cfg.db_path), approval_gate(cfg.db_path):
+            if db.kv_get(INCIDENT_KEY) is not None:
+                return {"stuck": 0, "resolved": 0, "waiting": 0}
+            return _reconcile(cfg, db, sent_lookup)
+    except MaintenanceBusy:
+        return {"stuck": 0, "resolved": 0, "waiting": 0}
+
+
+def _reconcile(cfg, db, sent_lookup) -> dict:
     """À chaque cycle : exécutions interrompues → incertaines ; incertaines → résolues si possible, sans doublon."""
     from datetime import timedelta
     from .db import now
@@ -281,12 +377,18 @@ def reconcile(cfg, db, sent_lookup=sent_copy_exists) -> dict:
     for a in db.q("SELECT * FROM approvals WHERE status='uncertain' ORDER BY id"):
         payload = json.loads(a["payload"])
         tries = int(a["exec_attempts"] or 0)
-        if a["action"] in SAFE_RETRY and tries < MAX_RECONCILE and not missing_setup(a["action"]):
-            db.set_approval(a["id"], exec_attempts=tries + 1)
+        # Les opérations historiques sans reçu ne sont jamais renvoyées.
+        # Une vérification en lecture seule du dossier Envoyés reste possible.
+        from .legal import ready_for_owner
+        authorized = _authorized(a, payload)
+        if a["owner_authorization"] and (not authorized or not ready_for_owner(cfg, a)):
+            out["waiting"] += 1
+            continue
+        if a["action"] in SAFE_RETRY and authorized and tries < MAX_RECONCILE and not missing_setup(a["action"]):
             status, res = execute(cfg, db, a["id"], a["action"], payload)          # même clé : pas de doublon
             if status != "uncertain":
                 out["resolved"] += 1
-                db.log("systeme", "decision", f"Demande #{a['id']} incertaine réconciliée : {status} — {res}", a["task_id"])
+                db.log("systeme", "decision", f"Demande #{a['id']} incertaine réconciliée : {status}", a["task_id"])
                 _follow_up(db, a, payload, f"Demande #{a['id']} : {'exécutée' if status == 'executed' else 'échec'} — {res}")
             continue
         if a["action"] == "send_email" and payload.get("message_id"):
@@ -310,19 +412,32 @@ def _follow_up(db, a, payload, text: str) -> None:
 
 
 def resolve_uncertain(cfg, db, approval_id: int, done: bool) -> str:
+    if type(done) is not bool:
+        raise ValueError("Confirmation humaine explicite requise.")
+    try:
+        with approval_gate(cfg.db_path):
+            return _resolve_uncertain(cfg, db, approval_id, done)
+    except MaintenanceBusy as exc:
+        raise NotReady("Une autre décision ou reprise est en cours.") from exc
+
+
+def _resolve_uncertain(cfg, db, approval_id: int, done: bool) -> str:
     """Le propriétaire a vérifié : l'opération a bien eu lieu (done) ou non (la demande revient à valider)."""
     a = db.approval(approval_id)
     if not a or a["status"] != "uncertain":
         return "Cette demande n'est pas dans l'état incertain."
     payload = json.loads(a["payload"])
     if done:
+        if a["action"] not in EXTERNAL_ACTIONS or (a["owner_authorization"] and not _authorized(a, payload)):
+            raise AuthorizationDenied("Demande inconnue ou contenu modifié : vérification manuelle requise.")
         _mark_executed(cfg, db, approval_id, a["action"], payload, "Confirmé par le propriétaire")
         db.log("proprietaire", "decision", f"Demande #{approval_id} incertaine : confirmée comme faite", a["task_id"])
         if not payload.get("order"):
             _follow_up(db, a, payload, f"Ta demande #{approval_id} a bien été exécutée (confirmé par le propriétaire).")
         return "Marquée comme faite."
-    payload.pop("message_id", None)               # nouvel essai = nouvelle clé (l'ancienne opération n'a pas eu lieu)
+    payload.pop("message_id", None)               # nouvel essai = nouvelle clé et nouvelle décision
     db.set_approval(approval_id, status="pending", exec_key=None, started_at=None, exec_attempts=0, result=None,
+                    owner_authorization=None,
                     payload=json.dumps(payload, ensure_ascii=False))
     db.log("proprietaire", "decision", f"Demande #{approval_id} incertaine : non faite, remise en validation", a["task_id"])
     return "Remise dans les validations : tu peux la valider à nouveau."
@@ -330,26 +445,86 @@ def resolve_uncertain(cfg, db, approval_id: int, done: bool) -> str:
 
 def decide(cfg, db, approval_id: int, approve: bool, note: str = "", edits: dict | None = None,
            override_legal: bool = False) -> str:
+    if type(approve) is not bool or type(override_legal) is not bool:
+        raise ValueError("Décision humaine explicite requise.")
+    try:
+        with task_gate(cfg.db_path), approval_gate(cfg.db_path):
+            row = db.approval(approval_id)
+            if (approve and row is not None and row["action"] in EXTERNAL_ACTIONS
+                    and db.kv_get(INCIDENT_KEY) is not None):
+                raise NotReady("Incident documentaire non résolu : validation externe suspendue.")
+            return _decide(cfg, db, approval_id, approve, note, edits, override_legal)
+    except MaintenanceBusy as exc:
+        raise NotReady("Une autre décision ou reprise est en cours.") from exc
+
+
+def _decide(cfg, db, approval_id, approve, note, edits, override_legal):
     a = db.approval(approval_id)
     if not a:
         return "Demande introuvable."
-    if a["status"] != "pending":
+    if a["action"] == "module_finance_simulation":
+        raise AuthorizationDenied("Utiliser la décision financière exacte dédiée.")
+    if a["status"] == "review" and approve:
+        raise LegalBlocked("Relecture juridique en cours : validation impossible pour le moment.")
+    if a["status"] != "pending" and not (a["status"] == "review" and not approve):
         return f"Déjà traitée ({a['status']})."
+    if approve and a["action"] not in INTERNAL_ACTIONS | EXTERNAL_ACTIONS:
+        raise AuthorizationDenied("Action inconnue : validation refusée par défaut.")
+    if approve and a["action"] in EXTERNAL_ACTIONS and a["action"] not in EXECUTORS:
+        raise AuthorizationDenied("Exécuteur non autorisé.")
+    from .legal import ready_for_owner, review_required, queue_reviews
+    if approve and not ready_for_owner(cfg, a):
+        queue_reviews(cfg, db)
+        raise LegalBlocked("Relecture juridique du contenu courant requise avant la décision humaine.")
     if approve and a["legal_block"]:
         if not override_legal:
             raise LegalBlocked("Demande bloquée : pas d'avis juridique favorable. Pour la valider quand même, coche la "
                                "dérogation (elle est enregistrée), ou demande une modification.")
-        db.log("proprietaire", "derogation", f"Demande #{approval_id} ({a['action']}) validée par DÉROGATION, sans avis "
-               f"juridique favorable. Avis : {(a['review'] or 'aucun')[:300]}", a["task_id"])
     payload = json.loads(a["payload"])
+    if approve and a["action"] == "offer_sale":
+        from .offers import sale_request_error
+        if a["legal_verdict"] != "ok" or a["legal_block"]:
+            raise LegalBlocked("Autorisation commerciale : avis favorable requis sur la version exacte, sans dérogation.")
+        error = sale_request_error(db, payload)
+        if error:
+            raise NotReady(error)
+    if approve and a["action"] == "stripe_payment_link" and payload.get("offer_id"):
+        from .offers import payment_error
+        error = payment_error(db, payload)
+        if error:
+            raise NotReady(error)
     changed = apply_edits(a["action"], payload, edits, cfg) if approve else []
-    # Prise en charge atomique : un double clic (ou deux onglets) ne peut pas exécuter deux fois la même action.
-    cur = db.conn.execute("UPDATE approvals SET status='processing' WHERE id=? AND status='pending'", (approval_id,))
+    if changed and review_required(cfg, a):
+        db.set_approval(approval_id, payload=json.dumps(payload, ensure_ascii=False),
+                        legal_digest=None, legal_verdict=None, review=None, legal_block=1, notified=0)
+        queue_reviews(cfg, db)
+        raise LegalBlocked("Contenu modifié : nouvelle relecture juridique et nouvelle décision humaine nécessaires.")
+    key, receipt = None, None
+    if approve and a["action"] in EXTERNAL_ACTIONS:
+        missing = missing_setup(a["action"])
+        if missing:
+            raise NotReady(f"Impossible d'exécuter la demande #{approval_id} : {missing} manquant(s) dans .env. "
+                           "Elle reste en attente : complète .env, redémarre le moteur, puis valide-la à nouveau.")
+        # Ces métadonnées ne sont jamais choisies par le modèle.
+        for reserved in ("_exec_key", "_result", "message_id"):
+            payload.pop(reserved, None)
+        key = uuid.uuid4().hex
+        if a["action"] == "send_email":
+            payload["message_id"] = _message_id(approval_id, key)
+        receipt = _authorization(a, payload, key)
+    # Décision et contenu approuvé sont enregistrés dans la même transition.
+    cur = db.conn.execute(
+        "UPDATE approvals SET status='processing',payload=?,exec_key=?,started_at=NULL,exec_attempts=0,owner_authorization=? "
+        "WHERE id=? AND status=? AND action=? AND agent=? AND task_id IS ? AND payload=? AND legal_block IS ? AND review IS ?",
+        (json.dumps(payload, ensure_ascii=False), key, receipt, approval_id, a["status"], a["action"], a["agent"], a["task_id"],
+         a["payload"], a["legal_block"], a["review"]))
     db.conn.commit()
     if cur.rowcount != 1:
-        return "Déjà en cours de traitement."
+        return "Déjà en cours de traitement ou demande modifiée."
+    if approve and a["legal_block"]:
+        db.log("proprietaire", "derogation", f"Demande #{approval_id} ({a['action']}) validée par DÉROGATION, sans avis "
+               "juridique favorable. Avis conservé dans la demande.", a["task_id"])
     if changed:
-        db.set_approval(approval_id, payload=json.dumps(payload, ensure_ascii=False))
         db.log("proprietaire", "decision", f"Demande #{approval_id} modifiée avant validation : {', '.join(changed)}")
     order = payload.get("order")
     if not order and a["task_id"]:
@@ -362,10 +537,17 @@ def decide(cfg, db, approval_id: int, approve: bool, note: str = "", edits: dict
         from .medias import decide as decide_media
         res = decide_media(db, payload, approve, note)
         db.set_approval(approval_id, status="approved" if approve else "rejected", decided_at=iso(), result=res)
-        db.log("proprietaire", "decision", f"Demande #{approval_id} (media) : {res}")
+        db.log("proprietaire", "decision", f"Demande #{approval_id} (media) : {'approved' if approve else 'rejected'}")
         return ("VALIDÉ : " if approve else "REFUSÉ : ") + res
     if not approve:
         db.set_approval(approval_id, status="rejected", decided_at=iso(), result=note or "Refusé")
+        # Annuler seulement une relecture système encore en attente. Un avis
+        # tardif sur la demande rejetée est déjà refusé par le contrôle juridique.
+        from .legal import review_matches
+        if a["review_task"] and review_matches(a):
+            db.run("UPDATE tasks SET status='cancelled', updated_at=? WHERE id=? "
+                   "AND agent='juridique' AND created_by='systeme' AND status='pending'",
+                   (iso(), a["review_task"]))
         if a["action"] == "send_email" and payload.get("prospect"):
             from . import prospects
             prospects.on_not_sent(db, payload["prospect"])
@@ -375,17 +557,12 @@ def decide(cfg, db, approval_id: int, approve: bool, note: str = "", edits: dict
         if a["action"] == "youtube_upload" and payload.get("video_id"):
             db.run("UPDATE videos SET status='rejected', updated_at=? WHERE id=?", (iso(), payload["video_id"]))
         outcome = f"REFUSÉ par le propriétaire. {note}".strip()
-    elif a["action"] in EXECUTORS:
-        missing = missing_setup(a["action"])
-        if missing:
-            db.set_approval(approval_id, status="pending")        # reste en attente
-            raise NotReady(f"Impossible d'exécuter la demande #{approval_id} : {missing} manquant(s) dans .env. "
-                           "Elle reste en attente : complète .env, redémarre le moteur, puis valide-la à nouveau.")
+    elif a["action"] in EXTERNAL_ACTIONS:
         status, res = execute(cfg, db, approval_id, a["action"], payload)
         if status == "uncertain":
             outcome = (f"VALIDÉ, mais l'issue est INCERTAINE : {res}. Rien ne sera relancé automatiquement sans "
                        "vérification ; tu seras prévenu.")
-            db.log("proprietaire", "decision", f"Demande #{approval_id} ({a['action']}) : {outcome}", a["task_id"])
+            db.log("proprietaire", "decision", f"Demande #{approval_id} ({a['action']}) : issue incertaine", a["task_id"])
             return outcome                       # pas de tâche à l'agent : il ne doit surtout pas refaire la demande
         if status == "executed":
             outcome = f"VALIDÉ et exécuté : {res}." + (f" (Modifié par le propriétaire : {', '.join(changed)}.)" if changed else "") + f" {note}".rstrip()
@@ -396,6 +573,16 @@ def decide(cfg, db, approval_id: int, approve: bool, note: str = "", edits: dict
         res = apply_rule(db, payload, approval_id)
         db.set_approval(approval_id, status="approved", decided_at=iso(), result=res)
         outcome = f"VALIDÉ : {res}. {note}".strip()
+    elif a["action"] == "offer_sale":
+        from .offers import sale_request_error
+        error = sale_request_error(db, payload)
+        if error:
+            db.set_approval(approval_id, status="rejected", decided_at=iso(), result=error)
+            outcome = "Autorisation commerciale refusée : " + error
+        else:
+            db.kv_set(f"offer_sale:{payload['offer_id']}", json.dumps({"approval_id": approval_id}))
+            db.set_approval(approval_id, status="approved", decided_at=iso(), result="Autorisation commerciale de la version examinée.")
+            outcome = "VALIDÉ : offre autorisée commercialement. Aucune action externe exécutée."
     elif a["action"] == "offer":
         from .offers import decide as decide_offer
         res = decide_offer(db, payload, True)
@@ -404,7 +591,10 @@ def decide(cfg, db, approval_id: int, approve: bool, note: str = "", edits: dict
     else:
         db.set_approval(approval_id, status="approved", decided_at=iso(), result=note or "Validé")
         outcome = f"Réponse du propriétaire : {note or 'OK, validé.'}"
-    db.log("proprietaire", "decision", f"Demande #{approval_id} ({a['action']}) : {outcome}", a["task_id"])
+    state = db.approval(approval_id)["status"]
+    category = {"rejected": "REFUSÉ", "executed": "VALIDÉ et exécuté",
+                "error": "VALIDÉ, exécution en échec", "approved": "VALIDÉ"}.get(state, "État à vérifier")
+    db.log("proprietaire", "decision", f"Demande #{approval_id} ({a['action']}) : {category}", a["task_id"])
     # On informe l'agent demandeur via une nouvelle tâche pour qu'il poursuive le travail.
     summary = payload.get("question") or payload.get("subject") or payload.get("product_name") or payload.get("title") or a["action"]
     if a["action"] == "send_email" and payload.get("order") and approve and "exécuté" in outcome:

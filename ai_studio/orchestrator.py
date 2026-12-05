@@ -1,6 +1,7 @@
 """Le cœur qui tourne 24 h/24 : revues d'objectifs par le PDG, exécution des tâches, respect des budgets."""
 from __future__ import annotations
 
+import logging
 import time
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
@@ -23,15 +24,30 @@ REVIEW_TEMPLATE = (
 
 
 class Studio:
-    def __init__(self, cfg, db, llm):
+    def __init__(self, cfg, db, llm, *, isolated_worker_factory=None):
         self.cfg, self.db, self.llm = cfg, db, llm
+        # Injection interne uniquement : aucune création de fournisseur réel
+        # depuis la configuration pour ce premier banc de qualification.
+        self.isolated_worker_factory = isolated_worker_factory
         self.guard = BudgetGuard(cfg, db)
         self._paused_reason = None
 
     def recover(self) -> None:
-        """Après un arrêt brutal, les tâches « running » repassent en attente."""
-        n = self.db.run("UPDATE tasks SET status='pending' WHERE status='running'")
-        self.db.log("systeme", "start", "Démarrage du moteur")
+        """Récupération exclusive : ne jamais rejouer automatiquement un travail interrompu."""
+        from .process_lock import scheduler_gate, task_gate
+        with scheduler_gate(self.cfg.db_path), task_gate(self.cfg.db_path, exclusive=True):
+            reason = ("Exécution interrompue : vérifier les effets déjà produits et les validations "
+                      "avant une relance explicite par le propriétaire.")
+            cur = self.db.conn.execute(
+                "UPDATE tasks SET status='blocked', updated_at=?, "
+                "result=COALESCE(result || char(10) || char(10), '') || ? WHERE status='running'",
+                (iso(), reason))
+            self.db.conn.commit()
+            if cur.rowcount:
+                self.db.log("systeme", "start", f"{cur.rowcount} tâche(s) interrompue(s) à vérifier avant relance")
+            self.db.log("systeme", "start", "Récupération du serveur individuel"
+                        if self.cfg.get("runtime", "selected_text_enabled", default=False) is True
+                        else "Démarrage du moteur")
 
     def _adopt_orphan_storyboards(self) -> None:
         """Storyboards valides écrits avant la mise en attente automatique (ou dont le rendu n'a jamais eu lieu) :
@@ -173,8 +189,56 @@ class Studio:
             created += 1
         return created
 
+    def run_selected_text(self, task_id: int, *, confirmation=None) -> str:
+        """Port interne candidat : une tâche textuelle, sans cycle général.
+        Aucun accès CLI/HTTP nouveau ; l'appelant doit autoriser son transport.
+        """
+        from .process_lock import scheduler_gate, MaintenanceBusy
+        if type(task_id) is not int or task_id <= 0:
+            raise ValueError("Identifiant de tâche invalide.")
+        try:
+            handle = scheduler_gate(self.cfg.db_path)
+        except MaintenanceBusy:
+            return "skipped"
+        with handle:
+            task = self.db.task(task_id)
+            if task is None:
+                return "skipped"
+            return run_task(self.cfg, self.db, self.llm, self.guard, task, text_only=True, confirmation=confirmation)
+
     def cycle(self) -> dict:
-        backup.daily(self.cfg, self.db)
+        if self.cfg.get("runtime", "selected_text_enabled", default=False) is True:
+            raise RuntimeError("Cycle général interdit en mode individuel.")
+        # Les opérations correctives possèdent leurs propres verrous.
+        # Ne pas conserver scheduler_gate pendant leur acquisition.
+        from .parallel_incident import KEY, repair_cycle
+        if (self.cfg.get("runtime","isolated_repair_enabled",default=False) is True
+                and self.isolated_worker_factory is None and self.db.kv_get(KEY) is not None):
+            repaired = repair_cycle(self.cfg,self.db,self.llm)
+            if repaired is not None:
+                return repaired  # aucun service périodique ni autre tâche dans ce cycle
+        from contextlib import ExitStack
+        from .process_lock import execution_mode_gate, scheduler_gate, MaintenanceBusy
+        with ExitStack() as stack:
+            try:
+                stack.enter_context(execution_mode_gate(self.cfg.db_path))
+                stack.enter_context(scheduler_gate(self.cfg.db_path))
+            except MaintenanceBusy:
+                return {"ran": 0, "paused": None, "reviews": 0, "error": None, "busy": True}
+            return self._cycle_locked()
+
+    def _cycle_locked(self) -> dict:
+        from .parallel_incident import stopped_stats
+        stopped = stopped_stats(self.db)
+        if stopped is not None:
+            return stopped
+        from . import maintenance_native
+        if maintenance_native.native_stores(self.cfg):
+            # Stores natifs présents : seule la capture coordonnée hors ligne les sauvegarde.
+            if maintenance_native.request(self.cfg, self.db):
+                return {"ran": 0, "paused": None, "reviews": 0, "error": None, "maintenance": True}
+        else:
+            backup.daily(self.cfg, self.db)
         day = iso()[:10]
         if self.db.kv_get("cache_purged_on") != day:           # bibliothèque de recherches : 30 jours de rétention
             self.db.purge_cache(30); self.db.kv_set("cache_purged_on", day)
@@ -207,6 +271,10 @@ class Studio:
         return stats
 
     def _cycle(self) -> dict:
+        from .parallel_incident import stopped_stats, begin_batch, finish_batch
+        stopped = stopped_stats(self.db)
+        if stopped is not None:
+            return stopped
         stats = {"ran": 0, "paused": None, "reviews": 0, "error": None}
         self.db.kv_set("last_cycle_at", iso())
         try:
@@ -218,18 +286,91 @@ class Studio:
             stats["paused"] = str(e)
             return stats
         self._paused_reason = None
+        isolated_enabled = self.cfg.get("runtime", "isolated_documents_enabled", default=False) is True
+        parallel_enabled = self.cfg.get("runtime", "parallel_documents_enabled", default=False) is True
+        native = self.cfg.get("runtime", "parallel_provider_clients_enabled", default=False)
+        if type(native) is not bool or (native and (not isolated_enabled or not parallel_enabled
+                                                    or self.isolated_worker_factory is not None)):
+            stats["error"] = "Configuration parallèle native incohérente ; aucun départ."
+            return stats
         stats["reviews"] = self.schedule_reviews()
         tried: set[int] = set()
-        for _ in range(int(self.cfg["runtime"]["max_tasks_per_cycle"])):
-            # Une tâche n'est tentée qu'une fois par cycle (pas de nouvel essai immédiat après une erreur).
-            nxt = [t for t in self.db.next_tasks(50) if t["id"] not in tried]
+        limit = int(self.cfg["runtime"]["max_tasks_per_cycle"])
+        parallel = isolated_enabled and parallel_enabled and (native or self.isolated_worker_factory is not None)
+        while len(tried) < limit:
+            # Aucun dépassement du nombre de tâches/cycle, aucun saut de priorité.
+            nxt = [t for t in self.db.next_tasks(50, include_isolated=isolated_enabled) if t["id"] not in tried]
             if not nxt:
                 break
+            if parallel:
+                from .parallel_documents import eligible_pair, eligible_single, run_pair, run_single
+                pair = eligible_pair(nxt) if limit - len(tried) >= 2 else ()
+                if native and not pair and eligible_single(nxt[0]):
+                    # Une admission unitaire explicite, jamais un repli vers le runner historique.
+                    pair = (nxt[0],)
+                if pair:
+                    tried.update(t["id"] for t in pair)
+                    from .process_lock import MaintenanceBusy
+                    try:
+                        marker = begin_batch(self.db, pair)
+                    except MaintenanceBusy:
+                        stats["error"] = "Accès direct actif ; préparation du lot différée."
+                        break
+                    if native:
+                        from .isolated_provider import prepare_provider_batch, ensure_batch_config
+                        try:
+                            if (self.db.one("SELECT 1 FROM budget_operations WHERE state IN ('active','uncertain') LIMIT 1")
+                                    or self.db.one("SELECT 1 FROM budget_reservations LIMIT 1")):
+                                raise ValueError("Réconciliation préalable requise.")
+                            batch_cfg, clients = prepare_provider_batch(self.cfg, self.llm, count=len(pair))
+                            ensure_batch_config(self.cfg, batch_cfg)
+                            admission = lambda: ensure_batch_config(self.cfg, batch_cfg)
+                            if len(pair) == 1:
+                                results = run_single(batch_cfg, self.db, pair[0], clients[0],
+                                                     forbidden_client=self.llm, admission_check=admission)
+                            else:
+                                by_id = dict(zip((t["id"] for t in pair), clients))
+                                results = run_pair(batch_cfg, self.db, pair, by_id.__getitem__,
+                                                   forbidden_client=self.llm, admission_check=admission)
+                        except Exception:
+                            # Ne pas publier les détails du client/secret ; le marqueur
+                            # reste en place même si aucun appel n'a été admis.
+                            stats["error"] = "Lot fournisseur non résolu ; arbitrage requis avant reprise."
+                            self.db.log("systeme", "error", stats["error"])
+                            break
+                    else:
+                        results = run_pair(self.cfg, self.db, pair, self.isolated_worker_factory,
+                                           forbidden_client=self.llm)
+                    # Le marqueur précède même la construction des clients ; un
+                    # crash ou une exception non gérée le laisse en place.
+                    cleared = finish_batch(self.db, pair, marker, results)
+                    # Le lot est entièrement rejoint avant tout autre lancement.
+                    stats["ran"] += sum(status not in (None, "skipped") for status, error in results)
+                    errors = [error for status, error in results if error is not None]
+                    if errors:
+                        budget = next((e for e in errors if isinstance(e, BudgetExceeded)), None)
+                        if budget is not None:
+                            self._paused_reason = str(budget)
+                            stats["paused"] = str(budget)
+                            self.db.log("finance", "budget", f"Pause : {budget}")
+                        if any(not isinstance(e, BudgetExceeded) for e in errors):
+                            stats["error"] = "Lot documentaire interrompu ; vérifier les tâches et le fournisseur avant reprise."
+                            self.db.log("systeme", "error", stats["error"])
+                        break
+                    if not cleared:
+                        stats["error"] = "Lot documentaire arrêté durablement ; arbitrage requis avant reprise."
+                        self.db.log("systeme", "error", stats["error"])
+                        break
+                    continue
             t = nxt[0]
+            if native and t["execution_scope"] == "isolated_document":
+                stats["error"] = "Tâche isolée non admissible au mode natif ; aucun repli historique."
+                break
             tried.add(t["id"])
             try:
-                run_task(self.cfg, self.db, self.llm, self.guard, t)
-                stats["ran"] += 1
+                status = run_task(self.cfg, self.db, self.llm, self.guard, t)
+                if status != "skipped":
+                    stats["ran"] += 1
             except BudgetExceeded as e:
                 self.db.log("finance", "budget", f"Pause : {e}")
                 self._paused_reason = str(e)
@@ -239,9 +380,40 @@ class Studio:
                 # Erreur de configuration : inutile d'essayer les autres tâches, on s'arrête pour ce cycle.
                 stats["error"] = str(e)
                 break
+            except Exception as e:
+                # Un défaut imprévu dans une tâche ne doit pas arrêter tout le moteur : la tâche est bloquée
+                # (effets éventuels à vérifier avant relance, comme après un crash) et le cycle continue.
+                self._task_crashed(t["id"], e)
         return stats
 
-    def run_forever(self, echo=print) -> None:
+    def _task_crashed(self, task_id: int, exc: Exception) -> None:
+        conn = self.db.conn
+        if conn.in_transaction:
+            conn.rollback()
+        name = type(exc).__name__
+        frames, tb = [], exc.__traceback__
+        while tb is not None:
+            frames.append(f"{tb.tb_frame.f_code.co_name}:{tb.tb_lineno}")
+            tb = tb.tb_next
+        # Ni message ni données : seulement le type et la pile d'appels (même règle que server._incident).
+        logging.getLogger(__name__).error("Tâche #%s : %s frames=%s", task_id, name, ">".join(frames[-12:]))
+        current = self.db.task(task_id)
+        if current is not None and current["status"] == "running":
+            self.db.set_task(task_id, status="blocked",
+                             result=(current["result"] + "\n\n" if current["result"] else "") +
+                             f"Erreur interne du moteur ({name}) : vérifier les effets déjà produits "
+                             "avant une relance explicite par le propriétaire.")
+        self.db.log("systeme", "error", f"Tâche #{task_id} : erreur interne ({name}), moteur maintenu", task_id)
+
+    def run_forever(self, echo=print) -> int:
+        """Boucle du moteur. Retourne 0 (arrêt demandé) ou MAINTENANCE_EXIT (sauvegarde native due)."""
+        if self.cfg.get("runtime", "selected_text_enabled", default=False) is True:
+            raise RuntimeError("Moteur général interdit en mode individuel.")
+        from .process_lock import execution_mode_gate
+        with execution_mode_gate(self.cfg.db_path):
+            return self._run_forever_locked(echo)
+
+    def _run_forever_locked(self, echo):
         self.recover()
         from . import mail_watch
         from .db import DB
@@ -252,6 +424,10 @@ class Studio:
         while True:
             try:
                 s = self.cycle()
+                if s.get("maintenance"):
+                    from .maintenance_native import MAINTENANCE_EXIT
+                    echo(f"[{datetime.now():%H:%M:%S}] Arrêt pour la sauvegarde native du jour : le lanceur relance le moteur ensuite.")
+                    return MAINTENANCE_EXIT
                 if s["ran"] or s["reviews"]:
                     echo(f"[{datetime.now():%H:%M:%S}] {s['ran']} tâche(s) exécutée(s), {s['reviews']} revue(s) planifiée(s). "
                          f"Dépense du jour : {self.db.spent('day'):.4f} $")
@@ -266,4 +442,15 @@ class Studio:
                 time.sleep(pause if not s["ran"] else 2)
             except KeyboardInterrupt:
                 echo("Arrêt demandé. À bientôt.")
-                return
+                return 0
+            except Exception as e:
+                # Défaut hors tâche (service périodique, base verrouillée…) : journalisé, nouvel essai plus tard.
+                logging.getLogger(__name__).error("Cycle interrompu : %s", type(e).__name__)
+                try:
+                    if self.db.conn.in_transaction:
+                        self.db.conn.rollback()
+                    self.db.log("systeme", "error", f"Cycle interrompu ({type(e).__name__}), nouvel essai dans 10 min")
+                except Exception:
+                    pass
+                echo(f"[{datetime.now():%H:%M:%S}] ERREUR interne ({type(e).__name__}), nouvel essai dans 10 min.")
+                time.sleep(600)

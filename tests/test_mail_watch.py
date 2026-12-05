@@ -70,6 +70,19 @@ class MailWatchTest(Base):
         self.assertEqual([(t, k) for t, m, k in sent], [("Email reçu de Marie", "emails")])   # pas pour la newsletter
         self.assertIn("Devis pour un site", sent[0][1])
 
+    def test_private_mail_preview_hides_sender_and_subject(self):
+        self.cfg.data["notifications"]["private_previews"] = True
+        os.environ.update(SMTP_HOST="smtp.gmail.com", SMTP_USER="studio@gmail.com", SMTP_PASSWORD="x")
+        self.db.kv_set("inbox_last_uid", "0"); self.db.kv_set("inbox_uidvalidity", "7")
+        sent = []
+        with unittest.mock.patch.object(commerce, "_notify", lambda cfg, db, t, m, k: sent.append((t, m, k))):
+            commerce.sync_inbox(self.cfg, self.db, connect=lambda: FakeIMAP({
+                1: mail("Marie <marie@cafe.fr>", "Devis confidentiel", "Bonjour", "<m@x>")}))
+        self.assertEqual([(t, k) for t, m, k in sent], [("Email reçu", "emails")])
+        self.assertNotIn("Devis confidentiel", sent[0][1])
+        self.assertNotIn("Marie", sent[0][0])
+        self.assertNotIn("marie@cafe.fr", sent[0][1])
+
     def test_not_started_without_mailbox_or_when_disabled(self):
         self.assertIsNone(mail_watch.start(self.cfg, lambda: self.db))   # pas de boîte mail configurée
 

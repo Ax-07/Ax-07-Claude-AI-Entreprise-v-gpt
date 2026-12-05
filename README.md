@@ -1,53 +1,39 @@
-# AI Enterprise Studio — moteur multi-agents (v0.1)
+# Command HQ V3 — AI Enterprise Studio
 
-Une équipe de 7 agents IA qui travaillent pour ton entreprise, 24 h/24, sur ton PC.
-Tu fixes des objectifs, l'agent PDG les découpe en missions et les confie aux autres agents.
-Tout ce qui engage l'entreprise vers l'extérieur (envoyer un email, créer un lien de paiement) attend ta validation.
+Application locale de pilotage d'entreprise, organisée autour de 14 rôles d'agents et de modules natifs. La branche d'intégration est un **candidat de développement**, pas une version commerciale ni un moteur à lancer 24 h/24 aujourd'hui.
 
-- Documentation de conception : [docs/CONCEPTION.md](docs/CONCEPTION.md) (version en ligne : https://claude.ai/artifact/5HJkzTKdme1Dr48Cui2UPh)
-- Maquette du tableau de bord : https://claude.ai/artifact/CvRpS2tPDf75zQ9GG3chXB
-- Suivi du projet : [docs/CONTINUITE.md](docs/CONTINUITE.md)
+**Pour commencer :** [État du projet](docs/integration-v3/ETAT_DU_PROJET.md) · [Recette Windows/VS Code fictive](docs/integration-v3/RECETTE_LOCALE.md) · [Architecture et gouvernance](docs/integration-v3/ARCHITECTURE_08_01.md) · [Historique](docs/CONTINUITE.md). La référence de code qualifiée de 08.00 reste `3f3c23ac11dd981fbd033bc2eb49eb347eb5add8` (CI 46851869162, 4 410 exécutions, zéro skip, sept ZIP contrôlés). 08.01 est clôturée ; la refonte graphique 08.02 est suspendue. La [nouvelle orientation opérationnelle](docs/integration-v3/ORIENTATION_OPERATIONNELLE.md) prime pour les prochains travaux. La référence PC reste 3f3c23a.
 
-## L'équipe
+## L'équipe définie dans le code
 
-| Agent | Pôle | Modèle (Anthropic / OpenAI) | Outils spécifiques |
-|---|---|---|---|
-| `pdg` | Command HQ | Sonnet 5.5 / gpt-6.1-terra (fort) | déléguer, budget, statistiques, objectifs |
-| `recherche` | Labo Recherche | Haiku 5.5 / gpt-6-luna (économique) | recherche web, lecture de pages |
-| `marketing` | Hub Marketing | économique | recherche web, lecture de pages |
-| `ventes` | Centre Ventes | économique | recherche web, brouillons d'emails*, liens de paiement* |
-| `support` | Service Client | économique | brouillons d'emails* |
-| `data` | Data Core | économique | statistiques, budget |
-| `finance` | Trésorerie | économique | budget, Stripe (lecture), liens de paiement* |
+| Division | Rôles (`ai_studio/agents.py`) |
+|---|---|
+| Direction (5) | pdg, chef_projet, finance, juridique, rh |
+| Division commerciale (3) | marketing, ventes, support |
+| Division production (4) | atelier, developpement, video, recherche |
+| Tech & Données (2) | data, securite |
 
-\* soumis à ta validation.
-Tous les agents ont en plus : mémoire partagée, fichiers de travail, liste des tâches, demande de décision au propriétaire.
+14 rôles déclarés ; cela ne signifie pas 14 agents actifs ni autonomes en recette. Les modèles et outils sont définis par rôle et par configuration, pas par ce tableau. Les fonctions d'infrastructure/automatisation ne sont pas des rôles supplémentaires dans ROLES. Aucune action externe autorisée dans la recette fictive.
 
-## Garde-fous intégrés
+## Garde-fous et configuration
 
-- **Budget** : plafond par mois (20 $), par jour (0,65 $), par tâche (0,15 $) et nombre de recherches web par jour (15).
-  Quand un plafond est atteint, le moteur se met en pause tout seul et reprend le lendemain.
-- **Validation** : emails et liens de paiement passent par `python -m ai_studio validations`.
-- **Limites** : 8 étapes maximum par tâche, 30 tâches ouvertes maximum, délégation limitée à 3 niveaux.
-- **Bac à sable** : les agents n'écrivent que dans `data/workspace/`. La lecture web refuse les adresses locales.
-- **Journal** : chaque action est tracée (`python -m ai_studio journal`).
+Valeurs par défaut dans `ai_studio/config.py` et valeurs de l'exemple versionné `config.example.json` : 20 USD/mois, 0,65 USD/jour, 0,15 USD/tâche (plafond général), 30 recherches web/jour ; 8 étapes par tâche, 30 tâches ouvertes, profondeur 3 par défaut. Les rôles atelier (16 étapes/0,40 USD), développement (24/0,60), vidéo (14/0,40), chef de projet (14/0,25), RH (12/0,20) ont des dérogations explicites de rôle. Les plafonds globaux, autorisations, quotas et règles natives restent applicables. Le budget réel d'un profil dépend de sa configuration et de son état ; aucun accès à la configuration privée du propriétaire ni dépense autorisée par ces chiffres.
 
-## Installation (Windows)
+Le serveur est local (127.0.0.1), session navigateur distincte du maître, lien à usage unique 120 s, session 8 h, révocation à la reconnexion/arrêt. P0/R05/R07/R09/P2, CSP et contrôles natifs restent obligatoires ; voir [08.00](docs/integration-v3/STABILISATION_08_00.md). Le mode test historique n'est pas équivalent au lanceur fictif isolé.
 
-1. Installe **Python 3.10 ou plus récent** depuis python.org (coche « Add Python to PATH »).
-2. Clone le dépôt (ou ouvre-le dans VS Code), par exemple dans `C:\AI-Studio`.
-3. Ouvre un terminal dans ce dossier et tape :
-   ```
-   python -m ai_studio init
-   ```
-4. Ouvre le fichier `.env` créé et colle **une** clé de fournisseur d'IA : `OPENAI_API_KEY=` ou `ANTHROPIC_API_KEY=`.
-   Le moteur choisit automatiquement le fournisseur selon la clé présente (`"provider": "auto"` dans `config.json`).
-   Ajoute aussi `BRAVE_API_KEY=` pour la recherche web (Brave Search API, offre Search).
-   (Optionnel : clé Stripe restreinte et paramètres SMTP.)
-5. Dans la console de ton fournisseur (OpenAI ou Anthropic), fixe aussi une **limite de dépense mensuelle** : c'est une double sécurité.
-   `python -m ai_studio agents` affiche le fournisseur, les modèles et le moteur de recherche utilisés.
+## Démarrage Windows / VS Code — recette uniquement
 
-Aucune bibliothèque à installer : tout utilise Python standard.
+Suivre intégralement [RECETTE_LOCALE.md](docs/integration-v3/RECETTE_LOCALE.md), dans un dossier neuf et avec un profil fictif distinct. Python 3.10 est le minimum testé du socle ; 3.10, 3.11 et 3.13 sont qualifiés dans les matrices, Python 3.11 recommandé pour la recette Windows. Installer les dépendances du verrou `qualification/integration-v3/requirements-recette.txt` dans .venv, avec `--require-hashes --only-binary=:all:`, et vérifier FFmpeg/FFprobe réels. Démarrer exclusivement `python -m outils.demo_locale` depuis cet environnement. Aucune clé API ni .env réel, aucun moteur, envoi, achat, publication, activation, restauration ou rendu Creative réservé.
+
+Le socle historique emploie majoritairement la bibliothèque standard. Creative impose cryptography et ses dépendances pour les opérations cryptographiques concernées ; tzdata fournit les fuseaux IANA lorsque l'OS ne les fournit pas. Playwright sert aux recettes navigateur ; PyInstaller sert à construire P4, pas à lancer le code source. Le détail des verrous, versions et arbitrages figure dans [Architecture 08.01](docs/integration-v3/ARCHITECTURE_08_01.md). Ne pas installer des dépendances librement en production.
+
+## Prévol local — candidat opérationnel
+
+Depuis la branche candidate, `python -m outils.prevol_local` contrôle les prérequis locaux sans lire un profil. L'option `--profil CHEMIN` lit uniquement la configuration explicitement choisie, sans afficher ses valeurs ni appeler un fournisseur. Les codes 0/1 indiquent la réussite ou l'échec des seuls contrôles locaux ; aucun droit de lancer le moteur, aucun contrôle des prix ou modèles réels. Cette commande n'existe pas dans l'ancien SHA de recette 08.00 : ne pas confondre les versions. Nouvelle CI requise.
+
+## Documentation historique — opérations réelles non autorisées dans ce chantier
+
+Les sections suivantes décrivent les commandes et capacités historiques du moteur. Elles ne constituent pas une procédure de recette 08.00/08.01 : ne pas les exécuter sur un profil réel, ni configurer des clés ou des fournisseurs, sans autorisation et validation opérationnelle distinctes. Les conditions et limites contemporaines priment sur les exemples historiques. Documentation de conception : [docs/CONCEPTION.md](docs/CONCEPTION.md). Convention de contribution : [docs/CONTRIBUTION.md](docs/CONTRIBUTION.md).
 
 ## Utilisation
 
@@ -70,7 +56,9 @@ python -m ai_studio tache "Rédiger une FAQ" -a support -d "FAQ pour l'offre X"
 
 ## Tableau de bord
 
-`python -m ai_studio serveur` ouvre le tableau de bord Command HQ sur http://127.0.0.1:8765 (accès protégé : le navigateur s'ouvre avec ton lien d'accès personnel et reste connecté ; pour le retrouver, `python -m ai_studio lien`), fidèle à la maquette validée : carte isométrique néon (vue ville avec bâtiments au choix A/B/C, vue bureaux), fiche du pôle, indicateurs, **validations en un clic**, performance, fil d'activité, succès, escouade d'agents, file de tâches, pipeline et prochains événements. Le menu ouvre les missions, objectifs, analyses de coûts, livrables, intégrations et paramètres.
+La refonte **Command HQ V2** est documentée dans [le guide de livraison](docs/command-hq-v2.md), avec la procédure d’essai isolé et les limites connues.
+
+`python -m ai_studio serveur` ouvre le tableau de bord Command HQ sur http://127.0.0.1:8765 (accès protégé : lien à usage unique, session 8 h ; renouveler via `python -m ai_studio lien`), fidèle à la maquette validée : carte isométrique néon (vue ville avec bâtiments au choix A/B/C, vue bureaux), fiche du pôle, indicateurs, **validations en un clic**, performance, fil d'activité, succès, escouade d'agents, file de tâches, pipeline et prochains événements. Le menu ouvre les missions, objectifs, analyses de coûts, livrables, intégrations et paramètres.
 
 La carte est générée par `outils/carte/gen_carte.py` (à relancer seulement si on change le dessin). Tout est lu en direct dans la base, rafraîchi toutes les 5 secondes, et accessible uniquement depuis ton PC.
 
@@ -161,9 +149,16 @@ ai_studio/
   config.py        configuration + chargement du .env
   db.py            base SQLite (objectifs, tâches, mémoire, coûts, validations, journal)
   llm.py           client API Claude, calcul des coûts, plafonds budgétaires
-  agents.py        les 7 rôles (missions, outils, modèle)  ← ajouter un agent ici
+  agents.py        les 14 rôles déclarés (missions, outils, modèle)  ← ajouter un agent ici
   runner.py        boucle d'exécution d'une tâche par un agent
   orchestrator.py  cycle 24/7 : revues d'objectifs par le PDG, exécution, pauses budget
   approvals.py     exécution des actions validées (email SMTP, lien Stripe)
   tools/           outils des agents (core = communs, business = email/Stripe/statistiques)
 ```
+
+### IA locales (expérimental)
+
+Le menu IA locales permet d'installer et piloter le moteur vidéo natif sans ComfyUI. Voir [le guide IA locales](docs/IA_LOCALES.md).
+
+## Direction MVP — 02/12/2026
+[Ordre de livraison](docs/integration-v3/MVP_SOCLE.md) : socle, Studio multimédia, gestion commerciale. ComfyUI hors MVP ; API vidéo en ligne ultérieure. Installateur Windows strictement dernier. Ne pas utiliser run --once comme test isolé avec les clés réelles : il déclenche aussi des synchronisations et revues. Le correctif de cycle de vie du tableau de bord est candidat, pas une autorisation de démarrer le moteur. Référence de recette PC inchangée.
