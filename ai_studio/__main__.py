@@ -157,6 +157,7 @@ def cmd_run(cfg, db, a):
 
 def _cmd_run_locked(cfg, db, a):
     srv = None
+    code = 0
     try:
         if getattr(a, "tableau", False) and not a.once:
             srv = _start_dashboard(cfg, a.port, not a.sans_navigateur)
@@ -177,10 +178,13 @@ def _cmd_run_locked(cfg, db, a):
                 _out("→ python -m ai_studio relancer   pour remettre les tâches en échec en attente")
             _out(f"Dépense du jour : {db.spent('day'):.4f} $")
         else:
-            st.run_forever(_out)
+            code = st.run_forever(_out) or 0
     finally:
         if srv is not None:
             _stop_dashboard(srv)
+    if code:
+        # Fenêtre de maintenance : le lanceur exécute « maintenance-native » puis relance le moteur.
+        raise SystemExit(code)
 
 
 def cmd_status(cfg, db, a):
@@ -741,6 +745,7 @@ def main(argv=None):
     s = sub.add_parser("voir"); s.add_argument("id", type=int)
     s = sub.add_parser("journal"); s.add_argument("-n", type=int, default=30)
     sub.add_parser("couts"); sub.add_parser("agents"); sub.add_parser("objectifs")
+    sub.add_parser("maintenance-native", help="sauvegarde des stores natifs, moteur et tableau de bord arrêtés")
     sub.add_parser("depenses-incertaines")
     s = sub.add_parser("reconcilier-depense"); s.add_argument("id", type=int); s.add_argument("--usd", required=True, type=str)
     s.add_argument("--recherches", type=int, help="nombre vérifié de recherches (obligatoire pour une ancienne réservation)")
@@ -791,6 +796,18 @@ def main(argv=None):
     except (ValueError,RuntimeError,OSError,sqlite3.Error):
         _out("Maintenance Creative refusée : vérifier le profil, les verrous et les preuves.")
         sys.exit(1)
+    if a.cmd == "maintenance-native":
+        # Avant toute ouverture de la base : la capture coordonnée exige le verrou P0 exclusif.
+        from .maintenance_native import run as native_maintenance
+        report = native_maintenance(cfg)
+        messages = {"rien": "Aucun store natif : la sauvegarde ordinaire du moteur suffit.",
+                    "deja": "Sauvegarde native du jour déjà faite.",
+                    "ok": f"Sauvegarde native vérifiée : {report.get('bundle')} (empreinte {report.get('digest')}).",
+                    "echec": f"Sauvegarde native impossible : {report.get('detail')}"}
+        _out(messages[report["status"]])
+        if report["status"] == "echec":
+            sys.exit(1)
+        return
     if a.cmd == "sauvegarder" and a.hors_ligne:
         from .backup import make_offline_backup
         try:

@@ -81,7 +81,7 @@ jobs:
       - name: Compilation
         run: python -m compileall -q ai_studio tests
       - name: Tests socle (832 sans exclusion, dont scénarios de mission documentaire de bout en bout)
-        run: python -m outils.ci_socle_tests --expected 832
+        run: python -m outils.ci_socle_tests --expected 841
       - name: Toutes les suites des modules sur le code intégré (cliquet de quarantaine)
         run: python -m outils.ci_modules_tests --strict
       - name: Source native studio (lecture seule)
