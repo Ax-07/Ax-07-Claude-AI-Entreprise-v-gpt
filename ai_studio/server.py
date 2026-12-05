@@ -1226,8 +1226,8 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                     with demo_lock:
                         return handle(self,cfg,db,method,parts[1:],qs)
                 if parts[:1] == ["studio-edit"]:
-                    if demo_path is None:
-                        return self._send(403, {"error":"Montage général réservé à la démonstration isolée dans ce candidat"})
+                    # Ouvert sur la vraie base (décision du 05/12/2026) : store natif studio-arrangement,
+                    # sauvegardé par la fenêtre de maintenance quotidienne (maintenance_native).
                     if method == "POST" and self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
                         return self._send(403, {"error":"Origine exacte obligatoire"})
                     from .studio.api import handle
