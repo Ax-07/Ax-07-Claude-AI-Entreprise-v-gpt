@@ -61,3 +61,33 @@ def document(inv):
 
 def render(inv, cfg=None):
     return render_html(document(inv), cfg)
+
+
+def credit_document(note):
+    """Avoir : référence à la facture d'origine, motif, montant (HT/TVA si assujetti)."""
+    d = note["data"]
+    e = lambda v: escape(str(v), quote=True)
+    seller = d["seller"]
+    c = d["customer"]
+    client = [c["name"]] + ([c["organization"]] if c.get("organization") else []) + [c["address"], c["email"]]
+    identity, others = seller["mentions"][:4], seller["mentions"][4:]
+    if seller["vat_exempt"]:
+        amounts = "<p><strong>Montant de l'avoir : " + eur(d["total_cents"]) + "</strong></p>"
+    else:
+        amounts = ("<p>Montant HT : " + eur(d["net_cents"]) + " · TVA : " + eur(d["tax_cents"]) +
+                   " · <strong>Montant TTC de l'avoir : " + eur(d["total_cents"]) + "</strong></p>")
+    refund = ("<p>Remboursé le " + e(_date(note["refunded_on"])) + "</p>") if note["refunded_on"] else ""
+    return ("<!doctype html><html lang='fr'><head><meta charset='utf-8'><title>Avoir " + e(note["number"]) + "</title>"
+            "<style>body{font:11pt Arial,sans-serif;color:#17233a}h1{font-size:20pt;margin:0 0 4px}h2{font-size:13pt;margin:18px 0 6px}"
+            ".parties{display:flex;gap:24px}.parties div{flex:1}p{margin:2px 0;overflow-wrap:anywhere}.small{font-size:9pt;color:#444}"
+            "</style></head><body><h1>Avoir n° " + e(note["number"]) + "</h1>"
+            "<p class='small'>Émis le " + e(_date(d["issued_on"])) + " · " + ("annule" if d["full"] else "corrige partiellement")
+            + " la facture " + e(d["invoice_number"]) + " du " + e(_date(d["invoice_issued_on"])) + "</p>"
+            "<div class='parties'><div><h2>Prestataire</h2>" + "".join("<p>" + e(x) + "</p>" for x in identity) + "</div>"
+            "<div><h2>Client</h2>" + "".join("<p>" + e(x) + "</p>" for x in client if x) + "</div></div>"
+            "<h2>Motif</h2><p>" + e(d["reason"]) + "</p><h2>Montant</h2>" + amounts + refund
+            + "".join("<p class='small'>" + e(x) + "</p>" for x in others) + "</body></html>")
+
+
+def render_credit(note, cfg=None):
+    return render_html(credit_document(note), cfg)

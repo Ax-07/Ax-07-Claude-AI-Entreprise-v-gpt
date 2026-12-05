@@ -1109,15 +1109,25 @@ async function openCommercial(){
       when,h("button",{class:"btn pri",type:"submit"},"Créer la facture du devis "+q.id));
   }
   function invoiceCard(i){
-    const d=i.data,label=i.number||("Brouillon de facture "+i.id),stateLabel={draft:"brouillon",issued:i.paid?"émise · réglée le "+i.paid_on:"émise · à régler avant le "+d.due_on,cancelled:"annulée"}[i.state];
+    const d=i.data,label=i.number||("Brouillon de facture "+i.id),stateLabel={draft:"brouillon",issued:i.due_cents<=0&&!i.paid?"émise · annulée par avoir":i.paid?"émise · réglée le "+i.paid_on:"émise · à régler avant le "+d.due_on,cancelled:"annulée"}[i.state];
+    const creditAmount=input("Montant de l’avoir en euros, facture "+i.id,i.due_cents>0?(i.due_cents/100).toFixed(2):"",{type:"text",inputmode:"decimal"}),creditReason=input("Motif de l’avoir, facture "+i.id,"",{maxlength:300});
+    const refundOn=c=>input("Date du remboursement, avoir "+c.number,today(),{type:"date"}),refundMethod=c=>select("Moyen du remboursement, avoir "+c.number,[["virement","Virement"],["carte","Carte"],["cheque","Chèque"],["especes","Espèces"],["autre","Autre"]],"virement");
     const paidOn=input("Date du règlement, facture "+i.id,today(),{type:"date"}),method=select("Moyen de règlement, facture "+i.id,[["virement","Virement"],["carte","Carte"],["cheque","Chèque"],["especes","Espèces"],["autre","Autre"]],"virement");
     return h("article",{class:"box","data-invoice":i.id,"data-invoice-state":i.state},h("h3",{},label+" · "+stateLabel),
-      h("p",{},d.customer.name+" · "+d.customer.email+" · devis "+d.quote_number+" · "+money(d.total_cents)),
+      h("p",{},d.customer.name+" · "+d.customer.email+" · devis "+d.quote_number+" · "+money(d.total_cents)+(i.credited_cents?" · avoirs "+money(i.credited_cents)+" · reste dû "+money(Math.max(i.due_cents,0)):"")),
       i.state==="draft"?h("div",{class:"topactions"},
         button("Émettre la facture "+i.id,()=>{if(confirm("Émettre cette facture ? Elle recevra le numéro suivant et ne pourra plus être modifiée ni supprimée (correction par avoir)."))run({action:"invoice_issue",id:i.id,revision:i.revision,digest:i.digest,confirm:true});}),
         button("Annuler le brouillon "+i.id,()=>{if(confirm("Annuler ce brouillon ? Il n’a pas de numéro."))run({action:"invoice_cancel",id:i.id,revision:i.revision,confirm:true});})):null,
       i.state==="issued"?h("div",{class:"topactions"},button("PDF "+i.number,()=>run({action:"invoice_pdf",id:i.id},fileDownload)),
-        !i.paid?h("span",{class:"topactions"},paidOn,method,button("Enregistrer le règlement "+i.number,()=>{if(confirm("Enregistrer le règlement complet reçu le "+paidOn.value+" ? Aucun paiement n’est déclenché."))run({action:"invoice_paid",id:i.id,revision:i.revision,paid_on:paidOn.value,method:method.value,confirm:true});})):null):null,
+        !i.paid&&i.due_cents>0?h("span",{class:"topactions"},paidOn,method,button("Enregistrer le règlement "+i.number,()=>{if(confirm("Enregistrer le règlement complet reçu le "+paidOn.value+" ? Aucun paiement n’est déclenché."))run({action:"invoice_paid",id:i.id,revision:i.revision,paid_on:paidOn.value,method:method.value,confirm:true});})):null):null,
+      i.state==="issued"&&i.due_cents>0?h("form",{class:"topactions",onsubmit:e=>{e.preventDefault();const cents=Math.round(Number.parseFloat(creditAmount.value.replace(",","."))*100);
+        if(!Number.isFinite(cents)||cents<=0){status.textContent="Montant d’avoir invalide.";return;}
+        if(confirm("Émettre un avoir de "+money(cents)+" sur "+i.number+" ? Il recevra le numéro AV suivant et ne pourra plus être modifié."))run({action:"credit_issue",id:i.id,revision:i.revision,digest:i.digest,amount_cents:cents,reason:creditReason.value,confirm:true});}},
+        creditAmount,creditReason,h("button",{class:"btn",type:"submit"},"Émettre un avoir sur "+i.number)):null,
+      ...(i.credits||[]).map(c=>{const on=refundOn(c),how=refundMethod(c);return h("div",{class:"topactions","data-credit":c.number},
+        h("span",{},c.number+" · "+money(c.amount_cents)+" · "+c.data.reason+(c.refunded?" · remboursé le "+c.refunded_on:"")),
+        button("PDF "+c.number,()=>run({action:"credit_pdf",id:c.id},fileDownload)),
+        i.paid&&!c.refunded?h("span",{class:"topactions"},on,how,button("Enregistrer le remboursement "+c.number,()=>{if(confirm("Enregistrer le remboursement de "+money(c.amount_cents)+" ? Aucun virement n’est déclenché."))run({action:"credit_refund",id:c.id,refunded_on:on.value,method:how.value,confirm:true});})):null);}),
       button("Historique facture "+i.id,()=>run({action:"invoice_history",id:i.id},report)));
   }
   function download(q,v=q.version){run({action:"commercial_pdf",id:q.id,version_id:v.id},r=>{

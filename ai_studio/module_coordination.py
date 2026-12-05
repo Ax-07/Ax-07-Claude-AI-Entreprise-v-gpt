@@ -109,15 +109,19 @@ def require_legacy_stop_preserved(live, saved):
 
 
 def issued_invoices(conn):
-    """Factures réelles émises (numéro, empreinte) : pièces comptables qu'aucune restauration ne doit perdre."""
-    if conn is None or "crm_invoices" not in _tables(conn):
-        return set()
-    return set(conn.execute("SELECT issue_seq,digest FROM crm_invoices WHERE issue_seq IS NOT NULL"))
+    """Factures et avoirs émis (série, numéro, empreinte) : pièces comptables qu'aucune restauration ne doit perdre."""
+    tables = _tables(conn)
+    found = set()
+    if "crm_invoices" in tables:
+        found |= {("FAC",) + tuple(r) for r in conn.execute("SELECT issue_seq,digest FROM crm_invoices WHERE issue_seq IS NOT NULL")}
+    if "crm_credit_notes" in tables:
+        found |= {("AV",) + tuple(r) for r in conn.execute("SELECT credit_seq,digest FROM crm_credit_notes")}
+    return found
 
 
 def _require_invoices_preserved(live, saved):
     if not issued_invoices(live) <= issued_invoices(saved):
-        raise CoordinationError("Factures émises après la sauvegarde : restauration refusée, même forcée "
+        raise CoordinationError("Factures ou avoirs émis après la sauvegarde : restauration refusée, même forcée "
                                 "(leurs numéros seraient réattribués).")
 
 
