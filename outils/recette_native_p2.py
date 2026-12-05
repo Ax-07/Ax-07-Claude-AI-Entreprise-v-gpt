@@ -1,10 +1,9 @@
-"""Recettes croisées obligatoires avec les sources métiers épinglées par la CI.
+"""Recettes croisées obligatoires entre le socle et les modules natifs intégrés.
 
-Aucune branche n'est fusionnée. Les imports de packages sont limités à quatre
-checkouts en lecture seule et ne sont utilisés que par ce lanceur de tests.
+Historique : ces recettes chargeaient les sources métiers de quatre commits épinglés
+(.native-p2/{studio,automation,cloud,crm}). Les modules étant intégrés dans ai_studio/,
+les mêmes 9 recettes s'exécutent sur ce code intégré depuis le 05/12/2026.
 """
-import hashlib
-import importlib.util
 import io
 import os
 import sqlite3
@@ -20,31 +19,6 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 sys.path.insert(0,str(ROOT/"tests"))
 
-REFS={
-    "studio":("studio","812958fb44689ad86e571c6076d87bfe0cc25128"),
-    "automation":("automation","f51433c99926d530b975ccfdb6efc04546571dfc"),
-    "multimedia":("cloud","05ecf7c28542e627fd7b277e1daaacb265526d1a"),
-    "business":("crm","74ab7b468187671fae3a0ef519bedcd58be59634"),
-}
-
-
-def mount():
-    import ai_studio
-    for package,(folder,sha) in REFS.items():
-        checkout=ROOT/".native-p2"/folder
-        actual=subprocess.check_output(["git","-C",str(checkout),"rev-parse","HEAD"],text=True).strip()
-        if actual!=sha:
-            raise RuntimeError("Source métier inattendue: "+package)
-        path=checkout/"ai_studio"/package
-        name="ai_studio."+package
-        spec=importlib.util.spec_from_file_location(name,path/"__init__.py",submodule_search_locations=[str(path)])
-        module=importlib.util.module_from_spec(spec)
-        sys.modules[name]=module
-        spec.loader.exec_module(module)
-        setattr(ai_studio,package,module)
-
-
-mount()
 from ai_studio import auth, backup, medias, module_native_backup as nb, module_authorization as ma
 from ai_studio import module_coordination as mc
 from ai_studio.config import load_config

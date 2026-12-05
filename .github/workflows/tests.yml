@@ -91,31 +91,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/excel"
           "$RUNNER_TEMP/excel/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-excel.txt
           "$RUNNER_TEMP/excel/bin/python" -m outils.ci_modules_tests --strict
-      - name: Source native studio (lecture seule)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
-        with:
-          ref: 812958fb44689ad86e571c6076d87bfe0cc25128
-          path: .native-p2/studio
-          persist-credentials: false
-      - name: Source native automation (lecture seule)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
-        with:
-          ref: f51433c99926d530b975ccfdb6efc04546571dfc
-          path: .native-p2/automation
-          persist-credentials: false
-      - name: Source native cloud (lecture seule)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
-        with:
-          ref: 05ecf7c28542e627fd7b277e1daaacb265526d1a
-          path: .native-p2/cloud
-          persist-credentials: false
-      - name: Source native crm (lecture seule)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node.js 24)
-        with:
-          ref: 74ab7b468187671fae3a0ef519bedcd58be59634
-          path: .native-p2/crm
-          persist-credentials: false
-      - name: Recettes natives P2 obligatoires (quatre branches épinglées)
+      - name: Recettes natives P2 obligatoires (modules intégrés)
         run: python -m outils.recette_native_p2
       - name: Recettes B1 natives sur les sources adoptées (six sans exclusion)
         run: python -m outils.recette_integration_b
