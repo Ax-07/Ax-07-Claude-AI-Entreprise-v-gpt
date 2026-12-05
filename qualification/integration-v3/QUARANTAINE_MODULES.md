@@ -20,13 +20,14 @@ Exclu : `studio/tests/test_studio_ci_guard.py`, qui teste un outil propre à la 
 Une entrée peut être conditionnelle : `{"cause": …, "si": ["windows", "sans:tzdata"]}`. Conditions :
 `windows`, `posix`, `root`, `sans:<module>`, `avec:<module>`. Hors de ses conditions, le test doit réussir.
 
-## État au 04/12/2026
+## État au 05/12/2026
 
-484 tests : 347 obligatoires, 137 en quarantaine (dont 5 conditionnelles).
+484 tests (481 sans `openpyxl`). La quarantaine compte 96 entrées, dont 4 conditionnelles ; en CI Linux (sans `openpyxl`, hors root), 481 tests, 93 entrées actives, 388 tests obligatoires.
+
+Historique : 139 entrées à l'import (04/12) ; −43 avec l'adoption du registre d'opposition CRM (migration studio v4, 05/12).
 
 | Tests | Cause | Traitement prévu |
 | --- | --- | --- |
-| 43 | CRM : registre d'opposition `crm_*` non installé dans la base principale (l'hôte garde le STOP historique des prospects) | adoption du CRM par migration versionnée |
 | 18 | Service non adopté par l'hôte (503) | adoption des services |
 | 18 | Studio : le verrou P0 exige `data/studio.db`, absent du harnais d'origine | harnais |
 | 13 | Creative : origine financière exacte et garde héritée ajoutées par l'intégration | mettre à jour les attentes |
@@ -38,5 +39,5 @@ Une entrée peut être conditionnelle : `{"cause": …, "si": ["windows", "sans:
 | 3 | Creative : routes de catalogue non exposées par l'hôte | adoption Creative |
 | 1 | Creative : sauvegarde commune exigée pour le store métier | mettre à jour l'attente |
 | 2 | PDF réel impossible en root (condition `root`, machine de développement) | aucun |
-| 1 | `openpyxl`/`defusedxml` absents en CI (condition `sans:openpyxl`) | épingler ces dépendances optionnelles |
+| 1 | `openpyxl`/`defusedxml` absents en CI : module de test non importable (condition `sans:openpyxl`) | épingler ces dépendances optionnelles |
 | 1 | **Défaut réel** : sous Windows, le planificateur Automation exige `tzdata` (conditions `windows`, `sans:tzdata`) | dépendance ou repli à décider avant d'activer Automation |

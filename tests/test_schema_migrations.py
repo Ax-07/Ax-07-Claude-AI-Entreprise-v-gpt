@@ -44,7 +44,7 @@ class SchemaMigrationTest(unittest.TestCase):
         con.commit()
         con.close()
         db = self.open_db()
-        self.assertEqual(schema.check_version(db.conn, schema.STUDIO_MIGRATIONS), 3)
+        self.assertEqual(schema.check_version(db.conn, schema.STUDIO_MIGRATIONS), len(schema.STUDIO_MIGRATIONS))
         self.assertEqual(db.one("SELECT stage,project_manager FROM sales")[:], ("a_livrer","chef_projet"))
         self.assertEqual(db.one("SELECT title,order_ref,activity FROM tasks")[:], ("fictif",1,"services"))
         self.assertEqual(db.one("SELECT text,thread_id FROM chat")[:], ("fictif",1))
@@ -53,7 +53,7 @@ class SchemaMigrationTest(unittest.TestCase):
         with patch.object(DB, "_baseline_r09", side_effect=AssertionError("rejeu interdit")):
             db = self.open_db()
         self.assertIsNone(db.one("SELECT activity FROM tasks")[0])
-        self.assertEqual(db.one("SELECT COUNT(*) FROM _hq_schema_migrations")[0], 3)
+        self.assertEqual(db.one("SELECT COUNT(*) FROM _hq_schema_migrations")[0], len(schema.STUDIO_MIGRATIONS))
 
     def test_engine_migrates_legacy_once_and_keeps_states(self):
         path = ai.root(self.cfg) / "engine.sqlite"
@@ -219,7 +219,7 @@ with ai.store(SimpleNamespace(data_dir=root)) as conn:
         copy = self.root/"copy.db"
         con = self.raw(copy)
         db.conn.backup(con)
-        self.assertEqual(schema.check_version(con, schema.STUDIO_MIGRATIONS), 3)
+        self.assertEqual(schema.check_version(con, schema.STUDIO_MIGRATIONS), len(schema.STUDIO_MIGRATIONS))
         self.assertEqual(con.execute("SELECT title FROM tasks").fetchone()[0], "fictif")
         legacy = self.root/"legacy.db"
         old = self.raw(legacy)
