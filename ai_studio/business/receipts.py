@@ -16,13 +16,19 @@ from __future__ import annotations
 import csv
 import io
 import json
+import sqlite3
 
 METHOD_LABELS = {"virement": "Virement", "carte": "Carte", "cheque": "Chèque", "especes": "Espèces", "autre": "Autre"}
 
 
 def _tables(conn) -> set:
-    return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' "
-                                       "AND name IN ('crm_invoices','crm_credit_notes')")}
+    """Tables présentes parmi celles lues ici. Une connexion qui interdit la lecture du schéma (base scellée
+    de la distribution P4, autoriseur SQLite) n'a pas de factures : ensemble vide."""
+    try:
+        return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' "
+                                           "AND name IN ('crm_invoices','crm_credit_notes','sales')")}
+    except sqlite3.DatabaseError:
+        return set()
 
 
 def _split(amount, net, tax):
@@ -82,7 +88,7 @@ def summary(cfg, conn, year: int) -> dict:
         m["invoices_cents"] += e["net_cents"]
         m["tax_cents"] += e["tax_cents"]
         m["count"] += 1
-    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sales'").fetchone():
+    if "sales" in _tables(conn):
         for mon, cents in conn.execute("SELECT substr(created_at,6,2), SUM(CAST(ROUND(amount*100) AS INTEGER)) FROM sales "
                                        "WHERE livemode=1 AND currency='EUR' AND substr(created_at,1,4)=? GROUP BY 1",
                                        (f"{year:04d}",)):

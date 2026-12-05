@@ -28,6 +28,16 @@ class Recettes(_Preparation):
         self.assertEqual(len(s["months"]), 12)
         self.assertEqual([q["quarter"] for q in s["quarters"]], ["T1", "T2", "T3", "T4"])
 
+    def test_base_scellee_sans_lecture_du_schema(self):
+        """Distribution P4 : l'autoriseur SQLite refuse sqlite_master ; aucune recette, pas d'erreur."""
+        import sqlite3
+        self.paid_invoice()
+        conn = sqlite3.connect(self.cfg.db_path)
+        self.addCleanup(conn.close)
+        conn.set_authorizer(lambda action, a, *_: sqlite3.SQLITE_DENY if a == "sqlite_master" else sqlite3.SQLITE_OK)
+        self.assertEqual(receipts.entries(conn), [])
+        self.assertEqual(receipts.summary(self.cfg, conn, YEAR)["net_cents"], 0)
+
     def test_brouillon_et_facture_non_reglee_ne_comptent_pas(self):
         self.issue(self.draft(self.quote()))
         self.assertEqual(receipts.entries(self.db.conn), [])
