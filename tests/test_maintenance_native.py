@@ -120,6 +120,33 @@ class MaintenanceNative(unittest.TestCase):
         copied = Path(ext.name) / "AI-Enterprise-Studio" / "natifs" / Path(report["bundle"]).name
         self.assertTrue((copied / "manifest.json").is_file())
 
+    def _schedule(self):
+        from ai_studio.automation.design import candidate
+        from ai_studio.automation.scheduler import Scheduler
+        from ai_studio.automation.workflows import Repository
+        path = self.cfg.data_dir / "automation.db"
+        wid = Repository(path).create(candidate("research", None), author="owner")
+        scheduler = Scheduler(path)
+        item = scheduler.create(wid, version=1, request_key="maintenance", mode="simulation",
+                                definition={"kind": "event", "topic": "demo"})
+        return scheduler, item
+
+    def test_planification_en_pause_n_empeche_pas_la_sauvegarde(self):
+        scheduler, item = self._schedule()
+        self.assertEqual(item["state"], "paused")             # état de création
+        report = mn.run(self.cfg)
+        self.assertEqual(report["status"], "ok", report)
+        self.assertIn("automation.db", report["stores"])
+        self.assertEqual(self.alerts, [])
+
+    def test_planification_prete_bloque_avec_un_message_clair(self):
+        scheduler, item = self._schedule()
+        scheduler.control(item["id"], action="resume", expected_revision=item["revision"])
+        report = mn.run(self.cfg)
+        self.assertEqual(report["status"], "echec")
+        self.assertIn("mettre en pause", report["detail"])
+        self.assertEqual(len(self.alerts), 1)
+
     def test_elagage_ne_touche_que_les_bundles_quotidiens(self):
         root = native._root(self.cfg)
         for n in ("quotidien-2026-01-01", "quotidien-2026-01-02", "quotidien-2026-01-03", "manuel"):

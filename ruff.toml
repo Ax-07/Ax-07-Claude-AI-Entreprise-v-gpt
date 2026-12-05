@@ -1,0 +1,8 @@
+# Lint de la CI (job Linux / Python 3.11, ruff épinglé dans qualification/integration-v3/requirements-lint.txt).
+# Règles bloquantes : seulement les vraies erreurs (syntaxe, comparaisons invalides, noms non définis).
+# Imports et variables inutilisés (F401, F841…) : à résorber progressivement avant de les rendre bloquants.
+target-version = "py310"
+extend-exclude = [".native-p2", ".p3-baseline", ".p4-distribution", "build", "dist", "dist-installer"]
+
+[lint]
+select = ["E9", "F63", "F7", "F82"]

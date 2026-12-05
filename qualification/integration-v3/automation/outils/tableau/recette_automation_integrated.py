@@ -36,20 +36,22 @@ class AutomationIntegratedTest(base.NativeCoordinationTest):
         self.assertEqual(self.cfg.db_path.read_bytes(),before)
         self.assert_replayed()
 
-    def test_paused_schedule_blocks_actual_native_capture(self):
+    def test_ready_schedule_blocks_actual_native_capture(self):
+        # Contrat hôte du 05/12/2026 : en pause acceptée, prête refusée.
         path=self.cfg.data_dir/"automation.db"
         scheduler=Scheduler(path)
         item=scheduler.create(self.wid,version=1,request_key="native-schedule",
                               definition={"kind":"event","topic":"demo"},mode="simulation")
+        item=scheduler.control(item["id"],action="resume",expected_revision=item["revision"])
         self.db.conn.close()
         with self.assertRaisesRegex(CoordinationError,"Planification Automation"):
-            nb.capture(self.cfg,"paused")
-        self.assertFalse((self.cfg.data_dir/nb.ROOT/"paused").exists())
-        scheduler.control(item["id"],action="disable",expected_revision=item["revision"])
-        _,digest=nb.capture(self.cfg,"disabled")
-        self.assertEqual(nb.verify(self.cfg,"disabled",digest)["stores"],list(nb.TARGETS))
+            nb.capture(self.cfg,"ready")
+        self.assertFalse((self.cfg.data_dir/nb.ROOT/"ready").exists())
+        scheduler.control(item["id"],action="pause",expected_revision=item["revision"])
+        _,digest=nb.capture(self.cfg,"paused")
+        self.assertEqual(nb.verify(self.cfg,"paused",digest)["stores"],list(nb.TARGETS))
         with nb._offline(self.cfg),nb._freeze_sqlite(path):
-            self.assertEqual(validate_store(path)["non_disabled_schedules"],0)
+            self.assertEqual(validate_store(path)["non_disabled_schedules"],1)
 
     def test_crash_after_native_automation_publication_preserves_p0(self):
         _,digest=self.snapshot()
@@ -92,7 +94,7 @@ raise SystemExit(86)
 
 if __name__=="__main__":
     names=("test_missing_native_store_cannot_reinitialize_before_restore",
-           "test_paused_schedule_blocks_actual_native_capture",
+           "test_ready_schedule_blocks_actual_native_capture",
            "test_crash_after_native_automation_publication_preserves_p0")
     suite=unittest.TestSuite(AutomationIntegratedTest(name) for name in names)
     result=unittest.TextTestRunner(verbosity=2).run(suite)

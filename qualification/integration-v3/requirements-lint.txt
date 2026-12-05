@@ -1,0 +1,2 @@
+# Lint de la CI (job Linux / Python 3.11 uniquement). Wheel PyPI officiel, version identique au poste de développement.
+ruff==0.16.9 --hash=sha256:a21713e629d3e5bdb2f5c2def1cc7f04f47fa8e1a7eb0571b4a28e1da64bc728

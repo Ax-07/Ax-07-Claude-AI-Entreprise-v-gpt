@@ -80,10 +80,16 @@ jobs:
         run: python -c "from ai_studio import pdf; print(pdf.find_browser() or 'aucun (test de conversion réelle ignoré)')"
       - name: Compilation
         run: python -m compileall -q ai_studio tests
-      - name: Tests socle (839 sans exclusion, dont scénarios de mission documentaire de bout en bout)
-        run: python -m outils.ci_socle_tests --expected 839
+      - name: Tests socle (841 sans exclusion, dont scénarios de mission documentaire de bout en bout)
+        run: python -m outils.ci_socle_tests --expected 841
       - name: Toutes les suites des modules sur le code intégré (cliquet de quarantaine, sans Excel)
         run: python -m outils.ci_modules_tests --strict
+      - name: Lint (erreurs réelles seulement, ruff épinglé ; Linux, Python 3.11)
+        if: runner.os == 'Linux' && matrix.python == '3.11'
+        run: |
+          python -m venv "$RUNNER_TEMP/lint"
+          "$RUNNER_TEMP/lint/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-lint.txt
+          "$RUNNER_TEMP/lint/bin/ruff" check ai_studio outils tests qualification
       - name: Suites des modules avec l'import/export Excel (Linux, Python 3.11)
         if: runner.os == 'Linux' && matrix.python == '3.11'
         # Environnement virtuel séparé : les étapes suivantes de ce job restent sans openpyxl.
