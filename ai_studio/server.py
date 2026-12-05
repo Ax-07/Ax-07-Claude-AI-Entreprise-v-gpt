@@ -1274,15 +1274,6 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                     }
                     if len(parts) == 2 and parts[0] == "sales" and parts[1].isdigit():
                         return self._send(200, order_detail(cfg, db, int(parts[1])))
-                    if parts[:1] == ["local-ai"]:
-                        from . import local_ai as la
-                        try:
-                            if parts == ["local-ai"]:
-                                return self._send(200, la.status(cfg))
-                            if len(parts) == 3 and parts[1] == "output" and parts[2].isdigit():
-                                return self._preview(la.output(cfg, int(parts[2])), "video/mp4")
-                        except la.EngineError as e:
-                            raise ApiError(400, str(e))
                     if parts == ["queue"]:
                         return self._send(200, queue(cfg, db))
                     if parts == ["tasks"]:
@@ -1403,21 +1394,6 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                             return self._send(200, decide_owner(cfg, db, int(parts[1]), body))
                         except (ValueError, MaintenanceBusy):
                             raise ApiError(409, "Décision financière refusée")
-                    if parts[:1] == ["local-ai"]:
-                        from . import local_ai as la
-                        try:
-                            if parts == ["local-ai", "profile"]:
-                                return self._send(200, la.save_profile(cfg, body))
-                            if parts == ["local-ai", "jobs"]:
-                                return self._send(200, la.enqueue(cfg, body))
-                            if parts == ["local-ai", "recover"]:
-                                return self._send(200, la.recover(cfg))
-                            if parts == ["local-ai", "resume"]:
-                                return self._send(200, la.resume(cfg, body))
-                            if len(parts) == 4 and parts[1] == "jobs" and parts[2].isdigit() and parts[3] == "cancel":
-                                return self._send(200, la.cancel(cfg, int(parts[2])))
-                        except la.EngineError as e:
-                            raise ApiError(400, str(e))
                     if len(parts) == 2 and parts[0] == "approvals" and parts[1].isdigit():
                         if demo_path is not None:
                             row=db.approval(int(parts[1]))
@@ -1489,7 +1465,7 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                 family = parts[0] if parts and parts[0] in {
                     "status", "agents", "tasks", "events", "approvals", "studio",
                     "studio-edit", "studio-creative", "creative", "creative-demo",
-                    "local-ai", "objectives", "chat", "business", "files",
+                    "objectives", "chat", "business", "files",
                     "download", "file", "module-finance", "video", "map",
                     "sales", "missions", "library", "insights", "report",
                     "costs", "inbox", "integrations", "maintenance", "prospects",

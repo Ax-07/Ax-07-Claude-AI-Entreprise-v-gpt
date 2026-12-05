@@ -10,6 +10,7 @@ from ai_studio import backup
 from ai_studio.db import DB, iso
 from ai_studio.outgoing import freeze, frozen_path
 from test_core import Base
+import local_ai_fixture as fixture
 
 
 class FullBackupTest(Base):
@@ -656,17 +657,17 @@ class FullBackupTest(Base):
 
     def test_local_queue_and_outputs_round_trip(self):
         from ai_studio import local_ai
-        jid = local_ai.enqueue(self.cfg, {"kind": "install"}, start=lambda cfg: None)["id"]
+        jid = fixture.enqueue(self.cfg)
         root = local_ai.root(self.cfg)
         with local_ai.store(self.cfg) as conn:
             conn.execute("UPDATE jobs SET kind='generate' WHERE id=?", (jid,))
-        job = local_ai.claim(self.cfg)
+        job = fixture.claim(self.cfg)
         self.assertEqual(job["id"], jid)
-        self.assertIsNotNone(local_ai.begin_child(self.cfg, jid, job["claim_token"]))
+        self.assertTrue(fixture.begin_child(self.cfg, jid, job["claim_token"]))
         outputs = root / "outputs"
         outputs.mkdir()
         (outputs / f"{jid}.mp4").write_bytes(b"video fictive initiale")
-        local_ai.update(self.cfg, jid, job["claim_token"], state="done")
+        fixture.finish(self.cfg, jid, job["claim_token"])
         (root / "models").mkdir()
         (root / "models" / "modele.bin").write_bytes(b"exclu")
         d = backup.make_backup(self.cfg, self.db, "sauv")
@@ -682,7 +683,7 @@ class FullBackupTest(Base):
         try:
             result = backup.restore(self.cfg, "sauv")
             self.assertTrue(result["local_ai_restored"])
-            self.assertEqual(local_ai.output(self.cfg, jid), b"video fictive initiale")
+            self.assertEqual(fixture.output(self.cfg, jid), b"video fictive initiale")
             self.assertEqual((Path(result["previous"]) / "local_ai_outputs" / f"{jid}.mp4").read_bytes(), b"video recente")
             self.assertTrue((root / "models" / "modele.bin").exists())
         finally:
@@ -690,7 +691,7 @@ class FullBackupTest(Base):
 
     def test_r09_versioned_archive_preserves_both_registries(self):
         from ai_studio import local_ai, schema_migrations as schema
-        jid = local_ai.enqueue(self.cfg, {"kind": "install"}, start=lambda cfg: None)["id"]
+        jid = fixture.enqueue(self.cfg)
         d = backup.make_backup(self.cfg, self.db, "r09-versionnee")
         originals = {}
         for filename, names in (("studio.db", schema.STUDIO_MIGRATIONS),
@@ -720,7 +721,7 @@ class FullBackupTest(Base):
 
     def test_r09_offline_legacy_archive_migrates_only_after_restore(self):
         from ai_studio import local_ai, schema_migrations as schema
-        jid = local_ai.enqueue(self.cfg, {"kind": "install"}, start=lambda cfg: None)["id"]
+        jid = fixture.enqueue(self.cfg)
         self.db.run("INSERT INTO chat(role,text,created_at) VALUES ('owner','héritage fictif','2025')")
         self.db.conn.close()
         paths = (Path(self.cfg.db_path), local_ai.root(self.cfg) / "engine.sqlite")
@@ -776,7 +777,7 @@ class FullBackupTest(Base):
 
     def test_r09_future_or_incomplete_archive_refused_before_restore(self):
         from ai_studio import local_ai
-        local_ai.enqueue(self.cfg, {"kind": "install"}, start=lambda cfg: None)
+        fixture.enqueue(self.cfg)
         cases = (("studio.db", "PRAGMA user_version=99"),
                  ("engine.sqlite", "PRAGMA user_version=99"),
                  ("studio.db", "UPDATE _hq_schema_migrations SET applied_at=''"),
@@ -815,8 +816,8 @@ class FullBackupTest(Base):
 
     def test_local_queue_active_or_missing_output_refuses_backup(self):
         from ai_studio import local_ai
-        jid = local_ai.enqueue(self.cfg, {"kind": "install"}, start=lambda cfg: None)["id"]
-        local_ai.claim(self.cfg)
+        jid = fixture.enqueue(self.cfg)
+        fixture.claim(self.cfg)
         with self.assertRaisesRegex(backup.BackupError, "File IA locale active"):
             backup.make_backup(self.cfg, self.db, "sauv")
         with local_ai.store(self.cfg) as conn:
@@ -884,7 +885,7 @@ class FullBackupTest(Base):
     def test_real_process_exit_during_queue_restore_and_rollback(self):
         from ai_studio import local_ai
         from ai_studio.process_lock import journal_path, MaintenanceBusy
-        jid = local_ai.enqueue(self.cfg, {"kind": "install"}, start=lambda cfg: None)["id"]
+        jid = fixture.enqueue(self.cfg)
         with local_ai.store(self.cfg) as conn:
             conn.execute("UPDATE jobs SET kind='generate', state='done' WHERE id=?", (jid,))
         outputs = local_ai.root(self.cfg) / "outputs"
@@ -908,7 +909,7 @@ class FullBackupTest(Base):
         self.assertEqual(recovered.returncode, 0, recovered.stdout + recovered.stderr)
         self.assertFalse(journal_path(self.cfg.db_path).exists())
         self.db = DB(self.cfg.db_path)
-        self.assertEqual(local_ai.output(self.cfg, jid), b"video recente")
+        self.assertEqual(fixture.output(self.cfg, jid), b"video recente")
         with local_ai.store(self.cfg) as conn:
             self.assertEqual(conn.execute("SELECT message FROM jobs WHERE id=?", (jid,)).fetchone()[0], "etat recent")
 
