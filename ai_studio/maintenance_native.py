@@ -31,8 +31,8 @@ def _today() -> str:
 
 
 def native_stores(cfg) -> list[str]:
-    from .module_native_backup import TARGETS
     from . import module_coordination as mc
+    from .module_native_backup import TARGETS
     return [name for name in TARGETS if mc._exists(Path(cfg.data_dir) / name)]
 
 
@@ -144,8 +144,8 @@ def run(cfg) -> dict:
 
 
 def _record(cfg, report: dict) -> None:
-    from .db import DB
     from .backup import _alert
+    from .db import DB
     try:
         db = DB(cfg.db_path)
     except Exception:

@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ai_studio import backup, maintenance_native as mn
+from ai_studio import backup
+from ai_studio import maintenance_native as mn
 from ai_studio import module_native_backup as native
 from ai_studio.config import load_config
 from ai_studio.db import DB
