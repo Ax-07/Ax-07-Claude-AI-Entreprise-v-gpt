@@ -160,13 +160,26 @@ class MaintenanceNative(unittest.TestCase):
         self.assertIn("automation.db", report["stores"])
         self.assertEqual(self.alerts, [])
 
-    def test_planification_prete_bloque_avec_un_message_clair(self):
+    def test_planification_prete_sauvegardee_en_pause(self):
+        # Lot 10 (06/12/2026) : une planification prête ne fait plus échouer la sauvegarde du jour. La source reste
+        # prête ; la copie sauvegardée la met en pause, pour qu'aucune restauration ne la relance d'elle-même.
+        import sqlite3
+        from contextlib import closing
         scheduler, item = self._schedule()
-        scheduler.control(item["id"], action="resume", expected_revision=item["revision"])
+        ready = scheduler.control(item["id"], action="resume", expected_revision=item["revision"])
+        self.assertEqual(ready["state"], "ready")
         report = mn.run(self.cfg)
-        self.assertEqual(report["status"], "echec")
-        self.assertIn("mettre en pause", report["detail"])
-        self.assertEqual(len(self.alerts), 1)
+        self.assertEqual(report["status"], "ok", report)
+        self.assertIn("automation.db", report["stores"])
+        self.assertEqual(self.alerts, [])
+        with closing(sqlite3.connect(self.cfg.data_dir / "automation.db")) as live:
+            self.assertEqual(live.execute("SELECT state,revision FROM automation_schedules").fetchone(), ("ready", ready["revision"]))
+        bundle = next(p for p in native._root(self.cfg).iterdir() if p.name.startswith("quotidien-"))
+        with closing(sqlite3.connect(bundle / "automation.db")) as saved:
+            state, revision, due = saved.execute("SELECT state,revision,next_due FROM automation_schedules").fetchone()
+        self.assertEqual((state, revision, due), ("paused", ready["revision"] + 1, None))
+        for suffix in ("-wal", "-shm", "-journal"):
+            self.assertFalse((bundle / ("automation.db" + suffix)).exists())
 
     def test_elagage_ne_touche_que_les_bundles_quotidiens(self):
         root = native._root(self.cfg)

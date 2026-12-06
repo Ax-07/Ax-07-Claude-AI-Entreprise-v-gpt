@@ -44,7 +44,7 @@ Le plan d'audit du 04/12 est terminé (fiabilité, lint, couverture, routes en t
 2. ~~Acomptes sur devis~~ (fait le 06/12).
 3. ~~Retirer la facturation de démonstration~~ (fait le 06/12).
 4. ~~Pipeline commercial réel~~, 5. ~~support client réel~~ et 6. ~~marketing réel~~ (faits le 06/12).
-7. Rendu automatique des exports du montage et tests du studio.
+7. Rendu automatique des exports du montage et tests du studio (reporté : interface du montage à revoir d'abord).
 8. Facture électronique en émission (avant le 01/09/2027).
 9. Vidéo par API avec Runway (à décider).
 
