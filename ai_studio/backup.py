@@ -563,20 +563,6 @@ def verify_dir(d: Path) -> list[str]:
     return problems
 
 
-def inspect_document_backup(cfg, name: str) -> dict:
-    """Vérification complémentaire, sans restauration ni extraction."""
-    from .incident_maintenance import verify_archived_documents, IncidentMaintenanceRefused
-    with _operation_lock(backup_dir(cfg)):
-        folder = backup_dir(cfg) / _safe_name(name)
-        problems = verify_dir(folder)
-        if problems:
-            raise BackupError("Sauvegarde non vérifiable : " + " ; ".join(problems))
-        try:
-            return verify_archived_documents(folder)
-        except IncidentMaintenanceRefused as exc:
-            raise BackupError(str(exc)) from exc
-
-
 def verify(cfg, name: str) -> list[str]:
     d = backup_dir(cfg) / _safe_name(name)
     if not d.is_dir():
@@ -842,13 +828,6 @@ def _restore(cfg, name: str, force: bool) -> dict:
     db_path = Path(cfg.db_path)
     _require_no_sqlite_sidecars(db_path)
     _require_no_sqlite_sidecars(src / "studio.db")
-    from .incident_maintenance import (require_safe_restore as require_incident_restore,
-                                       verify_archived_documents, IncidentMaintenanceRefused)
-    try:
-        require_incident_restore(db_path, src / "studio.db")
-        verify_archived_documents(src)
-    except IncidentMaintenanceRefused as exc:
-        raise BackupError(str(exc)) from exc
     if ms.present(cfg):
         manifest_preview = json.loads((src / "manifeste.json").read_text(encoding="utf-8"))
         if ms.ARCHIVE not in manifest_preview["files"]:

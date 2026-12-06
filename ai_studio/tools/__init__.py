@@ -27,8 +27,6 @@ class ToolContext:
     partial: bool = False               # résultat explicitement incomplet
     claimed_attempt: int | None = None  # essai réel du runner, distinct du compteur historique
     tainted: bool = False              # la tâche a lu un contenu externe (email, page web) : mémoire de confiance réduite
-    isolated_task_id: int | None = None  # contrat interne ; jamais fixé par les arguments du modèle
-    isolated_manifest: dict | None = None  # calculé par le moteur, jamais accepté du modèle
 
 
 @dataclass
@@ -97,18 +95,13 @@ def allowed_tools(ctx: ToolContext) -> frozenset:
             current = ctx.db.task(ctx.task["id"])
             if current is None or current["agent"] != ctx.agent or ctx.task["agent"] != ctx.agent:
                 return frozenset()
-            # Un contexte historique ne peut pas exécuter les outils d'une tâche
-            # isolée, même après récupération ou relance.
-            if (current["execution_scope"] == "isolated_document") != (ctx.isolated_task_id is not None):
+            # Une tâche de l'ancien mode documentaire isolé (retiré, ADR-019) n'a aucun outil.
+            if current["execution_scope"] != "legacy":
                 return frozenset()
         except (KeyError, IndexError, TypeError):
             return frozenset()
     granted = frozenset(role.granted_tools())
-    granted = granted if ctx.allowed is None else granted.intersection(ctx.allowed)
-    if ctx.isolated_task_id is not None:
-        from ..workspace_io import eligible_context, ISOLATED_TOOLS
-        return granted.intersection(ISOLATED_TOOLS) if eligible_context(ctx) else frozenset()
-    return granted
+    return granted if ctx.allowed is None else granted.intersection(ctx.allowed)
 
 
 def submit_approval(ctx: ToolContext, tool_name: str, payload: dict, reason: str) -> int:

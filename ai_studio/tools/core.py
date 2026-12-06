@@ -17,30 +17,12 @@ from ..db import iso
       "Termine la tâche en cours avec un résultat clair et exploitable (livrable, conclusions, prochaines étapes). "
       "Clôture la tâche actuelle, pas nécessairement toute la mission. Indique outcome=completed si cette tâche est achevée ; "
       "outcome=partial si son travail demandé reste incomplet ou non exécuté. "
-      "En mode documentaire isolé, outcome=completed exige deliverables : 1 à 20 chemins exacts de fichiers non vides dans ton dossier. "
-      "Le moteur calcule la preuve pendant cet appel ; son absence avant cet appel ne justifie pas outcome=partial. "
-      "En cas de refus, corrige le problème avant un nouvel appel ; après une clôture acceptée, ne rappelle pas cet outil.",
+      "Après une clôture acceptée, ne rappelle pas cet outil.",
       {"result": {"type": "string", "description": "Résultat de la tâche."},
-       "outcome": {"type": "string", "enum": ["completed", "partial"]},
-       "deliverables": {"type": "array", "items": {"type": "string"}, "description": "Chemins exacts des fichiers isolés produits."}}, ["result", "outcome"])
-def complete_task(ctx: ToolContext, result: str, outcome: str = "completed", deliverables=None) -> str:
+       "outcome": {"type": "string", "enum": ["completed", "partial"]}}, ["result", "outcome"])
+def complete_task(ctx: ToolContext, result: str, outcome: str = "completed") -> str:
     if outcome not in ("completed", "partial"):
         return "Résultat refusé : outcome doit être completed ou partial."
-    if ctx.isolated_task_id is not None:
-        from ..workspace_io import eligible_context
-        from ..isolated_evidence import capture
-        if ctx.finished or not eligible_context(ctx):
-            return "Refusé : contexte isolé non autorisé ou déjà terminé."
-        if not isinstance(result, str) or not result.strip():
-            return "Refusé : résultat documentaire non vide requis."
-        if outcome == "completed":
-            try:
-                ctx.isolated_manifest = capture(ctx.cfg, ctx.db, ctx.isolated_task_id,
-                                                ctx.task["objective_id"], deliverables)
-            except ValueError as exc:
-                return "Refusé : preuve matérielle invalide. " + str(exc)
-        else:
-            ctx.isolated_manifest = None
     ctx.partial = outcome == "partial"
     ctx.finished = True
     ctx.explicit = True                 # clôture explicite (≠ simple réponse texte) — audit IA-02
@@ -62,33 +44,14 @@ def _mark_untrusted_origin(ctx: ToolContext, text: str) -> str:
       "Sois précis : objectif, contexte, livrable attendu. Consulte les tâches existantes avant de déléguer ; les doublons textuels ouverts dans la même mission sont refusés. "
       "PDG/chef de projet : dans une mission pilotée, depends_on liste les identifiants de tâches déjà créées dont le résultat doit être complet avant le démarrage. "
       "Ne déclare pas de prérequis pour un travail indépendant. "
-      "Si le propriétaire a activé le mode documentaire isolé, le PDG/chef de projet peut choisir execution_scope=isolated_document "
-      "pour un travail autonome de recherche documentaire sans réseau, d'atelier ou de développement dans un objectif piloté actif. "
-      "Fournis toute la matière nécessaire dans la consigne. Les prérequis règlent l'ordre, mais ne transmettent pas les fichiers. "
-      "Ce mode n'autorise ni commande client, ni recherche externe, ni validation, ni publication. Le mode legacy reste le défaut.",
+      "Les prérequis règlent l'ordre, mais ne transmettent pas les fichiers : indique-les dans la consigne.",
       {"agent": {"type": "string", "description": "Nom de l'agent destinataire."},
        "title": {"type": "string"},
        "description": {"type": "string", "description": "Contexte et livrable attendu."},
        "priority": {"type": "integer", "description": "1 = urgent … 5 = faible", "default": 3},
-       "depends_on": {"type": "array", "items": {"type": "integer"}, "description": "Prérequis explicites (0 à 20 tâches existantes de la même mission)."},
-       "execution_scope": {"type": "string", "enum": ["legacy", "isolated_document"], "default": "legacy",
-                           "description": "Périmètre immuable. isolated_document uniquement si activé, pour un document autonome."}},
+       "depends_on": {"type": "array", "items": {"type": "integer"}, "description": "Prérequis explicites (0 à 20 tâches existantes de la même mission)."}},
       ["agent", "title", "description"])
-def delegate_task(ctx: ToolContext, agent: str, title: str, description: str, priority: int = 3, depends_on=None,
-                  execution_scope: str = "legacy") -> str:
-    if execution_scope not in ("legacy", "isolated_document"):
-        return "Refusé : mode d'exécution inconnu."
-    isolated = execution_scope == "isolated_document"
-    if isolated:
-        from ..workspace_io import ISOLATED_AGENTS
-        if (ctx.cfg.get("runtime", "isolated_documents_enabled", default=False) is not True
-                or ctx.cfg.get("runtime", "selected_text_enabled", default=False) is True):
-            return "Refusé : mode documentaire isolé non activé par le propriétaire."
-        if (ctx.agent not in ("pdg", "chef_projet") or ctx.task is None or ctx.finished
-                or not isinstance(agent, str) or agent.strip().lower() not in ISOLATED_AGENTS
-                or not isinstance(title, str) or not title.strip()
-                or not isinstance(description, str) or not 1 <= len(description.strip()) <= 12000):
-            return "Refusé : responsable, producteur documentaire et consigne autonome requis."
+def delegate_task(ctx: ToolContext, agent: str, title: str, description: str, priority: int = 3, depends_on=None) -> str:
     agent = agent.strip().lower()
     if agent not in ctx.agent_names:
         return f"Agent inconnu. Agents disponibles : {', '.join(ctx.agent_names)}"
@@ -113,26 +76,13 @@ def delegate_task(ctx: ToolContext, agent: str, title: str, description: str, pr
         ctx.db.conn.execute("BEGIN IMMEDIATE")
         if task_mission_archived(ctx.db, ctx.task):
             return "Refusé : mission archivée par le propriétaire."
-        if isolated:
-            current = ctx.db.task(ctx.task["id"])
-            if (not current or current["status"] != "running" or current["agent"] != ctx.agent
-                    or current["execution_scope"] != "legacy" or current["order_ref"] is not None
-                    or not m or m[0] != "objectif" or mission_of(current) != m
-                    or not has_pm(ctx.db, *m)
-                    or (ctx.claimed_attempt is not None and current["attempts"] != ctx.claimed_attempt)):
-                return "Refusé : objectif piloté actif et tâche de direction acquise requis, hors commande."
-            obj = ctx.db.one("SELECT status FROM objectives WHERE id=?", (m[1],))
-            if not obj or obj["status"] != "active":
-                return "Refusé : objectif non actif."
         if depends_on is not None and depends_on != []:
             current = ctx.db.task(ctx.task["id"]) if ctx.task is not None else None
             if (ctx.agent not in (PM, "pdg") or not current or current["agent"] != ctx.agent
                     or current["status"] != "running" or not m or mission_of(current) != m
                     or not has_pm(ctx.db, *m)):
                 return "Refusé : prérequis réservés au responsable de la mission pilotée en cours."
-        if not isolated:
-            # Le mode documentaire isolé n'a ni mémoire ni action externe : sa consigne reste inchangée.
-            description = _mark_untrusted_origin(ctx, description)
+        description = _mark_untrusted_origin(ctx, description)
         # Même transaction que la création : deux délégations concurrentes ne
         # peuvent pas créer le même travail. Aucun rapprochement sémantique implicite.
         if m:
@@ -154,17 +104,12 @@ def delegate_task(ctx: ToolContext, agent: str, title: str, description: str, pr
             tid = ctx.db.add_task(title, agent, description, priority,
                                   parent_id=ctx.task["id"] if ctx.task is not None else None,
                                   objective_id=ctx.task["objective_id"] if ctx.task is not None else None,
-                                  created_by=ctx.agent, depth=depth, depends_on=depends_on,
-                                  execution_scope=execution_scope)
+                                  created_by=ctx.agent, depth=depth, depends_on=depends_on)
         except ValueError as exc:
             return str(exc)
     ctx.db.log(ctx.agent, "delegation", f"Tâche #{tid} confiée à {agent}", tid)
     summary = ctx.db.dependency_summaries([tid]).get(tid, "")
-    scope = ""
-    if isolated:
-        from ..workspace_io import isolated_root
-        scope = f" Mode documentaire isolé : {isolated_root(tid)}/ ; aucune action externe."
-    return f"Tâche #{tid} créée pour {agent}." + scope + (" " + summary if summary else "")
+    return f"Tâche #{tid} créée pour {agent}." + (" " + summary if summary else "")
 
 
 @tool("replan_dependency",
@@ -331,12 +276,6 @@ def mission_status(ctx: ToolContext, kind: str = "", id: int = 0) -> str:
     m = (kind, int(id)) if kind and id else mission_of(ctx.task)
     if not m:
         return "Aucune mission rattachée à cette tâche : précise kind et id."
-    if m[0] == "objectif":
-        isolated = ctx.db.one("SELECT * FROM tasks WHERE objective_id=? AND execution_scope='isolated_document' LIMIT 1", (m[1],))
-        if isolated:
-            from ..workspace_io import may_review_isolated
-            if not may_review_isolated(ctx, isolated):
-                return "Refusé : dossier de mission isolée hors périmètre de contrôle."
     try:
         return dossier(ctx.db, *m)[:9000]
     except KeyError:
@@ -413,19 +352,10 @@ def create_objective(ctx: ToolContext, text: str, activity: str = "") -> str:
       {"status": {"type": "string", "description": "pending, running, done, failed, blocked ou vide pour tout"},
        "agent": {"type": "string"}, "limit": {"type": "integer", "default": 15}})
 def list_tasks(ctx: ToolContext, status: str = "", agent: str = "", limit: int = 15) -> str:
-    sql, params = ("SELECT t.id, t.agent, t.status, t.priority, t.title, t.execution_scope, substr(COALESCE(t.result,''),1,300) AS r, "
-                   "(SELECT COALESCE(SUM(c.usd),0) FROM costs c WHERE c.task_id=t.id) AS cost FROM tasks t WHERE 1=1"), []
-    # Ne pas exposer les titres/résultats isolés hors du contexte de contrôle.
-    from ..workspace_io import REVIEWERS
-    current = ctx.db.task(ctx.task["id"]) if ctx.task is not None else None
-    if (ctx.agent in REVIEWERS and current and current["agent"] == ctx.agent
-            and current["status"] == "running" and current["execution_scope"] == "legacy"
-            and current["order_ref"] is None and current["objective_id"] is not None
-            and (ctx.claimed_attempt is None or current["attempts"] == ctx.claimed_attempt)
-            and ctx.db.one("SELECT 1 FROM objectives WHERE id=? AND status='active' AND COALESCE(project_manager,'')<>''", (current["objective_id"],))):
-        sql += " AND (t.execution_scope='legacy' OR t.objective_id=?)"; params.append(current["objective_id"])
-    else:
-        sql += " AND t.execution_scope='legacy'"
+    # Les tâches de l'ancien mode documentaire isolé (retiré, ADR-019) restent masquées.
+    sql, params = ("SELECT t.id, t.agent, t.status, t.priority, t.title, substr(COALESCE(t.result,''),1,300) AS r, "
+                   "(SELECT COALESCE(SUM(c.usd),0) FROM costs c WHERE c.task_id=t.id) AS cost FROM tasks t "
+                   "WHERE t.execution_scope='legacy'"), []
     if status:
         sql += " AND status=?"; params.append(status)
     if agent:
@@ -436,39 +366,8 @@ def list_tasks(ctx: ToolContext, status: str = "", agent: str = "", limit: int =
         return "Aucune tâche."
     deps = ctx.db.dependency_summaries([r["id"] for r in rows])
     return "\n".join(f"#{r['id']} [{r['status']}] ({r['agent']}, P{r['priority']}, coût enregistré {r['cost']:.6f} USD) {r['title']}"
-                     + (" — mode documentaire isolé" if r["execution_scope"] == "isolated_document" else "")
                      + (" — " + deps[r["id"]] if r["id"] in deps else "")
                      + (f" → {r['r']}" if r['r'] else "") for r in rows)
-
-
-@tool("consolidate_isolated", "PDG/chef de projet : rassemble les fichiers attestés de 1 à 10 tâches isolées de ta mission "
-      "dans une archive interne sans écrasement. Retourne un reçu durable et une empreinte. "
-      "Ne publie rien, ne valide pas le contenu et ne clôture pas la mission.",
-      {"task_ids": {"type": "array", "items": {"type": "integer"}}}, ["task_ids"])
-def consolidate_isolated(ctx: ToolContext, task_ids) -> str:
-    from ..isolated_consolidation import consolidate
-    try:
-        receipt = consolidate(ctx, task_ids, durable=True)
-    except (ValueError, OSError, RuntimeError):
-        return "Refusé : consolidation non confirmée ; vérifie les sources et les éventuelles archives sans reçu."
-    return (f"Archive interne vérifiée : {receipt['path']}\n"
-            f"Identifiant du reçu : {receipt['manifest_sha256']}\n"
-            f"SHA-256 archive : {receipt['archive_sha256']}\n"
-            f"{len(receipt['manifest']['files'])} fichier(s) collecté(s). Aucune publication ni validation.")
-
-
-@tool("verify_isolated_consolidation", "PDG/chef de projet : vérifie un reçu interne de consolidation de ta mission, "
-      "l'archive exacte et les sources actuelles, sans extraire ni exécuter les fichiers.",
-      {"receipt_id": {"type": "string"}}, ["receipt_id"])
-def verify_isolated_consolidation(ctx: ToolContext, receipt_id: str) -> str:
-    from ..isolated_consolidation import verify_receipt
-    try:
-        receipt = verify_receipt(ctx, receipt_id)
-    except (ValueError, OSError, RuntimeError):
-        return "Refusé : reçu, archive ou sources non vérifiables dans cette mission."
-    return (f"Reçu vérifié : {receipt_id}\nArchive : {receipt['path']}\n"
-            f"SHA-256 archive : {receipt['archive_sha256']}\n"
-            "Intégrité matérielle uniquement ; aucune validation de fond.")
 
 
 @tool("get_task_result", "Lit la consigne, le coût enregistré et le résultat d'une tâche, même en attente.", {"task_id": {"type": "integer"}}, ["task_id"])
@@ -476,29 +375,8 @@ def get_task_result(ctx: ToolContext, task_id: int) -> str:
     t = ctx.db.task(int(task_id))
     if not t:
         return "Tâche introuvable."
-    if t["execution_scope"] == "isolated_document":
-        from ..workspace_io import may_review_isolated, verified_outputs
-        if not may_review_isolated(ctx, t):
-            return "Refusé : résultat isolé hors périmètre de contrôle."
-        proof = ""
-        if t["status"] == "done" and t["outcome"] in ("completed", "verified"):
-            try:
-                manifest = verified_outputs(ctx, t["id"])
-                proof = "\nFichiers attestés (intégrité, pas validation de fond) :\n" + "\n".join(
-                    f"- {f['path']} ({f['size']} octets, SHA-256 {f['sha256']})" for f in manifest["files"])
-            except (ValueError, OSError, RuntimeError):
-                proof = "\nPreuve matérielle invalide ou inaccessible : ne pas exploiter ce résultat."
-        from ..parallel_incident import load_substitution
-        try:
-            substitution = load_substitution(ctx.db,t["objective_id"])
-            if substitution and substitution["original_task_id"] == t["id"]:
-                proof += (f"\nRésultat partiel historique remplacé matériellement par la tâche "
-                          f"#{substitution['replacement_task_id']}. Relire et consolider uniquement les fichiers attestés "
-                          "du remplacement ; aucune validation de fond.")
-        except ValueError:
-            proof += "\nReçu de substitution invalide : ne pas exploiter ce résultat."
-        return (f"#{t['id']} [{t['status']}] {t['title']} ({t['agent']}) — mode documentaire isolé\n"
-                f"Consigne : {t['description'] or '—'}\nRésultat : {t['result'] or '(pas encore de résultat)'}" + proof)
+    if t["execution_scope"] != "legacy":
+        return "Refusé : tâche de l'ancien mode documentaire isolé (retiré)."
     # La nouvelle lecture de consigne est limitée au même dossier ou aux rôles de contrôle.
     from ..missions import mission_of
     own = ctx.task is not None and mission_of(ctx.task) is not None and mission_of(ctx.task) == mission_of(t)
@@ -506,8 +384,6 @@ def get_task_result(ctx: ToolContext, task_id: int) -> str:
     instruction = (t["description"] or "—")[:3000] if may_read else "(consigne hors périmètre)"
     deps = ctx.db.dependency_summaries([t["id"]]).get(t["id"], "") if may_read else ""
     return (f"#{t['id']} [{t['status']}] {t['title']} ({t['agent']}) — coût enregistré {ctx.db.task_cost(t['id']):.6f} USD\n"
-            + ("Mode documentaire isolé ; dossier : travaux-isoles/tache-" + str(t["id"]) + "/\n"
-               if may_read and t["execution_scope"] == "isolated_document" else "")
             + (deps + "\n" if deps else "")
             + f"Consigne : {instruction}\nRésultat : {t['result'] or '(pas encore de résultat)'}")
 
@@ -553,8 +429,6 @@ def _safe_path(ctx: ToolContext, rel: str, write: bool = False) -> Path:
     p = nominal.resolve()
     if base != p and base not in p.parents:
         raise ValueError("chemin hors de l'espace de travail")
-    from ..workspace_io import check_scope
-    check_scope(ctx, base, nominal, p, write)
     # Cloisonnement des clients (audit SEC-03) : livraisons/commande-N/ appartient à la commande N.
     parts = p.relative_to(base).parts
     if len(parts) >= 2 and parts[0].casefold() == "livraisons" and re.fullmatch(r"commande-(\d+)", parts[1], re.I):
@@ -577,7 +451,7 @@ def write_file(ctx: ToolContext, path: str, content: str, append: bool = False) 
     p = _safe_path(ctx, path, write=True)
     from ..workspace_io import write_text
     try:
-        size = write_text(ctx.cfg, p, content, append=append, isolated_task_id=ctx.isolated_task_id)
+        size = write_text(ctx.cfg, p, content, append=append)
     except ValueError as exc:
         return str(exc)
     ctx.db.log(ctx.agent, "file", f"Fichier {'complété' if append else 'écrit'}", ctx.task["id"] if ctx.task is not None else None)
@@ -621,13 +495,7 @@ def list_files(ctx: ToolContext, folder: str = "") -> str:
     if not p.is_dir():
         return "Dossier introuvable."
     base = ctx.cfg.workspace.resolve()
-    if ctx.isolated_task_id is not None:
-        from ..workspace_io import walk_files
-        files = [str(f.relative_to(base)) for f in sorted(walk_files(base, p))][:100]
-    else:
-        from ..workspace_io import reserved
-        files = [str(f.relative_to(base)) for f in sorted(p.rglob("*"))
-                 if not reserved(base, f) and not reserved(base, f.resolve()) and f.is_file()][:100]
+    files = [str(f.relative_to(base)) for f in sorted(p.rglob("*")) if f.is_file()][:100]
     return "\n".join(files) or "Aucun fichier."
 
 

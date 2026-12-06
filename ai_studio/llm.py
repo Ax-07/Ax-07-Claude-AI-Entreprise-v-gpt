@@ -293,49 +293,9 @@ class BudgetGuard:
     Le registre ne constitue pas une facture fournisseur.
     """
 
-    def __init__(self, cfg, db, *, batch_marker=None, repair_token=None):
+    def __init__(self, cfg, db):
         self.cfg, self.db = cfg, db
         self._handles = {}
-        # Interne au worker documentaire, jamais une autorisation fournie par HTTP.
-        self._batch_marker = batch_marker
-        self._repair_token = repair_token
-
-    def _check_incident(self, agent, task_id, *, allow_batch=False):
-        """Sous BEGIN IMMEDIATE : seules les tentatives du lot peuvent réserver un LLM."""
-        from .parallel_incident import KEY, repair_budget_record, check_repair_admission
-        task = self.db.task(task_id) if task_id is not None else None
-        try:
-            repair = repair_budget_record(self.db, task)
-        except ValueError as exc:
-            raise BudgetExceeded(str(exc)) from exc
-        if repair is not None:
-            if not allow_batch or task["agent"] != agent:
-                raise BudgetExceeded("Correction non admise à l'exécution.")
-            try:
-                check_repair_admission(self.cfg,self.db,task,repair,self._batch_marker,
-                                       self._repair_token,running=True)
-            except ValueError as exc:
-                raise BudgetExceeded(str(exc)) from exc
-        marker = self.db.kv_get(KEY)
-        if marker is None and self._batch_marker is None:
-            return
-        if marker is not None and allow_batch and marker == self._batch_marker:
-            row = self.db.task(task_id) if task_id is not None else None
-            if (row is not None and row["agent"] == agent and row["status"] == "running"
-                    and row["execution_scope"] == "isolated_document" and row["order_ref"] is None):
-                try:
-                    record = json.loads(marker)
-                    version = record["version"]
-                    tasks = record["tasks"]
-                    identity = {"id": row["id"], "attempt": row["attempts"],
-                                "objective_id": row["objective_id"]}
-                    if (type(version) is int and version in (1, 2)
-                            and type(tasks) is list and len(tasks) == (2 if version == 1 else 1)
-                            and identity in tasks):
-                        return
-                except (ValueError, KeyError, TypeError):
-                    pass
-        raise BudgetExceeded("Incident documentaire non résolu ou admission de lot périmée.")
 
     def _held(self, where: str = "", params: tuple = ()) -> float:
         return float(self.db.one(f"SELECT COALESCE(SUM(usd),0) FROM budget_reservations WHERE 1=1 {where}",
@@ -382,25 +342,6 @@ class BudgetGuard:
             limits.append((_micros(cap, ROUND_FLOOR) - _booked_micros(self.db.task_cost(task_id))
                            - _booked_micros(self._held("AND task_id=?", (task_id,))),
                            f"Plafond par tâche atteint ({cap} $)"))
-            from .parallel_incident import repair_budget_record
-            try:
-                repair = repair_budget_record(self.db, task)
-            except ValueError as exc:
-                raise BudgetExceeded(str(exc)) from exc
-            if repair is not None:
-                authorized = repair.get("authorized_limit_micros",0)
-                if self.cfg.get("runtime","isolated_repair_enabled",default=False) is not True:
-                    authorized = 0
-                original = self.db.task(repair["original_task_id"])
-                original_spent = max(_booked_micros(original["cost_usd"]),
-                                     _booked_micros(self.db.task_cost(original["id"])))
-                original_left = (_micros(self._task_cap(original["id"]), ROUND_FLOOR)
-                                 - original_spent - _booked_micros(self._held("AND task_id=?", (original["id"],))))
-                corrective_spent = max(_booked_micros(task["cost_usd"]),
-                                       _booked_micros(self.db.task_cost(task_id)))
-                limits.append((min(authorized, original_left) - corrective_spent
-                               - _booked_micros(self._held("AND task_id=?", (task_id,))),
-                               "Plafond correctif estimé atteint"))
             from .missions import mission_of, mission_cost
             mission = mission_of(task)
             mission_cap = self.cfg.get("missions", "max_usd_per_mission", default=3.0)
@@ -550,7 +491,6 @@ class BudgetGuard:
             return _micros(usd)
 
         with self._reservation() as (conn, handle):
-            self._check_incident(agent, task_id, allow_batch=True)
             self._check_searches(searches)
             left, reason = min(self._limits(task_id), key=lambda item: item[0])
             if owner_limit_micros is not None and owner_limit_micros < left:
@@ -581,7 +521,6 @@ class BudgetGuard:
         if model == "brave-search" and searches != 1:
             raise ValueError("Une recherche Brave doit réserver exactement une unité.")
         with self._reservation() as (conn, handle):
-            self._check_incident(agent, task_id)
             self._check_searches(searches)
             left, reason = min(self._limits(task_id), key=lambda item: item[0])
             if left < amount:

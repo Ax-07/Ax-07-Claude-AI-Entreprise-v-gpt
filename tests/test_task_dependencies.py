@@ -217,53 +217,21 @@ class TaskDependenciesTest(Base):
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM events WHERE message LIKE 'Replanification%'")[0], 0)
         self.assertFalse(self.db.conn.in_transaction)
 
-    def test_isolated_prerequisite_requires_current_internal_manifest(self):
-        from ai_studio import isolated_evidence as evidence
-        from ai_studio.workspace_io import isolated_root
-        import json
-        a=self.task("Source isolée",execution_scope="isolated_document")
-        b=self.task("Suite",depends_on=[a])
-        self.assertIsNotNone(self.db.claim_task(a,0))
-        rel=isolated_root(a)+"/note.md"
-        path=self.cfg.workspace/rel
-        path.parent.mkdir(parents=True,exist_ok=True)
-        path.write_bytes(b"Fictif")
-        proof=evidence.capture(self.cfg,self.db,a,self.oid,[rel])
-        self.db.set_task(a,status="done",outcome="completed")
-        key=evidence.manifest_key(a,1)
-        for raw in (None,"invalide","{}",json.dumps({**proof,"attempt":2}),
-                    json.dumps({**proof,"objective_id":self.oid+1}),
-                    json.dumps({**proof,"files":[]})):
-            if raw is None:
-                self.db.run("DELETE FROM kv WHERE k=?",(key,))
-            else:
-                self.db.kv_set(key,raw)
-            self.assertNotIn(b,self.ready())
-            self.assertIsNone(self.db.claim_task(b,0))
-            self.assertIn("manifeste",self.db.dependency_summaries([b])[b])
-        self.db.run("DELETE FROM kv WHERE k=?",(key,))
-        self.db.set_task(a,status="running",outcome=None)
-        evidence.finish_with_manifest(self.cfg,self.db,a,self.oid,1,proof,"Fictif",0)
-        self.assertIn(b,self.ready())
-        self.assertIn("[satisfait]",self.db.dependency_summaries([b])[b])
-        self.assertIsNotNone(self.db.claim_task(b,0))
-
-    def test_manifest_removed_after_selection_refuses_model_and_cost(self):
-        from ai_studio import isolated_evidence as evidence
-        from ai_studio.workspace_io import isolated_root
-        a=self.task("Source isolée",execution_scope="isolated_document")
-        b=self.task("Suite",depends_on=[a])
-        self.assertIsNotNone(self.db.claim_task(a,0))
-        rel=isolated_root(a)+"/note.md"
-        path=self.cfg.workspace/rel
-        path.parent.mkdir(parents=True,exist_ok=True)
-        path.write_bytes(b"Fictif")
-        proof=evidence.capture(self.cfg,self.db,a,self.oid,[rel])
-        evidence.finish_with_manifest(self.cfg,self.db,a,self.oid,1,proof,"Fictif",0)
-        selected=next(t for t in self.db.next_tasks(50) if t["id"]==b)
-        self.db.run("DELETE FROM kv WHERE k=?",(evidence.manifest_key(a,1),))
-        llm=FakeLLM([])
-        self.assertEqual(run_task(self.cfg,self.db,llm,self.guard,selected),"skipped")
-        self.assertEqual(llm.calls,[])
-        self.assertEqual(self.db.task(b)["attempts"],0)
-        self.assertEqual(self.db.task_cost(b),0)
+    def test_ancienne_tache_isolee_inerte(self):
+        """Mode documentaire isolé retiré (ADR-019) : une ancienne tâche isolée en base ne démarre pas,
+        ne satisfait aucun prérequis, n'a aucun outil et ne se lit plus."""
+        a = self.task("Source isolée")
+        self.db.run("DROP TRIGGER task_execution_scope_immutable")   # simuler une ligne créée par l'ancien mode
+        self.db.run("UPDATE tasks SET execution_scope='isolated_document' WHERE id=?", (a,))
+        b = self.task("Suite", depends_on=[a])
+        self.assertNotIn(a, self.ready())
+        self.db.set_task(a, status="done", outcome="completed")
+        self.assertNotIn(b, self.ready())
+        self.assertIsNone(self.db.claim_task(b, 0))
+        self.assertIn("ancien mode isolé", self.db.dependency_summaries([b])[b])
+        llm = FakeLLM([])
+        self.db.set_task(a, status="pending", outcome=None)
+        self.assertEqual(run_task(self.cfg, self.db, llm, self.guard, self.db.task(a)), "skipped")
+        self.assertEqual(llm.calls, [])
+        self.assertIn("ancien mode", run_tool("get_task_result", self.ctx, {"task_id": a}))
+        self.assertNotIn("Source isolée", run_tool("list_tasks", self.ctx, {}))

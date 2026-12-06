@@ -894,10 +894,6 @@ def set_objective(cfg, db, oid: int, body: dict) -> dict:
         row = db.one("SELECT id,status FROM objectives WHERE id=?", (oid,))
         if not row:
             raise ApiError(404, "Objectif introuvable")
-        if row["status"] == "archived" and db.one("SELECT 1 FROM tasks WHERE objective_id=? AND execution_scope='isolated_document'", (oid,)):
-            raise ApiError(409, "Mission documentaire archivée : nouvelle mission requise.")
-        if st == "done" and db.one("SELECT 1 FROM tasks WHERE objective_id=? AND execution_scope='isolated_document' LIMIT 1", (oid,)):
-            raise ApiError(409, "Objectif documentaire isolé : utiliser la clôture du chef de projet puis la vérification du propriétaire.")
         db.conn.execute("UPDATE objectives SET status=? WHERE id=?", (st, oid))
         if st != "active":
             db.conn.execute("UPDATE tasks SET status='blocked', result='Objectif mis en pause par le propriétaire' WHERE objective_id=? AND status='pending'", (oid,))
@@ -1003,15 +999,6 @@ class GetRoute:
             args = _match_route(self.pattern[:fixed], parts[:fixed]) if len(parts) >= fixed else None
             return None if args is None else [*args, "/".join(parts[fixed:])]
         return _match_route(self.pattern, parts)
-
-
-def _get_parallel_incident(cfg, db, q):
-    from .parallel_incident import inspect_incident
-    from .process_lock import MaintenanceBusy
-    try:
-        return inspect_incident(cfg, db)
-    except (ValueError, MaintenanceBusy) as exc:
-        raise ApiError(409, str(exc)) from None
 
 
 def _get_module_finance_list(cfg, db, q):
@@ -1164,7 +1151,6 @@ GET_ROUTES = (
     GetRoute("prospects", _get_prospects),
     GetRoute("settings/company", _get_settings_company),
     GetRoute("business/crm", _get_business_crm),
-    GetRoute("parallel-incident", _get_parallel_incident),
     GetRoute("module-finance", _get_module_finance_list),
     GetRoute("module-finance/<id>", _get_module_finance),
     GetRoute("video/settings", _get_video_settings),
@@ -1234,15 +1220,6 @@ def _post_business_crm(cfg, db, body, **_):
         raise ApiError(409, str(exc)[:200] or "Conflit : recharger la fiche") from None
     except (ValueError, TypeError) as exc:
         raise ApiError(400, str(exc)[:200] or "Paramètres CRM refusés") from None
-
-
-def _post_parallel_incident(cfg, db, body, **_):
-    from .parallel_incident import resolve_incident
-    from .process_lock import MaintenanceBusy
-    try:
-        return resolve_incident(cfg, db, body)
-    except (ValueError, MaintenanceBusy) as exc:
-        raise ApiError(409, str(exc)) from None
 
 
 def _post_module_finance(cfg, db, body, request_id, **_):
@@ -1330,7 +1307,6 @@ POST_ROUTES = (
     PostRoute("costs/reconcile", _post_costs_reconcile),
     PostRoute("business/commercial", _post_business_commercial),
     PostRoute("business/crm", _post_business_crm),
-    PostRoute("parallel-incident/resolve", _post_parallel_incident),
     PostRoute("tasks", lambda cfg, db, body, **_: _create_selected_text(cfg, db, body), flag="selected_text_enabled"),
     PostRoute("tasks/<id>/execute-text", lambda cfg, db, body, tid, **_: _execute_selected_text(cfg, db, tid, body),
               flag="selected_text_enabled"),

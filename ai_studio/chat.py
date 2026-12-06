@@ -95,9 +95,6 @@ def send(cfg, db, text: str, thread: int | None = None) -> dict:
         try:
             stack.enter_context(execution_mode_gate(cfg.db_path))
             stack.enter_context(task_gate(cfg.db_path))
-            from .parallel_incident import KEY
-            if db.kv_get(KEY) is not None:
-                raise ChatBusy("Incident documentaire non résolu : discussion suspendue.")
             if not thread:
                 thread = new_thread(db)
             thread = int(thread)

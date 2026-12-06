@@ -66,10 +66,6 @@ DEFAULTS: dict = {
         "keep_full_tool_results": 2,          # derniers échanges d'outils gardés en entier ; les plus anciens sont résumés
         "old_tool_result_chars": 600,
         "max_tasks_per_cycle": 3,
-        "isolated_documents_enabled": False,   # candidat : aucun port de délégation public
-        "parallel_documents_enabled": False,   # banc interne, fournisseur injecté explicitement
-        "parallel_provider_clients_enabled": False,  # préparation explicite ; ne raccorde pas encore le moteur
-        "isolated_repair_enabled": False,  # correction autonome native, opt-in explicite
         "max_steps_per_task": 8,
         "max_output_tokens": 6000,
         "max_open_tasks": 30,
