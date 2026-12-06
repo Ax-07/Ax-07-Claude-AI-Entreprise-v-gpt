@@ -1,8 +1,8 @@
-# Command HQ V3 — AI Enterprise Studio
+# AI Enterprise Studio — Command HQ
 
-Application locale de pilotage d'entreprise, organisée autour de 14 rôles d'agents et de modules natifs. La branche d'intégration est un **candidat de développement**, pas une version commerciale ni un moteur à lancer 24 h/24 aujourd'hui.
+Application locale qui fait travailler une équipe de 14 agents IA pour une micro-entreprise française : tu fixes des objectifs, les agents planifient et produisent, et **rien ne sort sans ta validation** (emails, paiements, publications, documents envoyés aux clients). Tout tourne sur ton PC : moteur Python, base SQLite, tableau de bord dans le navigateur.
 
-**Pour commencer :** [État du projet, en clair](docs/ETAT.md) · [état au 02/12 (historique)](docs/integration-v3/ETAT_DU_PROJET.md) · [Recette Windows/VS Code fictive](docs/integration-v3/RECETTE_LOCALE.md) · [Architecture et gouvernance](docs/integration-v3/ARCHITECTURE_08_01.md) · [Historique](docs/CONTINUITE.md). La référence de code qualifiée de 08.00 reste `3f3c23ac11dd981fbd033bc2eb49eb347eb5add8` (CI 46851869162, 4 410 exécutions, zéro skip, sept ZIP contrôlés). 08.01 est clôturée ; la refonte graphique 08.02 est suspendue. La [nouvelle orientation opérationnelle](docs/integration-v3/ORIENTATION_OPERATIONNELLE.md) prime pour les prochains travaux. La référence PC reste 3f3c23a.
+**Documentation :** [état du projet, en clair](docs/ETAT.md) · [feuille de route](docs/FEUILLE_DE_ROUTE.md) · [reprendre le développement](docs/CONTINUITE.md) · [conception](docs/CONCEPTION.md) · [carte de toute la documentation](docs/README.md).
 
 ## L'équipe définie dans le code
 
@@ -13,27 +13,23 @@ Application locale de pilotage d'entreprise, organisée autour de 14 rôles d'ag
 | Division production (4) | atelier, developpement, video, recherche |
 | Tech & Données (2) | data, securite |
 
-14 rôles déclarés ; cela ne signifie pas 14 agents actifs ni autonomes en recette. Les modèles et outils sont définis par rôle et par configuration, pas par ce tableau. Les fonctions d'infrastructure/automatisation ne sont pas des rôles supplémentaires dans ROLES. Aucune action externe autorisée dans la recette fictive.
+Chaque rôle a sa mission, ses outils et son niveau de modèle (économique par défaut, fort pour la direction et la production). Les agents ne font rien d'externe sans ta validation.
 
 ## Garde-fous et configuration
 
-Valeurs par défaut dans `ai_studio/config.py` et valeurs de l'exemple versionné `config.example.json` : 20 USD/mois, 0,65 USD/jour, 0,15 USD/tâche (plafond général), 30 recherches web/jour ; 8 étapes par tâche, 30 tâches ouvertes, profondeur 3 par défaut. Les rôles atelier (16 étapes/0,40 USD), développement (24/0,60), vidéo (14/0,40), chef de projet (14/0,25), RH (12/0,20) ont des dérogations explicites de rôle. Les plafonds globaux, autorisations, quotas et règles natives restent applicables. Le budget réel d'un profil dépend de sa configuration et de son état ; aucun accès à la configuration privée du propriétaire ni dépense autorisée par ces chiffres.
+Valeurs par défaut dans `ai_studio/config.py` et valeurs de l'exemple versionné `config.example.json` : 20 USD/mois, 0,65 USD/jour, 0,15 USD/tâche (plafond général), 30 recherches web/jour ; 8 étapes par tâche, 30 tâches ouvertes, profondeur 3 par défaut. Les rôles atelier (16 étapes/0,40 USD), développement (24/0,60), vidéo (14/0,40), chef de projet (14/0,25), RH (12/0,20) ont des dérogations explicites de rôle.
 
-Le serveur est local (127.0.0.1), session navigateur distincte du maître, lien à usage unique 120 s, session 8 h, révocation à la reconnexion/arrêt. P0/R05/R07/R09/P2, CSP et contrôles natifs restent obligatoires ; voir [08.00](docs/integration-v3/STABILISATION_08_00.md). Le mode test historique n'est pas équivalent au lanceur fictif isolé.
+Le serveur n'écoute que sur ton PC (127.0.0.1) : lien de connexion à usage unique (120 s), session de 8 h, révoquée à la reconnexion ou à l'arrêt. Une dépense d'IA dont le coût est inconnu bloque la tâche concernée jusqu'à ce que tu saisisses le montant vérifié (Finances).
 
-## Démarrage Windows / VS Code — recette uniquement
+## Installation (Windows)
 
-Suivre intégralement [RECETTE_LOCALE.md](docs/integration-v3/RECETTE_LOCALE.md), dans un dossier neuf et avec un profil fictif distinct. Python 3.10 est le minimum testé du socle ; 3.10, 3.11 et 3.13 sont qualifiés dans les matrices, Python 3.11 recommandé pour la recette Windows. Installer les dépendances du verrou `qualification/integration-v3/requirements-recette.txt` dans .venv, avec `--require-hashes --only-binary=:all:`, et vérifier FFmpeg/FFprobe réels. Démarrer exclusivement `python -m outils.demo_locale` depuis cet environnement. Aucune clé API ni .env réel, aucun moteur, envoi, achat, publication, activation, restauration ou rendu Creative réservé.
+1. Installer Python 3.10 ou plus récent (3.11 recommandé) depuis python.org, en cochant « Add Python to PATH », puis cloner ce dépôt.
+2. `python -m ai_studio init` crée `config.json` et `.env` (modèle commenté : `.env.example`). Mets au moins une clé de fournisseur d'IA dans `.env` ; Stripe, SMTP, Brave et YouTube se configurent quand tu en as besoin.
+3. Fixe aussi une limite de dépense dans la console du fournisseur d'IA, en double sécurité.
+4. `pip install cryptography` pour la copie externe chiffrée des sauvegardes et le module Creative ; FFmpeg (`winget install ffmpeg`) pour la vidéo.
+5. Essai : `python -m ai_studio serveur`, puis `demarrer.bat` pour le fonctionnement continu.
 
-Le socle historique emploie majoritairement la bibliothèque standard. Creative impose cryptography et ses dépendances pour les opérations cryptographiques concernées ; tzdata fournit les fuseaux IANA lorsque l'OS ne les fournit pas. Playwright sert aux recettes navigateur ; PyInstaller sert à construire P4, pas à lancer le code source. Le détail des verrous, versions et arbitrages figure dans [Architecture 08.01](docs/integration-v3/ARCHITECTURE_08_01.md). Ne pas installer des dépendances librement en production.
-
-## Prévol local — candidat opérationnel
-
-Depuis la branche candidate, `python -m outils.prevol_local` contrôle les prérequis locaux sans lire un profil. L'option `--profil CHEMIN` lit uniquement la configuration explicitement choisie, sans afficher ses valeurs ni appeler un fournisseur. Les codes 0/1 indiquent la réussite ou l'échec des seuls contrôles locaux ; aucun droit de lancer le moteur, aucun contrôle des prix ou modèles réels. Cette commande n'existe pas dans l'ancien SHA de recette 08.00 : ne pas confondre les versions. Nouvelle CI requise.
-
-## Documentation historique — opérations réelles non autorisées dans ce chantier
-
-Les sections suivantes décrivent les commandes et capacités historiques du moteur. Elles ne constituent pas une procédure de recette 08.00/08.01 : ne pas les exécuter sur un profil réel, ni configurer des clés ou des fournisseurs, sans autorisation et validation opérationnelle distinctes. Les conditions et limites contemporaines priment sur les exemples historiques. Documentation de conception : [docs/CONCEPTION.md](docs/CONCEPTION.md). Convention de contribution : [docs/CONTRIBUTION.md](docs/CONTRIBUTION.md).
+Pour essayer l'application sans rien de réel, le lanceur de démonstration isolé utilise un profil fictif : voir [RECETTE_LOCALE.md](docs/integration-v3/RECETTE_LOCALE.md).
 
 ## Utilisation
 
@@ -56,8 +52,6 @@ python -m ai_studio tache "Rédiger une FAQ" -a support -d "FAQ pour l'offre X"
 
 ## Tableau de bord
 
-La refonte **Command HQ V2** est documentée dans [le guide de livraison](docs/command-hq-v2.md), avec la procédure d’essai isolé et les limites connues.
-
 `python -m ai_studio serveur` ouvre le tableau de bord Command HQ sur http://127.0.0.1:8765 (accès protégé : lien à usage unique, session 8 h ; renouveler via `python -m ai_studio lien`), fidèle à la maquette validée : carte isométrique néon (vue ville avec bâtiments au choix A/B/C, vue bureaux), fiche du pôle, indicateurs, **validations en un clic**, performance, fil d'activité, succès, escouade d'agents, file de tâches, pipeline et prochains événements. Le menu ouvre les missions, objectifs, analyses de coûts, livrables, intégrations et paramètres.
 
 La carte est générée par `outils/carte/gen_carte.py` (à relancer seulement si on change le dessin). Tout est lu en direct dans la base, rafraîchi toutes les 5 secondes, et accessible uniquement depuis ton PC.
@@ -67,7 +61,7 @@ Pour le fonctionnement 24 h/24 : double-clique sur `demarrer.bat`. Il lance le m
 - `python -m ai_studio demarrage-auto` : le lance automatiquement à chaque ouverture de session Windows (`--retirer` pour annuler).
 - Notifications Windows : tu es prévenu dès qu'une validation t'attend, que le budget est atteint ou que le moteur est bloqué. Clique sur la notification pour ouvrir le tableau de bord. Test : `python -m ai_studio notifier-test`.
 - Sauvegarde automatique chaque jour dans `data/sauvegardes` (14 jours gardés) : base, livrables, pièces jointes validées et `config.json` (jamais `.env`), avec des empreintes vérifiées à la création. `sauvegardes` pour la liste, `verifier-sauvegarde [NOM]` pour contrôler, `restaurer NOM` pour tout remettre comme à cette date, moteur arrêté (l'état actuel est mis de côté dans `data/archives/`).
-- **Copie hors du PC** (recommandé) : indique un dossier dans `config.json`, `"backup": {"external_dir": "C:/Users/toi/OneDrive/Sauvegardes"}` (OneDrive, clé USB, disque réseau). Chaque sauvegarde y est copiée et vérifiée ; tu es prévenu si la copie échoue. Les sauvegardes ne sont pas chiffrées : choisis un emplacement protégé (BitLocker, coffre-fort OneDrive).
+- **Copie hors du PC** (recommandé) : indique un dossier dans `config.json`, `"backup": {"external_dir": "C:/Users/toi/OneDrive/Sauvegardes"}` (OneDrive, clé USB, disque réseau). Chaque sauvegarde y est copiée **chiffrée** (AES-256-GCM) avec la phrase secrète `BACKUP_PASSPHRASE` de `.env`, puis relue ; sans phrase secrète, aucune copie n'est faite et l'accueil te le signale. Garde la phrase aussi hors du PC : sans elle, la copie est illisible. Relire une copie : `python -m ai_studio dechiffrer-sauvegarde FICHIER.aesbak`, puis `restaurer NOM`.
 Pense à désactiver la mise en veille du PC.
 
 ### Activités et sécurité
@@ -119,6 +113,17 @@ Chaque paiement devient une commande suivie jusqu'à la livraison : `python -m a
 le PDG tant qu'une commande n'est pas livrée, et te prévient si elle est bloquée ou en retard. `livree N` marque une
 commande livrée si tu l'as livrée toi-même.
 
+### Gestion commerciale (Sales Center)
+
+- **Profil légal** (Paramètres) : identité, SIRET, régime de TVA (franchise ou assujetti), type de clientèle, délais, médiateur, CGV. Ces mentions alimentent devis, factures et pages.
+- **CRM** : contacts et entreprises réels ; le registre d'opposition (STOP) est commun à toute l'application.
+- **Catalogue et devis** : devis numérotés `DEV-000001`, cycle brouillon → validé → accepté ou refusé, PDF.
+- **Factures et avoirs** : facture depuis un devis accepté, numéro `FAC-000001` attribué à l'émission (série continue, facture immuable), règlement enregistré, avoirs `AV-000001` totaux ou partiels, remboursement.
+- **Envoi au client** : bouton « Envoyer au client » sur un devis, une facture ou un avoir ; l'email part seulement après ta validation dans Décisions, avec le PDF figé.
+- **Finances** : chiffre d'affaires du mois (Stripe et factures réglées), bilan par offre, **livre des recettes** en CSV, cotisations URSSAF estimées (`offers.social_rate`) et alerte de seuil de franchise de TVA. La déclaration reste à faire sur autoentrepreneur.urssaf.fr.
+
+Le support client, le marketing et le pipeline commercial sont encore des écrans de démonstration (données fictives, aucune action) : voir [l'état du projet](docs/ETAT.md).
+
 ### Mémoire des agents
 
 Les agents gardent une mémoire partagée. Si une information fausse s'y est glissée :
@@ -138,27 +143,32 @@ Les livrables des agents sont dans `data/workspace/`, la base de données dans `
 ## Tests
 
 ```
-python -m unittest discover -s tests -v
+python -m outils.ci_socle_tests --expected 749     # socle (nombre attendu : .github/workflows/tests.yml)
+python -m outils.ci_modules_tests --strict         # modules intégrés
 ```
-Les tests utilisent un faux modèle : ils ne consomment rien.
+
+Les tests utilisent un faux modèle : ils ne consomment rien. Le détail (lint, parcours navigateur, exécutable, couverture) est dans [CONTINUITE.md](docs/CONTINUITE.md).
 
 ## Structure
 
 ```
 ai_studio/
-  config.py        configuration + chargement du .env
-  db.py            base SQLite (objectifs, tâches, mémoire, coûts, validations, journal)
-  llm.py           client API Claude, calcul des coûts, plafonds budgétaires
-  agents.py        les 14 rôles déclarés (missions, outils, modèle)  ← ajouter un agent ici
-  runner.py        boucle d'exécution d'une tâche par un agent
-  orchestrator.py  cycle 24/7 : revues d'objectifs par le PDG, exécution, pauses budget
-  approvals.py     exécution des actions validées (email SMTP, lien Stripe)
-  tools/           outils des agents (core = communs, business = email/Stripe/statistiques)
+  config.py          configuration + chargement du .env
+  db.py              base SQLite et migrations (schema_migrations.py)
+  llm.py             clients Anthropic/OpenAI, calcul des coûts, garde budgétaire
+  agents.py          les 14 rôles (missions, outils, modèle)  ← ajouter un agent ici
+  runner.py          exécution d'une tâche par un agent
+  orchestrator.py    cycle du moteur : revues du PDG, tâches une par une, pauses budget
+  approvals.py       exécution des actions validées (email, Stripe, page, YouTube)
+  server.py          API locale et tableau de bord (tables GET_ROUTES / POST_ROUTES)
+  tools/             outils des agents (core, business, commerce)
+  business/          CRM, devis, factures, avoirs, recettes, profil légal ; démonstrations
+  studio/ multimedia/ automation/   montage vidéo, Creative, Automation Center
+  backup.py backup_crypto.py        sauvegardes et copie externe chiffrée
+outils/              lanceurs de tests, recettes, construction du tableau de bord
+docs/                documentation (carte : docs/README.md)
 ```
 
 ### Vidéo générée
 
 La génération vidéo par IA passe par Runway (module Creative, en sommeil). Le moteur local « IA locales » et ComfyUI ont été retirés (décisions du 05/12/2026) ; les données existantes de `data/local_ai/` restent incluses dans les sauvegardes.
-
-## Direction MVP — 02/12/2026
-[Ordre de livraison](docs/integration-v3/MVP_SOCLE.md) : socle, Studio multimédia, gestion commerciale. ComfyUI hors MVP ; API vidéo en ligne ultérieure. Installateur Windows strictement dernier. Ne pas utiliser run --once comme test isolé avec les clés réelles : il déclenche aussi des synchronisations et revues. Le correctif de cycle de vie du tableau de bord est candidat, pas une autorisation de démarrer le moteur. Référence de recette PC inchangée.

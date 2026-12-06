@@ -4,7 +4,7 @@ Projet : entreprise multi-agents IA autonome qui doit générer des revenus rée
 Le propriétaire parle français : réponds en français et tutoie-le.
 
 ## Règles
-- Lis `docs/CONTINUITE.md` avant de reprendre un développement ; mets-le à jour à la fin de chaque phase.
+- Lis `docs/CONTINUITE.md` avant de reprendre un développement ; mets-le à jour à la fin de chaque phase. L'ordre des lots suivants est dans `docs/FEUILLE_DE_ROUTE.md` ; la carte des documents dans `docs/README.md`.
 - Préserve les données et fonctionnalités existantes ; pas de réécriture inutile.
 - Python 3.10+ et bibliothèque standard uniquement, sauf décision contraire notée dans la documentation.
 - Tout nouvel outil ou agent arrive avec ses tests (`python -m unittest discover -s tests -v`), qui utilisent un faux modèle et ne coûtent rien.

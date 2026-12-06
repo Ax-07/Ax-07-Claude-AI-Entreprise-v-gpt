@@ -1,6 +1,6 @@
 # AI Enterprise Studio — Documentation de conception
 
-_Version du 27/11/2026. Version en ligne (modifiable et commentable) : https://claude.ai/artifact/5HJkzTKdme1Dr48Cui2UPh_
+_Version du 27/11/2026, mise à jour le 06/12/2026 (équipe, garde-fous, données, API, tests, feuille de route). La version en ligne (https://claude.ai/artifact/5HJkzTKdme1Dr48Cui2UPh) date du 27/11 : ce fichier fait foi. État du produit : [ETAT.md](ETAT.md) ; suite du développement : [FEUILLE_DE_ROUTE.md](FEUILLE_DE_ROUTE.md)._
 
 ## Sommaire
 
@@ -75,36 +75,39 @@ Tout tourne dans un seul processus Python sur le PC : l'orchestrateur réveille 
 
 ![Architecture du moteur v0.1](img/architecture.png)
 
-En pointillés, l'API locale qui reliera le tableau de bord au moteur à la phase 3. Les composants correspondent aux fichiers du projet : `orchestrator.py`, `agents.py`, `runner.py`, `llm.py`, `tools/`, `approvals.py` et `db.py`.
+Le schéma date de la version 0.1 : l'API locale et le tableau de bord, en pointillés, sont en place depuis la phase 3. S'y sont ajoutés les modules intégrés (gestion commerciale, montage vidéo, Creative, Automation Center), décrits dans [CONTINUITE.md](CONTINUITE.md). Les composants correspondent aux fichiers du projet : `orchestrator.py`, `agents.py`, `runner.py`, `llm.py`, `tools/`, `approvals.py` et `db.py`.
 
 ## 5. L'équipe d'agents
 
-Sept agents, un par pôle du tableau de bord : le PDG délègue, les six spécialistes exécutent. Seul le PDG utilise le modèle fort, pour contenir les coûts.
+Quatorze agents répartis en quatre divisions : le PDG et les chefs de projet pilotent, les spécialistes exécutent. Le modèle fort est réservé à la direction et à la production ; les autres rôles utilisent le modèle économique.
 
 **Deux fournisseurs possibles** : Anthropic ou OpenAI, au choix dans `config.json` (`provider`). En mode `auto`, le moteur prend Anthropic si `ANTHROPIC_API_KEY` est présente, sinon OpenAI. Le moteur parle en interne le format d'Anthropic ; le client OpenAI traduit les messages et les appels d'outils vers l'API Chat Completions.
 
-| Niveau | Anthropic | OpenAI | Prix OpenAI (entrée / sortie, par million de tokens) |
+| Niveau | Anthropic | OpenAI |
+| --- | --- | --- |
+| Économique | Claude Haiku 5.5 | gpt-6-luna |
+| Fort | Claude Sonnet 5.5 | gpt-6.1-terra |
+
+| Division | Agent | Modèle | Rôle |
 | --- | --- | --- | --- |
-| Économique (6 agents) | Claude Haiku 5.5 | gpt-6-luna | 0,10 $ / 0,50 $ |
-| Fort (PDG) | Claude Sonnet 5.5 | gpt-6.1-terra | 1 $ / 5 $ |
-
-La phase de test utilise OpenAI (crédits déjà disponibles chez le propriétaire).
-
-| Agent | Pôle | Modèle | Responsabilités | Ne fait jamais |
-| --- | --- | --- | --- | --- |
-| pdg | Command HQ | Fort | Traduit les objectifs en missions, délègue, suit l'avancement, arbitre budgets et priorités, clôture les objectifs | Le travail des spécialistes |
-| recherche | Labo Recherche | Économique | Marchés, besoins, concurrence, prix, niches ; cite ses sources | Présenter une estimation comme un fait |
-| marketing | Hub Marketing | Économique | Positionnement, offres, messages, contenus multilingues | Promesses exagérées |
-| ventes | Centre Ventes | Économique | Prospects B2B, messages personnalisés, offres, liens de paiement | Envoyer un email ou créer un paiement sans validation |
-| support | Service Client | Économique | Réponses clients, FAQ, procédures, problèmes récurrents | Répondre à un client sans validation |
-| data | Data Core | Économique | Entretien de la mémoire, mesures, propositions d'amélioration | Modifier les règles des autres agents |
-| finance | Trésorerie | Économique | Revenus Stripe, coûts API, rentabilité, alertes de dérive, prix | Effectuer un paiement |
+| Direction | pdg | Fort | Traduit les objectifs en missions, délègue, arbitre, clôture |
+| Direction | chef_projet | Économique | Pilote une mission de bout en bout et distribue le travail |
+| Direction | finance | Économique | Revenus, coûts d'API, rentabilité, bilan mensuel |
+| Direction | juridique | Fort | Conformité, relecture des pages, liens de paiement et documents avant ta décision |
+| Direction | rh | Économique | Audit hebdomadaire du travail des agents |
+| Commerciale | marketing | Économique | Positionnement, offres, contenus |
+| Commerciale | ventes | Économique | Prospection B2B, propositions, liens de paiement |
+| Commerciale | support | Économique | Relation client, livraison, suivi après livraison |
+| Production | atelier | Fort | Livrables clients selon la fiche d'offre |
+| Production | developpement | Fort | Sites et outils sur mesure |
+| Production | video | Fort | Vidéos des chaînes YouTube |
+| Production | recherche | Économique | Marchés, concurrence, sources |
+| Tech & Données | data | Économique | Mémoire, mesures, améliorations |
+| Tech & Données | securite | Économique | Contrôle quotidien de la configuration et des anomalies |
 
 **Comment un agent est défini** : un nom, un pôle, une mission rédigée, une liste d'outils autorisés, un niveau de modèle (économique ou fort) et l'accès ou non à la recherche web. Le prompt système assemble l'identité de l'entreprise, la mission, la liste de l'équipe et les règles permanentes.
 
 **Règles permanentes communes** : pas de chiffres inventés, estimation de l'effort en coût d'API et en temps de validation du propriétaire (pas en heures humaines), concision (chaque appel coûte), respect du droit français et européen (RGPD, consommation, propriété intellectuelle), validation pour tout engagement externe, livrables écrits dans des fichiers, vérification de la mémoire avant de commencer, fin systématique par un résultat clair.
-
-**Agents envisagés plus tard** : juridique (conformité, CGV), production (exécution des services vendus), contrôle qualité (relecture avant validation).
 
 **Juridique (ajouté le 27/11/2026)** : agent de conformité (CGV, mentions, RGPD, factures). Il relit automatiquement les pages et liens de paiement avant la décision du propriétaire ; son avis s'affiche sur la validation sans la bloquer.
 
@@ -144,7 +147,7 @@ Chaque agent n'accède qu'aux outils de son rôle ; les outils marqués « valid
 
 **Boucle commerciale automatique (sans coût d'API)** : à chaque cycle, le moteur lit les sessions de paiement Stripe (toutes les 10 min) et la boîte Gmail en IMAP lecture seule (toutes les 5 min). Une vente payée crée une tâche de livraison prioritaire pour le PDG et une notification ; un email reçu (hors newsletters, envois automatiques et nos propres messages) crée une tâche de réponse pour l'agent ventes (si on lui avait écrit) ou support, dans la limite de 10 par jour. Au premier passage, l'historique Stripe de 30 jours est importé sans tâche, et l'historique de la boîte n'est pas traité.
 
-**Outils prévus** : publication sur les réseaux, génération de documents (devis, factures conformes), recherche d'entreprises via des sources publiques (annuaire des entreprises de l'État), appel de workflows n8n (`run_workflow`).
+**Hors outils des agents** : devis, factures, avoirs, livre des recettes et CRM sont gérés par toi dans le Sales Center (module `business/`), avec envoi au client par la file de validation. **Outils prévus** : publication sur les réseaux, recherche d'entreprises via des sources publiques (annuaire des entreprises de l'État).
 
 ### Recherche web : Brave Search API en priorité
 
@@ -183,7 +186,7 @@ Le propriétaire donne des objectifs, le PDG les transforme en tâches, et le mo
 2. Revue des objectifs actifs : une tâche « Revue de l'objectif » est créée pour le PDG si la dernière date de plus de 3 h et qu'aucune n'est en cours.
 3. Exécution : la tâche la plus prioritaire est confiée à son agent, puis la suivante, jusqu'à 3 tâches.
 
-**Déroulement d'une tâche** : l'agent reçoit un briefing (titre, description, tâche parente, objectif, souvenirs utiles), puis alterne réflexion et appels d'outils jusqu'à `complete_task`, dans la limite de 8 étapes. À chaque étape, tout l'historique est renvoyé au modèle : les résultats d'outils anciens (pages lues, résultats de recherche) sont donc raccourcis, seuls les 2 derniers restent entiers. Lors du premier test réel, l'agent Recherche avait lu 428 000 tokens pour en écrire 18 000. Une erreur d'API est retentée une fois. Au redémarrage, les tâches restées « en cours » repassent en attente.
+**Déroulement d'une tâche** : l'agent reçoit un briefing (titre, description, tâche parente, objectif, souvenirs utiles), puis alterne réflexion et appels d'outils jusqu'à `complete_task`, dans la limite de 8 étapes. À chaque étape, tout l'historique est renvoyé au modèle : les résultats d'outils anciens (pages lues, résultats de recherche) sont donc raccourcis, seuls les 2 derniers restent entiers. Lors du premier test réel, l'agent Recherche avait lu 428 000 tokens pour en écrire 18 000. Une surcharge du fournisseur (HTTP 529) est retentée deux fois ; les autres erreurs ne sont jamais rejouées automatiquement. Au redémarrage, une tâche restée « en cours » est bloquée (ses effets sont à vérifier) et attend une relance explicite du propriétaire.
 
 ## 8. Garde-fous
 
@@ -200,7 +203,7 @@ Quatre familles de protections encadrent les agents : budget, validations, sécu
 | Étapes par tâche | 8 | L'agent est sommé de conclure |
 | Tâches ouvertes | 30 | Toute nouvelle délégation est refusée |
 
-Le coût est calculé à partir des tokens réellement facturés par l'API, cache et recherches web compris. Une limite de dépense est aussi fixée dans la console du fournisseur (OpenAI ou Anthropic), en double sécurité.
+Le coût maximal de chaque appel est **réservé avant l'appel** sous tous les plafonds (mois, jour, tâche, mission), puis réglé sur les tokens réellement facturés, cache et recherches web compris. Si l'issue d'un appel est inconnue (coupure, réponse sans usage), la dépense est marquée incertaine : la tâche reste bloquée jusqu'à ce que tu saisisses le montant vérifié (écran Finances). Une limite de dépense est aussi fixée dans la console du fournisseur (OpenAI ou Anthropic), en double sécurité.
 
 **Validations du propriétaire** : emails, liens de paiement et décisions passent par une file d'attente. Après décision, l'action validée est exécutée et l'agent demandeur reçoit une tâche de suite.
 
@@ -210,7 +213,9 @@ Le coût est calculé à partir des tokens réellement facturés par l'API, cach
 - Clé Stripe restreinte : lecture du solde et des paiements, création de prix et de liens de paiement, rien d'autre.
 - Fichiers des agents confinés à `data/workspace/` ; la lecture web refuse les adresses privées et locales.
 - Un outil en erreur renvoie un message à l'agent sans arrêter le moteur.
-- Le contenu web lu par les agents est traité comme une donnée, jamais comme une instruction (risque d'injection).
+- Le contenu web lu par les agents est traité comme une donnée, jamais comme une instruction (risque d'injection) ; une tâche qui en a lu transmet ce marquage aux tâches qu'elle crée.
+- Sauvegarde quotidienne vérifiée ; copie hors du PC chiffrée (AES-256-GCM, phrase secrète dans `.env`, ADR-018).
+- Registre d'opposition (STOP) commun à la prospection, au CRM et aux envois.
 
 **Conformité légale**
 
@@ -238,7 +243,7 @@ Toutes les données tiennent dans un seul fichier SQLite, `data/studio.db`, en m
 | offers | Catalogue d'offres | name, price_eur, deliverable, delay_hours, required_info, producer, payment_link_id |
 | inbox | Emails reçus | uid, message_id, from_addr, subject, body, status (new, queued, ignored, replied), reason, task_id |
 
-**Évolutions prévues** : rapprochement des ventes par activité, table des contacts (prospects et clients, avec base légale et date de consentement ou d'opposition), table des activités (offres, prix, rentabilité). Chaque évolution passera par une migration qui conserve les données existantes.
+**Tables ajoutées depuis** (migrations versionnées dans `schema_migrations.py`, sans perte de données) : `activities`, `prospects`, `agent_rules`, `task_dependencies`, `chat`, `chat_threads`, `web_cache`, `videos`, `medias`, `kv` ; budget (`budget_reservations`, `budget_operations`, `budget_search_reservations`) ; registre d'opposition (`crm_suppressions`, `crm_aliases`, `crm_identity_edges`) ; et, à la première utilisation du Sales Center, le CRM, les devis, les factures (`crm_invoices`, `crm_invoice_history`) et les avoirs (`crm_credit_notes`).
 
 ## 10. Interface : tableau de bord et API locale
 
@@ -263,25 +268,7 @@ Le tableau de bord Command HQ, déjà maquetté, sera branché sur le moteur via
 
 Sécurité : écoute sur 127.0.0.1 uniquement ; en-tête Host limité à 127.0.0.1 ou localhost (contre le DNS rebinding) ; toute requête POST exige l'en-tête `X-AI-Studio: 1`, qu'un autre site ne peut pas envoyer (contre les requêtes forgées) ; en-têtes CSP et anti-iframe ; textes des agents affichés sans jamais être interprétés comme du HTML ; fichiers limités à l'espace de travail.
 
-| Méthode et chemin | Rôle |
-| --- | --- |
-| GET / | Page du tableau de bord |
-| GET /api/status | Indicateurs, budget, état du moteur (dernier cycle), niveau, XP, succès, objectif en cours |
-| GET /api/agents | Agents, statut, tâche en cours |
-| GET /api/tasks?status=&agent= | Liste des tâches |
-| GET /api/tasks/{id} | Détail : consigne, résultat, journal, tâches créées |
-| POST /api/tasks/{id}/retry | Relancer une tâche en échec ou bloquée |
-| GET /api/events?since= | Fil d'activité |
-| GET /api/approvals | Validations en attente |
-| POST /api/approvals/{id} | Valider ou refuser, avec une note |
-| GET /api/insights?days=7 | Séries réelles du panneau Performance, pipeline commercial, prochaines échéances |
-| GET, POST /api/map | Vue (ville ou bureaux) et bâtiment choisi par pôle, mémorisés |
-| GET /api/integrations | État des connexions (IA, Brave, Stripe, SMTP) |
-| GET /api/objectives | Objectifs et avancement |
-| POST /api/objectives | Ajouter un objectif |
-| POST /api/objectives/{id} | Mettre en pause, réactiver, marquer atteint |
-| GET /api/costs | Dépenses par jour et par agent |
-| GET /api/files, GET /api/file?path= | Livrables de l'espace de travail |
+Les routes sont déclarées dans deux tables de `server.py` : `GET_ROUTES` (43 routes de lecture : état, agents, tâches, validations, missions, finances, fichiers, vidéo, CRM…) et `POST_ROUTES` (actions). Toute nouvelle route POST exige l'en-tête Origin exact en plus des contrôles communs ; les modules (montage `studio-edit`, Creative, Automation, démonstration) ont leurs propres ports, vérifiés avant les tables.
 
 **Ligne de commande** : `python -m ai_studio` avec init, objectif, tache, run, status, validations, valider, refuser, taches, voir, journal, couts, agents.
 
@@ -292,7 +279,7 @@ L'installation prend une dizaine de minutes sur Windows et ne demande que Python
 **Installation**
 
 1. Installer Python depuis python.org en cochant « Add Python to PATH ».
-2. Cloner le dépôt : `git clone https://github.com/Ax-07/Claude-AI-Entreprise.git`.
+2. Cloner le dépôt : `git clone https://github.com/Ax-07/Ax-07-Claude-AI-Entreprise-v-gpt.git`.
 3. Lancer `python -m ai_studio init` : création de `config.json` et `.env`.
 4. Coller une clé de fournisseur (`OPENAI_API_KEY` ou `ANTHROPIC_API_KEY`) et `BRAVE_API_KEY` dans `.env` ; ajouter la clé Stripe restreinte et le SMTP quand ils sont prêts.
 5. Fixer une limite de dépense mensuelle dans la console du fournisseur.
@@ -304,7 +291,7 @@ L'installation prend une dizaine de minutes sur Windows et ne demande que Python
 - Traiter les validations en attente.
 - Ajuster les objectifs si besoin.
 
-**Fichiers à sauvegarder** : `data/` (base et livrables), `.env`, `config.json`. Une sauvegarde automatique quotidienne de `data/` est prévue.
+**Fichiers à sauvegarder** : `.env` (jamais inclus dans les sauvegardes automatiques). Le reste (base, livrables, pièces validées, `config.json`, stores des modules) est sauvegardé chaque jour et vérifié ; copie externe chiffrée si `backup.external_dir` est renseigné.
 
 **Prérequis du PC** : mise en veille désactivée, connexion internet stable, redémarrage automatique du moteur au démarrage de Windows (Planificateur de tâches, à configurer).
 
@@ -314,40 +301,19 @@ L'installation prend une dizaine de minutes sur Windows et ne demande que Python
 
 ## 12. Tests et qualité
 
-Le moteur passe 20 tests automatisés qui n'appellent jamais l'API : un faux modèle rejoue des réponses au format exact de l'API Claude.
-
-| Test | Ce qu'il vérifie |
-| --- | --- |
-| Outils des rôles | Chaque outil déclaré dans un rôle existe |
-| Calcul des coûts | Tarifs Haiku (dont long contexte), Sonnet et recherche web |
-| Tâche complète | Boucle outils → résultat, fichier écrit, mémoire, coût enregistré |
-| Bac à sable | Un chemin hors de l'espace de travail est refusé |
-| Email et validation | Email mis en attente, refus, tâche de suite créée |
-| Délégation | Agent inconnu refusé, profondeur incrémentée, modèle fort pour le PDG |
-| Plafond par tâche | La boucle s'arrête avec un résultat partiel |
-| Plafond journalier | Le moteur se met en pause sans exécuter de tâche |
-| Revue d'objectif | Le PDG est planifié une fois, puis la chaîne de tâches s'exécute |
-| Fournisseur OpenAI | Choix automatique selon les clés, traduction des messages et outils, coût avec cache, tâche complète via un faux serveur |
-| Brave Search | Brave prioritaire sur l'outil serveur, extraits nettoyés, coût de 0,005 $ enregistré, limite quotidienne |
-| Simulation complète | Objectif → PDG → recherche (web serveur, pause) → ventes → validation, environ 0,04 $ estimés |
+Les tests n'appellent jamais l'API : un faux modèle rejoue des réponses au format exact de l'API. Au 06/12/2026 : 749 tests du socle et 434 tests des modules, exécutés à chaque PR sous Linux et Windows (Python 3.10, 3.11, 3.13), avec le lint Pyflakes, deux parcours navigateur réels et la recette de l'exécutable de bureau. La couverture des lignes de `ai_studio/` est mesurée en CI (80,1 %, seuil 78 %). Commandes et procédures : [CONTINUITE.md](CONTINUITE.md).
 
 **Règles qualité** : tout nouvel outil ou agent arrive avec son test ; les tests passent avant chaque livraison ; le premier lancement réel de chaque version est fait avec `run --once` et un objectif simple.
-
-**Non encore vérifié** : comportement réel avec l'API (format de l'outil de recherche web, qualité des réponses, coûts réels). Ce sera le premier test chez le propriétaire.
 
 **Qualité des agents** : l'agent data suivra le taux de tâches réussies, le coût moyen par tâche et le taux de validations acceptées, pour ajuster les prompts.
 
 ## 13. Feuille de route
 
-Six phases mènent au premier revenu puis à la croissance ; chacune se termine par un critère vérifiable, pas par une date.
-
-![Feuille de route en 6 phases](img/feuille-de-route.png)
-
-La phase 2 se termine dès que le premier cycle réel tourne sans erreur sur le PC du propriétaire. Les phases 3 et 4 peuvent avancer en parallèle si le choix de l'activité est fait tôt.
+La feuille de route initiale en six phases a été suivie jusqu'à la boucle commerciale complète. La suite du développement, en lots ordonnés avec leur critère de fin, est tenue dans [FEUILLE_DE_ROUTE.md](FEUILLE_DE_ROUTE.md).
 
 ## 14. Décisions et questions ouvertes
 
-**Décisions prises**
+**Décisions prises** (fondatrices ; les décisions suivantes, ADR-001 à ADR-019, sont dans [socle/DECISIONS.md](socle/DECISIONS.md))
 
 | Décision | Raison |
 | --- | --- |
@@ -357,20 +323,21 @@ La phase 2 se termine dès que le premier cycle réel tourne sans erreur sur le 
 | Deux fournisseurs (Anthropic, OpenAI), choix automatique selon les clés | Tests avec les crédits OpenAI existants, pas de dépendance à un seul fournisseur |
 | Appels HTTP directs aux API (Claude, OpenAI, Brave) | Pas de SDK à installer, contrôle total des coûts |
 | Brave Search API comme recherche web principale | Deux fois moins cher par requête, crédits mensuels offerts, extraits maîtrisés ; Anthropic en secours |
-| n8n comme couche d'intégrations, à partir de la phase 4 | Centaines de connecteurs gratuits en auto-hébergé ; le moteur Python garde budget, validations et journal |
+| n8n comme couche d'intégrations, à partir de la phase 4 (remplacé : Automation Center intégré, en simulation) | Centaines de connecteurs gratuits en auto-hébergé ; le moteur Python garde budget, validations et journal |
 | Validation obligatoire pour tout engagement externe | Risque légal et réputationnel trop élevé pour une autonomie totale |
 | Tableau de bord style néon isométrique gamifié | Choix du propriétaire, maquette validée |
 | Construire l'équipe d'agents avant de choisir l'activité | Choix du propriétaire |
 
 **Questions ouvertes**
 
-- [ ] Quelle première activité génératrice de revenus ? (piste recommandée : service numérique « produit », par exemple les réponses aux avis Google)
+- [x] Première activité : services numériques (catalogue de départ : Diagnostic SEO local, Site vitrine), plus le studio vidéo.
 - [ ] Quel nom de domaine et quelle adresse email professionnelle ?
 - [ ] L'activité déclarée de la micro-entreprise couvre-t-elle les services et abonnements envisagés ?
 - [ ] Le tableau de bord tourne-t-il dans le navigateur du PC uniquement, ou faut-il un accès depuis le téléphone ?
 - [ ] Faut-il passer à un petit serveur cloud quand un service client devra rester disponible 24 h/24 ?
 - [ ] Jusqu'à quel montant décider d'augmenter le budget API une fois les premiers revenus encaissés ?
-- [ ] Installer n8n avec Docker Desktop ou avec Node.js sur le PC ?
+- [x] n8n : non retenu pour l'instant (Automation Center intégré).
+- [ ] Quelle plateforme agréée pour la facturation électronique (réception obligatoire depuis le 01/09/2026, émission au 01/09/2027) ?
 
 ## 15. Glossaire
 

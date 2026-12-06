@@ -36,15 +36,19 @@ Ces écrans affichent des données fictives (marquées « démo ») et n'agissen
 
 ## Ce qui reste à faire, dans l'ordre
 
-Le plan d'audit du 04/12 est terminé (fiabilité, lint, couverture, routes en table, sauvegardes externes chiffrées).
+Le plan d'audit du 04/12 est terminé (fiabilité, lint, couverture, routes en table, sauvegardes externes chiffrées) et les modes parallèle et isolé, jamais utilisés, ont été retirés. La suite est détaillée lot par lot dans la [feuille de route](FEUILLE_DE_ROUTE.md) :
 
-1. **Avant de vrais clients** : clé Stripe restreinte (pas la clé secrète complète) ; vérifier le profil légal ; ajuster le taux de cotisations (`offers.social_rate` : 25,6 % en libéral BNC, 21,2 % en prestations BIC).
-2. **Modules** : acomptes sur devis ; support, marketing et pipeline en réel ; rendu automatique des exports du montage ; Runway.
-3. **Obligation légale** : facture électronique pour les micro-entreprises au 01/09/2027.
+0. **De ton côté, avant la première vente** : clé Stripe restreinte, profil légal, taux de cotisations, phrase secrète des sauvegardes, plateforme agréée de facturation électronique (réception obligatoire depuis le 01/09/2026), nom de domaine.
+1. Fiabiliser la CI (deux tests intermittents).
+2. Acomptes sur devis.
+3. Retirer la facturation de démonstration (à décider).
+4. Pipeline commercial, 5. support client, 6. marketing en réel.
+7. Rendu automatique des exports du montage et tests du studio.
+8. Facture électronique en émission (avant le 01/09/2027).
+9. Vidéo par API avec Runway (à décider).
 
 ## Où vérifier
 
 - Tests : 749 tests du socle et 434 tests des modules tournent à chaque PR sous Linux et Windows (Python 3.10, 3.11 et 3.13), plus les parcours navigateur et l'exécutable de bureau. Lint Pyflakes bloquant.
-- Couverture : 80,6 % des lignes de `ai_studio/` le 06/12 (socle 85,7 %, business 86,9 %, automation 93,3 %, multimedia 73,7 %, studio 53,7 %) ; affichée dans le résumé de chaque exécution de la CI, échec sous 78 %.
-- Historique détaillé : [CONTINUITE.md](CONTINUITE.md). Conception : [CONCEPTION.md](CONCEPTION.md).
-- L'ancienne page [integration-v3/ETAT_DU_PROJET.md](integration-v3/ETAT_DU_PROJET.md) décrit l'état au 02/12 (stabilisation 08.00/08.01) ; elle est conservée pour l'historique.
+- Couverture : 80,1 % des lignes de `ai_studio/` le 06/12 (socle 85,4 %, business 86,9 %, automation 93,3 %, multimedia 73,7 %, studio 53,7 %) ; affichée dans le résumé de chaque exécution de la CI, échec sous 78 %.
+- Reprendre le développement : [CONTINUITE.md](CONTINUITE.md). Conception : [CONCEPTION.md](CONCEPTION.md). Carte de toute la documentation : [README.md](README.md).
