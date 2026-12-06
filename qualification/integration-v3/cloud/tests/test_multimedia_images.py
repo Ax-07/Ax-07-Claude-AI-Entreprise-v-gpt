@@ -11,7 +11,7 @@ from unittest.mock import patch
 from test_server import ServerBase
 from ai_studio.multimedia.catalog import IMAGE_VERSION, IMAGE_SIZES, estimate
 from ai_studio.multimedia.contracts import Conflict, InvalidRequest, Request
-from ai_studio.multimedia.png_fixture import SIGNATURE, inspect_png, render
+from ai_studio.multimedia.png_fixture import inspect_png, render
 from ai_studio.multimedia.repository import Repository
 from ai_studio.multimedia.service import Service
 

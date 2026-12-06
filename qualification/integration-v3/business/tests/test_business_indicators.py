@@ -90,7 +90,6 @@ class IndicatorsTest(unittest.TestCase):
 
     def test_offer_estimates_and_unknown_costs(self):
         import test_business_commercial as commercial
-        from ai_studio.business.billing import Billing
         c,cid=commercial.CommercialTest.prepare(self)
         item=commercial.CommercialTest.approved(self,c,cost_cents=20)
         line={"offer_id":item["offer_id"],"version_id":item["current_version"]["id"],"quantity":3,"discount_bps":1000}

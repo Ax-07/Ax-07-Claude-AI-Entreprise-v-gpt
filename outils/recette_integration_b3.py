@@ -1,6 +1,5 @@
 """B3 : vrais octets, scope, commandes, concurrence et HTTP sans appel externe."""
 from concurrent.futures import ThreadPoolExecutor
-from copy import deepcopy
 import hashlib
 import http.client
 import json

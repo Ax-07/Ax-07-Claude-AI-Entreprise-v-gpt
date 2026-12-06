@@ -9,7 +9,7 @@ from unittest.mock import patch
 from ai_studio.auth import COOKIE, get_key
 from ai_studio.studio import media
 from ai_studio.studio.repository import Store
-from ai_studio.studio.stream import byte_range, SLOTS
+from ai_studio.studio.stream import SLOTS
 from ai_studio.studio.file_identity import descriptor_identity, verify_path, OPEN_FLAGS
 from ai_studio.studio.models import StudioError
 from test_server import ServerBase

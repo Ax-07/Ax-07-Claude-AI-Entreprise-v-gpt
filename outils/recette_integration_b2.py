@@ -10,7 +10,7 @@ import sys
 import threading
 import unittest
 
-from .recette_integration_b import NativeB, PNG
+from .recette_integration_b import NativeB
 from test_server import ServerBase
 from ai_studio import auth, module_native_backup as native
 from ai_studio.db import DB

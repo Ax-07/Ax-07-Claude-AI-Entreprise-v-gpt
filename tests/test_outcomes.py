@@ -2,7 +2,6 @@
 import unittest
 
 from ai_studio import audit, missions
-from ai_studio.llm import BudgetExceeded
 from ai_studio.runner import run_task
 from ai_studio.server import agents
 from test_core import Base, FakeLLM, tu

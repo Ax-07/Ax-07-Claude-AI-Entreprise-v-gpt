@@ -85,7 +85,7 @@ def _sync_all(cfg, db) -> dict:
         try:
             out[name] = fn(cfg, db)
             db.kv_set(f"sync_{name}_error", "")
-        except Exception as e:
+        except Exception:
             msg = "Échec de synchronisation (voir configuration et état du service)"
             out[name] = {"error": msg}
             if db.kv_get(f"sync_{name}_error") != msg:      # on ne journalise qu'une fois la même erreur
@@ -95,16 +95,16 @@ def _sync_all(cfg, db) -> dict:
         db.kv_set("bounce_backfill_done", "1")
         try:
             out["bounces_backfill"] = recheck_stored_bounces(cfg, db)
-        except Exception as e:
+        except Exception:
             db.log("systeme", "email", "Rattrapage des emails non distribués impossible")
     try:
         from .legal import queue_reviews
         out["reviews"] = queue_reviews(cfg, db)
-    except Exception as e:
+    except Exception:
         db.log("systeme", "juridique", "Relecture juridique impossible")
     try:
         out["orders"] = follow_orders(cfg, db)
-    except Exception as e:
+    except Exception:
         db.log("systeme", "commande", "Suivi des commandes impossible")
     return out
 
@@ -190,7 +190,7 @@ def open_pending_orders(cfg, db) -> list[int]:
                                   "payment_link", "livemode")}
         try:
             n = open_order(cfg, db, sale)
-        except Exception as e:                                   # la vente reste « nouvelle » : nouvel essai au prochain passage
+        except Exception:                                   # la vente reste « nouvelle » : nouvel essai au prochain passage
             db.log("systeme", "commande", "Ouverture d'une commande impossible (nouvel essai au prochain passage)")
             continue
         opened.append(n)
@@ -263,7 +263,7 @@ def _sync_stripe(cfg, db, request=None) -> dict:
         try:
             params = {} if db.kv_get("stripe_no_expand") == "1" else {"expand[]": "line_items"}
             s = request("GET", f"checkout/sessions/{sid}", params)
-        except Exception as e:
+        except Exception:
             db.log("finance", "erreur", "Vérification d'un paiement différé impossible")
             continue
         if s.get("payment_status") in PAID:
@@ -763,7 +763,7 @@ def _process_inbox(cfg, db) -> dict:
     queued_today = db.one("SELECT COUNT(*) FROM inbox WHERE status='queued' AND substr(recorded_at,1,10)=?", (today,))[0]
     # « new » : ancien statut des messages bloqués par le plafond, jamais repris avant cette correction
     for r in db.q("SELECT * FROM inbox WHERE status IN ('received','waiting','new') ORDER BY id"):
-        iid, addr, name, subject, body = r["id"], r["from_addr"], r["from_name"] or "", r["subject"] or "", r["body"] or ""
+        iid, addr, _name, _subject, body = r["id"], r["from_addr"], r["from_name"] or "", r["subject"] or "", r["body"] or ""
         if r["bounce_info"]:
             b = json.loads(r["bounce_info"])
             handle_bounce(cfg, db, b["addrs"], b["reason"], iid)       # sans doublon : ne vise que les emails « executed »

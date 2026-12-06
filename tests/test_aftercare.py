@@ -7,7 +7,7 @@ from pathlib import Path
 
 from test_commerce import Base
 
-from ai_studio import aftercare, approvals, commerce
+from ai_studio import aftercare, commerce
 from ai_studio.db import iso, now
 from ai_studio.tools import run_tool
 

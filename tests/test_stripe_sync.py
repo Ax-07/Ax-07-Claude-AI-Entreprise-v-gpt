@@ -7,7 +7,6 @@ commande, redémarrage de la base.
 import json
 import os
 import unittest.mock
-from datetime import timedelta
 
 from ai_studio import commerce
 from ai_studio.db import DB, now

@@ -1,6 +1,5 @@
 """Recette Chromium du Studio avec le vrai serveur du socle, composition éphémère."""
 import io
-import os
 from pathlib import Path
 import subprocess
 import sys

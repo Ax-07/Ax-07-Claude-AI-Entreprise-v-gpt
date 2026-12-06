@@ -3,7 +3,6 @@
 Le serveur de test écoute sur 127.0.0.1 ; pour ces tests seulement, cette adresse est traitée comme « publique »
 (nom site-public.test). Tout le reste du réseau local reste interdit.
 """
-import functools
 import http.server
 import os
 import socket

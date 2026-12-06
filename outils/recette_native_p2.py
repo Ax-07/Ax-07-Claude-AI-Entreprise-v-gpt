@@ -281,7 +281,7 @@ class NativeCoordinationTest(AuthMixin,Base):
 
     def test_pending_export_and_missing_result_refused(self):
         queue=Queue(self.store)
-        job=queue.enqueue(self.project["id"],self.project["revision"],"draft")
+        queue.enqueue(self.project["id"],self.project["revision"],"draft")
         self.db.conn.close()
         with self.assertRaisesRegex(CoordinationError,"Export Studio non couvert"):
             nb.capture(self.cfg,"pending")

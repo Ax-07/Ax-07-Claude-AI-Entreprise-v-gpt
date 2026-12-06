@@ -1,7 +1,5 @@
 from contextlib import closing
-from dataclasses import replace
 from pathlib import Path
-import os
 import sqlite3
 import subprocess
 import sys

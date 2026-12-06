@@ -11,7 +11,6 @@ from unittest.mock import patch
 from ai_studio.automation.design import Design, candidate, catalogue
 from ai_studio.automation.validation import InvalidWorkflow, canonical, validate
 from ai_studio.automation.workflows import Repository, Conflict
-from ai_studio.automation.http_api import storage
 from test_automation import document
 from test_server import ServerBase
 

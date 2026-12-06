@@ -1,5 +1,4 @@
 """Relecture juridique AVANT le propriétaire : renvoi à l'agent pour correction, plafond d'allers-retours, délai."""
-import json
 import os
 import unittest
 import unittest.mock

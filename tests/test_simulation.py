@@ -3,7 +3,6 @@
 Les réponses reproduisent le format exact de l'API Claude (blocs server_tool_use, web_search_tool_result,
 stop_reason pause_turn…). Aucun appel réseau.
 """
-import json
 import os
 import shutil
 import tempfile

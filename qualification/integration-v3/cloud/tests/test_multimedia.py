@@ -71,7 +71,7 @@ class MultimediaTests(unittest.TestCase):
             self.repo.approve_demo(b["id"],b["request_hash"],"approval")
 
     def test_concurrent_claim_and_one_inflight(self):
-        a = self.ready("a")
+        self.ready("a")
         self.ready("b")
         with ThreadPoolExecutor(max_workers=8) as pool:
             rows = list(pool.map(lambda _: Repository(self.path).claim(), range(16)))

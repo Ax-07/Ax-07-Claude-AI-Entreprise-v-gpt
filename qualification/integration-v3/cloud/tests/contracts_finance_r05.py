@@ -1,6 +1,5 @@
 """Executed against the exact, read-only checked-out socle source in dedicated CI."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 import tempfile
@@ -8,7 +7,6 @@ import threading
 import sqlite3
 import subprocess
 import sys
-import os
 import unittest
 from unittest.mock import patch
 
@@ -217,7 +215,7 @@ class RealContractTests(unittest.TestCase):
 
     def test_direct_terminal_replay_and_scope_lock(self):
         q=self.authorize(self.quote())
-        rid=self.reserve(q)
+        self.reserve(q)
         self.adapter.release(q.job_id,q.fingerprint,confirmed_refusal=True)
         with self.assertRaises(sqlite3.IntegrityError):
             self.adapter.guard.reserve_fixed("creative",q.task_id,"runway/gen4.5",.24,

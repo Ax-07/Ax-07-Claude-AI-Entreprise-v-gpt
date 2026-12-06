@@ -1,7 +1,6 @@
 """Contrôle qualité des livrables et aperçu avant validation (sans réseau ni modèle)."""
 import os
 import unittest
-import zipfile
 
 from ai_studio import quality
 from ai_studio.tools import ToolContext, run_tool

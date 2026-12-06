@@ -13,7 +13,7 @@ import tempfile
 import zipfile
 from contextlib import closing, contextmanager
 from pathlib import Path
-from .validation import canonical, parse, fields, require, validate, integer
+from .validation import canonical, parse, fields, validate
 from .design import Design, sha, is_digest
 from .workflows import Repository
 from .directory import Directory, load_directory

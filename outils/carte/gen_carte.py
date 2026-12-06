@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 OUT = Path(__file__).resolve().parents[2] / "ai_studio" / "web"
-import random, json, os
+import random, json
 random.seed(7)
 
 W, H = 1000, 620

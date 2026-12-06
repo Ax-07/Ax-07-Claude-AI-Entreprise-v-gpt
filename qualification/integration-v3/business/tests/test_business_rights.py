@@ -1,7 +1,7 @@
 import unittest
 import json
 from unittest.mock import patch
-from ai_studio.business.crm import rights, retention, evidence, Conflict
+from ai_studio.business.crm import rights, retention, Conflict
 from ai_studio.db import iso
 import test_business_crm
 
@@ -11,7 +11,7 @@ class RightsTest(unittest.TestCase):
     def test_scoped_pages_and_export_after_merge(self):
         a=self.crm.contact("a@example.invalid")
         b=self.crm.contact("b@example.invalid")
-        c=self.crm.contact("c@example.invalid")
+        self.crm.contact("c@example.invalid")
         self.crm.merge(a,1,b,1)
         self.crm.suppress("b@example.invalid")
         for email in ("a@example.invalid","b@example.invalid","c@example.invalid"):
@@ -35,7 +35,7 @@ class RightsTest(unittest.TestCase):
 
     def test_cursors_and_scope_reject_untrusted_inputs(self):
         a=self.crm.contact("a@example.invalid")
-        b=self.crm.contact("b@example.invalid")
+        self.crm.contact("b@example.invalid")
         self.db.run("INSERT INTO crm_identity_edges VALUES (?,?)",("a@example.invalid","b@example.invalid"))
         self.assertEqual(len(rights.page(self.crm,a)["rows"]),1)
         for args in ((True,"contacts",0,25),(a,"tasks",0,25),(a,"contacts",True,25),(a,"contacts",0,101)):

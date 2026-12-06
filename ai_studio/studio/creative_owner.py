@@ -1,5 +1,5 @@
 """Ports propriétaire B3, sans création de job, activation ou droits."""
-from .models import fields, require, ident, integer
+from .models import fields, require, ident
 from .provenance import history, is_creative
 from .creative_transfer import transfer_creative,reconcile_creative
 from .creative_history import history_targets,change_history

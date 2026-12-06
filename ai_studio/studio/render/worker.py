@@ -4,7 +4,7 @@ import os
 import time
 
 from ..models import StudioError, require
-from ..security import checked, directory, sync_dir
+from ..security import checked, sync_dir
 from ..stream import verified_blob, CHUNK
 from ..file_identity import descriptor_identity
 from .ffmpeg import command, audio_present, validate_output, MAX_OUTPUT

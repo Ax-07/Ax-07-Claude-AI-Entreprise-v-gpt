@@ -19,7 +19,6 @@ from ai_studio.automation.business_exchange import BusinessExchange
 from ai_studio.automation.connectors import Connectors
 from ai_studio.automation.workflows import NotFound
 from ai_studio.process_lock import acquire, MaintenanceBusy
-from ai_studio.db import DB
 from test_core import Base
 from test_module_authorization import AuthMixin
 

@@ -15,7 +15,6 @@ from ai_studio.automation.engine import Engine
 from ai_studio.automation.scheduler import Scheduler, daily_after, validate_definition
 from ai_studio.automation.validation import InvalidWorkflow
 from ai_studio.automation.workflows import Repository, Conflict
-from ai_studio.automation.http_api import storage
 from test_automation import document
 from test_server import ServerBase
 

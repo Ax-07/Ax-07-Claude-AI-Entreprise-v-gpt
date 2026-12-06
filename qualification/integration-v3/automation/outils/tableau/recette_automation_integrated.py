@@ -2,7 +2,6 @@
 import subprocess
 import sys
 import unittest
-from pathlib import Path
 from outils import recette_native_p2 as base
 from ai_studio import backup, module_native_backup as nb, module_authorization as ma
 from ai_studio.automation.workflows import Repository

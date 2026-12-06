@@ -314,7 +314,7 @@ def report(res: dict) -> str:
           f"HTTPS : {'oui' if res.get('https') else 'non'} ; robots.txt : {'oui' if res['robots_txt'] else 'non'} ; "
           f"sitemap : {res['sitemap'] + ' (' + str(res['sitemap_urls']) + ' URL)' if res['sitemap'] else 'non trouvé'}",
           f"Title : « {h['title']} » ({len(h['title'])} car.)",
-          f"Meta description : " + (f"« {h['description']} » ({len(h['description'])} car.)" if h["description"] else "absente"),
+          "Meta description : " + (f"« {h['description']} » ({len(h['description'])} car.)" if h["description"] else "absente"),
           f"H1 : {h['h1'] or 'aucun'} ; H2 : {len(h['h2'])} ; H3 : {h['h3_count']} ; mots : {h['words']}",
           f"Langue : {h['lang'] or 'non déclarée'} ; viewport : {'oui' if h['viewport'] else 'non'} ; canonique : {h['canonical'] or 'non'}",
           f"Données structurées : {', '.join(h['jsonld_types']) or 'aucune'}" + (f" ; entreprise : {json.dumps(res['business'], ensure_ascii=False)[:400]}" if res.get("business") else ""),

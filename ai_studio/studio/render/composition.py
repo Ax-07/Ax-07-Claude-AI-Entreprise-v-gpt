@@ -11,7 +11,7 @@ def video_filters(plan, indexes):
     s = plan["settings"]
     w,h = s["width"],s["height"]
     fps = f'{s["fps_num"]}/{s["fps_den"]}'
-    filters = [f"[0:v]setpts=PTS-STARTPTS,setsar=1,format=yuv420p[base0]"]
+    filters = ["[0:v]setpts=PTS-STARTPTS,setsar=1,format=yuv420p[base0]"]
     previous = "base0"
     for n,c in enumerate(plan["clips"]):
         if c["kind"] == "audio":

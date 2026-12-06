@@ -1,7 +1,7 @@
 """Read-only local rights dossier. All sections bounded and scoped to actual CRM merges."""
 import json
 from .evidence import GROUP, group_ids
-from . import evidence, retention
+from . import retention
 
 SECTIONS=("contacts","organizations","history","legal","retention","merges","oppositions",
           "prospects","messages","outgoing","documents","sales")

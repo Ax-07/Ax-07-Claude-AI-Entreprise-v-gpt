@@ -1,6 +1,5 @@
 """No real DNS, socket, TLS or HTTP in any test of this module."""
 from contextlib import ExitStack
-import http.client
 import json
 import os
 import socket

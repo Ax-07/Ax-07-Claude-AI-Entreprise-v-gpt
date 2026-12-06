@@ -22,7 +22,7 @@ def install(conn):
     conn.execute(f"CREATE TRIGGER IF NOT EXISTS {TABLE}_no_replace BEFORE INSERT ON {TABLE} WHEN EXISTS(SELECT 1 FROM {TABLE} WHERE id=NEW.id OR (order_id=NEW.order_id AND revision=NEW.revision)) BEGIN SELECT RAISE(ABORT,'Immutable support amendment identity'); END")
 
 def state(s,oid):
-    order=s.c.order(oid)
+    s.c.order(oid)
     row=s.conn.execute("SELECT id FROM crm_support_deliveries WHERE order_id=?",(oid,)).fetchone()
     events=list(s.conn.execute("SELECT id FROM "+TABLE+" WHERE order_id=? ORDER BY revision",(oid,)))
     if not row:

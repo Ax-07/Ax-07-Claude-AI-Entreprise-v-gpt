@@ -4,10 +4,8 @@ import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
 
 from ai_studio.db import DB
-from ai_studio.llm import BudgetGuard
 from ai_studio.orchestrator import Studio
 from ai_studio.process_lock import MaintenanceBusy, scheduler_gate, task_gate
 from ai_studio.runner import run_task

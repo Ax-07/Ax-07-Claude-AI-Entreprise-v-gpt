@@ -6,7 +6,7 @@ capture. La barrière exclusive appartient exclusivement au socle.
 from contextlib import closing
 import json
 from pathlib import Path
-from .models import require,ident,StudioError
+from .models import require,ident
 from .security import checked
 from .render.planner import plan
 from .render.ffmpeg import validate_output

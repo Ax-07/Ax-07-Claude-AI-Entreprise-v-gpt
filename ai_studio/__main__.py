@@ -291,7 +291,6 @@ def cmd_couts(cfg, db, a):
 
 
 def cmd_agents(cfg, db, a):
-    import os
     from .agents import ROLES
     from .llm import models_for, resolve_provider
     from .tools import REGISTRY
@@ -525,12 +524,10 @@ def cmd_restaurer(cfg, db, a):
 
 
 def startup_file() -> Path:
-    import os
     return Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "AI Enterprise Studio.cmd"
 
 
 def cmd_video(cfg, db, a):
-    import os
     from . import video
     st = video.tools_status(cfg)
     _out("Studio vidéo")

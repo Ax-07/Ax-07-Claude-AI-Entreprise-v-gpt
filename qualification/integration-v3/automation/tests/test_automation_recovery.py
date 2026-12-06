@@ -1,15 +1,12 @@
 """Offline V10 recovery rehearsal. All stores are disposable fixtures."""
 import io
-import os
 import sqlite3
 import subprocess
 import sys
-import tempfile
 import unittest
 import zipfile
 from contextlib import closing
 from pathlib import Path
-from unittest.mock import patch
 
 from ai_studio.automation.offline_recovery import FixtureArchive, OfflineRefusal, inspect_offline
 from ai_studio.automation.design import Design, sha
@@ -18,7 +15,6 @@ from ai_studio.automation.library import Library
 from ai_studio.automation.connectors import Connectors
 from ai_studio.automation.scheduler import Scheduler
 from ai_studio.automation.workflows import Repository
-from ai_studio.automation.http_api import storage
 from test_automation_library import template, values, instance, sources, connector
 from test_automation_design import request, decision
 from test_automation_business_exchange import fixture

@@ -1,5 +1,4 @@
 """Bilan mensuel par offre (calcul sans API) et déclenchement le 1er du mois."""
-import os
 import unittest
 import unittest.mock
 from datetime import datetime, timedelta

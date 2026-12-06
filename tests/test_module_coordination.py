@@ -1,6 +1,5 @@
 """Coordination des contrats métiers sur données fictives uniquement."""
 import sqlite3
-import unittest
 from pathlib import Path
 
 from ai_studio import backup, module_coordination as mc, module_witness as mw

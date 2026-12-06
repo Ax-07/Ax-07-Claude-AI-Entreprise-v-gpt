@@ -12,7 +12,7 @@ from pathlib import Path
 
 from ai_studio.config import load_config
 from ai_studio.db import DB
-from ai_studio.llm import BudgetExceeded, BudgetGuard, compute_cost, models_for
+from ai_studio.llm import BudgetGuard, compute_cost, models_for
 from ai_studio.orchestrator import Studio
 from ai_studio.runner import run_task
 from ai_studio.approvals import decide

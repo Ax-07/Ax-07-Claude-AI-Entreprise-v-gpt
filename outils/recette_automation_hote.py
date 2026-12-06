@@ -24,7 +24,7 @@ def automation_document():
             "limits":{"max_steps":10,"max_iterations":0,"max_parallel_steps":1,"max_duration_seconds":300,"max_retries":0}}
 
 
-from ai_studio import auth, server, module_witness
+from ai_studio import server, module_witness
 from ai_studio.automation.design import candidate
 from ai_studio.automation.workflows import Repository
 from ai_studio.automation.engine import Engine
@@ -34,7 +34,6 @@ from ai_studio.automation.business_exchange import BusinessExchange
 from ai_studio.automation.connectors import Connectors
 from ai_studio.automation.workflows import NotFound
 from ai_studio.process_lock import acquire, MaintenanceBusy
-from ai_studio.db import DB
 from test_core import Base
 from test_server import login_test_cookie
 from test_module_authorization import AuthMixin
