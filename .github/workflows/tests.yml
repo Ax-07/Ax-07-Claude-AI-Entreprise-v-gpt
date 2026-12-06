@@ -81,7 +81,7 @@ jobs:
       - name: Compilation
         run: python -m compileall -q ai_studio tests
       - name: Tests socle (sans exclusion, dont scénarios de mission documentaire de bout en bout)
-        run: python -m outils.ci_socle_tests --expected 916 --couverture "${{ runner.temp }}/couverture-socle.json"
+        run: python -m outils.ci_socle_tests --expected 920 --couverture "${{ runner.temp }}/couverture-socle.json"
       - name: Toutes les suites des modules sur le code intégré (cliquet de quarantaine, sans Excel)
         run: python -m outils.ci_modules_tests --strict --couverture "${{ runner.temp }}/couverture-modules.json"
       - name: Couverture des lignes de ai_studio/ (socle + modules ; seuil plancher, Linux, Python 3.13)

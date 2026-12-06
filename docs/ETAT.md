@@ -36,14 +36,15 @@ Ces écrans affichent des données fictives (marquées « démo ») et n'agissen
 
 ## Ce qui reste à faire, dans l'ordre
 
-1. **Étape 3 du plan d'audit** : routes POST en table avec Origin exacte par défaut, liste des fichiers accélérée, suivis de mission bornés (faits le 06/12) ; sauvegardes externes chiffrées (fait le 06/12) ; restent les routes GET en table.
-2. **Avant de vrais clients** : clé Stripe restreinte (pas la clé secrète complète) ; vérifier le profil légal ; ajuster le taux de cotisations (`offers.social_rate` : 25,6 % en libéral BNC, 21,2 % en prestations BIC).
-3. **Modules** : acomptes sur devis ; support, marketing et pipeline en réel ; rendu automatique des exports du montage ; Runway.
-4. **Obligation légale** : facture électronique pour les micro-entreprises au 01/09/2027.
+Le plan d'audit du 04/12 est terminé (fiabilité, lint, couverture, routes en table, sauvegardes externes chiffrées).
+
+1. **Avant de vrais clients** : clé Stripe restreinte (pas la clé secrète complète) ; vérifier le profil légal ; ajuster le taux de cotisations (`offers.social_rate` : 25,6 % en libéral BNC, 21,2 % en prestations BIC).
+2. **Modules** : acomptes sur devis ; support, marketing et pipeline en réel ; rendu automatique des exports du montage ; Runway.
+3. **Obligation légale** : facture électronique pour les micro-entreprises au 01/09/2027.
 
 ## Où vérifier
 
-- Tests : 916 tests du socle et 434 tests des modules tournent à chaque PR sous Linux et Windows (Python 3.10, 3.11 et 3.13), plus les parcours navigateur et l'exécutable de bureau. Lint Pyflakes bloquant.
+- Tests : 920 tests du socle et 434 tests des modules tournent à chaque PR sous Linux et Windows (Python 3.10, 3.11 et 3.13), plus les parcours navigateur et l'exécutable de bureau. Lint Pyflakes bloquant.
 - Couverture : 80,6 % des lignes de `ai_studio/` le 06/12 (socle 85,7 %, business 86,9 %, automation 93,3 %, multimedia 73,7 %, studio 53,7 %) ; affichée dans le résumé de chaque exécution de la CI, échec sous 78 %.
 - Historique détaillé : [CONTINUITE.md](CONTINUITE.md). Conception : [CONCEPTION.md](CONCEPTION.md).
 - L'ancienne page [integration-v3/ETAT_DU_PROJET.md](integration-v3/ETAT_DU_PROJET.md) décrit l'état au 02/12 (stabilisation 08.00/08.01) ; elle est conservée pour l'historique.
