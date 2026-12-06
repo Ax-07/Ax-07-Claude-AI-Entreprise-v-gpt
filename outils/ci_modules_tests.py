@@ -126,7 +126,12 @@ def load_suite() -> unittest.TestSuite:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--strict", action="store_true", help="refuser tout test ignoré (CI)")
+    parser.add_argument("--couverture", help="fichier JSON des lignes exécutées (Python 3.12+, outils/couverture.py)")
     args = parser.parse_args(argv)
+    mesure = None
+    if args.couverture:
+        from outils import couverture
+        mesure = couverture.start()
     entries = json.loads(QUARANTINE.read_text(encoding="utf-8"))
     quarantine = active_quarantine(entries)
     full = load_suite()
@@ -135,6 +140,8 @@ def main(argv=None) -> int:
     ids = {_test_id(t) for t in _flatten(suite)}
     missing_scope = sorted(set(OUT_OF_SCOPE) - all_ids)
     result = unittest.TextTestRunner(verbosity=1).run(suite)
+    if args.couverture:
+        couverture.save(mesure, args.couverture)
     failed = {_test_id(t) for t, _ in result.failures + result.errors}
     failed |= {_test_id(t) for t in result.unexpectedSuccesses}
     unknown = sorted(set(quarantine) - ids)

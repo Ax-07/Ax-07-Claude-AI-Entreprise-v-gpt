@@ -80,10 +80,13 @@ jobs:
         run: python -c "from ai_studio import pdf; print(pdf.find_browser() or 'aucun (test de conversion réelle ignoré)')"
       - name: Compilation
         run: python -m compileall -q ai_studio tests
-      - name: Tests socle (884 sans exclusion, dont scénarios de mission documentaire de bout en bout)
-        run: python -m outils.ci_socle_tests --expected 897
+      - name: Tests socle (sans exclusion, dont scénarios de mission documentaire de bout en bout)
+        run: python -m outils.ci_socle_tests --expected 901 --couverture "${{ runner.temp }}/couverture-socle.json"
       - name: Toutes les suites des modules sur le code intégré (cliquet de quarantaine, sans Excel)
-        run: python -m outils.ci_modules_tests --strict
+        run: python -m outils.ci_modules_tests --strict --couverture "${{ runner.temp }}/couverture-modules.json"
+      - name: Couverture des lignes de ai_studio/ (socle + modules ; seuil plancher, Linux, Python 3.13)
+        if: runner.os == 'Linux' && matrix.python == '3.13'
+        run: python -m outils.couverture "${{ runner.temp }}/couverture-socle.json" "${{ runner.temp }}/couverture-modules.json" --minimum 78
       - name: Lint (règles Pyflakes F et syntaxe E9, ruff épinglé ; Linux, Python 3.11)
         if: runner.os == 'Linux' && matrix.python == '3.11'
         run: |
