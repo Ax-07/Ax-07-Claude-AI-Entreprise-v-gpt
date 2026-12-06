@@ -1,4 +1,10 @@
-"""Local commercial pipeline. No agent invocation, payment, notification or transport."""
+"""Pipeline commercial local. Aucun agent lancé, aucun paiement, aucune notification ni transport.
+
+Deux modes : démonstration isolée (base temporaire du lanceur) et réel (`mode="owner"`, vraie base,
+lot 4 du 06/12/2026). En réel, une opportunité est gagnée quand un devis qui la cite est accepté
+(`quote_outcome`, appelé dans la transaction de la décision du devis) ; un devis refusé la clôt en
+perdue s'il n'en reste aucun autre en cours. On ne la marque pas gagnée à la main.
+"""
 import json
 from datetime import date
 from .crm.store import clean, Conflict, organization_key
@@ -53,9 +59,65 @@ def fields(data):
             "close_on":day(data["close_on"],True),"priority":integer(data["priority"],1,5),
             "next_action":clean(data["next_action"],300),"notes":clean(data["notes"],2000)}
 
+ACTIVE_QUOTES=("draft","submitted","validated","accepted")
+WON_BY_QUOTE="Une opportunité est gagnée quand son devis est accepté : crée le devis en la choisissant, puis accepte-le dans Catalogue et devis"
+
+
+def _log(conn,actor,entity,eid,revision,event,before,after):
+    conn.execute("INSERT INTO crm_pipeline_history(entity,entity_id,revision,event,actor,created_at,before_json,after_json) VALUES (?,?,?,?,?,?,?,?)",
+                 (entity,eid,revision,event,actor,iso(),json.dumps(before,ensure_ascii=False),json.dumps(after,ensure_ascii=False)))
+
+
+def linked_quotes(conn):
+    """Devis par opportunité citée dans leur version courante : {opportunity_id: [devis]}."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='crm_quotes'").fetchone():
+        return {}
+    found={}
+    for r in conn.execute("SELECT q.id,q.state,v.payload FROM crm_quotes q JOIN crm_quote_versions v ON v.id=q.version_id ORDER BY q.id"):
+        data=json.loads(r["payload"]);ref=data.get("opportunity")
+        if isinstance(ref,dict) and type(ref.get("id")) is int:
+            found.setdefault(ref["id"],[]).append({"id":r["id"],"state":r["state"],"total_cents":data.get("total_cents",0)})
+    return found
+
+
+def quote_outcome(conn,quote,actor):
+    """Suite d'un devis accepté ou refusé sur l'opportunité qu'il cite. À appeler dans la transaction
+    de la décision. Accepté : opportunité gagnée au montant TTC du devis (même si elle avait été
+    perdue). Refusé : perdue, seulement si elle est ouverte et qu'aucun autre devis la citant n'est
+    en cours ou accepté. Les rappels en attente sont annulés. Renvoie l'id de l'opportunité modifiée."""
+    ref=quote["version"]["data"].get("opportunity")
+    if not ref or quote["state"] not in ("accepted","refused"):
+        return None
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='crm_opportunities'").fetchone():
+        return None
+    row=conn.execute("SELECT * FROM crm_opportunities WHERE id=?",(ref["id"],)).fetchone()
+    if not row:
+        return None
+    before=dict(row)
+    kind=conn.execute("SELECT kind FROM crm_pipeline_stages WHERE id=?",(before["stage_id"],)).fetchone()[0]
+    if quote["state"]=="accepted":
+        if kind=="won": return None
+        wanted,loss,amount="won","",quote["version"]["data"]["total_cents"]
+    else:
+        others=[q for q in linked_quotes(conn).get(before["id"],[]) if q["id"]!=quote["id"] and q["state"] in ACTIVE_QUOTES]
+        if kind!="open" or others: return None
+        wanted,loss,amount="lost",f"Devis {quote['number']} refusé",before["amount_cents"]
+    target=conn.execute("SELECT id FROM crm_pipeline_stages WHERE kind=? AND archived=0 ORDER BY position,id LIMIT 1",(wanted,)).fetchone()
+    if not target: return None
+    stamp=iso()
+    conn.execute("UPDATE crm_pipeline_reminders SET state='cancelled',decided_at=? WHERE opportunity_id=? AND state='pending'",(stamp,before["id"]))
+    conn.execute("UPDATE crm_opportunities SET stage_id=?,loss_reason=?,amount_cents=?,revision=revision+1,updated_at=? WHERE id=?",
+                 (target[0],loss,amount,stamp,before["id"]))
+    after=dict(conn.execute("SELECT * FROM crm_opportunities WHERE id=?",(before["id"],)).fetchone())
+    _log(conn,actor,"opportunity",before["id"],after["revision"],"moved",before,{**after,"quote":quote["number"]})
+    return before["id"]
+
+
 class Pipeline:
-    def __init__(self,crm):
-        self.crm=crm;self.conn=crm.conn
+    def __init__(self,crm,mode="demo"):
+        if mode not in ("demo","owner"): raise ValueError("Mode pipeline inconnu")
+        self.crm=crm;self.conn=crm.conn;self.mode=mode
+        self.actor="owner" if mode=="owner" else "owner-demo"
         with crm.transaction():
             for sql in DDL: self.conn.execute(sql)
             for table in ("crm_pipeline_history","crm_pipeline_stages","crm_opportunities","crm_pipeline_reminders","crm_pipeline_config","crm_pipeline_documents"):
@@ -79,8 +141,7 @@ class Pipeline:
             self.conn.execute("INSERT OR IGNORE INTO crm_schema_features VALUES ('pipeline-c1',1)")
 
     def log(self,entity,eid,revision,event,before,after):
-        self.conn.execute("INSERT INTO crm_pipeline_history(entity,entity_id,revision,event,actor,created_at,before_json,after_json) VALUES (?,?,?,?,?,?,?,?)",
-                          (entity,eid,revision,event,"owner-demo",iso(),json.dumps(before,ensure_ascii=False),json.dumps(after,ensure_ascii=False)))
+        _log(self.conn,self.actor,entity,eid,revision,event,before,after)
 
     def stages(self):
         return [dict(r) for r in self.conn.execute("SELECT * FROM crm_pipeline_stages ORDER BY position,id")]
@@ -145,7 +206,7 @@ class Pipeline:
             if stage["kind"]!="open": raise Conflict("Create in an open stage")
             contact=self.crm._snapshot(integer(cid))
             if contact["archived"]: raise Conflict("Archived contact")
-            if self.conn.execute("SELECT count(*) FROM crm_opportunities").fetchone()[0]>=MAX_OPPORTUNITIES: raise Conflict("Demo board limit")
+            if self.conn.execute("SELECT count(*) FROM crm_opportunities").fetchone()[0]>=MAX_OPPORTUNITIES: raise Conflict("Limite de 1 000 opportunités atteinte")
             stamp=iso()
             oid=self.conn.execute("INSERT INTO crm_opportunities(contact_id,stage_id,title,agent,amount_cents,close_on,priority,next_action,notes,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (cid,stage_id,*values.values(),stamp,stamp)).lastrowid
@@ -169,6 +230,7 @@ class Pipeline:
             source=self.stage(before["stage_id"]);target=self.stage(stage_id)
             if source["kind"]!="open" or source["id"]==target["id"]: raise Conflict("Closed or unchanged opportunity")
             if (target["kind"]=="lost")!=bool(loss_reason): raise ValueError("Loss reason required only for lost stage")
+            if self.mode=="owner" and target["kind"]=="won": raise Conflict(WON_BY_QUOTE)
             if target["kind"]!="open" and self.conn.execute("SELECT 1 FROM crm_pipeline_reminders WHERE opportunity_id=? AND state='pending'",(oid,)).fetchone():
                 raise Conflict("Resolve pending reminders before closing")
             self.conn.execute("UPDATE crm_opportunities SET stage_id=?,loss_reason=?,revision=revision+1,updated_at=? WHERE id=?",
@@ -247,4 +309,10 @@ class Pipeline:
                 if kind=="won": stats["won_cents"]+=item["amount_cents"]
                 rows.append(item)
             analytics=pipeline_analytics.summarize(self.conn,rows,stages,today)
-            return {"mode":"demo","authorization":False,"revision":self.version(),"stages":stages,"opportunities":rows,"agents":sorted(ROLES),"stats":stats,"currency":"EUR","today":today,"analytics":analytics}
+            extra={}
+            if self.mode=="owner":
+                quotes=linked_quotes(self.conn)
+                for item in rows:
+                    item["quotes"]=[{**q,"number":f"DEV-{q['id']:06d}"} for q in quotes.get(item["id"],[])]
+                extra["quotes"]=pipeline_analytics.quote_summary(self.conn)
+            return {**extra,"mode":self.mode,"authorization":False,"revision":self.version(),"stages":stages,"opportunities":rows,"agents":sorted(ROLES),"stats":stats,"currency":"EUR","today":today,"analytics":analytics}

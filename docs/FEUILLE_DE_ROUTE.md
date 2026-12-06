@@ -39,7 +39,7 @@ L'ancien module de facturation fictive (`business/billing*.py`, sa partie de `de
 
 **Fin du lot** : plus d'écran ni de route de facturation fictive ; ADR ; tests des modules mis à jour.
 
-## Lot 4 — Pipeline commercial réel
+## Lot 4 — Pipeline commercial réel (fait le 06/12/2026)
 
 - Opportunités sur la vraie base, reliées aux contacts du CRM et aux devis (une opportunité gagnée = devis accepté).
 - Prévisions et indicateurs calculés sur les vraies données ; démonstration conservée pour le lanceur isolé.

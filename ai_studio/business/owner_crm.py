@@ -6,8 +6,8 @@ aucun email, aucune action externe ; un STOP enregistré ici bloque aussi la pro
 validés (registre d'opposition commun, migration v4).
 
 Les routes communes ont déjà vérifié Host, session propriétaire et X-AI-Studio ; le serveur exige
-en plus l'Origin exacte pour tout POST. Les opérations commerciales (devis, facturation, support,
-marketing) restent en démonstration isolée.
+en plus l'Origin exacte pour tout POST. Devis et factures : `owner_commercial` ; pipeline : `owner_pipeline` ;
+support et marketing restent en démonstration isolée.
 """
 from .crm import CRM
 from .crm.store import email_key

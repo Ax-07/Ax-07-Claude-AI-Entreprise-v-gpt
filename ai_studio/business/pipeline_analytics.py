@@ -79,3 +79,17 @@ def summarize(conn,opportunities,stages,today):
                           for (a,b),n in sorted(pairs.items())]
     return {"version":1,"as_of":today,"currency":"EUR","authorization":False,
             "cohorts":[cohorts[m] for m in sorted(cohorts,reverse=True)],"horizons":list(horizons.values())}
+
+
+def quote_summary(conn):
+    """Devis réels : nombre et montant TTC par état, taux d'acceptation des devis tranchés."""
+    states=("draft","submitted","validated","accepted","refused")
+    out={k:{"count":0,"total_cents":0} for k in states}
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='crm_quotes'").fetchone():
+        for r in conn.execute("SELECT q.state,v.payload FROM crm_quotes q JOIN crm_quote_versions v ON v.id=q.version_id"):
+            if r["state"] in out:
+                out[r["state"]]["count"]+=1
+                out[r["state"]]["total_cents"]+=json.loads(r["payload"]).get("total_cents",0)
+    pending=out["submitted"]["total_cents"]+out["validated"]["total_cents"]
+    return {"by_state":out,"pending_cents":pending,
+            "accepted_rate_bps":rate(out["accepted"]["count"],out["accepted"]["count"]+out["refused"]["count"])}

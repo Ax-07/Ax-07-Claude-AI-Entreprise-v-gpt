@@ -296,6 +296,17 @@ def main():
                     assert json.loads(row["payload"])["attachment"] == "FAC-000001.pdf"
                 finally:
                     db.conn.close()
+                # Pipeline réel (lot 4) : opportunité créée depuis l'écran sur le vrai contact ; jamais gagnée à la main.
+                page.locator('[data-page="pipeline"]').click()
+                expect(page.locator("#workbody")).to_contain_text("Pipeline réel.", timeout=20000)
+                expect(page.locator("#workbody")).not_to_contain_text("fictif")
+                page.get_by_label("Email contact opportunité").fill("achat@acme.example")
+                page.get_by_label("Nouvelle opportunité titre").fill("Refonte ACME")
+                page.get_by_role("button", name="Créer opportunité").click()
+                card = page.locator("[data-pipeline-opportunity]")
+                expect(card).to_contain_text("Refonte ACME")
+                expect(card.locator("[data-pipeline-quotes]")).to_contain_text("Aucun devis")
+                expect(card.get_by_label(re.compile("^Destination opportunité")).locator("option", has_text="Vente conclue")).to_have_count(0)
                 # Finances : la facture réglée et l'avoir remboursé alimentent le livre des recettes.
                 page.locator('[data-page="analyses"]').click()
                 expect(page.get_by_text("pour ta déclaration URSSAF")).to_be_visible()
