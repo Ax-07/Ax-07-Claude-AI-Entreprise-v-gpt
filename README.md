@@ -143,7 +143,7 @@ Les livrables des agents sont dans `data/workspace/`, la base de données dans `
 ## Tests
 
 ```
-python -m outils.ci_socle_tests --expected 749     # socle (nombre attendu : .github/workflows/tests.yml)
+python -m outils.ci_socle_tests --expected 752     # socle (nombre attendu : .github/workflows/tests.yml)
 python -m outils.ci_modules_tests --strict         # modules intégrés
 ```
 

@@ -9,6 +9,8 @@ import sqlite3
 from pathlib import Path
 from .native_contract import profile_access, HostMaintenance, _host, _ordinary, SCHEMA_VERSION
 
+COMMON_WAIT_SECONDS = 15
+
 @contextmanager
 def native_profile(cfg, *, create=False):
     """Existing native stores, common R09 and P2 checks under actual P0.
@@ -33,10 +35,12 @@ def native_profile(cfg, *, create=False):
                 from .workflows import Repository
                 Repository(store)
             _ordinary(store)
-            with closing(sqlite3.connect(store.as_uri()+"?mode=ro",uri=True,timeout=1)) as probe:
+            with closing(sqlite3.connect(store.as_uri()+"?mode=ro",uri=True,timeout=COMMON_WAIT_SECONDS)) as probe:
                 if probe.execute("PRAGMA user_version").fetchone()[0]!=SCHEMA_VERSION:
                     raise HostMaintenance("native V10 store required")
-            with closing(sqlite3.connect(common.as_uri()+"?mode=rw",uri=True,timeout=1,
+            # Les opérations Automation concurrentes se succèdent sur cette réservation : attendre
+            # la précédente (bornée) plutôt que d'abandonner après 1 s sur un poste lent (503 vus en CI).
+            with closing(sqlite3.connect(common.as_uri()+"?mode=rw",uri=True,timeout=COMMON_WAIT_SECONDS,
                                          isolation_level=None)) as db:
                 db.execute("BEGIN IMMEDIATE")
                 try:
