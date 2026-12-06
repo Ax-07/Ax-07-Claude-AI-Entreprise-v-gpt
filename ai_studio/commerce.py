@@ -767,8 +767,11 @@ def _queue_reply_task(cfg, db, r, pst) -> int:
     """Tâche de réponse pour un message reçu. Reprenable : si elle existe déjà (arrêt juste avant la mise à jour du
     message), elle est réutilisée."""
     iid, addr, name, subject, body = r["id"], r["from_addr"], r["from_name"] or "", r["subject"] or "", r["body"] or ""
-    prev = db.one("SELECT id FROM tasks WHERE created_by='systeme' AND description LIKE ?", (f"Message reçu #{iid} de %",))
+    prev = db.one("SELECT id, agent, order_ref FROM tasks WHERE created_by='systeme' AND description LIKE ?", (f"Message reçu #{iid} de %",))
     if prev:
+        if prev["agent"] == "support":                  # reprise : le rattachement au ticket est lui aussi reprenable
+            from .support_tickets import attach
+            attach(db, r, prev["order_ref"])
         return prev["id"]
     from .security import suspicious_text
     alerts = suspicious_text(subject + "\n" + body)
@@ -821,6 +824,10 @@ def _queue_reply_task(cfg, db, r, pst) -> int:
     _notify(cfg, db, title,
             (("⚠ Suspect — " if alerts else "") + preview + (f" (commande n°{order['n']})" if order else "")
              + f" → {agent}"), "emails")
+    if agent == "support":
+        # Lot 5 : le message ouvre ou complète un ticket du support (client ou expéditeur inconnu, jamais un prospect).
+        from .support_tickets import attach
+        attach(db, r, order["n"] if order else None)
     db.log(agent, "email", f"Email #{iid} reçu → tâche #{tid}")
     return tid
 

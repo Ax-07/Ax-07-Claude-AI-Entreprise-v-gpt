@@ -46,7 +46,7 @@ L'ancien module de facturation fictive (`business/billing*.py`, sa partie de `de
 
 **Fin du lot** : le Sales Center affiche le pipeline réel ; aucune donnée fictive dans le mode propriétaire.
 
-## Lot 5 — Support client réel
+## Lot 5 — Support client réel (fait le 06/12/2026)
 
 - Tickets créés depuis la boîte mail existante (emails des clients), reliés aux contacts et aux commandes.
 - Réponses préparées par l'agent Support, envoyées seulement après validation ; indicateurs de délai réels.

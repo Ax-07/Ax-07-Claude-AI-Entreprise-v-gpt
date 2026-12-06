@@ -5,7 +5,7 @@ import sqlite3
 import time
 
 STUDIO_MIGRATIONS = ("studio-baseline-r09", "studio-task-dependencies-v1", "studio-task-execution-scope-v1",
-                     "studio-crm-opposition-v3")
+                     "studio-crm-opposition-v3", "studio-support-tickets-v5")
 ENGINE_MIGRATIONS = ("engine-baseline-r09",)
 REGISTRY = "_hq_schema_migrations"
 

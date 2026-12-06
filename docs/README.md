@@ -23,7 +23,7 @@ Le statut actuel de chaque module est celui de [ETAT.md](ETAT.md) ; ces dossiers
 
 | Dossier | Contenu | Statut actuel |
 |---|---|---|
-| [business/](business/) | CRM, pipeline, catalogue, devis, facturation, indicateurs, marketing, support (phases A à I) | CRM, devis, factures (acomptes et solde), avoirs et recettes réels ; pipeline réel (lot 4) ; facturation de démonstration retirée (ADR-020) ; support, marketing encore en démonstration |
+| [business/](business/) | CRM, pipeline, catalogue, devis, facturation, indicateurs, marketing, support (phases A à I) | CRM, devis, factures (acomptes et solde), avoirs et recettes réels ; pipeline et support réels (lots 4 et 5) ; facturation de démonstration retirée (ADR-020) ; marketing encore en démonstration |
 | [automation/](automation/) | Automation Center : format de workflow, contrats, simulation (phases A à L) | Simulation seulement ; stockage adopté |
 | [studio/](studio/) | Montage (`studio-edit`) : API, architecture, rendu FFmpeg (phases B à I) | Ouvert sur la vraie base ; rendu des exports manuel |
 | [multimedia/](multimedia/) | Creative et fournisseurs vidéo, image, voix (phases A à H) | Port exposé ; Runway en sommeil |

@@ -307,6 +307,24 @@ def main():
                 expect(card).to_contain_text("Refonte ACME")
                 expect(card.locator("[data-pipeline-quotes]")).to_contain_text("Aucun devis")
                 expect(card.get_by_label(re.compile("^Destination opportunité")).locator("option", has_text="Vente conclue")).to_have_count(0)
+                # Support réel (lot 5) : un ticket ouvert depuis un email reçu, fermé sans réponse depuis l'écran.
+                db = DB(cfg.db_path)
+                try:
+                    from ai_studio.support_tickets import attach as _attach
+                    iid = db.run("INSERT INTO inbox(uid,message_id,from_addr,from_name,subject,received_at,body,status,recorded_at) "
+                                 "VALUES (99,'<smoke@x>','achat@acme.example','Marie Martin','Question sur le site',"
+                                 "'2026-12-06T10:00:00+00:00','Bonjour, une question.','queued','2026-12-06T10:00:00+00:00')")
+                    _attach(db, db.one("SELECT * FROM inbox WHERE id=?", (iid,)))
+                finally:
+                    db.conn.close()
+                page.locator('[data-page="support"]').click()
+                expect(page.locator("#workbody")).to_contain_text("Support réel.", timeout=20000)
+                ticket = page.locator("[data-support-ticket][data-ticket-state=open]")
+                expect(ticket).to_contain_text("Question sur le site")
+                expect(ticket).to_contain_text("contact CRM : Marie Martin")
+                page.once("dialog", lambda dialog: dialog.accept("Question réglée par téléphone"))
+                ticket.get_by_role("button", name=re.compile("^Fermer sans réponse")).click()
+                expect(page.locator("#workbody")).to_contain_text("Aucun ticket ouvert.")
                 # Finances : la facture réglée et l'avoir remboursé alimentent le livre des recettes.
                 page.locator('[data-page="analyses"]').click()
                 expect(page.get_by_text("pour ta déclaration URSSAF")).to_be_visible()

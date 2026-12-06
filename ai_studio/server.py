@@ -1223,6 +1223,28 @@ def _post_business_pipeline(cfg, db, body, **_):
         raise ApiError(400, str(exc)[:200] or "Paramètres du pipeline refusés") from None
 
 
+SUPPORT_FIELDS = {"support_board": ({"action"}, {"state"}), "support_decide": ({"action", "id", "revision", "decision"}, {"reason"})}
+
+
+def _post_business_support(cfg, db, body, **_):
+    # Support réel (lot 5) : tickets depuis la boîte mail ; en démonstration isolée, route servie par la démo.
+    from . import support_tickets as st
+    name = body.get("action") if isinstance(body, dict) else None
+    if name not in SUPPORT_FIELDS:
+        raise ApiError(400, "Action support inconnue")
+    required, optional = SUPPORT_FIELDS[name]
+    if not required <= set(body) or set(body) - required - optional:
+        raise ApiError(400, "Paramètres support invalides")
+    try:
+        if name == "support_board":
+            return st.board(db, body.get("state", "open"))
+        return st.decide(db, body["id"], body["revision"], body["decision"], body.get("reason", ""))
+    except st.Conflict as exc:
+        raise ApiError(409, str(exc)[:200]) from None
+    except ValueError as exc:
+        raise ApiError(400, str(exc)[:200]) from None
+
+
 def _post_business_crm(cfg, db, body, **_):
     from .business.owner_crm import action
     from .business.crm import Conflict
@@ -1320,6 +1342,7 @@ POST_ROUTES = (
     PostRoute("business/commercial", _post_business_commercial),
     PostRoute("business/crm", _post_business_crm),
     PostRoute("business/pipeline", _post_business_pipeline),
+    PostRoute("business/support", _post_business_support),
     PostRoute("tasks", lambda cfg, db, body, **_: _create_selected_text(cfg, db, body), flag="selected_text_enabled"),
     PostRoute("tasks/<id>/execute-text", lambda cfg, db, body, tid, **_: _execute_selected_text(cfg, db, tid, body),
               flag="selected_text_enabled"),
@@ -1629,7 +1652,7 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
             try:
                 parts = path.split("/")[2:]          # /api/<a>/<b>
                 # En démonstration isolée, le CRM du tableau de bord (/api/business/crm) reste la démo fictive.
-                if path == "/api/business/demo" or (path in ("/api/business/crm", "/api/business/commercial", "/api/business/pipeline") and demo_path is not None):
+                if path == "/api/business/demo" or (path in ("/api/business/crm", "/api/business/commercial", "/api/business/pipeline", "/api/business/support") and demo_path is not None):
                     if demo_path is None:
                         return self._send(503, {"error":"Démonstration indisponible : utiliser le lanceur local isolé."})
                     from .business.demo_api import dispatch
