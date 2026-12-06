@@ -225,7 +225,7 @@ def _confirmed_text_matches(cfg, db, task, confirmation):
         plan.get("confirmation_digest", ""), confirmation["digest"]))
 
 
-def run_task(cfg, db, llm, guard, task, *, text_only=False, confirmation=None, batch=None) -> str:
+def run_task(cfg, db, llm, guard, task, *, text_only=False, confirmation=None) -> str:
     """Exécute seulement une tâche acquise ; skipped si un autre acteur l'a prise."""
     if type(text_only) is not bool or (confirmation is not None and not text_only):
         raise ValueError("Mode de tâche invalide.")
@@ -246,10 +246,7 @@ def run_task(cfg, db, llm, guard, task, *, text_only=False, confirmation=None, b
     current = db.task(task["id"]) if task is not None else None
     if current is None:
         return "skipped"
-    if batch is not None and (text_only or current["execution_scope"] != "isolated_document"):
-        raise ValueError("Lot réservé aux tâches documentaires isolées.")
-    if current["execution_scope"] == "isolated_document" and (
-            text_only or cfg.get("runtime", "isolated_documents_enabled", default=False) is not True):
+    if current["execution_scope"] != "legacy":      # ancien mode documentaire isolé (retiré, ADR-019) : inerte
         return "skipped"
     from contextlib import ExitStack
     from .process_lock import task_gate, execution_mode_gate, MaintenanceBusy
@@ -259,30 +256,6 @@ def run_task(cfg, db, llm, guard, task, *, text_only=False, confirmation=None, b
                 stack.enter_context(execution_mode_gate(cfg.db_path))
             stack.enter_context(task_gate(cfg.db_path))
         except MaintenanceBusy:
-            return "skipped"
-        from .parallel_incident import KEY, repair_budget_record, check_repair_admission
-        marker = db.kv_get(KEY)
-        current = db.task(task["id"])
-        try:
-            repair = repair_budget_record(db,current)
-            if repair is not None:
-                check_repair_admission(cfg,db,current,repair,getattr(batch,"marker",None),
-                                       getattr(batch,"repair_token",None),running=False)
-        except ValueError:
-            return "skipped"
-        if marker is not None:
-            if batch is None or getattr(batch, "marker", None) != marker:
-                return "skipped"
-            import json
-            try:
-                record = json.loads(marker)
-                identity = {"id": task["id"], "attempt": task["attempts"] + 1,
-                            "objective_id": task["objective_id"]}
-                if identity not in record["tasks"]:
-                    return "skipped"
-            except (ValueError, TypeError, KeyError):
-                return "skipped"
-        elif batch is not None and getattr(batch, "marker", None) is not None:
             return "skipped"
         claimed = db.claim_task(task["id"], task["attempts"])
         if claimed is None:
@@ -307,10 +280,10 @@ def run_task(cfg, db, llm, guard, task, *, text_only=False, confirmation=None, b
                                 result="Confirmation périmée après acquisition : intervention propriétaire requise.")
                     return "blocked"
             return _run_claimed(cfg, db, llm, guard, fresh, text_only=True, confirmation=confirmation)
-        return _run_claimed(cfg, db, llm, guard, fresh, batch=batch)
+        return _run_claimed(cfg, db, llm, guard, fresh)
 
 
-def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=None, batch=None) -> str:
+def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=None) -> str:
     role = ROLES.get(task["agent"])
     if not role:
         db.set_task(task["id"], status="failed", attempts=task["attempts"], result=f"Agent inconnu : {task['agent']}")
@@ -331,35 +304,7 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
     from .commerce import is_untrusted_task
     ctx.tainted = is_untrusted_task(task["description"])     # née d'un email reçu ou d'une tâche exposée (audit SEC-03)
     ctx.allowed = frozenset(n for n in role.granted_tools() if n in REGISTRY and REGISTRY[n].available())
-    isolated = task["execution_scope"] == "isolated_document"
-    if isolated:
-        from .workspace_io import eligible_context, isolated_root, ISOLATED_TOOLS
-        ctx.isolated_task_id = task["id"]
-        ctx.allowed = ctx.allowed.intersection(ISOLATED_TOOLS)
-        if text_only or cfg.get("runtime", "isolated_documents_enabled", default=False) is not True or not eligible_context(ctx):
-            db.set_task(task["id"], status="blocked", result="Périmètre documentaire isolé non autorisé ; arbitrage requis.")
-            return "blocked"
-        from .missions import current_instruction
-        root = isolated_root(task["id"])
-        # Pas de mémoire, d'outil serveur, d'identité commerciale ou de méthode
-        # de commande dans le premier périmètre documentaire.
-        instruction = current_instruction(db, "objectif", task["objective_id"])
-        system = [{"type": "text", "text":
-                   f"Tu es l'agent {role.name}, en production documentaire isolée. "
-                   f"Tu ne peux lire et écrire que dans {root}/. Utilise toujours ce préfixe. "
-                   "Aucune recherche réseau, aucun envoi, aucune publication, aucune validation, aucune délégation. "
-                   "Utilise uniquement les éléments de la consigne ; ne prétends pas avoir vérifié une source externe. "
-                   "Termine avec complete_task, résultat et limites, et deliverables contenant les chemins exacts des fichiers produits. "
-                   "Si le travail demandé est terminé et les fichiers enregistrés, appelle complete_task avec outcome=completed. "
-                   "Le moteur calcule la preuve pendant cet appel ; tu ne dois ni la calculer ni l’obtenir avant. "
-                   "Son absence avant cet appel ne justifie pas outcome=partial. "
-                   "Si l’outil refuse la preuve, corrige les fichiers ou chemins indiqués avant de réessayer, dans les limites autorisées. "
-                   "Utilise outcome=partial si le travail demandé reste réellement incomplet."}]
-        brief = f"Tâche #{task['id']} : {task['title']}\n\n{task['description'] or ''}"
-        if instruction:
-            brief += "\n\nConsigne durable du propriétaire (sans élargir les droits) : " + instruction
-        messages = [{"role": "user", "content": brief}]
-    elif text_only:
+    if text_only:
         # Pas de mémoire, identité légale, fichiers, outils ou contexte client
         # transmis par le runner dans ce mode. Le texte saisi reste à contrôler.
         ctx.allowed = frozenset()
@@ -383,14 +328,7 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
                 else:
                     messages.append({"role": "user", "content": [note]})
             compact_history(messages, int(rt.get("keep_full_tool_results", 2)), int(rt.get("old_tool_result_chars", 600)))
-            if isolated:
-                from .tools import allowed_tools
-                if not allowed_tools(ctx):
-                    db.set_task(task["id"], status="blocked", result="Périmètre isolé devenu indisponible ; arbitrage requis.")
-                    return "blocked"
-                tools = [REGISTRY[n].spec() for n in sorted(allowed_tools(ctx))]
-            else:
-                tools = [] if text_only else _tools_for(cfg, role, guard)
+            tools = [] if text_only else _tools_for(cfg, role, guard)
             msgs = _clean_for_api(messages)
             # coût maximal réservé AVANT l'appel (plafonds stricts, appels concurrents compris) — audit FIN-01
             limits = {}
@@ -398,20 +336,10 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
                 limits = {"owner_limit_micros": confirmation["max_micros"],
                           "operation_key": f"selected-text:v1:{task['id']}"}
             reserve_args = (role.name, task["id"], model, system, msgs, tools, int(rt["max_output_tokens"]))
-            reservation = (guard.reserve(*reserve_args, **limits) if batch is None
-                           else batch.reserve(guard, *reserve_args, **limits))
-            if reservation is None:
-                db.set_task(task["id"], status="blocked", cost_usd=db.task_cost(task["id"]),
-                            result=(last_text + "\n\n" if last_text else "") +
-                            "Lot interrompu : aucun nouvel appel admis. Vérifier les fichiers déjà produits avant reprise.")
-                db.log(role.name, "budget", f"Tâche #{task['id']} : arrêt coordonné du lot", task["id"])
-                return "blocked"
-            rid, max_out = reservation
+            rid, max_out = guard.reserve(*reserve_args, **limits)
             try:
                 resp = llm.complete(model, system, msgs, tools, max_out)
             except BaseException as exc:
-                if batch is not None:
-                    batch.stop()
                 guard.fail(rid, confirmed=isinstance(exc, LLMError) and not exc.uncertain)
                 if isinstance(exc, Exception) and not isinstance(exc, LLMError):
                     raise LLMError("Appel interrompu : réconciliation financière requise.", uncertain=True) from None
@@ -419,12 +347,8 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
             try:
                 guard.settle(rid, role.name, task["id"], model, resp.get("usage", {}))
             except LLMError:
-                if batch is not None:
-                    batch.stop()
                 raise
             except Exception:
-                if batch is not None:
-                    batch.stop()
                 guard.mark_uncertain(rid)
                 raise LLMError("Règlement interrompu : réconciliation financière requise.", uncertain=True) from None
             content = resp.get("content", [])
@@ -454,9 +378,7 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
             # la réception des résultats par le modèle, même si les outils tournent en série.
             reading_material = any(c["name"] == "legal_read_material" for c in calls)
             for c in calls:
-                if isolated and ctx.finished:
-                    out = "Refusé : tâche isolée déjà clôturée."
-                elif reading_material and c["name"] == "legal_review":
+                if reading_material and c["name"] == "legal_review":
                     out = "Refusé : rends ton avis dans une réponse ultérieure, après réception du dossier."
                 else:
                     out, reused = run_cached_tool(c["name"], ctx, c.get("input") or {}, read_cache)
@@ -469,15 +391,13 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
                     # les limites de budget demeurent applicables sans exception.
                     result["_legal_material"] = True
                 results.append(result)
-            if not isolated and any(getattr(REGISTRY.get(c["name"]), "sensitive", False) for c in calls):
+            if any(getattr(REGISTRY.get(c["name"]), "sensitive", False) for c in calls):
                 from .legal import queue_reviews          # relecture juridique AVANT que la demande n'arrive au propriétaire
                 queue_reviews(cfg, db)
             messages.append({"role": "user", "content": results})
             if ctx.finished:
                 break
     except BudgetExceeded as e:
-        if batch is not None:
-            batch.stop()
         cost = db.task_cost(task["id"])
         if confirmation is not None:
             db.set_task(task["id"], status="blocked", cost_usd=cost,
@@ -490,20 +410,12 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
             return "blocked"
         if "par tâche" in str(e):
             result = (last_text or "") + f"\n\n[Arrêt : {e}. Résultat partiel.]"
-            if isolated:
-                from .isolated_evidence import finish_partial
-                if not finish_partial(db, task["id"], task["objective_id"], ctx.claimed_attempt,
-                                      result, cost, reason="task_budget"):
-                    return "blocked"
-            else:
-                db.set_task(task["id"], status="done", outcome="partial", cost_usd=cost, result=result)
+            db.set_task(task["id"], status="done", outcome="partial", cost_usd=cost, result=result)
             db.log(role.name, "budget", f"Tâche #{task['id']} arrêtée : {e}", task["id"])
             return "done"
         db.set_task(task["id"], status="pending", cost_usd=cost, attempts=task["attempts"])
         raise
     except LLMError as e:
-        if batch is not None:
-            batch.stop()
         cost = db.task_cost(task["id"])
         if e.uncertain:
             db.set_task(task["id"], status="blocked", cost_usd=cost,
@@ -545,31 +457,7 @@ def _run_claimed(cfg, db, llm, guard, task, *, text_only=False, confirmation=Non
     if outcome == "partial" and (forced or not ctx.finished):
         result += ("\n\n[Réponse bornée incomplète. Aucun outil exécuté.]" if text_only
                    else "\n\n[Arrêt : limite d'étapes atteinte. Résultat partiel.]")
-    if isolated:
-        from .isolated_evidence import finish_with_manifest, finish_partial
-        partial_reason = ("step_limit" if forced else "explicit_partial" if ctx.partial
-                          else "execution_incomplete")
-        if outcome == "completed":
-            try:
-                finish_with_manifest(cfg, db, task["id"], task["objective_id"], ctx.claimed_attempt,
-                                     ctx.isolated_manifest, result, cost)
-            except ValueError:
-                outcome = "partial"
-                partial_reason = "proof_invalid"
-                result += "\n\n[Preuve matérielle absente, périmée ou modifiée : résultat non validé.]"
-        elif outcome == "answered":
-            outcome = "partial"
-            partial_reason = "missing_explicit_completion"
-            result += "\n\n[Clôture documentaire sans preuve : résultat incomplet.]"
-        if outcome == "partial":
-            if not finish_partial(db, task["id"], task["objective_id"], ctx.claimed_attempt, result, cost,
-                                  reason=partial_reason):
-                if batch is not None:
-                    batch.stop()
-                db.log(role.name, "error", f"Tâche #{task['id']} : clôture partielle divergente, état conservé.", task["id"])
-                return "blocked"
-    else:
-        db.set_task(task["id"], status="done", outcome=outcome, result=result, cost_usd=cost)
+    db.set_task(task["id"], status="done", outcome=outcome, result=result, cost_usd=cost)
     db.log(role.name, "done", f"Terminé : tâche #{task['id']} ({cost:.4f} $)", task["id"])
     wake_pm(db, task)                      # mission pilotée : le chef de projet relit l'étape et enchaîne
     from .missions import relaunch_if_stalled

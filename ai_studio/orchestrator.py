@@ -24,11 +24,8 @@ REVIEW_TEMPLATE = (
 
 
 class Studio:
-    def __init__(self, cfg, db, llm, *, isolated_worker_factory=None):
+    def __init__(self, cfg, db, llm):
         self.cfg, self.db, self.llm = cfg, db, llm
-        # Injection interne uniquement : aucune création de fournisseur réel
-        # depuis la configuration pour ce premier banc de qualification.
-        self.isolated_worker_factory = isolated_worker_factory
         self.guard = BudgetGuard(cfg, db)
         self._paused_reason = None
 
@@ -209,14 +206,6 @@ class Studio:
     def cycle(self) -> dict:
         if self.cfg.get("runtime", "selected_text_enabled", default=False) is True:
             raise RuntimeError("Cycle général interdit en mode individuel.")
-        # Les opérations correctives possèdent leurs propres verrous.
-        # Ne pas conserver scheduler_gate pendant leur acquisition.
-        from .parallel_incident import KEY, repair_cycle
-        if (self.cfg.get("runtime","isolated_repair_enabled",default=False) is True
-                and self.isolated_worker_factory is None and self.db.kv_get(KEY) is not None):
-            repaired = repair_cycle(self.cfg,self.db,self.llm)
-            if repaired is not None:
-                return repaired  # aucun service périodique ni autre tâche dans ce cycle
         from contextlib import ExitStack
         from .process_lock import execution_mode_gate, scheduler_gate, MaintenanceBusy
         with ExitStack() as stack:
@@ -228,10 +217,6 @@ class Studio:
             return self._cycle_locked()
 
     def _cycle_locked(self) -> dict:
-        from .parallel_incident import stopped_stats
-        stopped = stopped_stats(self.db)
-        if stopped is not None:
-            return stopped
         from . import maintenance_native
         if maintenance_native.native_stores(self.cfg):
             # Stores natifs présents : seule la capture coordonnée hors ligne les sauvegarde.
@@ -271,10 +256,6 @@ class Studio:
         return stats
 
     def _cycle(self) -> dict:
-        from .parallel_incident import stopped_stats, begin_batch, finish_batch
-        stopped = stopped_stats(self.db)
-        if stopped is not None:
-            return stopped
         stats = {"ran": 0, "paused": None, "reviews": 0, "error": None}
         self.db.kv_set("last_cycle_at", iso())
         try:
@@ -286,86 +267,15 @@ class Studio:
             stats["paused"] = str(e)
             return stats
         self._paused_reason = None
-        isolated_enabled = self.cfg.get("runtime", "isolated_documents_enabled", default=False) is True
-        parallel_enabled = self.cfg.get("runtime", "parallel_documents_enabled", default=False) is True
-        native = self.cfg.get("runtime", "parallel_provider_clients_enabled", default=False)
-        if type(native) is not bool or (native and (not isolated_enabled or not parallel_enabled
-                                                    or self.isolated_worker_factory is not None)):
-            stats["error"] = "Configuration parallèle native incohérente ; aucun départ."
-            return stats
         stats["reviews"] = self.schedule_reviews()
         tried: set[int] = set()
         limit = int(self.cfg["runtime"]["max_tasks_per_cycle"])
-        parallel = isolated_enabled and parallel_enabled and (native or self.isolated_worker_factory is not None)
         while len(tried) < limit:
             # Aucun dépassement du nombre de tâches/cycle, aucun saut de priorité.
-            nxt = [t for t in self.db.next_tasks(50, include_isolated=isolated_enabled) if t["id"] not in tried]
+            nxt = [t for t in self.db.next_tasks(50) if t["id"] not in tried]
             if not nxt:
                 break
-            if parallel:
-                from .parallel_documents import eligible_pair, eligible_single, run_pair, run_single
-                pair = eligible_pair(nxt) if limit - len(tried) >= 2 else ()
-                if native and not pair and eligible_single(nxt[0]):
-                    # Une admission unitaire explicite, jamais un repli vers le runner historique.
-                    pair = (nxt[0],)
-                if pair:
-                    tried.update(t["id"] for t in pair)
-                    from .process_lock import MaintenanceBusy
-                    try:
-                        marker = begin_batch(self.db, pair)
-                    except MaintenanceBusy:
-                        stats["error"] = "Accès direct actif ; préparation du lot différée."
-                        break
-                    if native:
-                        from .isolated_provider import prepare_provider_batch, ensure_batch_config
-                        try:
-                            if (self.db.one("SELECT 1 FROM budget_operations WHERE state IN ('active','uncertain') LIMIT 1")
-                                    or self.db.one("SELECT 1 FROM budget_reservations LIMIT 1")):
-                                raise ValueError("Réconciliation préalable requise.")
-                            batch_cfg, clients = prepare_provider_batch(self.cfg, self.llm, count=len(pair))
-                            ensure_batch_config(self.cfg, batch_cfg)
-                            admission = lambda: ensure_batch_config(self.cfg, batch_cfg)
-                            if len(pair) == 1:
-                                results = run_single(batch_cfg, self.db, pair[0], clients[0],
-                                                     forbidden_client=self.llm, admission_check=admission)
-                            else:
-                                by_id = dict(zip((t["id"] for t in pair), clients))
-                                results = run_pair(batch_cfg, self.db, pair, by_id.__getitem__,
-                                                   forbidden_client=self.llm, admission_check=admission)
-                        except Exception:
-                            # Ne pas publier les détails du client/secret ; le marqueur
-                            # reste en place même si aucun appel n'a été admis.
-                            stats["error"] = "Lot fournisseur non résolu ; arbitrage requis avant reprise."
-                            self.db.log("systeme", "error", stats["error"])
-                            break
-                    else:
-                        results = run_pair(self.cfg, self.db, pair, self.isolated_worker_factory,
-                                           forbidden_client=self.llm)
-                    # Le marqueur précède même la construction des clients ; un
-                    # crash ou une exception non gérée le laisse en place.
-                    cleared = finish_batch(self.db, pair, marker, results)
-                    # Le lot est entièrement rejoint avant tout autre lancement.
-                    stats["ran"] += sum(status not in (None, "skipped") for status, error in results)
-                    errors = [error for status, error in results if error is not None]
-                    if errors:
-                        budget = next((e for e in errors if isinstance(e, BudgetExceeded)), None)
-                        if budget is not None:
-                            self._paused_reason = str(budget)
-                            stats["paused"] = str(budget)
-                            self.db.log("finance", "budget", f"Pause : {budget}")
-                        if any(not isinstance(e, BudgetExceeded) for e in errors):
-                            stats["error"] = "Lot documentaire interrompu ; vérifier les tâches et le fournisseur avant reprise."
-                            self.db.log("systeme", "error", stats["error"])
-                        break
-                    if not cleared:
-                        stats["error"] = "Lot documentaire arrêté durablement ; arbitrage requis avant reprise."
-                        self.db.log("systeme", "error", stats["error"])
-                        break
-                    continue
             t = nxt[0]
-            if native and t["execution_scope"] == "isolated_document":
-                stats["error"] = "Tâche isolée non admissible au mode natif ; aucun repli historique."
-                break
             tried.add(t["id"])
             try:
                 status = run_task(self.cfg, self.db, self.llm, self.guard, t)

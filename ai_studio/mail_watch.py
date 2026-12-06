@@ -44,7 +44,6 @@ def wait_for_mail(M, timeout: float = IDLE_SECONDS) -> bool:
 def watch(cfg, open_db, connect=None, stop: threading.Event | None = None, max_loops: int | None = None) -> None:
     """Boucle de surveillance. open_db() renvoie une connexion à la base propre à ce fil."""
     from .commerce import imap_settings, sync_inbox
-    from .parallel_incident import KEY
     from .process_lock import task_gate, MaintenanceBusy
     stop = stop or threading.Event()
     db = open_db()
@@ -52,9 +51,6 @@ def watch(cfg, open_db, connect=None, stop: threading.Event | None = None, max_l
     while not stop.is_set() and (max_loops is None or loops < max_loops):
         loops += 1
         try:
-            if db.kv_get(KEY) is not None:
-                stop.wait(60)
-                continue
             host, user, pwd = imap_settings()
             M = connect() if connect else imaplib.IMAP4_SSL(host, 993, timeout=60)
             try:
@@ -64,8 +60,7 @@ def watch(cfg, open_db, connect=None, stop: threading.Event | None = None, max_l
                 if wait_for_mail(M):
                     try:
                         with task_gate(cfg.db_path):
-                            if db.kv_get(KEY) is None:
-                                sync_inbox(cfg, db)
+                            sync_inbox(cfg, db)
                     except MaintenanceBusy:
                         pass  # le prochain relevé périodique reprend le traitement
             finally:

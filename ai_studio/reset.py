@@ -14,10 +14,11 @@ from pathlib import Path
 
 
 def fresh_start(cfg, db, agent_memory: bool = False, all_prospects: bool = False) -> dict:
-    from .incident_maintenance import destructive_gate
+    from .maintenance_gate import destructive_gate
     with destructive_gate(cfg, db):
         if db.one("SELECT 1 FROM tasks WHERE status='running' LIMIT 1"):
             raise ValueError("Tâche en cours : remise à zéro refusée.")
+        # Traces éventuelles de l'ancien mode documentaire isolé (retiré, ADR-019) : jamais effacées ici.
         if (db.one("SELECT 1 FROM tasks WHERE execution_scope='isolated_document' LIMIT 1")
                 or db.one("SELECT 1 FROM kv WHERE k GLOB 'isolated_manifest:v1:*' "
                           "OR k GLOB 'parallel_document_batch:v1:resolution:*' "
@@ -83,7 +84,7 @@ def delete_mission(cfg, db, kind: str, mid: int) -> dict:
     """Supprime une mission et tout ce qui s'y rattache (tâches, validations, journal), après une sauvegarde.
     Conservés : coûts (le budget reste exact), bibliothèque de recherches, mémoire des agents, fichiers de travail.
     Refusé si un agent travaille dessus en ce moment, et pour une commande réellement payée."""
-    from .incident_maintenance import destructive_gate
+    from .maintenance_gate import destructive_gate
     with destructive_gate(cfg, db):
         return _delete_mission(cfg, db, kind, mid)
 

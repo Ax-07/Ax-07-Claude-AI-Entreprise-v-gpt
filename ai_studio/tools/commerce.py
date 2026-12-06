@@ -641,9 +641,9 @@ def check_deliverable(ctx: ToolContext, path: str, commercial: bool = False) -> 
     base = ctx.cfg.workspace.resolve()
     if p.is_dir():
         # Ne pas permettre au contrôle de dossier de contourner _safe_path.
-        from ..workspace_io import no_alias, reserved, walk_files
-        if p == base or reserved(base, p):
-            return "Refusé : indique un dossier de livrable précis hors espace isolé."
+        from ..workspace_io import no_alias, walk_files
+        if p == base:
+            return "Refusé : indique un dossier de livrable précis."
         for f in walk_files(base, p):
             _safe_path(ctx, f.relative_to(base).as_posix())
             no_alias(base, f)

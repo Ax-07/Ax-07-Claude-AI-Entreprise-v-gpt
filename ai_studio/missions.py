@@ -170,77 +170,21 @@ def detail(db, kind: str, mid: int) -> dict:
     return m
 
 
-def _isolated_closure_snapshot(db, mid):
-    """État durable uniquement ; aucune lecture de fichier sous verrou SQLite."""
-    return [tuple(r) for r in db.q(
-        "SELECT t.id,t.status,t.outcome,t.attempts,k.v FROM tasks t "
-        "LEFT JOIN kv k ON k.k=('isolated_manifest:v1:' || t.id || ':' || t.attempts) "
-        "WHERE t.objective_id=? AND t.execution_scope='isolated_document' ORDER BY t.id", (mid,))]
-
-
-def _isolated_finance_unresolved(db, mid):
-    return bool(db.one("SELECT 1 FROM budget_operations b JOIN tasks t ON t.id=b.task_id "
-                       "WHERE t.objective_id=? AND b.state IN ('active','uncertain') LIMIT 1", (mid,))
-                or db.one("SELECT 1 FROM budget_reservations b JOIN tasks t ON t.id=b.task_id "
-                          "WHERE t.objective_id=? LIMIT 1", (mid,)))
-
-
 def _finish_objective_checked(cfg, db, mid, summary, *, owner=False, note=""):
-    """Vérifier les preuves hors transaction puis revalider leur identité au commit.
-
-    Les verrous coopératifs ne couvrent pas les modifications manuelles des
-    fichiers. Ne jamais attendre un verrou de fichier sous BEGIN IMMEDIATE :
-    la clôture du producteur suit l'ordre inverse (fichier, puis SQLite).
-    """
-    snapshot = _isolated_closure_snapshot(db, mid)
-    from .parallel_incident import load_substitution, KEY
-    try:
-        substitution = load_substitution(db, mid)
-    except ValueError:
-        return "Clôture refusée : reçu de substitution invalide."
-    if substitution is not None and db.kv_get(KEY) is not None:
-        return "Clôture refusée : incident correctif encore actif."
-    if snapshot:
-        if cfg is None:
-            return "Clôture refusée : contrôle matériel des tâches isolées requis."
-        if _isolated_finance_unresolved(db, mid):
-            return "Clôture refusée : une opération financière de la mission reste à réconcilier."
-        from .isolated_evidence import load_verified
-        for tid, status, outcome, attempt, raw in snapshot:
-            if substitution is not None and tid == substitution["original_task_id"]:
-                # Le reçu rattache cette tentative partielle au correcteur,
-                # lequel doit lui-même passer le contrôle matériel ci-dessous.
-                continue
-            if status != "done" or outcome not in ("completed", "verified") or not raw:
-                return f"Clôture refusée : tâche isolée #{tid} sans réussite matérielle attestée."
-            try:
-                load_verified(cfg, db, tid, mid)
-            except (ValueError, OSError, RuntimeError):
-                return f"Clôture refusée : preuve matérielle de la tâche isolée #{tid} invalide ou inaccessible."
+    """Clôture d'une mission pilotée (chef de projet) ou confirmation du propriétaire, en une transaction."""
     if db.conn.in_transaction:
         raise RuntimeError("Transaction de clôture de mission déjà ouverte.")
     with db.conn:
         db.conn.execute("BEGIN IMMEDIATE")
-        try:
-            fresh_substitution = load_substitution(db, mid)
-        except ValueError:
-            return "Clôture refusée : reçu de substitution invalide."
-        if (_isolated_closure_snapshot(db, mid) != snapshot or fresh_substitution != substitution
-                or (substitution is not None and db.kv_get(KEY) is not None)):
-            return "Clôture refusée : état des tâches isolées modifié pendant le contrôle."
         current = detail(db, "objectif", mid)
         if current["archived"]:
             return "Clôture refusée : mission archivée par le propriétaire."
-        if snapshot or not owner:
+        if not owner:
             if any(t["status"] in ("pending","running") and t["agent"] != PM for t in current["tasks"]):
                 return "Clôture refusée : des tâches sont encore ouvertes."
             if current["waiting"]:
                 return "Clôture refusée : une validation attend encore le propriétaire."
-        if snapshot and _isolated_finance_unresolved(db, mid):
-            return "Clôture refusée : une opération financière de la mission reste à réconcilier."
         if owner:
-            if snapshot and current["status"] != "done":
-                return "Clôture refusée : le chef de projet doit d'abord clôturer la mission."
             db.conn.execute("UPDATE objectives SET owner_check='ok', owner_note=?, checked_at=?, status='done', "
                             "done_at=COALESCE(done_at, ?) WHERE id=?", (note or None, iso(), iso(), mid))
             db.conn.execute("UPDATE tasks SET outcome='verified' WHERE objective_id=? AND status='done' "
@@ -259,15 +203,8 @@ def verify(cfg, db, kind: str, mid: int, verdict: str, note: str = "") -> str:
         return f"{r['title']} supprimée : {r['tasks']} tâche(s), {r['approvals']} validation(s). Sauvegarde faite avant."
     m = detail(db, kind, mid)
     note = (note or "").strip()
-    isolated = kind == "objectif" and db.one("SELECT 1 FROM tasks WHERE objective_id=? AND execution_scope='isolated_document'", (mid,))
     if verdict == "archive":
-        if isolated:
-            from .incident_maintenance import destructive_gate
-            with destructive_gate(cfg, db):
-                return archive(db, kind, mid, m["title"], note)
         return archive(db, kind, mid, m["title"], note)
-    if isolated and m["archived"]:
-        raise ValueError("Mission documentaire archivée : créer une nouvelle mission sans réactiver les preuves.")
     if verdict not in ("ok", "issue"):
         raise ValueError("Verdict inconnu")
     if verdict == "issue" and len(note) < 5:
@@ -315,17 +252,7 @@ def archive(db, kind: str, mid: int, title: str, note: str = "") -> str:
     # doivent devenir visibles ensemble. Conserver les preuves des tâches bloquées.
     with db.conn:
         db.conn.execute("BEGIN IMMEDIATE")
-        from .parallel_incident import KEY
-        if db.kv_get(KEY) is not None:
-            raise ValueError("Incident documentaire non résolu : archivage suspendu.")
         if kind == "objectif":
-            if db.one("SELECT 1 FROM tasks WHERE objective_id=? AND execution_scope='isolated_document'", (mid,)):
-                if (db.one("SELECT 1 FROM tasks WHERE objective_id=? AND status='running'", (mid,))
-                        or _isolated_finance_unresolved(db, mid)):
-                    raise ValueError("Mission documentaire active ou dépense non résolue : archivage refusé.")
-                if db.one("SELECT 1 FROM approvals a JOIN tasks t ON t.id=a.task_id WHERE t.objective_id=? "
-                          "AND a.status IN ('pending','review','processing','uncertain')", (mid,)):
-                    raise ValueError("Validation non résolue : archivage documentaire refusé.")
             db.conn.execute("UPDATE objectives SET status='archived', owner_note=?, checked_at=? WHERE id=?", (note or None, iso(), mid))
             col = "objective_id"
         else:
@@ -447,7 +374,6 @@ def dossier(db, kind: str, mid: int) -> str:
     for t in recent:
         st = t["status"] + (f", {OUTCOME_LABEL[t['outcome']]}" if t["status"] == "done" and t.get("outcome") in OUTCOME_LABEL else "")
         lines.append(f"- #{t['id']} [{st}] {t['agent']} : {t['title']} — coût enregistré {db.task_cost(t['id']):.6f} USD"
-                     + (" — mode documentaire isolé" if t["execution_scope"] == "isolated_document" else "")
                      + (" — " + deps[t["id"]] if t["id"] in deps else "")
                      + (f"\n    → {t['result'][:300]}" if t["result"] else ""))
     return head + "\n\nTâches de la mission :\n" + ("\n".join(lines) or "(aucune)")

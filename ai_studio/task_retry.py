@@ -1,5 +1,4 @@
-"""Relance historique commune CLI/HTTP ; aucune réinitialisation de preuve isolée."""
-from .parallel_incident import KEY
+"""Relance historique commune CLI/HTTP."""
 
 
 class RetryRefused(RuntimeError):
@@ -15,15 +14,13 @@ def retry_legacy(cfg, db, task_id=None):
         raise RetryRefused("Transaction de relance déjà ouverte")
     with db.conn:
         db.conn.execute("BEGIN IMMEDIATE")
-        if db.kv_get(KEY) is not None:
-            raise RetryRefused("Incident documentaire non résolu : relance suspendue")
         if task_id is not None:
             row = db.task(task_id)
-            if row is not None and row["execution_scope"] == "isolated_document":
-                raise RetryRefused("Relance isolée interdite par ce port historique : arbitrage et reprise contrôlée requis.")
+            if row is not None and row["execution_scope"] != "legacy":
+                raise RetryRefused("Tâche de l'ancien mode documentaire isolé (retiré) : relance impossible.")
             # Une tâche individuelle déjà engagée reste exclue définitivement de ce port.
             # Préserver le contrat historique : zéro tâche modifiée, même si son coût
-            # est incertain. Le contrôle global d'incident reste prioritaire.
+            # est incertain.
             if db.one("SELECT 1 FROM budget_operations WHERE task_id=? "
                       "AND operation_key LIKE 'selected-text:v1:%'", (task_id,)):
                 return 0
