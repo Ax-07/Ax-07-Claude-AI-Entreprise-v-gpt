@@ -2,6 +2,7 @@
 par le propriétaire (« terminée pour de bon » ou « à reprendre »)."""
 from __future__ import annotations
 
+import re
 from datetime import datetime
 
 from .db import iso, now
@@ -485,6 +486,28 @@ def wake_pm(db, task) -> int | None:
         return _wake_pm_locked(db, task)
 
 
+FOLLOW_UP_HEAD = "Étape(s) terminée(s) dans ta mission :"
+FOLLOW_UP_FOOT = "Relis le résultat (get_task_result), puis lance l'étape suivante, fais corriger, ou clôture."
+FOLLOW_UP_KEEP = 20
+
+
+def _follow_up(description: str, line: str) -> str:
+    """Consigne de suivi du chef de projet : les 20 dernières étapes et le nombre des précédentes (audit, constat 10).
+    Une consigne plus longue alourdirait chaque appel du chef de projet, donc son coût."""
+    steps, earlier = [], 0
+    for row in description.splitlines():
+        m = re.fullmatch(r"\((\d+) étape\(s\) antérieure\(s\) non listée\(s\) : voir list_tasks\)", row)
+        if m:
+            earlier += int(m.group(1))
+        elif row.startswith("- #"):
+            steps.append(row)
+    steps.append(line)
+    earlier += max(0, len(steps) - FOLLOW_UP_KEEP)
+    steps = steps[-FOLLOW_UP_KEEP:]
+    note = [f"({earlier} étape(s) antérieure(s) non listée(s) : voir list_tasks)"] if earlier else []
+    return "\n".join([FOLLOW_UP_HEAD, *note, *steps, "", FOLLOW_UP_FOOT])
+
+
 def _wake_pm_locked(db, task):
     t = db.task(task["id"])
     if t is None or task_mission_archived(db, t):
@@ -497,11 +520,9 @@ def _wake_pm_locked(db, task):
         f" ({OUTCOME_LABEL[t['outcome']]} : vérifie avant d'enchaîner)" if t["status"] == "done" and t["outcome"] in ("partial", "answered") else "")
     pending = db.one(f"SELECT id, description FROM tasks WHERE agent=? AND {col}=? AND status='pending' ORDER BY id LIMIT 1", (PM, m[1]))
     if pending:                                   # déjà réveillé : on complète sa liste au lieu d'empiler les tâches
-        db.run("UPDATE tasks SET description=? WHERE id=?", (pending["description"] + "\n" + line, pending["id"]))
+        db.run("UPDATE tasks SET description=? WHERE id=?", (_follow_up(pending["description"], line), pending["id"]))
         return pending["id"]
-    return db.add_task(f"Suivi : étape terminée ({t['agent']})"[:120], PM,
-                       "Étape(s) terminée(s) dans ta mission :\n" + line +
-                       "\n\nRelis le résultat (get_task_result), puis lance l'étape suivante, fais corriger, ou clôture.",
+    return db.add_task(f"Suivi : étape terminée ({t['agent']})"[:120], PM, _follow_up("", line),
                        priority=2, created_by="systeme", objective_id=m[1] if m[0] == "objectif" else None,
                        order_ref=m[1] if m[0] == "commande" else None)
 

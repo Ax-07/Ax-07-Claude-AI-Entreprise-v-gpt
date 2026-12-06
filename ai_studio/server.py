@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import base64
 import json
+import os
 import re
 import sys
 import mimetypes
@@ -646,16 +647,32 @@ def _workspace_path(cfg, rel: str) -> Path:
     return p
 
 
-def files(cfg, db) -> list[dict]:
+def files(cfg, db, limit: int = 300) -> list[dict]:
+    """Les 300 fichiers les plus récents de l'espace de travail. Un seul stat par fichier (os.scandir, gratuit
+    sous Windows) et sélection par tas plutôt qu'un tri complet (audit, constat 9 : centaines de vidéos)."""
+    import heapq
     base = cfg.workspace.resolve()
+    found = []
+    stack = [str(base)]
+    while stack:
+        try:
+            with os.scandir(stack.pop()) as it:
+                for entry in it:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(entry.path)
+                        elif entry.is_file():
+                            st = entry.stat()
+                            found.append((st.st_mtime, entry.path, st.st_size))
+                    except OSError:
+                        continue
+        except OSError:
+            continue
     out = []
-    for f in sorted(base.rglob("*")):
-        if f.is_file():
-            st = f.stat()
-            out.append({"path": str(f.relative_to(base)).replace("\\", "/"), "size": st.st_size,
-                        "modified": datetime.fromtimestamp(st.st_mtime, timezone.utc).isoformat(timespec="seconds")})
-    out.sort(key=lambda x: x["modified"], reverse=True)
-    return out[:300]
+    for mtime, path, size in heapq.nlargest(limit, found):
+        out.append({"path": os.path.relpath(path, base).replace("\\", "/"), "size": size,
+                    "modified": datetime.fromtimestamp(mtime, timezone.utc).isoformat(timespec="seconds")})
+    return out
 
 
 def file_download(cfg, rel: str) -> tuple[bytes, str]:
