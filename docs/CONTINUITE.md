@@ -34,7 +34,7 @@ Application locale (Python 3.10+, SQLite, bibliothèque standard ; `cryptography
 
 ```
 ruff check .                                                     # Pyflakes (F) et syntaxe (E9), bloquant en CI
-python -m outils.ci_socle_tests --expected 749                   # valeur de .github/workflows/tests.yml
+python -m outils.ci_socle_tests --expected 751                   # valeur de .github/workflows/tests.yml
 python -m outils.ci_modules_tests --strict                       # quarantaine : qualification/integration-v3/QUARANTAINE_MODULES.md
 python3 outils/tableau/build.py                                  # après toute modification de index_source.html
 python -m outils.tableau.smoke_browser                           # parcours navigateur réel (Playwright)
@@ -49,7 +49,7 @@ python -m outils.tableau.smoke_recette_locale                    # parcours de d
 
 **CI** (`.github/workflows/tests.yml`, 9 jobs) : 6 matrices (Ubuntu, Windows × Python 3.10, 3.11, 3.13 : lint, socle, modules, recettes), UX Chromium, exécutable P4 Linux et Windows. Fusion d'une PR seulement si les 9 sont verts.
 
-**Échecs intermittents connus** : génération PDF lente au démarrage (parcours navigateur, délai porté à 120 s) ; test Automation de quatre validations concurrentes sous Windows (503 « stockage indisponible », une fois le 06/12) ; navigateur embarqué de l'exécutable Windows (une fois). Relancer le job ; si l'échec revient, le corriger.
+**Échecs intermittents connus** : génération PDF lente au démarrage (parcours navigateur, délai porté à 120 s) ; navigateur embarqué de l'exécutable Windows (une fois le 06/12). Le 503 Automation sous Windows est corrigé (lot 1). Relancer le job ; si l'échec revient, le corriger.
 
 **Règles** : données préservées (migrations additives, jamais d'effacement silencieux) ; toute action externe passe par `approvals` ; aucun secret écrit (`.env` local) ; décisions d'architecture notées dans `socle/DECISIONS.md` ; journal ci-dessous à chaque PR.
 
@@ -129,3 +129,6 @@ Routes GET en table (06/12/2026, fin de l'étape 3 du plan d'audit) : les 43 rou
 Retrait des modes parallèle et isolé (06/12/2026, ADR-019, décision du propriétaire) : environ 1 700 lignes de code et 171 tests retirés (137 dans 8 fichiers dédiés, 34 dans `test_server`, `test_backup_full`, `test_reset`, `test_workspace_io`, `test_task_dependencies`) ; `workspace_io` ne garde que les primitives générales (`no_alias`, `walk_files`, `write_gate(cfg)`, `atomic_output`, `write_text`) ; `maintenance_gate.destructive_gate` (moteur, tâches et finances verrouillés, refus si dépense non réglée) sert la remise à zéro et la suppression de mission. Plus aucun blocage par « incident documentaire » (synchronisation, validations, discussion, relances, archivage). Ancienne donnée isolée inerte (test `test_ancienne_tache_isolee_inerte`). Socle 749 ; couverture 80,1 %.
 
 Documentation réorganisée (06/12/2026) : `CONTINUITE.md` raccourci (ce fichier ; journal antérieur au 04/12 archivé dans `historique/`), index `docs/README.md`, feuille de route `FEUILLE_DE_ROUTE.md`, README et conception mis à jour.
+
+CI fiable, lot 1 de la feuille de route (06/12/2026) : le test Automation des quatre validations concurrentes échouait parfois sous Windows (trois 503). Cause : chaque opération Automation réserve la base commune (`BEGIN IMMEDIATE`, `native_entry.native_profile`) pendant toute sa durée, et la suivante n'attendait que 1 s avant d'abandonner (`HostMaintenance` → 503). Attente portée à `COMMON_WAIT_SECONDS` = 15 s ; une maintenance réelle (verrou P0 exclusif) refuse toujours sans attendre. Reproduit puis corrigé : `tests/test_automation_concurrence.py` (2) ; socle 751.
+

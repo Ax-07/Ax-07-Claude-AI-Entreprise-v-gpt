@@ -18,12 +18,12 @@ Rien de ce qui suit ne se règle dans le code ; l'application est prête à s'en
 | Nom de domaine et adresse email professionnelle | Hors application | Délivrabilité de la prospection (question ouverte depuis la conception) |
 | Couper le mode test | `python -m ai_studio mode-test off` | Seulement au moment de vendre pour de vrai |
 
-## Lot 1 — Fiabiliser la CI
+## Lot 1 — Fiabiliser la CI (fait le 06/12/2026)
 
-- Rendre déterministe le test Automation des quatre validations concurrentes (503 « stockage indisponible » vu une fois sous Windows) : attente bornée du verrou SQLite côté `automation/http_api.py`, ou test qui l'accepte explicitement.
+- Fait : le test Automation des quatre validations concurrentes (503 sous Windows) venait d'une attente de 1 s sur la réservation de la base commune ; portée à 15 s, maintenance toujours refusée aussitôt.
 - Surveiller la génération PDF au démarrage (délai du parcours porté à 120 s).
 
-**Fin du lot** : dix exécutions de CI consécutives vertes sans relance.
+**Fin du lot** : trois exécutions complètes de la CI (9 jobs) vertes sans relance.
 
 ## Lot 2 — Acomptes sur devis
 

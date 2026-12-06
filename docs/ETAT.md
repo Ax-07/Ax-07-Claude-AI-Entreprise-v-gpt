@@ -39,7 +39,7 @@ Ces écrans affichent des données fictives (marquées « démo ») et n'agissen
 Le plan d'audit du 04/12 est terminé (fiabilité, lint, couverture, routes en table, sauvegardes externes chiffrées) et les modes parallèle et isolé, jamais utilisés, ont été retirés. La suite est détaillée lot par lot dans la [feuille de route](FEUILLE_DE_ROUTE.md) :
 
 0. **De ton côté, avant la première vente** : clé Stripe restreinte, profil légal, taux de cotisations, phrase secrète des sauvegardes, plateforme agréée de facturation électronique (réception obligatoire depuis le 01/09/2026), nom de domaine.
-1. Fiabiliser la CI (deux tests intermittents).
+1. ~~Fiabiliser la CI~~ (fait le 06/12).
 2. Acomptes sur devis.
 3. Retirer la facturation de démonstration (à décider).
 4. Pipeline commercial, 5. support client, 6. marketing en réel.
@@ -49,6 +49,6 @@ Le plan d'audit du 04/12 est terminé (fiabilité, lint, couverture, routes en t
 
 ## Où vérifier
 
-- Tests : 749 tests du socle et 434 tests des modules tournent à chaque PR sous Linux et Windows (Python 3.10, 3.11 et 3.13), plus les parcours navigateur et l'exécutable de bureau. Lint Pyflakes bloquant.
+- Tests : 751 tests du socle et 434 tests des modules tournent à chaque PR sous Linux et Windows (Python 3.10, 3.11 et 3.13), plus les parcours navigateur et l'exécutable de bureau. Lint Pyflakes bloquant.
 - Couverture : 80,1 % des lignes de `ai_studio/` le 06/12 (socle 85,4 %, business 86,9 %, automation 93,3 %, multimedia 73,7 %, studio 53,7 %) ; affichée dans le résumé de chaque exécution de la CI, échec sous 78 %.
 - Reprendre le développement : [CONTINUITE.md](CONTINUITE.md). Conception : [CONCEPTION.md](CONCEPTION.md). Carte de toute la documentation : [README.md](README.md).
