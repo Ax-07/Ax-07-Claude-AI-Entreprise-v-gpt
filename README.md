@@ -125,7 +125,9 @@ commande livrée si tu l'as livrée toi-même.
 - **Envoi au client** : bouton « Envoyer au client » sur un devis, une facture ou un avoir ; l'email part seulement après ta validation dans Décisions, avec le PDF figé.
 - **Finances** : chiffre d'affaires du mois (Stripe et factures réglées), bilan par offre, **livre des recettes** en CSV, cotisations URSSAF estimées (`offers.social_rate`) et alerte de seuil de franchise de TVA. La déclaration reste à faire sur autoentrepreneur.urssaf.fr.
 
-Le marketing est encore un écran de démonstration (données fictives, aucune action) : voir [l'état du projet](docs/ETAT.md).
+- **Marketing** : campagnes email vers les contacts du CRM d'une étiquette ; jamais à un contact opposé ni sans base légale marketing en cours ; texte proposé par l'agent Marketing ou écrit par toi ; chaque email validé (par lots depuis la campagne) ; suivi des envois et des réponses.
+
+Le lanceur de démonstration isolée garde ses écrans fictifs : voir [l'état du projet](docs/ETAT.md).
 
 ### Mémoire des agents
 
@@ -146,7 +148,7 @@ Les livrables des agents sont dans `data/workspace/`, la base de données dans `
 ## Tests
 
 ```
-python -m outils.ci_socle_tests --expected 771     # socle (nombre attendu : .github/workflows/tests.yml)
+python -m outils.ci_socle_tests --expected 778     # socle (nombre attendu : .github/workflows/tests.yml)
 python -m outils.ci_modules_tests --strict         # modules intégrés
 ```
 

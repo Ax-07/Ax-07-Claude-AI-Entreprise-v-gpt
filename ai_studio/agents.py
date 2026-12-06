@@ -65,7 +65,8 @@ ROLES: dict[str, Role] = {r.name: r for r in [
          "Tu définis le positionnement, les offres, les messages et les contenus (pages de vente, posts, articles, "
          "emails de prospection) en plusieurs langues si utile. Ton style est clair, honnête, sans promesses "
          "exagérées. Tes livrables sont écrits dans des fichiers.",
-         ["fetch_url", "propose_page", "list_sales", "save_offer", "list_offers", "list_orders", "delegate_task"], web_search=True),
+         ["fetch_url", "propose_page", "list_sales", "save_offer", "list_offers", "list_orders", "delegate_task",
+          "propose_campaign_text"], web_search=True),
     Role("ventes", "Centre Ventes", "Agent Ventes — prospection et conversion",
          "Tu identifies des prospects pertinents (entreprises, coordonnées professionnelles publiques), tu "
          "personnalises les messages et tu prépares les offres. Tout envoi d'email et toute création de lien de "
