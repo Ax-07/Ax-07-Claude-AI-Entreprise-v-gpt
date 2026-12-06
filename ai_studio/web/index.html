@@ -1111,16 +1111,32 @@ async function openCommercial(){
       run(payload,r=>{reload().then(()=>{if(alive())status.textContent="Demande d’envoi n° "+r.approval_id+" créée pour "+r.to+" : à valider dans le centre de décisions.";});});});
   function invoiceStart(q,v){
     const when=input("Date de la prestation, devis "+q.id,today(),{type:"date",required:true});
-    return h("form",{class:"topactions",onsubmit:e=>{e.preventDefault();run({action:"invoice_create",quote_id:q.id,revision:q.revision,digest:v.digest,service_date:when.value});}},
-      when,h("button",{class:"btn pri",type:"submit"},"Créer la facture du devis "+q.id));
+    const deps=(board.invoices||[]).filter(i=>i.quote_id===q.id&&i.kind==="deposit"&&i.state!=="cancelled");
+    const done=deps.reduce((a,i)=>a+i.data.total_cents,0),left=v.data.total_cents-done-1;
+    const mode=select("Type d’acompte, devis "+q.id,[["percent","Pourcentage"],["amount","Montant"]],"percent");
+    const value=input("Valeur de l’acompte, devis "+q.id,"30",{type:"text",inputmode:"decimal"});
+    mode.addEventListener("change",()=>{value.value=mode.value==="percent"?"30":"";value.placeholder=mode.value==="percent"?"%":"€";});
+    const deposit=h("form",{class:"topactions",onsubmit:e=>{e.preventDefault();const n=Number.parseFloat(value.value.replace(",","."));
+        if(!Number.isFinite(n)||n<=0){status.textContent="Valeur d’acompte invalide.";return;}
+        const percent=mode.value==="percent"?Math.round(n*100):null,amount=mode.value==="amount"?Math.round(n*100):null;
+        const preview=percent?Math.round(v.data.total_cents*percent/10000):amount;
+        if(confirm("Créer un brouillon de facture d’acompte de "+money(preview)+" sur le devis "+q.number+" ?"))
+          run({action:"deposit_create",quote_id:q.id,revision:q.revision,digest:v.digest,percent_bps:percent,amount_cents:amount});}},
+      mode,value,h("button",{class:"btn",type:"submit"},"Créer une facture d’acompte du devis "+q.id),
+      h("span",{class:"small muted"},(done?"Acomptes déjà facturés : "+money(done)+" · ":"")+"au plus "+money(Math.max(left,0))));
+    const final=h("form",{class:"topactions",onsubmit:e=>{e.preventDefault();run({action:"invoice_create",quote_id:q.id,revision:q.revision,digest:v.digest,service_date:when.value});}},
+      when,h("button",{class:"btn pri",type:"submit"},(deps.length?"Créer la facture de solde du devis ":"Créer la facture du devis ")+q.id));
+    return h("div",{class:"v2stack"},left>0?deposit:null,final);
   }
   function invoiceCard(i){
-    const d=i.data,label=i.number||("Brouillon de facture "+i.id),stateLabel={draft:"brouillon",issued:i.due_cents<=0&&!i.paid?"émise · annulée par avoir":i.paid?"émise · réglée le "+i.paid_on:"émise · à régler avant le "+d.due_on,cancelled:"annulée"}[i.state];
+    const d=i.data,deposit=i.kind==="deposit",label=i.number?(deposit?"Facture d’acompte ":d.deposits?"Facture de solde ":"Facture ")+i.number:(deposit?"Brouillon d’acompte ":"Brouillon de facture ")+i.id,stateLabel={draft:"brouillon",issued:i.due_cents<=0&&!i.paid?"émise · annulée par avoir":i.paid?"émise · réglée le "+i.paid_on:"émise · à régler avant le "+d.due_on,cancelled:"annulée"}[i.state];
     const creditAmount=input("Montant de l’avoir en euros, facture "+i.id,i.due_cents>0?(i.due_cents/100).toFixed(2):"",{type:"text",inputmode:"decimal"}),creditReason=input("Motif de l’avoir, facture "+i.id,"",{maxlength:300});
     const refundOn=c=>input("Date du remboursement, avoir "+c.number,today(),{type:"date"}),refundMethod=c=>select("Moyen du remboursement, avoir "+c.number,[["virement","Virement"],["carte","Carte"],["cheque","Chèque"],["especes","Espèces"],["autre","Autre"]],"virement");
     const paidOn=input("Date du règlement, facture "+i.id,today(),{type:"date"}),method=select("Moyen de règlement, facture "+i.id,[["virement","Virement"],["carte","Carte"],["cheque","Chèque"],["especes","Espèces"],["autre","Autre"]],"virement");
-    return h("article",{class:"box","data-invoice":i.id,"data-invoice-state":i.state},h("h3",{},label+" · "+stateLabel),
-      h("p",{},d.customer.name+" · "+d.customer.email+" · devis "+d.quote_number+" · "+money(d.total_cents)+(i.credited_cents?" · avoirs "+money(i.credited_cents)+" · reste dû "+money(Math.max(i.due_cents,0)):"")),
+    return h("article",{class:"box","data-invoice":i.id,"data-invoice-state":i.state,"data-invoice-kind":i.kind},h("h3",{},label+" · "+stateLabel),
+      h("p",{},d.customer.name+" · "+d.customer.email+" · "+(deposit?d.label:"devis "+d.quote_number)+" · "+money(d.total_cents)
+        +(i.deposits_cents?" · acomptes déduits "+money(i.deposits_cents):"")+(i.credited_cents?" · avoirs "+money(i.credited_cents):"")
+        +(i.deposits_cents||i.credited_cents?" · reste dû "+money(Math.max(i.due_cents,0)):"")),
       i.state==="draft"?h("div",{class:"topactions"},
         button("Émettre la facture "+i.id,()=>{if(confirm("Émettre cette facture ? Elle recevra le numéro suivant et ne pourra plus être modifiée ni supprimée (correction par avoir)."))run({action:"invoice_issue",id:i.id,revision:i.revision,digest:i.digest,confirm:true});}),
         button("Annuler le brouillon "+i.id,()=>{if(confirm("Annuler ce brouillon ? Il n’a pas de numéro."))run({action:"invoice_cancel",id:i.id,revision:i.revision,confirm:true});})):null,
@@ -1173,7 +1189,7 @@ async function openCommercial(){
         h("p",{class:"small"},v.digest),
         q.state==="draft"?h("details",{},h("summary",{},"Modifier devis"),quoteForm(q)):null,
         h("div",{class:"topactions"},...actions.map(([label,choice])=>button(label+" "+q.id,()=>decision("commercial_quote_decide",q.id,q.revision,v.digest,choice)))),
-        q.state==="accepted"&&!demo()&&!(board.invoices||[]).some(i=>i.quote_id===q.id&&i.state!=="cancelled")?invoiceStart(q,v):null,
+        q.state==="accepted"&&!demo()&&!(board.invoices||[]).some(i=>i.quote_id===q.id&&i.kind!=="deposit"&&i.state!=="cancelled")?invoiceStart(q,v):null,
         q.state==="accepted"&&demo()?button("Convertir en commande "+q.id,()=>{if(confirm("Créer une commande fictive non payée et une mission en pause ?"))run({action:"commercial_convert",id:q.id,revision:q.revision,digest:v.digest,confirm:true});}):null,
         button("Télécharger PDF "+q.id,()=>download(q)),
         !demo()&&["validated","accepted"].includes(q.state)?sendButton("Envoyer le devis "+q.number+" au client",{action:"quote_send",id:q.id,version_id:v.id},q.sends):null,

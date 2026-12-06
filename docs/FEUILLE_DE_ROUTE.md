@@ -25,7 +25,7 @@ Rien de ce qui suit ne se règle dans le code ; l'application est prête à s'en
 
 **Fin du lot** : trois exécutions complètes de la CI (9 jobs) vertes sans relance.
 
-## Lot 2 — Acomptes sur devis
+## Lot 2 — Acomptes sur devis (fait le 06/12/2026)
 
 - Facture d'acompte depuis un devis accepté (montant ou pourcentage), numérotée dans la même série FAC continue ; facture de solde qui déduit les acomptes ; mentions légales correspondantes.
 - Règlement, avoirs, livre des recettes et récapitulatif URSSAF tiennent compte des acomptes (encaissés à leur date).

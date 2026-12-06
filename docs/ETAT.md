@@ -17,7 +17,7 @@ L'application tourne sur ton PC (tableau de bord sur `http://127.0.0.1:8765`, la
 | Prospection et emails | Emails préparés par les agents, relus juridiquement, envoyés après ta validation ; boîte de réception lue ; oppositions (STOP) respectées partout | Prospection, Messagerie |
 | CRM | Contacts et entreprises réels, registre d'opposition commun | Sales Center · CRM |
 | Devis | Catalogue, devis numérotés DEV-000001, mentions légales de ton profil, PDF | Catalogue et devis |
-| Factures et avoirs | Factures FAC-000001 numérotées à l'émission, immuables ; règlement enregistré ; avoirs AV-000001 ; PDF | Catalogue et devis → Factures |
+| Factures et avoirs | Factures FAC-000001 numérotées à l'émission, immuables ; factures d'acompte (pourcentage ou montant) et facture de solde qui les déduit ; règlement enregistré ; avoirs AV-000001 ; PDF | Catalogue et devis → Factures |
 | Envoi des documents | Devis, facture ou avoir envoyé au client par email, après ta validation | Bouton « Envoyer au client » |
 | Finances | CA du mois (Stripe + factures réglées), bilan par offre, livre des recettes en CSV, cotisations URSSAF estimées, alerte de seuil de TVA | Finances |
 | Profil légal | Identité, SIRET, régime de TVA, type de clientèle, délais, médiateur, CGV | Paramètres |
@@ -40,7 +40,7 @@ Le plan d'audit du 04/12 est terminé (fiabilité, lint, couverture, routes en t
 
 0. **De ton côté, avant la première vente** : clé Stripe restreinte, profil légal, taux de cotisations, phrase secrète des sauvegardes, plateforme agréée de facturation électronique (réception obligatoire depuis le 01/09/2026), nom de domaine.
 1. ~~Fiabiliser la CI~~ (fait le 06/12).
-2. Acomptes sur devis.
+2. ~~Acomptes sur devis~~ (fait le 06/12).
 3. Retirer la facturation de démonstration (à décider).
 4. Pipeline commercial, 5. support client, 6. marketing en réel.
 7. Rendu automatique des exports du montage et tests du studio.
@@ -49,6 +49,6 @@ Le plan d'audit du 04/12 est terminé (fiabilité, lint, couverture, routes en t
 
 ## Où vérifier
 
-- Tests : 752 tests du socle et 434 tests des modules tournent à chaque PR sous Linux et Windows (Python 3.10, 3.11 et 3.13), plus les parcours navigateur et l'exécutable de bureau. Lint Pyflakes bloquant.
+- Tests : 758 tests du socle et 434 tests des modules tournent à chaque PR sous Linux et Windows (Python 3.10, 3.11 et 3.13), plus les parcours navigateur et l'exécutable de bureau. Lint Pyflakes bloquant.
 - Couverture : 80,1 % des lignes de `ai_studio/` le 06/12 (socle 85,4 %, business 86,9 %, automation 93,3 %, multimedia 73,7 %, studio 53,7 %) ; affichée dans le résumé de chaque exécution de la CI, échec sous 78 %.
 - Reprendre le développement : [CONTINUITE.md](CONTINUITE.md). Conception : [CONCEPTION.md](CONCEPTION.md). Carte de toute la documentation : [README.md](README.md).
