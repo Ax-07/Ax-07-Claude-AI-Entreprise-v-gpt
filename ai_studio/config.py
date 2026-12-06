@@ -113,7 +113,8 @@ DEFAULTS: dict = {
     # Prospection : une seule relance, N jours après le premier email sans réponse ; sans suite N jours après la relance.
     "prospects": {"followup_days": 7, "close_after_days": 7},
     # Sauvegarde quotidienne de la base et des livrables dans data/sauvegardes (les N plus récentes sont gardées).
-    "backup": {"enabled": True, "keep": 14, "external_dir": ""},   # external_dir : OneDrive, clé USB… (copie hors du PC)
+    # external_dir : OneDrive, clé USB… (copie hors du PC), chiffrée avec BACKUP_PASSPHRASE de .env (ADR-018)
+    "backup": {"enabled": True, "keep": 14, "external_dir": "", "external_encrypt": True},
     # Studio vidéo : chaînes dans catalogue/chaines/ ; ffmpeg et la police sont trouvés automatiquement (chemins
     # réglables ici). Le modèle de voix change souvent chez OpenAI : à mettre à jour ici si besoin.
     "video": {"ffmpeg": "", "ffprobe": "", "font": "", "tts_model": "gpt-4o-mini-tts",

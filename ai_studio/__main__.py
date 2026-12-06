@@ -32,6 +32,7 @@ Commandes principales :
   sauvegarder                  sauvegarde immédiate (la sauvegarde quotidienne est automatique)
   sauvegardes                  liste les sauvegardes
   restaurer NOM                restaure une sauvegarde (moteur arrêté)
+  dechiffrer-sauvegarde FICHIER  déchiffre une copie externe .aesbak (BACKUP_PASSPHRASE de .env)
   demarrage-auto [--retirer]   lance le moteur automatiquement à l'ouverture de session Windows
   video                        Studio vidéo : outils installés, chaînes, dernières vidéos
   video-essai                  rend une vidéo de démonstration muette (vérifie ffmpeg, sans coût d'API)
@@ -500,9 +501,16 @@ def cmd_sauvegardes(cfg, db, a):
         _out("Aucune sauvegarde pour l'instant (la première est faite au premier cycle du moteur).")
     for b in lst:
         _out(f"{b['name']:<20} {b['size'] / 1024:>8.0f} Ko   {'complète' if b['complete'] else 'ancienne (base seule)':<22} {b['path']}")
+    from .backup import external_encrypted, external_problem, external_root
     ext = cfg.get("backup", "external_dir", default="")
-    _out(f"Copie externe : {ext}" if ext else "Copie externe : non configurée (backup.external_dir dans config.json, "
-         "par exemple un dossier OneDrive ou une clé USB).")
+    if not ext:
+        _out("Copie externe : non configurée (backup.external_dir dans config.json, par exemple un dossier OneDrive "
+             "ou une clé USB ; copie chiffrée avec BACKUP_PASSPHRASE de .env).")
+    elif not external_encrypted(cfg):
+        _out(f"Copie externe : {external_root(cfg)} (EN CLAIR : backup.external_encrypt vaut false)")
+    else:
+        problem = external_problem(cfg)
+        _out(f"Copie externe chiffrée : {external_root(cfg)}" + (f"\nSUSPENDUE : {problem}" if problem else ""))
 
 
 def cmd_verifier_sauvegarde(cfg, db, a):
@@ -513,6 +521,17 @@ def cmd_verifier_sauvegarde(cfg, db, a):
     for n in names:
         problems = verify(cfg, n)
         _out(f"{n} : " + ("OK (empreintes, base et archives vérifiées)" if not problems else "PROBLÈME — " + " ; ".join(problems)))
+
+
+def cmd_dechiffrer_sauvegarde(cfg, db, a):
+    from pathlib import Path
+    from .backup import restore_external
+    dest = restore_external(cfg, Path(a.fichier))
+    if dest.name.startswith("quotidien-"):
+        from .module_native_backup import _digest
+        _out(f"Bundle natif déchiffré : {dest}\nEmpreinte du manifeste : {_digest(dest / 'manifest.json')}")
+    else:
+        _out(f"Sauvegarde déchiffrée et vérifiée : {dest}\nPour la remettre en service : python -m ai_studio restaurer {dest.name}")
 
 
 def cmd_restaurer(cfg, db, a):
@@ -766,6 +785,8 @@ def main(argv=None):
     sub.add_parser("notifier-test"); sub.add_parser("sauvegardes"); sub.add_parser("lien")
     s = sub.add_parser("sauvegarder"); s.add_argument("--hors-ligne", action="store_true", help="capture exclusive, moteur et serveur arrêtés")
     sub.add_parser("recuperer-restauration")
+    s = sub.add_parser("dechiffrer-sauvegarde", help="déchiffre une copie externe .aesbak dans les sauvegardes locales")
+    s.add_argument("fichier")
     s = sub.add_parser("restaurer"); s.add_argument("nom"); s.add_argument("--forcer", action="store_true", help="même si le moteur semble tourner, ou si le CRM a changé depuis la sauvegarde (les oppositions actuelles sont conservées, les fiches plus récentes perdues)")
     s = sub.add_parser("verifier-sauvegarde"); s.add_argument("nom", nargs="?")
     s = sub.add_parser("verifier-preuves-sauvegarde"); s.add_argument("nom")
@@ -887,6 +908,7 @@ def main(argv=None):
                 "offres": cmd_offres, "client": cmd_client, "repartir-propre": cmd_repartir_propre, "importer-offres": cmd_importer_offres, "commande-test": cmd_commande_test, "commandes": cmd_commandes, "livree": cmd_livree, "consigne": cmd_consigne, "mode-test": cmd_mode_test, "bilan": cmd_bilan, "supprimer-mission": cmd_supprimer_mission,
                 "memoire": cmd_memoire, "oublier": cmd_oublier, "retenir": cmd_retenir,
                 "sauvegarder": cmd_sauvegarder, "sauvegardes": cmd_sauvegardes, "restaurer": cmd_restaurer,
+                "dechiffrer-sauvegarde": cmd_dechiffrer_sauvegarde,
                 "demarrage-auto": cmd_demarrage_auto, "video": cmd_video, "video-essai": cmd_video_essai,
                 "installer-ffmpeg": cmd_installer_ffmpeg,
                 "video-nouvelle": cmd_video_nouvelle, "youtube-connexion": cmd_youtube_connexion,

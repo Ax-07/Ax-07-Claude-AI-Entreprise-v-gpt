@@ -330,7 +330,7 @@ class FullBackupTest(Base):
 
     def test_external_copy_verified_and_pruned(self):
         ext = self.dir / "OneDrive"
-        self.cfg.data["backup"].update(external_dir=str(ext), keep=2)
+        self.cfg.data["backup"].update(external_dir=str(ext), keep=2, external_encrypt=False)   # copie en clair (ancien mode)
         for day in ("2026-11-26", "2026-11-27", "2026-11-28"):
             self.db.kv_set("last_backup_day", "")
             d = backup.make_backup(self.cfg, self.db, day)
@@ -342,7 +342,7 @@ class FullBackupTest(Base):
     def test_daily_backup_alerts_when_external_copy_fails(self):
         blocker = self.dir / "pas-un-dossier"
         blocker.write_text("x")
-        self.cfg.data["backup"]["external_dir"] = str(blocker)
+        self.cfg.data["backup"].update(external_dir=str(blocker), external_encrypt=False)
         notes = []
         import unittest.mock
         from ai_studio import notify
@@ -387,7 +387,7 @@ class FullBackupTest(Base):
 
     def test_external_failed_publication_preserves_previous_copy(self):
         from unittest.mock import patch
-        self.cfg.data["backup"]["external_dir"] = str(self.dir / "externe")
+        self.cfg.data["backup"].update(external_dir=str(self.dir / "externe"), external_encrypt=False)
         d = backup.make_backup(self.cfg, self.db, "sauv")
         ext = backup.copy_external(self.cfg, d)
         self.report.write_text("Version suivante", encoding="utf-8")
@@ -1032,7 +1032,7 @@ class FullBackupTest(Base):
         self.assertTrue(backup.verify_dir(corrupt))
 
     def test_external_retention_keeps_valid_copy_when_newest_is_corrupt(self):
-        self.cfg.data["backup"].update(keep=3, external_dir=str(self.dir / "externe"))
+        self.cfg.data["backup"].update(keep=3, external_dir=str(self.dir / "externe"), external_encrypt=False)
         old = backup.copy_external(self.cfg, backup.make_backup(self.cfg, self.db, "a"))
         corrupt = backup.copy_external(self.cfg, backup.make_backup(self.cfg, self.db, "z"))
         (corrupt / "studio.db").write_bytes(b"corruption fictive")
@@ -1056,7 +1056,7 @@ class FullBackupTest(Base):
     def test_retention_never_removes_just_published_local_or_external_copy(self):
         # Les deux sauvegardes sont saines ; le nom de la seconde se classe avant
         # celui de la première. La publication doit rendre un chemin utilisable.
-        self.cfg.data["backup"].update(keep=1, external_dir=str(self.dir / "externe"))
+        self.cfg.data["backup"].update(keep=1, external_dir=str(self.dir / "externe"), external_encrypt=False)
         old = backup.make_backup(self.cfg, self.db, "z")
         old_external = backup.copy_external(self.cfg, old)
         new = backup.make_backup(self.cfg, self.db, "a")

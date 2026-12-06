@@ -630,17 +630,101 @@ def prune(cfg, *, published: Path | None = None) -> list[str]:
                            published=published)
 
 
-def copy_external(cfg, dest: Path) -> Path | None:
-    """Copie la sauvegarde dans backup.external_dir (autre disque, OneDrive…) et y garde le même nombre de copies."""
+def external_encrypted(cfg) -> bool:
+    """Copie externe chiffrée (par défaut, ADR-018) ; backup.external_encrypt=false garde l'ancienne copie en clair."""
+    return cfg.get("backup", "external_encrypt", default=True) is not False
+
+
+def external_root(cfg) -> Path | None:
     ext = cfg.get("backup", "external_dir", default="")
     if not ext:
         return None
+    base = Path(os.path.expandvars(os.path.expanduser(ext)))
+    return base / ("AI-Enterprise-Studio-chiffre" if external_encrypted(cfg) else "AI-Enterprise-Studio")
+
+
+def external_problem(cfg) -> str | None:
+    """Ce qui empêche la copie externe chiffrée (pour le tableau de bord), ou None."""
+    if external_root(cfg) is None or not external_encrypted(cfg):
+        return None
+    from .backup_crypto import problem
+    return problem()
+
+
+def copy_external(cfg, dest: Path) -> Path | None:
+    """Copie la sauvegarde dans backup.external_dir (autre disque, OneDrive…) et y garde le même nombre de copies.
+    Par défaut la copie est un fichier chiffré `.aesbak` (backup_crypto) ; sans phrase secrète, rien n'est copié."""
+    ext = cfg.get("backup", "external_dir", default="")
+    if not ext:
+        return None
+    if external_encrypted(cfg):
+        return _copy_external_encrypted(cfg, dest)
     root = Path(os.path.expandvars(os.path.expanduser(ext))) / "AI-Enterprise-Studio"
     if root.resolve() == backup_dir(cfg).resolve():
         raise BackupError("La copie externe doit utiliser un autre dossier.")
     with _operation_lock(backup_dir(cfg)):
         with _operation_lock(root):
             return _copy_external(cfg, dest, root)
+
+
+def _copy_external_encrypted(cfg, dest: Path) -> Path:
+    from . import backup_crypto as bc
+    reason = bc.problem()
+    if reason:
+        raise BackupError("Copie externe non chiffrable : " + reason)
+    try:
+        return _copy_external_encrypted_checked(cfg, dest, bc)
+    except bc.CryptoError as exc:
+        raise BackupError("Copie externe chiffrée impossible : " + str(exc)) from None
+
+
+def _copy_external_encrypted_checked(cfg, dest: Path, bc) -> Path:
+    root = external_root(cfg)
+    if root.resolve() == backup_dir(cfg).resolve():
+        raise BackupError("La copie externe doit utiliser un autre dossier.")
+    problems = verify_dir(dest)
+    if problems:
+        raise BackupError("sauvegarde locale invalide : " + " ; ".join(problems))
+    with _operation_lock(backup_dir(cfg)):
+        root.mkdir(parents=True, exist_ok=True)
+        with _operation_lock(root):
+            target = root / (_safe_name(dest.name) + bc.SUFFIX)
+            bc.encrypt_tree(dest, target, _crypto_workdir(cfg), bc.passphrase())
+            bc.prune(root, max(1, int(cfg.get("backup", "keep", default=14))))
+            return target
+
+
+def _crypto_workdir(cfg) -> Path:
+    """Archives en clair temporaires du chiffrement : disque local, hors du dossier des sauvegardes."""
+    return backup_dir(cfg).with_name("sauvegardes.chiffrement")
+
+
+def restore_external(cfg, encrypted: Path) -> Path:
+    """Déchiffre une copie externe `.aesbak` dans les sauvegardes locales et la vérifie ; puis `restaurer NOM`."""
+    from . import backup_crypto as bc
+    encrypted = Path(encrypted)
+    if not encrypted.name.endswith(bc.SUFFIX):
+        raise BackupError(f"Fichier {bc.SUFFIX} attendu.")
+    try:
+        return _restore_external(cfg, encrypted, bc)
+    except bc.CryptoError as exc:
+        raise BackupError(str(exc)) from None
+
+
+def _restore_external(cfg, encrypted: Path, bc) -> Path:
+    name = _safe_name(encrypted.name[:-len(bc.SUFFIX)])
+    if name.startswith("quotidien-"):            # bundle des stores natifs (maintenance_native) : sa propre racine
+        from . import module_native_backup as native
+        native._name(name)
+        return bc.decrypt_tree(encrypted, native._root(cfg) / name, _crypto_workdir(cfg), bc.passphrase())
+    root = backup_dir(cfg)
+    root.mkdir(parents=True, exist_ok=True)
+    with _operation_lock(root):
+        dest = bc.decrypt_tree(encrypted, root / name, _crypto_workdir(cfg), bc.passphrase())
+    problems = verify_dir(dest)
+    if problems:
+        raise BackupError("Sauvegarde déchiffrée mais invalide : " + " ; ".join(problems))
+    return dest
 
 
 def _copy_external(cfg, dest: Path, root: Path) -> Path:
