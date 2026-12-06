@@ -118,6 +118,7 @@ commande livrée si tu l'as livrée toi-même.
 - **Profil légal** (Paramètres) : identité, SIRET, régime de TVA (franchise ou assujetti), type de clientèle, délais, médiateur, CGV. Ces mentions alimentent devis, factures et pages.
 - **CRM** : contacts et entreprises réels ; le registre d'opposition (STOP) est commun à toute l'application.
 - **Catalogue et devis** : devis numérotés `DEV-000001`, cycle brouillon → validé → accepté ou refusé, PDF.
+- **Acomptes** : facture d'acompte depuis un devis accepté, en pourcentage ou en montant, dans la même série FAC ; la facture de solde liste les acomptes réglés et ne demande que le reste.
 - **Factures et avoirs** : facture depuis un devis accepté, numéro `FAC-000001` attribué à l'émission (série continue, facture immuable), règlement enregistré, avoirs `AV-000001` totaux ou partiels, remboursement.
 - **Envoi au client** : bouton « Envoyer au client » sur un devis, une facture ou un avoir ; l'email part seulement après ta validation dans Décisions, avec le PDF figé.
 - **Finances** : chiffre d'affaires du mois (Stripe et factures réglées), bilan par offre, **livre des recettes** en CSV, cotisations URSSAF estimées (`offers.social_rate`) et alerte de seuil de franchise de TVA. La déclaration reste à faire sur autoentrepreneur.urssaf.fr.
@@ -143,7 +144,7 @@ Les livrables des agents sont dans `data/workspace/`, la base de données dans `
 ## Tests
 
 ```
-python -m outils.ci_socle_tests --expected 752     # socle (nombre attendu : .github/workflows/tests.yml)
+python -m outils.ci_socle_tests --expected 758     # socle (nombre attendu : .github/workflows/tests.yml)
 python -m outils.ci_modules_tests --strict         # modules intégrés
 ```
 

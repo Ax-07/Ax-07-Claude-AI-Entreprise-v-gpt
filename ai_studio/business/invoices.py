@@ -6,6 +6,11 @@
 - À l'émission, la date, l'échéance et les mentions légales du profil (Paramètres) sont figées.
   Une facture émise ne peut plus être modifiée ni supprimée (déclencheurs SQLite) ; seul le
   règlement (date, montant, moyen) s'enregistre ensuite, une fois.
+- Acomptes (06/12/2026) : factures d'acompte (`kind='deposit'`) depuis un devis accepté, en pourcentage
+  ou en montant, dans la même série FAC continue, mention « Facture d'acompte » et référence au devis ;
+  leur total reste inférieur à celui du devis. La facture finale (de solde) n'est possible qu'une fois
+  les acomptes émis et réglés (ou annulés par avoir) : elle reprend le total du devis, liste les acomptes
+  (numéro, date, montant) et ne demande que le reste. Plus d'acompte ni d'avoir sur acompte ensuite.
 - Correction : avoir (AV-000001, série continue distincte, numéro attribué à l'émission), total ou
   partiel, motif obligatoire, cumul plafonné au montant de la facture, immuable ; remboursement
   enregistrable une fois si la facture était réglée. Aucun remboursement n'est déclenché.
@@ -25,11 +30,12 @@ DDL = (
     state TEXT NOT NULL CHECK(state IN ('draft','issued','cancelled')),payload TEXT NOT NULL,digest TEXT NOT NULL,
     issue_seq INTEGER UNIQUE,issued_at TEXT,paid_on TEXT,paid_cents INTEGER,payment_method TEXT,created_at TEXT NOT NULL,
     CHECK((state='issued')=(issue_seq IS NOT NULL)))""",
-    "CREATE UNIQUE INDEX IF NOT EXISTS crm_invoices_one_active ON crm_invoices(quote_id) WHERE state<>'cancelled'",
     """CREATE TABLE IF NOT EXISTS crm_invoice_history(id INTEGER PRIMARY KEY,invoice_id INTEGER NOT NULL REFERENCES crm_invoices(id),
     revision INTEGER NOT NULL,event TEXT NOT NULL,digest TEXT NOT NULL,created_at TEXT NOT NULL)""",
 )
 TRIGGERS = (
+    "CREATE TRIGGER IF NOT EXISTS crm_invoices_kind_frozen BEFORE UPDATE OF kind ON crm_invoices WHEN NEW.kind IS NOT OLD.kind "
+    "BEGIN SELECT RAISE(ABORT,'Type de facture immuable'); END",
     "CREATE TRIGGER IF NOT EXISTS crm_invoices_no_delete BEFORE DELETE ON crm_invoices "
     "BEGIN SELECT RAISE(ABORT,'Facture immuable'); END",
     "CREATE TRIGGER IF NOT EXISTS crm_invoice_history_no_update BEFORE UPDATE ON crm_invoice_history "
@@ -76,6 +82,12 @@ def credit_number(seq):
     return f"AV-{seq:06d}"
 
 
+def percent_label(bps):
+    """3000 → « 30 % », 1250 → « 12,5 % »."""
+    whole, rest = divmod(bps, 100)
+    return f"{whole},{f'{rest:02d}'.rstrip('0')} %" if rest else f"{whole} %"
+
+
 def split(amount, net, tax):
     """Répartit un montant TTC entre HT et TVA dans la proportion de la facture (centimes entiers)."""
     total = net + tax
@@ -92,7 +104,17 @@ class Invoices:
         self.c = commercial
         self.conn = commercial.conn
         with commercial.crm.transaction():
-            for sql in DDL + TRIGGERS:
+            for sql in DDL:
+                self.conn.execute(sql)
+            # Acomptes (06/12/2026) : colonne ajoutée sans réécrire la table ; une seule facture FINALE active
+            # par devis (l'ancien index « une facture active par devis » est remplacé, données inchangées).
+            if "kind" not in {r[1] for r in self.conn.execute("PRAGMA table_info(crm_invoices)")}:
+                self.conn.execute("ALTER TABLE crm_invoices ADD COLUMN kind TEXT NOT NULL DEFAULT 'final' "
+                                  "CHECK(kind IN ('final','deposit'))")
+            self.conn.execute("DROP INDEX IF EXISTS crm_invoices_one_active")
+            self.conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS crm_invoices_one_final ON crm_invoices(quote_id) "
+                              "WHERE state<>'cancelled' AND kind='final'")
+            for sql in TRIGGERS:
                 self.conn.execute(sql)
 
     def get(self, iid):
@@ -107,8 +129,58 @@ class Invoices:
         r["credits"] = [self.credit(c[0]) for c in self.conn.execute(
             "SELECT id FROM crm_credit_notes WHERE invoice_id=? ORDER BY credit_seq", (r["id"],))]
         r["credited_cents"] = sum(c["amount_cents"] for c in r["credits"])
-        r["due_cents"] = r["data"]["total_cents"] - r["credited_cents"]
+        r["deposits_cents"] = r["data"].get("deposits_cents", 0)
+        r["due_cents"] = r["data"]["total_cents"] - r["deposits_cents"] - r["credited_cents"]
         return r
+
+    def _final_active(self, quote_id):
+        return self.conn.execute("SELECT 1 FROM crm_invoices WHERE quote_id=? AND kind='final' AND state<>'cancelled'",
+                                 (quote_id,)).fetchone() is not None
+
+    def _deposits(self, quote_id):
+        return [self.get(r[0]) for r in self.conn.execute(
+            "SELECT id FROM crm_invoices WHERE quote_id=? AND kind='deposit' AND state<>'cancelled' ORDER BY id", (quote_id,))]
+
+    def create_deposit(self, qid, revision, digest, percent_bps=None, amount_cents=None):
+        """Brouillon de facture d'acompte : pourcentage du devis (en points de base) OU montant TTC en centimes."""
+        if (percent_bps is None) == (amount_cents is None):
+            raise ValueError("Indique un pourcentage ou un montant d'acompte, pas les deux")
+        with self.c.crm.transaction():
+            q = self.c.quote(qid)
+            v = q["version"]
+            check_digest(digest, v["digest"])
+            if q["state"] != "accepted" or q["revision"] != integer(revision):
+                raise Conflict("Devis accepté et à jour requis")
+            if "seller" not in v["data"]:
+                raise Conflict("Devis de démonstration : facture réelle impossible")
+            if self._final_active(q["id"]):
+                raise Conflict("Facture finale déjà créée pour ce devis : plus d'acompte possible")
+            d = v["data"]
+            total = d["total_cents"]
+            if percent_bps is not None:
+                bps = integer(percent_bps, 1, 9999)
+                amount = (total * bps + 5000) // 10000
+            else:
+                bps = None
+                amount = integer(amount_cents, 1, max(total - 1, 1))
+            already = sum(x["data"]["total_cents"] for x in self._deposits(q["id"]))
+            if amount < 1 or already + amount >= total:
+                raise ValueError(f"Les acomptes doivent rester inférieurs au total du devis : "
+                                 f"{(total - already - 1) / 100:.2f} € au plus pour celui-ci")
+            net, tax = split(amount, d["net_cents"], d["tax_cents"])
+            pct = f" de {percent_label(bps)}" if bps else ""
+            data = {"kind": "deposit", "quote_id": q["id"], "quote_number": q["number"], "quote_version": v["seq"],
+                    "quote_issued_on": v["created_at"][:10] if v.get("created_at") else None,
+                    "quote_total_cents": total, "percent_bps": bps, "customer": d["customer"],
+                    "client_type": d["seller"]["client_type"], "currency": d["currency"],
+                    "label": f"Acompte{pct} sur le devis {q['number']}",
+                    "designation": " ; ".join(r["name"] for r in d["lines"])[:500],
+                    "net_cents": net, "tax_cents": tax, "total_cents": amount, "service_date": None, "terms": d["terms"]}
+            dg = fingerprint(data)
+            iid = self.conn.execute("INSERT INTO crm_invoices(quote_id,quote_version_id,revision,state,payload,digest,created_at,kind) "
+                                    "VALUES (?,?,1,'draft',?,?,?,'deposit')", (q["id"], v["id"], canonical(data), dg, iso())).lastrowid
+            self.event(iid, 1, "draft:deposit", dg)
+            return self.get(iid)
 
     def credit(self, cid):
         r = self.conn.execute("SELECT * FROM crm_credit_notes WHERE id=?", (integer(cid),)).fetchone()
@@ -132,6 +204,8 @@ class Invoices:
             check_digest(digest, inv["digest"])
             if inv["state"] != "issued" or inv["revision"] != integer(revision):
                 raise Conflict("Facture émise et à jour requise")
+            if inv["kind"] == "deposit" and self._final_active(inv["quote_id"]):
+                raise Conflict("Acompte déjà déduit d'une facture finale : corrige la facture finale par un avoir")
             amount = integer(amount_cents, 1, inv["due_cents"]) if inv["due_cents"] > 0 else None
             if amount is None:
                 raise Conflict("Facture déjà entièrement couverte par des avoirs")
@@ -183,14 +257,27 @@ class Invoices:
                 raise Conflict("Devis accepté et à jour requis")
             if "seller" not in v["data"]:
                 raise Conflict("Devis de démonstration : facture réelle impossible")
-            if self.conn.execute("SELECT 1 FROM crm_invoices WHERE quote_id=? AND state<>'cancelled'", (q["id"],)).fetchone():
-                raise Conflict("Ce devis a déjà une facture")
+            if self._final_active(q["id"]):
+                raise Conflict("Ce devis a déjà une facture finale")
+            deducted = []
+            for dep in self._deposits(q["id"]):
+                if dep["state"] == "draft":
+                    raise Conflict(f"Brouillon d'acompte {dep['id']} en cours : émets-le ou annule-le d'abord")
+                if not dep["paid"] and dep["due_cents"] > 0:
+                    raise Conflict(f"Acompte {dep['number']} non réglé : enregistre son règlement ou annule-le par un avoir")
+                kept = dep["data"]["total_cents"] - dep["credited_cents"]
+                if kept > 0:
+                    net, tax = split(kept, dep["data"]["net_cents"], dep["data"]["tax_cents"])
+                    deducted.append({"number": dep["number"], "issued_on": dep["data"]["issued_on"], "paid_on": dep["paid_on"],
+                                     "total_cents": kept, "net_cents": net, "tax_cents": tax})
             d = v["data"]
             data = {"quote_id": q["id"], "quote_number": q["number"], "quote_version": v["seq"], "customer": d["customer"],
                     "client_type": d["seller"]["client_type"], "currency": d["currency"], "lines": d["lines"],
                     "fee_cents": d["fee_cents"], "fee_tax_bps": d["fee_tax_bps"], "fee_tax_cents": d["fee_tax_cents"],
                     "net_cents": d["net_cents"], "tax_cents": d["tax_cents"], "total_cents": d["total_cents"],
                     "service_date": day(service_date), "terms": d["terms"]}
+            if deducted:
+                data.update(deposits=deducted, deposits_cents=sum(x["total_cents"] for x in deducted))
             dg = fingerprint(data)
             iid = self.conn.execute("INSERT INTO crm_invoices(quote_id,quote_version_id,revision,state,payload,digest,created_at) "
                                     "VALUES (?,?,1,'draft',?,?,?)", (q["id"], v["id"], canonical(data), dg, iso())).lastrowid
@@ -211,7 +298,7 @@ class Invoices:
             today = date.today()
             data.update(issued_on=today.isoformat(), due_on=(today + timedelta(days=self.c.legal["payment_days"])).isoformat(),
                         seller={"vat_exempt": self.c.legal["vat_exempt"], "mentions": mentions})
-            if data["service_date"] > data["issued_on"]:
+            if data["service_date"] is not None and data["service_date"] > data["issued_on"]:
                 raise ValueError("Date de prestation postérieure à la date d'émission")
             seq = self.conn.execute("SELECT COALESCE(MAX(issue_seq),0)+1 FROM crm_invoices").fetchone()[0]
             dg = fingerprint(data)

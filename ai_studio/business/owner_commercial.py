@@ -3,7 +3,7 @@
 Même interface que la démonstration (`demo_api.commercial_action`), en mode réel de `Commercial` :
 vrais clients du CRM, numéros DEV-000001 continus, mentions légales du profil (Paramètres) figées
 dans chaque version, TVA à 0 % imposée en franchise. Aucun envoi au client : le PDF se télécharge.
-Factures (05/12/2026) : depuis un devis accepté, numéros FAC-000001 continus attribués à l'émission
+Factures (05/12/2026) et acomptes (06/12/2026) : depuis un devis accepté, numéros FAC-000001 continus attribués à l'émission
 (`invoices.py`) ; le règlement reçu hors application s'enregistre à la main ; avoirs AV continus. Pas de livrable ni de mission.
 """
 import base64
@@ -20,6 +20,7 @@ ALLOWED = frozenset(("commercial_board", "commercial_offer", "commercial_offer_d
 
 INVOICE_FIELDS = {
     "invoice_create": {"action", "quote_id", "revision", "digest", "service_date"},
+    "deposit_create": {"action", "quote_id", "revision", "digest", "percent_bps", "amount_cents"},
     "invoice_issue": {"action", "id", "revision", "digest", "confirm"},
     "invoice_cancel": {"action", "id", "revision", "confirm"},
     "invoice_paid": {"action", "id", "revision", "paid_on", "method", "confirm"},
@@ -38,6 +39,8 @@ def invoice_action(cfg, c, body):
     inv = Invoices(c)
     if name == "invoice_create":
         return inv.create(body["quote_id"], body["revision"], body["digest"], body["service_date"])
+    if name == "deposit_create":
+        return inv.create_deposit(body["quote_id"], body["revision"], body["digest"], body["percent_bps"], body["amount_cents"])
     if name == "invoice_issue":
         return inv.issue(body["id"], body["revision"], body["digest"], body["confirm"])
     if name == "invoice_cancel":
@@ -106,12 +109,14 @@ def send_request(cfg, db, c, body):
                 raise ValueError("Seule une facture émise peut être envoyée")
             raw = invoice_pdf.render(doc, cfg)
             d = doc["data"]
-            text = (f"Veuillez trouver ci-joint la facture {doc['number']} d'un montant de "
-                    f"{quote_pdf.eur(doc['due_cents'] if doc['credited_cents'] else d['total_cents'])}, "
-                    f"à régler avant le {_fr(d['due_on'])}.")
+            kind = "facture d'acompte" if doc["kind"] == "deposit" else "facture"
+            text = (f"Veuillez trouver ci-joint la {kind} {doc['number']} d'un montant de "
+                    f"{quote_pdf.eur(doc['due_cents'])}, à régler avant le {_fr(d['due_on'])}.")
+            if doc["deposits_cents"]:
+                text += f" Les acomptes déjà versés ({quote_pdf.eur(doc['deposits_cents'])}) sont déduits."
             if doc["paid"]:
-                text = f"Veuillez trouver ci-joint la facture acquittée {doc['number']}. Merci pour votre règlement."
-            subject = f"Facture {doc['number']} — {seller}"
+                text = f"Veuillez trouver ci-joint la {kind} acquittée {doc['number']}. Merci pour votre règlement."
+            subject = f"{kind[0].upper() + kind[1:]} {doc['number']} — {seller}"
         else:
             doc = inv.credit(body["id"])
             raw = invoice_pdf.render_credit(doc, cfg)

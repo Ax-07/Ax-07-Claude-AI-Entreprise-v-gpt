@@ -8,6 +8,8 @@ def document(inv):
     d = inv["data"]
     if inv["state"] != "issued":
         raise ValueError("Seule une facture émise a un document")
+    if d.get("kind") == "deposit":
+        return deposit_document(inv)
     e = lambda v: escape(str(v), quote=True)
     seller = d["seller"]
     exempt = seller["vat_exempt"]
@@ -42,19 +44,57 @@ def document(inv):
     c = d["customer"]
     client = [c["name"]] + ([c["organization"]] if c.get("organization") else []) + [c["address"], c["email"]]
     paid = ("<p><strong>Facture acquittée le " + e(_date(inv["paid_on"])) + "</strong></p>") if inv["paid_on"] else ""
+    deposits = ""
+    if d.get("deposits"):
+        # Facture de solde : acomptes déjà acquittés (numéros, dates, montants) puis reste à payer.
+        deposits = ("<h2>Acomptes déjà versés</h2><table><thead><tr><th>Facture d'acompte</th><th>Émise le</th>"
+                    "<th>Réglée le</th><th>Montant" + ("" if exempt else " TTC") + "</th></tr></thead><tbody>" +
+                    "".join("<tr><td>" + e(x["number"]) + "</td><td>" + e(_date(x["issued_on"])) + "</td><td>"
+                            + e(_date(x["paid_on"]) if x.get("paid_on") else "—") + "</td><td>" + e(eur(x["total_cents"]))
+                            + "</td></tr>" for x in d["deposits"]) + "</tbody></table>" +
+                    "<p><strong>Reste à payer : " + eur(d["total_cents"] - d["deposits_cents"]) + "</strong></p>")
+        totals = totals.replace("Total à payer", "Total de la prestation").replace("Total TTC à payer", "Total TTC de la prestation")
     return ("<!doctype html><html lang='fr'><head><meta charset='utf-8'><title>Facture " + e(inv["number"]) + "</title>"
             "<style>body{font:11pt Arial,sans-serif;color:#17233a}h1{font-size:20pt;margin:0 0 4px}h2{font-size:13pt;margin:18px 0 6px}"
             ".parties{display:flex;gap:24px}.parties div{flex:1}p{margin:2px 0;overflow-wrap:anywhere}"
             "table{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:6px}td,th{border-bottom:1px solid #ccc;"
             "padding:6px;overflow-wrap:anywhere;text-align:left}th{background:#e8eef5;font-size:9.5pt}td{font-size:9.5pt}"
             ".small{font-size:9pt;color:#444}</style></head><body>"
-            "<h1>Facture n° " + e(inv["number"]) + "</h1>"
+            "<h1>" + ("Facture de solde n° " if d.get("deposits") else "Facture n° ") + e(inv["number"]) + "</h1>"
             "<p class='small'>Émise le " + e(_date(d["issued_on"])) + " · date de la prestation : " + e(_date(d["service_date"]))
             + " · devis " + e(d["quote_number"]) + " (version " + e(d["quote_version"]) + ")</p>"
             "<div class='parties'><div><h2>Prestataire</h2>" + "".join("<p>" + e(x) + "</p>" for x in identity) + "</div>"
             "<div><h2>Client</h2>" + "".join("<p>" + e(x) + "</p>" for x in client if x) + "</div></div>"
             "<h2>Prestations</h2><table><thead><tr>" + head + "</tr></thead><tbody>" + "".join(rows) + "</tbody></table>"
-            "<h2>Total</h2>" + totals + paid +
+            "<h2>Total</h2>" + totals + deposits + paid +
+            "<h2>Règlement</h2><p>Date d'échéance : " + e(_date(d["due_on"])) + "</p>"
+            + "".join("<p class='small'>" + e(x) + "</p>" for x in others) + "</body></html>")
+
+
+def deposit_document(inv):
+    """Facture d'acompte : mention « Facture d'acompte », référence au devis, montant (HT/TVA si assujetti)."""
+    d = inv["data"]
+    e = lambda v: escape(str(v), quote=True)
+    seller = d["seller"]
+    c = d["customer"]
+    client = [c["name"]] + ([c["organization"]] if c.get("organization") else []) + [c["address"], c["email"]]
+    identity, others = seller["mentions"][:4], seller["mentions"][4:]
+    if seller["vat_exempt"]:
+        amounts = "<p><strong>Montant de l'acompte à payer : " + eur(d["total_cents"]) + "</strong></p>"
+    else:
+        amounts = ("<p>Montant HT : " + eur(d["net_cents"]) + " · TVA : " + eur(d["tax_cents"]) +
+                   " · <strong>Montant TTC de l'acompte à payer : " + eur(d["total_cents"]) + "</strong></p>")
+    paid = ("<p><strong>Acompte acquitté le " + e(_date(inv["paid_on"])) + "</strong></p>") if inv["paid_on"] else ""
+    return ("<!doctype html><html lang='fr'><head><meta charset='utf-8'><title>Facture d'acompte " + e(inv["number"]) + "</title>"
+            "<style>body{font:11pt Arial,sans-serif;color:#17233a}h1{font-size:20pt;margin:0 0 4px}h2{font-size:13pt;margin:18px 0 6px}"
+            ".parties{display:flex;gap:24px}.parties div{flex:1}p{margin:2px 0;overflow-wrap:anywhere}.small{font-size:9pt;color:#444}"
+            "</style></head><body><h1>Facture d'acompte n° " + e(inv["number"]) + "</h1>"
+            "<p class='small'>Émise le " + e(_date(d["issued_on"])) + " · " + e(d["label"]) + " (version " + e(d["quote_version"])
+            + ", total " + e(eur(d["quote_total_cents"])) + ")</p>"
+            "<div class='parties'><div><h2>Prestataire</h2>" + "".join("<p>" + e(x) + "</p>" for x in identity) + "</div>"
+            "<div><h2>Client</h2>" + "".join("<p>" + e(x) + "</p>" for x in client if x) + "</div></div>"
+            "<h2>Objet</h2><p>" + e(d["label"]) + "</p><p class='small'>Prestations : " + e(d["designation"]) + "</p>"
+            "<h2>Montant</h2>" + amounts + paid +
             "<h2>Règlement</h2><p>Date d'échéance : " + e(_date(d["due_on"])) + "</p>"
             + "".join("<p class='small'>" + e(x) + "</p>" for x in others) + "</body></html>")
 
