@@ -16,6 +16,7 @@ import shutil
 import sqlite3
 import stat
 import tempfile
+import time
 import uuid
 
 from . import backup, module_coordination as mc, module_witness as mw
@@ -165,7 +166,10 @@ def _db_check(path, version):
             _fail("Schéma ou intégrité métier incompatible.")
 
 
-def _automation_check(path):
+def _automation_check(path, allow_ready=False):
+    # allow_ready (source vivante seulement, lot 10 du 06/12/2026) : une planification prête est tolérée à la
+    # capture, car la copie la remet en pause (_pause_ready_schedules) ; la copie et toute restauration restent
+    # strictes : aucune planification ne repart d'elle-même après restauration.
     # Lecture des vraies versions avec les validateurs natifs, sans Repository()
     # qui pourrait lancer une migration ou créer une base absente.
     from .automation.workflows import Repository
@@ -179,10 +183,14 @@ def _automation_check(path):
         # de migration du store. Le coordinateur détient la barrière P0 et
         # le verrou d'écriture sur la source pendant la capture.
         # Contrat hôte : aucun réveil de planificateur. Une planification en pause ne repart que sur
-        # reprise explicite du propriétaire ; une planification prête bloque la capture (05/12/2026).
+        # reprise explicite du propriétaire ; dans une sauvegarde, aucune planification n'est prête.
         with closing(mc._open(path)) as db:
-            if db.execute("SELECT 1 FROM automation_schedules WHERE state NOT IN ('disabled','paused')").fetchone():
+            if not allow_ready and db.execute("SELECT 1 FROM automation_schedules WHERE state NOT IN ('disabled','paused')").fetchone():
                 _fail("Planification Automation prête : la mettre en pause avant la sauvegarde.")
+        if allow_ready:
+            # L'audit natif complet (qui refuse toute planification prête) porte sur la copie, identique à
+            # l'octet près à la source avant la remise en pause : il n'est pas rejoué ici.
+            return
         from .automation.native_contract import validate_store
         report=validate_store(path)
         if report["schema_version"]!=10 or report["authorization"] is not False or report["global_restore_allowed"] is not False or report["real_cost_microusd"]!=0 or report["ready_schedules"]!=0:
@@ -195,7 +203,7 @@ def _automation_check(path):
             _fail("Proposition Automation non terminale.")
         if db.execute("SELECT 1 FROM automation_runs WHERE state IN ('queued','running','paused')").fetchone():
             _fail("Exécution Automation non terminale.")
-        if db.execute("SELECT 1 FROM automation_schedules WHERE state NOT IN ('disabled','paused')").fetchone():
+        if not allow_ready and db.execute("SELECT 1 FROM automation_schedules WHERE state NOT IN ('disabled','paused')").fetchone():
             _fail("Planification Automation prête : la mettre en pause avant la sauvegarde.")
         if db.execute("SELECT 1 FROM automation_mock_operations WHERE state NOT IN ('denied','settled','released')").fetchone():
             _fail("Autorisation Automation non terminale.")
@@ -215,6 +223,27 @@ def _automation_check(path):
         exchange.repo = Repository
         for row in db.execute("SELECT * FROM automation_business_exchanges"):
             exchange._receipt(db,row)
+
+
+def _pause_ready_schedules(path):
+    """Dans la COPIE capturée uniquement : planifications prêtes remises en pause (révision +1, sans échéance).
+    La source n'est pas touchée ; après une restauration, le propriétaire reprend lui-même chaque planification."""
+    conn = sqlite3.connect(path, isolation_level=None)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            paused = conn.execute("UPDATE automation_schedules SET state='paused',next_due=NULL,revision=revision+1,"
+                                  "updated_at=MAX(updated_at,?) WHERE state='ready'", (int(time.time()),)).rowcount
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+    finally:
+        conn.close()
+    for suffix in ("-wal", "-shm", "-journal"):
+        if mc._exists(Path(str(path) + suffix)):
+            _fail("Copie Automation : fichier SQLite annexe inattendu.")
+    return paused
 
 
 def _studio_check(cfg, path):
@@ -454,11 +483,12 @@ def _capture_locked(cfg, common, stage, destination, stores, coverage, before):
         if key == "studio-arrangement":
             _copy_studio(cfg, source, stage / key)
         elif key == "automation.db":
-            _automation_check(source)
+            _automation_check(source, allow_ready=True)
             digest = _digest(source)
             shutil.copy2(source, stage / key)
             if _digest(source) != digest or _digest(stage/key) != digest:
                 _fail("Automation modifiée pendant capture.")
+            _pause_ready_schedules(stage/key)
             _automation_check(stage/key)
         else:
             _copy_cloud(source, stage/key, common)

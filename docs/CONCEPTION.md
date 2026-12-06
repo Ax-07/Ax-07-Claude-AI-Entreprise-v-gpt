@@ -1,6 +1,6 @@
 # AI Enterprise Studio — Documentation de conception
 
-_Version du 27/11/2026, mise à jour le 06/12/2026 (équipe, garde-fous, données, API, tests, feuille de route). La version en ligne (https://claude.ai/artifact/5HJkzTKdme1Dr48Cui2UPh) date du 27/11 : ce fichier fait foi. État du produit : [ETAT.md](ETAT.md) ; suite du développement : [FEUILLE_DE_ROUTE.md](FEUILLE_DE_ROUTE.md)._
+_Version du 27/11/2026, mise à jour le 06/12/2026 (équipe, garde-fous, données, API, tests, feuille de route ; pipeline, support et marketing réels). La version en ligne (https://claude.ai/artifact/5HJkzTKdme1Dr48Cui2UPh) a été remise à jour le 06/12/2026 ; en cas d'écart, ce fichier fait foi. État du produit : [ETAT.md](ETAT.md) ; suite du développement : [FEUILLE_DE_ROUTE.md](FEUILLE_DE_ROUTE.md)._
 
 ## Sommaire
 
@@ -95,9 +95,9 @@ Quatorze agents répartis en quatre divisions : le PDG et les chefs de projet pi
 | Direction | finance | Économique | Revenus, coûts d'API, rentabilité, bilan mensuel |
 | Direction | juridique | Fort | Conformité, relecture des pages, liens de paiement et documents avant ta décision |
 | Direction | rh | Économique | Audit hebdomadaire du travail des agents |
-| Commerciale | marketing | Économique | Positionnement, offres, contenus |
+| Commerciale | marketing | Économique | Positionnement, offres, contenus, textes des campagnes email |
 | Commerciale | ventes | Économique | Prospection B2B, propositions, liens de paiement |
-| Commerciale | support | Économique | Relation client, livraison, suivi après livraison |
+| Commerciale | support | Économique | Relation client, tickets, livraison, suivi après livraison |
 | Production | atelier | Fort | Livrables clients selon la fiche d'offre |
 | Production | developpement | Fort | Sites et outils sur mesure |
 | Production | video | Fort | Vidéos des chaînes YouTube |
@@ -143,11 +143,12 @@ Chaque agent n'accède qu'aux outils de son rôle ; les outils marqués « valid
 | save_offer / list_offers | Catalogue d'offres : prix, livrable, délai, infos client, agent producteur | pdg, marketing, ventes, finance (lecture : tous les producteurs) | Non | — |
 | list_orders / set_order_status | Commandes payées, état de livraison, fichiers liés | pdg, support, producteurs | Non | — |
 | deliver_order | Email de livraison avec le livrable ; la validation marque la commande livrée | support | Oui | — |
+| propose_campaign_text | Propose l'objet et le texte d'une campagne email du propriétaire (sur la tâche de la campagne seulement) | marketing | Non (aucun envoi) | — |
 | propose_page | Publication d'une page HTML sur GitHub Pages (pied de page légal ajouté, ni script ni formulaire) | marketing, ventes | Oui (aperçu) | — |
 
-**Boucle commerciale automatique (sans coût d'API)** : à chaque cycle, le moteur lit les sessions de paiement Stripe (toutes les 10 min) et la boîte Gmail en IMAP lecture seule (toutes les 5 min). Une vente payée crée une tâche de livraison prioritaire pour le PDG et une notification ; un email reçu (hors newsletters, envois automatiques et nos propres messages) crée une tâche de réponse pour l'agent ventes (si on lui avait écrit) ou support, dans la limite de 10 par jour. Au premier passage, l'historique Stripe de 30 jours est importé sans tâche, et l'historique de la boîte n'est pas traité.
+**Boucle commerciale automatique (sans coût d'API)** : à chaque cycle, le moteur lit les sessions de paiement Stripe (toutes les 10 min) et la boîte Gmail en IMAP lecture seule (toutes les 5 min). Une vente payée crée une tâche de livraison prioritaire pour le PDG et une notification ; un email reçu (hors newsletters, envois automatiques et nos propres messages) crée une tâche de réponse pour l'agent ventes (si on lui avait écrit) ou support, dans la limite de 10 par jour ; un message confié au support ouvre ou complète un ticket, fermé quand la réponse validée part. Au premier passage, l'historique Stripe de 30 jours est importé sans tâche, et l'historique de la boîte n'est pas traité.
 
-**Hors outils des agents** : devis, factures, avoirs, livre des recettes et CRM sont gérés par toi dans le Sales Center (module `business/`), avec envoi au client par la file de validation. **Outils prévus** : publication sur les réseaux, recherche d'entreprises via des sources publiques (annuaire des entreprises de l'État).
+**Hors outils des agents** : CRM, pipeline (une opportunité est gagnée quand son devis est accepté), devis, factures avec acomptes, avoirs, livre des recettes, tickets du support et campagnes marketing sont gérés par toi dans le tableau de bord, avec tout envoi au client par la file de validation. Une campagne ne retient que les contacts sans opposition et avec une base légale marketing en cours ; elle crée une demande d'envoi par destinataire. **Outils prévus** : publication sur les réseaux, recherche d'entreprises via des sources publiques (annuaire des entreprises de l'État).
 
 ### Recherche web : Brave Search API en priorité
 
@@ -215,18 +216,19 @@ Le coût maximal de chaque appel est **réservé avant l'appel** sous tous les p
 - Un outil en erreur renvoie un message à l'agent sans arrêter le moteur.
 - Le contenu web lu par les agents est traité comme une donnée, jamais comme une instruction (risque d'injection) ; une tâche qui en a lu transmet ce marquage aux tâches qu'elle crée.
 - Sauvegarde quotidienne vérifiée ; copie hors du PC chiffrée (AES-256-GCM, phrase secrète dans `.env`, ADR-018).
-- Registre d'opposition (STOP) commun à la prospection, au CRM et aux envois.
+- Registre d'opposition (STOP) commun à la prospection, au CRM, aux campagnes marketing et aux envois ; revérifié au moment même de chaque envoi.
 
 **Conformité légale**
 
 - Prospection uniquement B2B, liée à l'activité du destinataire, avec un moyen simple de refuser les messages suivants (RGPD, recommandations CNIL).
-- Limite de 20 brouillons d'emails par jour.
+- Campagnes marketing réservées aux contacts dont la base légale (consentement ou intérêt légitime) est enregistrée et en cours.
+- Limite de 20 brouillons d'emails par jour pour les agents ; 100 destinataires par campagne au plus.
 - Pas de faux avis, pas d'usurpation, respect de la propriété intellectuelle.
 - Mentions légales, CGV et factures conformes au statut de micro-entrepreneur avant la première vente.
 
 ## 9. Modèle de données
 
-Toutes les données tiennent dans un seul fichier SQLite, `data/studio.db`, en mode WAL pour supporter le moteur et la ligne de commande en même temps.
+Toutes les données de base tiennent dans un seul fichier SQLite, `data/studio.db`, en mode WAL pour supporter le moteur et la ligne de commande en même temps ; les modules (Automation, montage, Creative) ont leurs propres bases, sauvegardées avec elle.
 
 | Table | Contenu | Champs clés |
 | --- | --- | --- |
@@ -236,20 +238,19 @@ Toutes les données tiennent dans un seul fichier SQLite, `data/studio.db`, en m
 | costs | Chaque appel API facturé | day, month, agent, task_id, model, input_tokens, output_tokens, web_searches, usd |
 | approvals | File de validation du propriétaire | agent, task_id, action, payload (JSON), reason, status, result |
 | events | Journal de toutes les actions | ts, agent, kind, message, task_id |
-
-**États d'une tâche** : pending, running, done, failed, blocked. **États d'une validation** : pending, approved, rejected, executed, error.
-
 | sales | Paiements Stripe encaissés | id (session Stripe), amount, currency, customer_email, product, livemode, task_id (livraison) |
 | offers | Catalogue d'offres | name, price_eur, deliverable, delay_hours, required_info, producer, payment_link_id |
-| inbox | Emails reçus | uid, message_id, from_addr, subject, body, status (new, queued, ignored, replied), reason, task_id |
+| inbox | Emails reçus | uid, message_id, from_addr, subject, body, status, reason, task_id, ticket_id |
 
-**Tables ajoutées depuis** (migrations versionnées dans `schema_migrations.py`, sans perte de données) : `activities`, `prospects`, `agent_rules`, `task_dependencies`, `chat`, `chat_threads`, `web_cache`, `videos`, `medias`, `kv` ; budget (`budget_reservations`, `budget_operations`, `budget_search_reservations`) ; registre d'opposition (`crm_suppressions`, `crm_aliases`, `crm_identity_edges`) ; et, à la première utilisation du Sales Center, le CRM, les devis, les factures (`crm_invoices`, `crm_invoice_history`) et les avoirs (`crm_credit_notes`).
+**États d'une tâche** : pending, running, done, failed, blocked. **États d'une validation** : pending, review, processing, uncertain, approved, rejected, executed, error.
+
+**Tables ajoutées depuis** (migrations versionnées dans `schema_migrations.py`, sans perte de données) : `activities`, `prospects`, `agent_rules`, `task_dependencies`, `chat`, `chat_threads`, `web_cache`, `videos`, `medias`, `kv` ; budget (`budget_reservations`, `budget_operations`, `budget_search_reservations`) ; registre d'opposition (`crm_suppressions`, `crm_aliases`, `crm_identity_edges`, v4) ; support (`support_tickets`, `support_ticket_events`, colonne `inbox.ticket_id`, v5) ; campagnes marketing (`marketing_campaigns`, `marketing_campaign_recipients`, `marketing_campaign_events`, v6) ; et, à la première utilisation des écrans, le CRM, le pipeline (`crm_opportunities` et tables `crm_pipeline_*`), les devis, les factures et acomptes (`crm_invoices`, `crm_invoice_history`) et les avoirs (`crm_credit_notes`).
 
 ## 10. Interface : tableau de bord et API locale
 
-Le tableau de bord Command HQ, déjà maquetté, sera branché sur le moteur via une petite API locale ; la ligne de commande reste disponible.
+Le tableau de bord Command HQ est branché sur le moteur par une API locale ; la ligne de commande reste disponible.
 
-**Maquette existante** : [Command HQ](https://claude.ai/artifact/CvRpS2tPDf75zQ9GG3chXB) — menu latéral (niveau du HQ, XP, progression globale), tuiles d'indicateurs, carte isométrique avec vue ville et vue bureaux, fiche du pôle, fil d'activité, succès, cartes d'agents, file de tâches, pipeline de revenus.
+**Maquette** : [Command HQ](https://claude.ai/artifact/CvRpS2tPDf75zQ9GG3chXB) — menu latéral (niveau du HQ, XP, progression globale), tuiles d'indicateurs, carte isométrique avec vue ville et vue bureaux, fiche du pôle, fil d'activité, succès, cartes d'agents, file de tâches, pipeline de revenus.
 
 **Correspondance des écrans avec les données**
 
@@ -257,18 +258,20 @@ Le tableau de bord Command HQ, déjà maquetté, sera branché sur le moteur via
 | --- | --- |
 | Tuiles Agents actifs, Tâches en cours, Tâches terminées | tasks |
 | Tuile Budget API, Trésorerie | costs + plafonds de config.json |
-| Tuile Revenus du mois, pipeline de revenus | Stripe (via l'agent finance) |
+| Tuile Revenus du mois | ventes Stripe et factures réglées |
 | Fil d'activité | events |
 | Cartes d'agents et statuts | tâche en cours de chaque agent |
 | Fiche du pôle | tâches et mémoire de l'agent du pôle |
 | Succès, niveau du HQ, XP | calculés à partir des tâches terminées et des revenus |
-| Bouton Valider / Refuser | approvals |
+| Centre de décisions (Valider / Refuser) | approvals |
+| Sales Center, Pipeline, Catalogue et devis | CRM, opportunités, devis, factures et avoirs |
+| Support client, Marketing Hub | tickets du support, campagnes email |
 
-**API locale (en place depuis la phase 3)** : un serveur HTTP Python standard sur `http://127.0.0.1:8765` (`ai_studio/server.py`), qui sert aussi la page du tableau de bord (`ai_studio/web/index.html`). Lancement : `python -m ai_studio serveur`, ou `run --tableau` pour le moteur et le tableau de bord ensemble.
+**API locale** : un serveur HTTP Python standard sur `http://127.0.0.1:8765`, accessible uniquement depuis le PC. Le serveur (`ai_studio/server.py`) sert aussi la page du tableau de bord (`ai_studio/web/index.html`). Lancement : `python -m ai_studio serveur`, ou `run --tableau` pour le moteur et le tableau de bord ensemble.
 
-Sécurité : écoute sur 127.0.0.1 uniquement ; en-tête Host limité à 127.0.0.1 ou localhost (contre le DNS rebinding) ; toute requête POST exige l'en-tête `X-AI-Studio: 1`, qu'un autre site ne peut pas envoyer (contre les requêtes forgées) ; en-têtes CSP et anti-iframe ; textes des agents affichés sans jamais être interprétés comme du HTML ; fichiers limités à l'espace de travail.
+Sécurité : écoute sur 127.0.0.1 uniquement ; en-tête Host limité à 127.0.0.1 ou localhost (contre le DNS rebinding) ; lien d'accès à usage unique et session de 8 h ; toute requête POST exige l'en-tête `X-AI-Studio: 1` et l'en-tête Origin exact (contre les requêtes forgées) ; en-têtes CSP et anti-iframe ; textes des agents affichés sans jamais être interprétés comme du HTML ; fichiers limités à l'espace de travail.
 
-Les routes sont déclarées dans deux tables de `server.py` : `GET_ROUTES` (43 routes de lecture : état, agents, tâches, validations, missions, finances, fichiers, vidéo, CRM…) et `POST_ROUTES` (actions). Toute nouvelle route POST exige l'en-tête Origin exact en plus des contrôles communs ; les modules (montage `studio-edit`, Creative, Automation, démonstration) ont leurs propres ports, vérifiés avant les tables.
+Les routes sont déclarées dans deux tables de `server.py` : `GET_ROUTES` (42 routes de lecture : état, agents, tâches, validations, missions, finances, fichiers, vidéo, CRM…) et `POST_ROUTES` (23 routes d'action, dont CRM, devis et factures, pipeline, support et marketing). Leurs gestionnaires sont rangés par domaine dans `ai_studio/api/` (pilotage, ventes, business, fichiers, journal, décisions, vidéo, discussions) ; `server.py` garde le serveur HTTP, les gardes et les tables. Les modules (montage `studio-edit`, Creative, Automation, démonstration) ont leurs propres ports, vérifiés avant les tables.
 
 **Ligne de commande** : `python -m ai_studio` avec init, objectif, tache, run, status, validations, valider, refuser, taches, voir, journal, couts, agents.
 
@@ -291,7 +294,7 @@ L'installation prend une dizaine de minutes sur Windows et ne demande que Python
 - Traiter les validations en attente.
 - Ajuster les objectifs si besoin.
 
-**Fichiers à sauvegarder** : `.env` (jamais inclus dans les sauvegardes automatiques). Le reste (base, livrables, pièces validées, `config.json`, stores des modules) est sauvegardé chaque jour et vérifié ; copie externe chiffrée si `backup.external_dir` est renseigné.
+**Fichiers à sauvegarder** : `.env` (jamais inclus dans les sauvegardes automatiques). Le reste (base, livrables, pièces validées, `config.json`, stores des modules) est sauvegardé chaque jour et vérifié ; copie externe chiffrée si `backup.external_dir` est renseigné. Une planification Automation prête est sauvegardée en pause : après une restauration, elle ne repart que sur ta reprise.
 
 **Prérequis du PC** : mise en veille désactivée, connexion internet stable, redémarrage automatique du moteur au démarrage de Windows (Planificateur de tâches, à configurer).
 
@@ -301,7 +304,7 @@ L'installation prend une dizaine de minutes sur Windows et ne demande que Python
 
 ## 12. Tests et qualité
 
-Les tests n'appellent jamais l'API : un faux modèle rejoue des réponses au format exact de l'API. Au 06/12/2026 : 778 tests du socle et 415 tests des modules, exécutés à chaque PR sous Linux et Windows (Python 3.10, 3.11, 3.13), avec le lint Pyflakes, deux parcours navigateur réels et la recette de l'exécutable de bureau. La couverture des lignes de `ai_studio/` est mesurée en CI (80,1 %, seuil 78 %). Commandes et procédures : [CONTINUITE.md](CONTINUITE.md).
+Les tests n'appellent jamais l'API : un faux modèle rejoue des réponses au format exact de l'API. Au 06/12/2026 : 778 tests du socle et 415 tests des modules, exécutés à chaque PR sous Linux et Windows (Python 3.10, 3.11, 3.13), avec le lint Pyflakes, deux parcours navigateur réels et la recette de l'exécutable de bureau. La couverture des lignes de `ai_studio/` est mesurée en CI (seuil 78 %). Commandes et procédures : [CONTINUITE.md](CONTINUITE.md).
 
 **Règles qualité** : tout nouvel outil ou agent arrive avec son test ; les tests passent avant chaque livraison ; le premier lancement réel de chaque version est fait avec `run --once` et un objectif simple.
 
@@ -309,7 +312,20 @@ Les tests n'appellent jamais l'API : un faux modèle rejoue des réponses au for
 
 ## 13. Feuille de route
 
-La feuille de route initiale en six phases a été suivie jusqu'à la boucle commerciale complète. La suite du développement, en lots ordonnés avec leur critère de fin, est tenue dans [FEUILLE_DE_ROUTE.md](FEUILLE_DE_ROUTE.md).
+Au 06/12/2026, les lots 1 à 6 sont faits et le montage vidéo attend une refonte de son interface. La feuille de route initiale en six phases a été suivie jusqu'à la boucle commerciale complète ; la suite, en lots ordonnés avec leur critère de fin, est tenue dans [FEUILLE_DE_ROUTE.md](FEUILLE_DE_ROUTE.md).
+
+| Lot | Contenu | État |
+| --- | --- | --- |
+| 1 | CI fiable | Fait |
+| 2 | Acomptes sur devis (pourcentage ou montant), facture de solde | Fait |
+| 3 | Retrait de la facturation de démonstration | Fait |
+| 4 | Pipeline commercial réel (opportunité gagnée = devis accepté) | Fait |
+| 5 | Support client réel (tickets depuis la boîte mail) | Fait |
+| 6 | Marketing réel (campagnes email vers le CRM) | Fait |
+| 7 | Montage vidéo : rendu automatique, tests du studio | Reporté (interface à revoir) |
+| 8 | Facture électronique en émission | Avant le 01/09/2027 |
+| 9 | Vidéo par API avec Runway | À décider |
+| 10 | Dette technique | En continu |
 
 ## 14. Décisions et questions ouvertes
 

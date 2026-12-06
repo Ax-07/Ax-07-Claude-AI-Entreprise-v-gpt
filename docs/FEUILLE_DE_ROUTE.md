@@ -60,7 +60,10 @@ L'ancien module de facturation fictive (`business/billing*.py`, sa partie de `de
 
 **Fin du lot** : une campagne réelle peut être préparée, validée et suivie, sans jamais écrire à un contact opposé.
 
-## Lot 7 — Montage vidéo
+## Lot 7 — Montage vidéo (reporté le 06/12/2026)
+
+Reporté par le propriétaire : l'interface du montage doit d'abord être revue. Le lot reprendra avec cette refonte.
+
 
 - Rendu automatique des exports du montage (`studio-edit`), aujourd'hui lancé à la main (`python -m ai_studio.studio render-next`), dans la fenêtre du moteur et sous les plafonds.
 - Tests du module `studio/` (couverture 53,7 %, la plus basse du projet).
@@ -80,8 +83,8 @@ Creative est branché mais en sommeil. L'activer demande un compte Runway, une c
 
 **Fin du lot** : une génération réelle sous plafond, relue et validée avant toute publication.
 
-## Lot 10 — Dette technique (au fil de l'eau)
+## Lot 10 — Dette technique (au fil de l'eau ; trois premiers points faits le 06/12/2026)
 
-- Ranger `server.py` (≈ 2 000 lignes) par domaine maintenant que les routes sont en table : un module par famille (finances, missions, fichiers, vidéo…), sans changer le comportement.
-- Planifications Automation compatibles avec la sauvegarde native (aujourd'hui, une planification active fait échouer la capture du jour).
-- Remettre à jour la version en ligne de la conception (artefact) à partir de [CONCEPTION.md](CONCEPTION.md).
+- ~~Ranger `server.py` par domaine~~ (fait : gestionnaires dans `ai_studio/api/`, `server.py` passe de 2 037 à environ 900 lignes).
+- ~~Planifications Automation compatibles avec la sauvegarde native~~ (fait : la copie sauvegardée remet les planifications prêtes en pause, la source n'est pas touchée).
+- ~~Remettre à jour la version en ligne de la conception~~ (fait le 06/12/2026 ; à refaire à chaque évolution notable).

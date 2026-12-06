@@ -14,7 +14,6 @@ from __future__ import annotations
 import hashlib
 import base64
 import json
-import os
 import re
 import sys
 import mimetypes
@@ -23,26 +22,126 @@ import logging
 import uuid
 import io
 import time
-from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from .agents import DIVISION_OF, ROLES
-from .db import DB, now
+from .db import DB
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
-POLE_COLORS = {"pdg": "#818CF8", "recherche": "#34D399", "marketing": "#60A5FA", "ventes": "#A78BFA",
-               "support": "#FBBF24", "data": "#F1F5F9", "finance": "#F472B6",
-               "atelier": "#FB923C", "developpement": "#22D3EE", "chef_projet": "#A5B4FC", "juridique": "#CBD5E1",
-               "securite": "#F87171", "rh": "#E879F9", "video": "#F43F5E"}
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 
-
-class ApiError(Exception):
-    def __init__(self, status: int, message: str):
-        super().__init__(message)
-        self.status = status
+# Gestionnaires par domaine (lot 10, 06/12/2026) : réimportés ici pour la table des routes, le gestionnaire HTTP
+# et la compatibilité des imports existants (from ai_studio.server import …).
+from .api.common import (  # noqa: F401
+    POLE_COLORS,
+    ApiError,
+    _query_int,
+    _preview_file,
+    _row,
+)
+from .api.pilotage import (  # noqa: F401
+    engine_state,
+    status,
+    _backup_external_problem,
+    _uncertain_spend_count,
+    mission_history,
+    maintenance,
+    achievements,
+    agents,
+    tasks,
+    queue,
+    task_detail,
+    activities,
+    objectives,
+    insights,
+    MAP_POLES,
+    map_settings,
+    set_map,
+    integrations,
+    add_objective,
+    set_objective,
+    retry_task,
+    _get_report,
+    _get_agent_rules,
+    _get_missions,
+    _get_mission,
+    _post_mission_verify,
+    _post_agent_rule_remove,
+)
+from .api.ventes import (  # noqa: F401
+    revenue,
+    sales,
+    order_detail,
+    inbox,
+    costs,
+    _get_module_finance_list,
+    _get_module_finance,
+    _get_costs_uncertain,
+    _get_finances_receipts,
+    _get_prospects,
+    _post_costs_reconcile,
+    _post_module_finance,
+)
+from .api.business import (  # noqa: F401
+    _get_settings_company,
+    _get_business_crm,
+    _post_settings_company,
+    _post_business_commercial,
+    _post_business_pipeline,
+    SUPPORT_FIELDS,
+    _post_business_support,
+    MARKETING_FIELDS,
+    _post_business_marketing,
+    _post_business_crm,
+)
+from .api.fichiers import (  # noqa: F401
+    studio,
+    page_preview,
+    PREVIEW_TYPES,
+    video_preview,
+    media_preview,
+    deliverable_preview,
+    _workspace_path,
+    files,
+    file_download,
+    file_content,
+    library,
+)
+from .api.journal import (  # noqa: F401
+    EVENT_ALERT_KINDS,
+    EVENT_IMPORTANT_KINDS,
+    event_importance,
+    _event_labels,
+    events,
+    journal_catalog,
+    journal_events,
+    _get_events,
+)
+from .api.decisions import (  # noqa: F401
+    approvals,
+    decide_approval,
+    resolve_approval,
+    _post_approval,
+)
+from .api.video import (  # noqa: F401
+    _video_settings_errors,
+    _get_video_settings,
+    _get_video_voices,
+    _get_video_sample,
+    _video_errors,
+    _post_video_sample,
+    _post_video_channel,
+    _post_video_captures,
+)
+from .api.chat import (  # noqa: F401
+    _post_chat_thread,
+    _chat_history,
+    _chat_threads,
+    _create_selected_text,
+    _execute_selected_text,
+    _chat_send,
+)
 
 
 def _incident(exc: Exception, stage: str) -> str:
@@ -57,28 +156,6 @@ def _incident(exc: Exception, stage: str) -> str:
         "Incident HTTP %s étape=%s type=%s frames=%s",
         incident, stage, type(exc).__name__, ">".join(frames[-12:]))
     return incident
-
-
-def _query_int(value, default: int) -> int:
-    try:
-        # Borne compatible SQLite, sans conversion flottante ni valeur brute dans l'erreur.
-        n = int(value or default)
-        if not -(2**63) <= n < 2**63:
-            raise ValueError
-        return n
-    except (ValueError, TypeError):
-        raise ApiError(400, "Paramètre numérique invalide") from None
-
-
-def _preview_file(cfg, value, directory: str) -> Path:
-    base = Path(cfg.data_dir).resolve() / directory
-    try:
-        path = Path(value or "").resolve()
-        if base.resolve() != base or base not in path.parents or not path.is_file():
-            raise ApiError(404, "Média hors du répertoire autorisé ou introuvable")
-        return path
-    except (OSError, RuntimeError, ValueError):
-        raise ApiError(404, "Média introuvable") from None
 
 
 def _dashboard_csp(data: bytes) -> str:
@@ -99,820 +176,10 @@ def _dashboard_csp(data: bytes) -> str:
             "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 
 
-def _row(r) -> dict:
-    return {k: r[k] for k in r.keys()}
-
-
 # ====================================================================== lecture des données
-def engine_state(cfg, db) -> dict:
-    last = db.kv_get("last_cycle_at")
-    alive = False
-    if last:
-        age = (now() - datetime.fromisoformat(last)).total_seconds()
-        alive = age < max(180, int(cfg["runtime"]["cycle_seconds"]) * 3 + 120)
-    paused = db.one("SELECT message, ts FROM events WHERE kind='budget' ORDER BY id DESC LIMIT 1")
-    return {"last_cycle_at": last, "running": alive,
-            "last_budget_event": _row(paused) if paused else None}
-
-
-def status(cfg, db) -> dict:
-    from .llm import models_for, resolve_provider
-    import os
-    b = cfg["budget"]
-    counts = {r["status"]: r["n"] for r in db.q("SELECT status, COUNT(*) n FROM tasks GROUP BY status")}
-    done = counts.get("done", 0)
-    outcomes = dict(db.q("SELECT COALESCE(outcome,\x27\x27), COUNT(*) FROM tasks WHERE status=\x27done\x27 GROUP BY 1"))
-    verified = outcomes.get("verified", 0)
-    rejected = outcomes.get("rejected", 0)
-    failed = counts.get("failed", 0)
-    evaluated = verified + rejected + failed
-    approval_counts = dict(db.q("SELECT status, COUNT(*) FROM approvals GROUP BY status"))
-    real_revenue = db.one("SELECT COALESCE(SUM(amount),0) FROM sales WHERE livemode=1 AND currency=\x27EUR\x27 AND substr(created_at,1,7)=?", (now().strftime("%Y-%m"),))[0]
-    from .business import receipts
-    real_revenue += receipts.month_net_eur(db.conn, now().strftime("%Y-%m"))     # factures réglées hors Stripe
-    due = db.one("SELECT COUNT(*) FROM sales WHERE stage=\x27a_livrer\x27 AND livemode=1")[0]
-    from .config import test_recipients
-    # Score indicatif recalculé à partir des résultats actuels, sans récompenser les envois d'emails.
-    accepted = db.one("SELECT COUNT(*) FROM objectives WHERE owner_check='ok'")[0]
-    customers = db.one("SELECT COUNT(DISTINCT lower(trim(customer_email))) FROM sales WHERE livemode=1 AND trim(COALESCE(customer_email,''))!=''")[0]
-    on_time = db.one("SELECT COUNT(*) FROM sales WHERE livemode=1 AND stage='livree' AND due_at IS NOT NULL AND delivered_at IS NOT NULL AND delivered_at<=due_at")[0]
-    satisfied = db.one("SELECT COUNT(*) FROM sales WHERE livemode=1 AND stage='livree' AND satisfied=1")[0]
-    xp_breakdown = [
-        {"label": "Résultats vérifiés", "count": verified, "points": 10},
-        {"label": "Objectifs acceptés", "count": accepted, "points": 30},
-        {"label": "Clients payants distincts (email)", "count": customers, "points": 100},
-        {"label": "Livraisons réelles dans les délais", "count": on_time, "points": 50},
-        {"label": "Commandes réelles avec avis positif", "count": satisfied, "points": 50},
-    ]
-    xp = sum(x["count"] * x["points"] for x in xp_breakdown)
-    level = 1 + xp // 100
-    today = now().strftime("%Y-%m-%d")
-    done_today = db.one("SELECT COUNT(*) FROM tasks WHERE status='done' AND substr(updated_at,1,10)=?", (today,))[0]
-    active_agents = db.one("SELECT COUNT(DISTINCT agent) FROM tasks WHERE status IN ('running','pending')")[0]
-    objective = db.one("SELECT * FROM objectives WHERE status='active' ORDER BY id DESC LIMIT 1")
-    obj = None
-    if objective:
-        tot = db.one("SELECT COUNT(*) FROM tasks WHERE objective_id=?", (objective["id"],))[0]
-        fin = db.one("SELECT COUNT(*) FROM tasks WHERE objective_id=? AND status='done'", (objective["id"],))[0]
-        obj = {**_row(objective), "tasks_total": tot, "tasks_done": fin}
-    return {
-        "company": cfg["company"]["name"],
-        "provider": resolve_provider(cfg), "models": models_for(cfg),
-        "web_search": "brave" if os.environ.get("BRAVE_API_KEY") else ("anthropic" if resolve_provider(cfg) == "anthropic" else None),
-        "engine": engine_state(cfg, db),
-        "budget": {"day": round(db.spent("day"), 4), "day_limit": b["daily_usd"],
-                   "month": round(db.spent("month"), 4), "month_limit": b["monthly_usd"],
-                   "searches": db.searches_today(), "searches_limit": b["web_searches_per_day"]},
-        "tasks": {"pending": counts.get("pending", 0), "running": counts.get("running", 0), "done": done,
-                  "failed": counts.get("failed", 0), "blocked": counts.get("blocked", 0), "done_today": done_today},
-        "active_agents": active_agents, "agents_total": len(ROLES),
-        "approvals_pending": len(db.pending_approvals()),
-        "approval_counts": approval_counts,
-        "verified_rate": round(100 * verified / evaluated) if evaluated else None,
-        "evaluated_tasks": evaluated,
-        "verified_tasks": verified,
-        "test_mode": test_recipients(cfg) is not None,
-        "real_revenue_month": round(real_revenue, 2),
-        "orders_to_deliver": due,
-        "xp": xp, "level": level, "level_progress": xp % 100, "xp_breakdown": xp_breakdown,
-        "objective": obj,
-        "achievements": achievements(db, verified),
-        "stripe": bool(os.environ.get("STRIPE_SECRET_KEY")),
-        "revenue": revenue(db),
-        "uncertain_spend": _uncertain_spend_count(db),
-        "backup_external_problem": _backup_external_problem(cfg),
-    }
-
-
-def _backup_external_problem(cfg) -> str | None:
-    """Copie externe configurée mais non chiffrable (phrase secrète ou module absent) : elle est suspendue."""
-    try:
-        from .backup import external_problem
-        return external_problem(cfg)
-    except Exception:
-        return None
-
-
-def _uncertain_spend_count(db) -> int:
-    """Dépenses d'IA incertaines ; 0 si la base scellée de la distribution P4 interdit la lecture de la table."""
-    import sqlite3
-    try:
-        return db.one("SELECT COUNT(*) FROM budget_operations WHERE state='uncertain'")[0]
-    except sqlite3.DatabaseError:
-        return 0
-
-
-def revenue(db) -> dict:
-    from .commerce import revenue as rev
-    return rev(db)
-
-
-def sales(cfg, db) -> list[dict]:
-    return [_row(r) for r in db.q("SELECT rowid AS n, * FROM sales ORDER BY created_at DESC LIMIT 100")]
-
-
-def mission_history(db, kind: str, mid: int) -> dict:
-    col = "objective_id" if kind == "objectif" else "order_ref"
-    # col est choisi dans une liste fermée, jamais fourni librement par le navigateur.
-    where = f"t.{col}=?"
-    params = (mid,)
-    if kind == "commande":
-        where += " OR CASE WHEN json_valid(a.payload) THEN CAST(json_extract(a.payload,'$.order') AS TEXT) END=?"
-        params += (str(mid),)
-    decisions = [_row(r) for r in db.q("SELECT a.id, a.agent, a.action, a.status, a.created_at, a.decided_at, "
-                                      "substr(a.result,1,2000) AS result FROM approvals a LEFT JOIN tasks t ON t.id=a.task_id "
-                                      f"WHERE {where} ORDER BY a.id DESC LIMIT 100", params)]
-    events = [_row(r) for r in db.q("SELECT e.ts, e.agent, e.kind, substr(e.message,1,1000) AS message, e.task_id "
-                                   f"FROM events e JOIN tasks t ON t.id=e.task_id WHERE t.{col}=? ORDER BY e.id DESC LIMIT 100", (mid,))]
-    return {"decisions": decisions, "events": events}
-
-
-def order_detail(cfg, db, order_id: int) -> dict:
-    row = db.one("SELECT rowid AS n, * FROM sales WHERE rowid=?", (order_id,))
-    if not row:
-        raise ApiError(404, "Commande introuvable")
-    keys = ("n", "created_at", "amount", "currency", "customer_email", "customer_name", "product", "livemode",
-            "stage", "due_at", "delivered_at", "task_id", "feedback", "satisfied", "owner_notes")
-    order = {k: row[k] for k in keys}
-    email = (row["customer_email"] or "").strip().lower()
-    messages = []
-    orders = []
-    if email:
-        # Ne pas mélanger paiements d'essai et paiements réels dans l'historique d'un client.
-        orders = [_row(r) for r in db.q("SELECT rowid AS n, created_at, amount, currency, product, stage FROM sales "
-                                      "WHERE lower(trim(customer_email))=? AND livemode=? ORDER BY created_at DESC LIMIT 100", (email, row["livemode"]))]
-        messages = [_row(r) for r in db.q("SELECT id, subject, received_at, status, task_id, substr(body,1,20000) AS body FROM inbox "
-                                        "WHERE lower(trim(from_addr))=? ORDER BY id DESC LIMIT 50", (email,))]
-    tasks = [_row(r) for r in db.q("SELECT id, title, agent, status, outcome FROM tasks WHERE order_ref=? ORDER BY id DESC LIMIT 100", (order_id,))]
-    mission_available = bool(row["stage"] and (row["stage"] != "historique" or row["owner_check"] == "archived"))
-    return {"order": order, "orders": orders, "messages": messages, "tasks": tasks, "mission_available": mission_available}
-
-
-def inbox(cfg, db) -> list[dict]:
-    return [_row(r) for r in db.q("SELECT id, from_addr, from_name, subject, received_at, body, status, reason, task_id "
-                                  "FROM inbox ORDER BY id DESC LIMIT 100")]
-
-
-def studio(cfg, db) -> dict:
-    """Vue propriétaire en lecture seule : aucun chemin local ni secret n'est retourné."""
-    from .video import channels
-    from .tts import provider_of, voice_of
-    channel_rows = []
-    for cid, ch in channels(cfg).items():
-        channel_rows.append({"id": cid, **{k: ch.get(k) for k in
-                             ("name", "active", "format", "voice", "privacy", "cadence_per_week")}, "voice_provider": provider_of(ch), "voice": voice_of(ch)})
-    videos = [_row(r) for r in db.q(
-        "SELECT id, channel, title, format, status, duration, task_id, approval_id, created_at, updated_at, youtube_id "
-        "FROM videos ORDER BY id DESC LIMIT 150")]
-    medias = [_row(r) for r in db.q(
-        "SELECT id, title, description, source, status, width, height, approval_id, created_at "
-        "FROM medias ORDER BY id DESC LIMIT 150")]
-    return {"channels": channel_rows, "videos": videos, "medias": medias}
-
-
-def maintenance(cfg, db) -> dict:
-    from .backup import list_backups
-    backups = [{k: b[k] for k in ("name", "size", "complete")} for b in list_backups(cfg)[:30]]
-    return {"engine": engine_state(cfg, db), "backups": backups,
-            "last_backup_day": db.kv_get("last_backup_day"),
-            "backup_enabled": bool(cfg.get("backup", "enabled", default=True)),
-            "stripe_error": bool(db.kv_get("sync_stripe_error")),
-            "inbox_error": bool(db.kv_get("sync_inbox_error"))}
-
-
-def page_preview(cfg, db, approval_id: int) -> bytes:
-    a = db.approval(approval_id)
-    if not a or a["action"] != "publish_page":
-        raise ApiError(404, "Aucune page à prévisualiser")
-    return json.loads(a["payload"])["html"].encode("utf-8")
-
-
-PREVIEW_TYPES = {".html": "text/html; charset=utf-8", ".htm": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
-                 ".md": "text/plain; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".svg": "image/svg+xml",
-                 ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif",
-                 ".ico": "image/x-icon", ".woff2": "font/woff2", ".woff": "font/woff", ".pdf": "application/pdf"}
-
-
-def video_preview(cfg, db, approval_id: int) -> bytes:
-    """La vidéo exacte qui partira sur YouTube si tu valides (empreinte vérifiée), pour la regarder avant."""
-    import hashlib
-    a = db.approval(approval_id)
-    if not a or a["action"] != "youtube_upload":
-        raise ApiError(404, "Aucune vidéo à regarder")
-    p = json.loads(a["payload"])
-    f = _preview_file(cfg, p.get("file"), "videos")
-    data = f.read_bytes()
-    if hashlib.sha256(data).hexdigest() != p.get("sha256"):
-        raise ApiError(409, "La vidéo a été modifiée depuis sa proposition : elle ne sera pas publiée.")
-    return data
-
-
-def media_preview(cfg, db, approval_id: int) -> tuple[bytes, str]:
-    """L'image exacte soumise à ta validation (empreinte vérifiée)."""
-    import hashlib
-    a = db.approval(approval_id)
-    if not a or a["action"] != "media":
-        raise ApiError(404, "Aucune image à regarder")
-    p = json.loads(a["payload"])
-    f = _preview_file(cfg, p.get("file"), "medias")
-    data = f.read_bytes()
-    if hashlib.sha256(data).hexdigest() != p.get("sha256"):
-        raise ApiError(409, "L'image a été modifiée depuis son dépôt.")
-    return data, "image/png" if f.suffix.lower() == ".png" else "image/jpeg"
-
-
-def deliverable_preview(cfg, db, approval_id: int, sub: str = "") -> tuple[bytes, str]:
-    """Aperçu du livrable joint à un email en attente : page HTML, document, ou fichier d'une archive de site."""
-    import zipfile
-    from pathlib import PurePosixPath
-    a = db.approval(approval_id)
-    att = json.loads(a["payload"]).get("attachment") if a and a["action"] == "send_email" else None
-    if not att:
-        raise ApiError(404, "Aucun livrable à prévisualiser")
-    payload = json.loads(a["payload"])
-    if payload.get("attachment_sha256"):
-        from .outgoing import OutgoingError, frozen_path
-        try:
-            p = frozen_path(cfg, payload)                 # exactement le fichier qui partira si tu valides
-        except OutgoingError as e:
-            raise ApiError(409, str(e))
-    else:
-        base = cfg.workspace.resolve()
-        p = (base / att).resolve()
-        if base not in p.parents or not p.is_file():
-            raise ApiError(404, "Livrable introuvable")
-    if p.suffix.lower() == ".zip":
-        sub = str(PurePosixPath("/" + (sub or "index.html"))).lstrip("/") or "index.html"
-        if sub.endswith("/"):
-            sub += "index.html"
-        ctype = PREVIEW_TYPES.get(PurePosixPath(sub).suffix.lower())
-        if not ctype:
-            raise ApiError(404, "Type de fichier non prévisualisable")
-        with zipfile.ZipFile(p) as z:
-            names = [n for n in z.namelist() if not n.endswith("/")]
-            top = names[0].split("/")[0] + "/" if names and all(n.startswith(names[0].split("/")[0] + "/") for n in names) else ""
-            for cand in (top + sub, top + sub + "/index.html"):
-                if cand in names:
-                    return z.read(cand), PREVIEW_TYPES.get(PurePosixPath(cand).suffix.lower(), ctype)
-        raise ApiError(404, f"{sub} absent de l'archive")
-    ctype = PREVIEW_TYPES.get(p.suffix.lower())
-    if not ctype:
-        raise ApiError(404, "Type de fichier non prévisualisable")
-    return p.read_bytes(), ctype
-
-
-def achievements(db, verified: int) -> list[dict]:
-    clients = db.one("SELECT COUNT(DISTINCT lower(trim(customer_email))) FROM sales WHERE livemode=1 AND trim(COALESCE(customer_email,''))!=''")[0]
-    delivered = db.one("SELECT COUNT(*) FROM sales WHERE livemode=1 AND stage='livree'")[0]
-    positive = db.one("SELECT COUNT(*) FROM sales WHERE livemode=1 AND stage='livree' AND satisfied=1")[0]
-    return [
-        {"name": "Premier résultat vérifié", "desc": "Un résultat contrôlé par le propriétaire", "value": min(verified, 1), "max": 1},
-        {"name": "Premiers clients", "desc": "Clients payants distincts identifiés par email", "value": min(clients, 5), "max": 5},
-        {"name": "Livraisons réelles", "desc": "Commandes réelles livrées", "value": min(delivered, 10), "max": 10},
-        {"name": "Clients satisfaits", "desc": "Commandes réelles avec retour positif", "value": min(positive, 5), "max": 5},
-    ]
-
-
-def agents(cfg, db) -> list[dict]:
-    from .llm import models_for
-    m = models_for(cfg)
-    month = now().strftime("%Y-%m")
-    # Five bounded reads, not nine per role. No cache across requests.
-    stats = {row["agent"]: row for row in db.q(
-        "SELECT agent, COUNT(CASE WHEN status='pending' THEN 1 END) pending, "
-        "COUNT(CASE WHEN status='done' THEN 1 END) done, "
-        "COUNT(CASE WHEN status='failed' THEN 1 END) failed, "
-        "COUNT(CASE WHEN status='blocked' THEN 1 END) blocked, "
-        "COUNT(CASE WHEN status='done' AND outcome='verified' THEN 1 END) verified, "
-        "COUNT(CASE WHEN status='done' AND outcome='rejected' THEN 1 END) rejected, "
-        "COUNT(CASE WHEN status='done' AND outcome='partial' THEN 1 END) partial "
-        "FROM tasks GROUP BY agent")}
-    running_by = {row["agent"]: {"id":row["id"],"title":row["title"]} for row in db.q(
-        "SELECT t.agent,t.id,t.title FROM tasks t JOIN "
-        "(SELECT agent,MIN(id) AS id FROM tasks WHERE status='running' GROUP BY agent) r ON r.id=t.id")}
-    last_by = {row["agent"]: {k:row[k] for k in ("id","title","status","updated_at")} for row in db.q(
-        "SELECT t.agent,t.id,t.title,t.status,t.updated_at FROM tasks t JOIN "
-        "(SELECT MIN(x.id) AS id FROM tasks x JOIN "
-        "(SELECT agent,MAX(updated_at) AS latest FROM tasks GROUP BY agent) m "
-        "ON x.agent=m.agent AND x.updated_at IS m.latest GROUP BY x.agent) k ON t.id=k.id")}
-    # Reuse the closed distribution SQL authorizer without granting new functions.
-    # No change to the financial expression or persisted ledger.
-    costs = dict(db.q("SELECT agent,COALESCE(SUM(usd),0) FROM costs WHERE month=? GROUP BY agent",(month,)))
-    decisions_by = dict(db.q("SELECT agent,COUNT(*) FROM approvals WHERE status IN ('pending','uncertain') GROUP BY agent"))
-    out = []
-    for r in ROLES.values():
-        st = stats.get(r.name)
-        pending,done,failed,blocked,verified,rejected,partial = (
-            tuple(st[k] for k in ("pending","done","failed","blocked","verified","rejected","partial"))
-            if st is not None else (0,0,0,0,0,0,0))
-        running,last = running_by.get(r.name),last_by.get(r.name)
-        cost,decisions = costs.get(r.name,0),decisions_by.get(r.name,0)
-        state = "running" if running else ("waiting" if pending else "idle")
-        out.append({"name": r.name, "pole": r.pole, "title": r.title, "color": POLE_COLORS.get(r.name, "#94A3B8"),
-                    "division": DIVISION_OF.get(r.name, ""),
-                    "mission": r.mission, "granted_tools": r.granted_tools(), "web_search": r.web_search,
-                    "model": m["strong"] if r.model == "strong" else m["default"], "state": state,
-                    "current": _row(running) if running else None, "pending": pending, "done": done, "failed": failed,
-                    "blocked": blocked, "decisions": decisions,
-                    "level": 1 + verified // 10,   # niveau agent fondé sur les résultats vérifiés
-                    "last": _row(last) if last else None, "cost_month": round(float(cost), 4),
-                    # réussite = résultats VÉRIFIÉS par le propriétaire (audit IA-02) ; « terminées » reste affiché à part
-                    "verified": verified, "rejected": rejected, "partial": partial,
-                    "success_rate": round(100 * verified / (verified + rejected + failed)) if verified + rejected + failed else None,
-                    "completion_rate": round(100 * done / (done + failed)) if done + failed else None})
-    return out
-
-
-def tasks(cfg, db, status_: str = "", agent: str = "", limit: int = 50) -> list[dict]:
-    sql, params = "SELECT id, title, agent, status, priority, created_by, cost_usd, created_at, updated_at, parent_id, objective_id FROM tasks WHERE 1=1", []
-    if status_:
-        sql += " AND status=?"; params.append(status_)
-    if agent:
-        sql += " AND agent=?"; params.append(agent)
-    sql += " ORDER BY id DESC LIMIT ?"; params.append(max(1, min(int(limit), 200)))
-    return [_row(r) for r in db.q(sql, tuple(params))]
-
-
-def queue(cfg, db) -> list[dict]:
-    return [_row(r) for r in db.q("SELECT id, title, agent, status, priority FROM tasks "
-                                  "WHERE status IN ('pending','running') "
-                                  "ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END, priority, id LIMIT 5")]
-
-
-def task_detail(cfg, db, task_id: int) -> dict:
-    t = db.task(task_id)
-    if not t:
-        raise ApiError(404, "Tâche introuvable")
-    ev = [_row(e) for e in db.q("SELECT ts, agent, kind, message FROM events WHERE task_id=? ORDER BY id", (task_id,))]
-    children = [_row(c) for c in db.q("SELECT id, title, agent, status FROM tasks WHERE parent_id=? ORDER BY id", (task_id,))]
-    from .runner import selected_text_preview
-    return {**_row(t), "events": ev, "children": children,
-            "selected_text_preview": selected_text_preview(cfg, db, t)}
-
-
-# Classification de présentation, pas une gravité certifiée de l'incident.
-EVENT_ALERT_KINDS = ("error", "erreur", "alerte", "incertain", "budget", "refus", "derogation")
-EVENT_IMPORTANT_KINDS = ("approval", "decision", "file", "juridique", "mission", "objective",
-                         "commande", "vente", "payment", "backup", "sauvegarde", "video", "securite")
-
-
-def event_importance(kind):
-    if kind == "tool":
-        return "technical"
-    if kind in EVENT_ALERT_KINDS:
-        return "alert"
-    if kind in EVENT_IMPORTANT_KINDS:
-        return "important"
-    return "routine"
-
-
-def _event_labels(db, rows):
-    from .missions import labels_for_tasks
-    labels = labels_for_tasks(db, [r["task_id"] for r in rows])
-    fallback = {}
-    for r in rows:
-        r["importance"] = event_importance(r["kind"])
-        r["mission"] = labels.get(r["task_id"])
-        if r["mission"]:
-            continue
-        direct = re.match(r"Mission (?:(objectif|commande) )?#(\d+)\b", r["message"], re.I)
-        order = re.search(r"Commande n°(\d+)\b", r["message"], re.I)
-        if direct:
-            key = ((direct[1] or "objectif").lower(), int(direct[2]))
-        elif order:
-            key = ("commande", int(order[1]))
-        else:
-            continue
-        if not 0 < key[1] < 2**63:
-            continue
-        if key not in fallback:
-            kind, mid = key
-            if kind == "objectif":
-                row = db.one("SELECT text FROM objectives WHERE id=?", (mid,))
-                title = f"Mission #{mid} · " + (row[0] or "")[:60] if row else None
-            else:
-                row = db.one("SELECT product FROM sales WHERE rowid=?", (mid,))
-                title = f"Commande n°{mid} · " + (row[0] or "commande")[:50] if row else None
-            fallback[key] = {"kind": kind, "id": mid, "label": title} if title is not None else None
-        r["mission"] = fallback[key]
-    return rows
-
-
-def events(cfg, db, since_id: int = 0, limit: int = 40) -> list[dict]:
-    # Contrat historique du flux incrémental conservé.
-    rows = [_row(r) for r in db.q("SELECT id, ts, agent, kind, message, task_id FROM events WHERE id>? ORDER BY id DESC LIMIT ?",
-                                  (int(since_id), max(1, min(int(limit), 200))))]
-    return _event_labels(db, rows)
-
-
-def journal_catalog(db):
-    return {"agents": [r[0] for r in db.q("SELECT DISTINCT agent FROM events ORDER BY agent")],
-            "kinds": [r[0] for r in db.q("SELECT DISTINCT kind FROM events ORDER BY kind")]}
-
-
-def journal_events(db, *, before=0, limit=50, agent="", kind="", mission="", importance=""):
-    """Historique propriétaire en lecture seule. Pagination exclusive par identifiant,
-    stable malgré les nouveaux événements, sans dépendance au cache du navigateur."""
-    if before < 0 or len(agent) > 100 or len(kind) > 100:
-        raise ApiError(400, "Filtre de journal invalide")
-    if importance not in ("", "nontechnical", "technical", "alert", "important", "routine"):
-        raise ApiError(400, "Niveau de journal invalide")
-    mission_key = None
-    if mission:
-        m = re.fullmatch(r"(objectif|commande):([1-9][0-9]{0,18})", mission)
-        if not m or int(m[2]) >= 2**63:
-            raise ApiError(400, "Mission de journal invalide")
-        mission_key = (m[1], int(m[2]))
-    limit = max(1, min(int(limit), 100))
-    conditions, params = ["1=1"], []
-    for field, value in (("agent", agent), ("kind", kind)):
-        if value:
-            conditions.append(f"e.{field}=?")
-            params.append(value)
-    if importance == "nontechnical":
-        conditions.append("e.kind!='tool'")
-    elif importance == "technical":
-        conditions.append("e.kind='tool'")
-    elif importance in ("alert", "important", "routine"):
-        values = (EVENT_ALERT_KINDS if importance == "alert" else EVENT_IMPORTANT_KINDS
-                  if importance == "important" else (*EVENT_ALERT_KINDS, *EVENT_IMPORTANT_KINDS, "tool"))
-        operator = "NOT IN" if importance == "routine" else "IN"
-        conditions.append(f"e.kind {operator} ({','.join('?' for _ in values)})")
-        params.extend(values)
-    if mission_key:
-        mk, mid = mission_key
-        # Préfiltre SQL, puis correspondance exacte du libellé (25 ne vaut pas 250).
-        if mk == "objectif":
-            conditions.append("(EXISTS(SELECT 1 FROM tasks t WHERE t.id=e.task_id AND t.objective_id=?) "
-                              "OR e.message LIKE ? OR e.message LIKE ?)")
-            params.extend((mid, f"Mission objectif #{mid}%", f"Mission #{mid}%"))
-        else:
-            conditions.append("(EXISTS(SELECT 1 FROM tasks t WHERE t.id=e.task_id AND t.order_ref=?) "
-                              "OR e.message LIKE ? OR e.message LIKE ?)")
-            params.extend((mid, f"Mission commande #{mid}%", f"%Commande n°{mid}%"))
-    result, cursor = [], before
-    while len(result) <= limit:
-        where = " AND ".join(conditions) + (" AND e.id<?" if cursor else "")
-        rows = [_row(r) for r in db.q(
-            f"SELECT e.id,e.ts,e.agent,e.kind,e.message,e.task_id FROM events e WHERE {where} ORDER BY e.id DESC LIMIT 200",
-            (*params, cursor) if cursor else tuple(params))]
-        if not rows:
-            break
-        for row in _event_labels(db, rows):
-            label = row["mission"]
-            if not mission_key or (label and (label["kind"], label["id"]) == mission_key):
-                result.append(row)
-                if len(result) > limit:
-                    break
-        cursor = rows[-1]["id"]
-        if len(rows) < 200:
-            break
-    page = result[:limit]
-    return {"items": page, "next_before": page[-1]["id"] if len(result) > limit else None}
-
-
-def approvals(cfg, db) -> list[dict]:
-    out = []
-    for a in db.q("SELECT * FROM approvals WHERE status='uncertain' ORDER BY id"):  # issue inconnue : le propriétaire vérifie
-        d = _row(a)
-        d.pop("owner_authorization", None)
-        d["payload"] = {k: v for k, v in json.loads(a["payload"]).items() if k != "html"}
-        d["uncertain"] = True
-        out.append(d)
-    for a in db.q("SELECT * FROM approvals WHERE status='review' ORDER BY id"):     # en relecture : visibles, pas encore à décider
-        d = _row(a)
-        d.pop("owner_authorization", None)
-        d["payload"] = {k: v for k, v in json.loads(a["payload"]).items() if k != "html"}
-        d["in_review"] = True
-        out.append(d)
-    from .legal import ready_for_owner
-    for a in db.pending_approvals():
-        d = _row(a)
-        d.pop("owner_authorization", None)
-        d["payload"] = json.loads(a["payload"])
-        if not ready_for_owner(cfg, a):
-            d["in_review"] = True
-            d["review_pending"] = True
-        if not d.get("in_review") and d.get("review_task") and not d.get("review"):
-            t = db.task(d["review_task"])
-            d["review_pending"] = bool(t and t["status"] in ("pending", "running"))
-        if "html" in d["payload"]:                     # la page complète est servie à part (aperçu)
-            d["payload"]["size"] = len(d["payload"].pop("html").encode("utf-8"))
-        out.append(d)
-    return out
-
-
-def costs(cfg, db) -> dict:
-    days = [_row(r) for r in db.q("SELECT day, ROUND(SUM(usd),4) usd, SUM(web_searches) searches FROM costs GROUP BY day ORDER BY day DESC LIMIT 14")]
-    month = now().strftime("%Y-%m")
-    by_agent = [_row(r) for r in db.q("SELECT agent, ROUND(SUM(usd),4) usd, SUM(input_tokens) input_tokens, SUM(output_tokens) output_tokens "
-                                         "FROM costs WHERE month=? GROUP BY agent ORDER BY usd DESC", (month,))]
-    # par mission : coût d'API, et pour une commande le chiffre d'affaires et la marge (en euros)
-    from .missions import missions
-    rate = float(cfg["prices"].get("usd_to_eur", 0.92))
-    sales = {r["n"]: r for r in db.q("SELECT rowid AS n, amount, currency, livemode FROM sales")}
-    by_mission = []
-    for m in missions(db):
-        if not m["cost_usd"] and m["kind"] == "objectif" and not m["total"]:
-            continue
-        row = {"kind": m["kind"], "id": m["id"], "title": m["title"], "state": m["state"], "tasks": m["total"],
-               "cost_usd": m["cost_usd"], "cost_eur": round(m["cost_usd"] * rate, 4), "test": m.get("test", False)}
-        s = sales.get(m["id"]) if m["kind"] == "commande" else None
-        if s and s["currency"] == "EUR":
-            revenue_key = "revenue_eur" if s["livemode"] else "simulated_revenue_eur"
-            margin_key = "margin_eur" if s["livemode"] else "simulated_margin_eur"
-            row[revenue_key] = s["amount"]
-            oc = cfg.get("offers", default={}) or {}       # même calcul que le bilan par offre : Stripe, cotisations, API
-            fees = s["amount"] * float(oc.get("stripe_pct", 0.028)) + float(oc.get("stripe_fixed_eur", 0.25))
-            row[margin_key] = round(s["amount"] - fees - s["amount"] * float(oc.get("social_rate", 0.256)) - row["cost_eur"], 2)
-        by_mission.append(row)
-    by_mission.sort(key=lambda r: -r["cost_usd"])
-    outside = db.one("SELECT COALESCE(SUM(c.usd),0) FROM costs c LEFT JOIN tasks t ON t.id=c.task_id "
-                     "WHERE c.month=? AND (t.id IS NULL OR (t.objective_id IS NULL AND t.order_ref IS NULL))", (month,))[0]
-    return {"days": list(reversed(days)), "by_agent": by_agent, "by_mission": by_mission, "usd_to_eur": rate,
-            "outside_missions_month_usd": round(outside, 4)}
-
-
-def activities(cfg, db) -> list[dict]:
-    from .activities import report
-    return report(db)
-
-
-def objectives(cfg, db) -> list[dict]:
-    # P3: one read snapshot instead of two scans per objective. A LEFT JOIN
-    # retains objectives without tasks and every historical status.
-    return [_row(row) for row in db.q(
-        "SELECT o.*, COALESCE(t.n,0) AS tasks_total, COALESCE(t.done,0) AS tasks_done "
-        "FROM objectives o LEFT JOIN ("
-        "SELECT objective_id, COUNT(*) n, COUNT(CASE WHEN status='done' THEN 1 END) done "
-        "FROM tasks WHERE objective_id IS NOT NULL GROUP BY objective_id"
-        ") t ON t.objective_id=o.id ORDER BY o.id DESC")]
-
-
-def _workspace_path(cfg, rel: str) -> Path:
-    base = cfg.workspace.resolve()
-    p = (base / (rel or ".").strip().lstrip("/\\")).resolve()
-    if base != p and base not in p.parents:
-        raise ApiError(400, "Chemin hors de l'espace de travail")
-    return p
-
-
-def files(cfg, db, limit: int = 300) -> list[dict]:
-    """Les 300 fichiers les plus récents de l'espace de travail. Un seul stat par fichier (os.scandir, gratuit
-    sous Windows) et sélection par tas plutôt qu'un tri complet (audit, constat 9 : centaines de vidéos)."""
-    import heapq
-    base = cfg.workspace.resolve()
-    found = []
-    stack = [str(base)]
-    while stack:
-        try:
-            with os.scandir(stack.pop()) as it:
-                for entry in it:
-                    try:
-                        if entry.is_dir(follow_symlinks=False):
-                            stack.append(entry.path)
-                        elif entry.is_file():
-                            st = entry.stat()
-                            found.append((st.st_mtime, entry.path, st.st_size))
-                    except OSError:
-                        continue
-        except OSError:
-            continue
-    out = []
-    for mtime, path, size in heapq.nlargest(limit, found):
-        out.append({"path": os.path.relpath(path, base).replace("\\", "/"), "size": size,
-                    "modified": datetime.fromtimestamp(mtime, timezone.utc).isoformat(timespec="seconds")})
-    return out
-
-
-def file_download(cfg, rel: str) -> tuple[bytes, str]:
-    p = _workspace_path(cfg, rel)
-    if not p.is_file():
-        raise ApiError(404, "Fichier introuvable")
-    limit = 50 * 1024 * 1024
-    if p.stat().st_size > limit:
-        raise ApiError(413, "Fichier trop volumineux (50 Mo maximum)")
-    with p.open("rb") as f:
-        data = f.read(limit + 1)
-    if len(data) > limit:
-        raise ApiError(413, "Fichier trop volumineux")
-    return data, p.name
-
-
-def file_content(cfg, db, rel: str) -> dict:
-    p = _workspace_path(cfg, rel)
-    if not p.is_file():
-        raise ApiError(404, "Fichier introuvable")
-    with p.open("r", encoding="utf-8", errors="replace") as f:
-        content = f.read(300_001)
-    return {"path": rel, "content": content[:300_000], "truncated": len(content) > 300_000}
-
-
-def insights(cfg, db, days: int = 7) -> dict:
-    """Séries réelles pour le panneau Performance + pipeline commercial + prochaines échéances."""
-    days = 30 if int(days) >= 30 else 7
-    today = now().date()
-    labels, done, cost, rate, verified_rate, evaluated, partial, failed, verified = [], [], [], [], [], [], [], [], []
-    start = (today - timedelta(days=days - 1)).isoformat()
-    # P3: keep the original UTC date-prefix and outcome definitions, but
-    # aggregate all five task counters in a single read. Costs still use
-    # the existing per-day query (no change to financial aggregation).
-    series = {row[0]: tuple(row)[1:] for row in db.q(
-        "SELECT substr(updated_at,1,10) AS day, "
-        "COUNT(CASE WHEN status='done' THEN 1 END), "
-        "COUNT(CASE WHEN status='failed' THEN 1 END), "
-        "COUNT(CASE WHEN status='done' AND outcome IN ('partial','rejected') THEN 1 END), "
-        "COUNT(CASE WHEN status='done' AND outcome='verified' THEN 1 END), "
-        "COUNT(CASE WHEN status='done' AND outcome='rejected' THEN 1 END) "
-        "FROM tasks WHERE status IN ('done','failed') AND substr(updated_at,1,10) BETWEEN ? AND ? "
-        "GROUP BY substr(updated_at,1,10)", (start, today.isoformat()))}
-    for i in range(days - 1, -1, -1):
-        d = (today - timedelta(days=i)).isoformat()
-        n_done, n_fail, n_part, n_verified, n_rejected = series.get(d, (0,0,0,0,0))
-        usd = db.one("SELECT COALESCE(SUM(usd),0) FROM costs WHERE day=?", (d,))[0]
-        labels.append(d); done.append(n_done); cost.append(round(float(usd), 4))
-        # tâches abouties : ni échec, ni résultat partiel, ni travail renvoyé par le propriétaire (audit IA-02)
-        rate.append(round(100 * (n_done - n_part) / (n_done + n_fail)) if n_done + n_fail else None)
-        total = n_verified + n_rejected + n_fail
-        verified_rate.append(round(100 * n_verified / total) if total else None)
-        evaluated.append(total); partial.append(n_part); failed.append(n_fail); verified.append(n_verified)
-    count = lambda sql: db.one(sql)[0]
-    pipeline = [
-        {"stage": "Pistes en mémoire", "value": count("SELECT COUNT(*) FROM memory")},
-        {"stage": "Emails préparés", "value": count("SELECT COUNT(*) FROM approvals WHERE action='send_email'")},
-        {"stage": "Emails envoyés", "value": count("SELECT COUNT(*) FROM approvals WHERE action='send_email' AND status='executed'")},
-        {"stage": "Emails reçus", "value": count("SELECT COUNT(*) FROM inbox WHERE status!='ignored'"), "open": "inbox"},
-        {"stage": "Pages publiées", "value": count("SELECT COUNT(DISTINCT json_extract(payload,'$.path')) FROM approvals WHERE action='publish_page' AND status='executed'")},
-        {"stage": "Liens de paiement créés", "value": count("SELECT COUNT(*) FROM approvals WHERE action='stripe_payment_link' AND status='executed'")},
-        {"stage": "Ventes", "value": count("SELECT COUNT(*) FROM sales"), "open": "sales"},
-    ]
-    # Cohorte de prospects contactés durant la période, réponse puis achat réel observés depuis le contact.
-    start = (today - timedelta(days=days - 1)).isoformat()
-    cohort = db.one("SELECT COUNT(*), COALESCE(SUM(CASE WHEN p.replied_at IS NOT NULL AND p.replied_at>=p.first_contact_at THEN 1 ELSE 0 END),0), "
-                    "COALESCE(SUM(CASE WHEN EXISTS (SELECT 1 FROM sales s WHERE s.livemode=1 AND lower(trim(s.customer_email))=lower(trim(p.email)) AND s.created_at>=p.first_contact_at) THEN 1 ELSE 0 END),0) "
-                    "FROM prospects p WHERE substr(p.first_contact_at,1,10)>=? AND substr(p.first_contact_at,1,10)<=?", (start, today.isoformat()))
-    commercial = {"start": start, "end": today.isoformat(), "contacted": cohort[0], "answered": cohort[1], "paid": cohort[2]}
-    schedule = []
-    every = timedelta(minutes=int(cfg["runtime"]["ceo_review_minutes"]))
-    for o in db.active_objectives():
-        nxt = (datetime.fromisoformat(o["last_review_at"]) + every) if o["last_review_at"] else now()
-        schedule.append({"at": nxt.isoformat(timespec="seconds"), "title": f"Revue de l'objectif #{o['id']}", "who": "pdg"})
-    last = db.kv_get("last_cycle_at")
-    if last:
-        schedule.append({"at": (datetime.fromisoformat(last) + timedelta(seconds=int(cfg["runtime"]["cycle_seconds"]))).isoformat(timespec="seconds"),
-                         "title": "Prochain cycle du moteur", "who": "systeme"})
-    midnight = datetime.combine(today + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc)
-    schedule.append({"at": midnight.isoformat(timespec="seconds"), "title": "Remise à zéro du budget du jour", "who": "finance"})
-    schedule.sort(key=lambda s: s["at"])
-    return {"days": labels, "done": done, "cost": cost, "success_rate": rate, "verified_rate": verified_rate, "evaluated": evaluated,
-            "partial": partial, "failed": failed, "verified": verified, "commercial": commercial, "pipeline": pipeline, "schedule": schedule[:5]}
-
-
-MAP_POLES = {"hq", "data", "marketing", "sales", "support", "research", "atelier", "dev", "legal", "finance", "security", "video", "ecommerce", "rh", "infra", "auto"}  # un bâtiment par agent
-
-
-def map_settings(cfg, db) -> dict:
-    try:
-        variants = json.loads(db.kv_get("map_variants") or "{}")
-    except json.JSONDecodeError:
-        variants = {}
-    return {"variants": variants, "view": db.kv_get("map_view") or "ville"}
-
-
-def set_map(cfg, db, body: dict) -> dict:
-    cur = map_settings(cfg, db)
-    if "view" in body:
-        if body["view"] not in ("ville", "bureaux"):
-            raise ApiError(400, "view doit valoir ville ou bureaux")
-        db.kv_set("map_view", body["view"])
-    if "pole" in body:
-        pole, var = body.get("pole"), body.get("variant")
-        if pole not in MAP_POLES or var not in tuple("ABCDEFGHI"):
-            raise ApiError(400, "pôle ou variante invalide")
-        cur["variants"][pole] = var
-        db.kv_set("map_variants", json.dumps(cur["variants"]))
-    return {"ok": True, **map_settings(cfg, db)}
-
-
-def integrations(cfg, db=None) -> list[dict]:
-    import os
-    from .commerce import imap_settings, site_settings
-    from .llm import resolve_provider
-    db_err = lambda name: (db.kv_get(f"sync_{name}_error") if db is not None else "") or ""
-    p = resolve_provider(cfg)
-    from . import tts, video
-    from .approvals import missing_setup
-    channels = list(video.channels(cfg).values())
-    eleven = [ch for ch in channels if tts.provider_of(ch) == "elevenlabs"]
-    missing_voices = sum(not tts.voice_of(ch) for ch in eleven)
-    return [
-        {"name": "Fournisseur d'IA", "ok": bool(os.environ.get("OPENAI_API_KEY") or os.environ.get("ANTHROPIC_API_KEY")), "detail": p},
-        {"name": "ElevenLabs", "id": "elevenlabs", "ok": bool(os.environ.get("ELEVENLABS_API_KEY", "").strip()),
-         "detail": "Synthèse vocale — fournisseur par défaut", "default": True, "channels": len(eleven), "missing_voices": missing_voices},
-        {"name": "OpenAI (voix)", "id": "openai-tts", "ok": bool(os.environ.get("OPENAI_API_KEY", "").strip()),
-         "detail": "Alternative vocale sur choix explicite", "channels": sum(tts.provider_of(ch) == "openai" for ch in channels)},
-        {"name": "YouTube", "id": "youtube", "ok": not missing_setup("youtube_upload"), "detail": "Publication vidéo après validation"},
-        {"name": "Brave Search", "ok": bool(os.environ.get("BRAVE_API_KEY")), "detail": "recherche web"},
-        {"name": "Stripe", "ok": bool(os.environ.get("STRIPE_SECRET_KEY")),
-         "detail": db_err("stripe") or ("ventes lues toutes les 10 min" if os.environ.get("STRIPE_SECRET_KEY") else "paiements")},
-        {"name": "Email (SMTP)", "ok": bool(os.environ.get("SMTP_HOST") and os.environ.get("SMTP_USER")), "detail": "envoi après validation"},
-        {"name": "Boîte mail (lecture)", "ok": bool(imap_settings()[1] and imap_settings()[2]),
-         "detail": (db_err("inbox") or f"{imap_settings()[1]} — réponses confiées aux agents") if imap_settings()[1] else "IMAP_* ou Gmail dans SMTP_*"},
-        {"name": "Site (GitHub Pages)", "ok": bool(site_settings()[0] and site_settings()[1]),
-         "detail": site_settings()[3] or "GITHUB_PAGES_REPO et GITHUB_TOKEN"},
-        {"name": "Notifications Windows", "ok": sys.platform == "win32" and bool(cfg.get("notifications", "windows", default=True)),
-         "detail": "validations, budget, erreurs" if sys.platform == "win32" else "disponibles seulement sous Windows"},
-        {"name": "Sauvegarde quotidienne", "ok": bool(cfg.get("backup", "enabled", default=True)),
-         "detail": f"data/sauvegardes, {cfg.get('backup', 'keep', default=14)} dernières gardées"},
-    ]
 
 
 # ====================================================================== actions
-def decide_approval(cfg, db, approval_id: int, body: dict) -> dict:
-    from .approvals import decide
-    decision = body.get("decision")
-    if decision not in ("approve", "reject"):
-        raise ApiError(400, "decision doit valoir 'approve' ou 'reject'")
-    if not db.approval(approval_id):
-        raise ApiError(404, "Demande introuvable")
-    from .approvals import NotReady
-    try:
-        edits = body.get("edits") if isinstance(body.get("edits"), dict) else None
-        msg = decide(cfg, db, approval_id, decision == "approve", str(body.get("note") or "")[:1000], edits,
-                     override_legal=body.get("override_legal") is True)
-    except NotReady as e:
-        raise ApiError(409, str(e))
-    except ValueError as e:
-        raise ApiError(400, str(e))
-    current = db.approval(approval_id)
-    return {"ok": True, "message": msg, "status": current["status"] if current else "unknown"}
-
-
-def resolve_approval(cfg, db, approval_id: int, body: dict) -> dict:
-    """Opération à l'issue incertaine : le propriétaire indique si elle a eu lieu (ex. email présent dans Gmail)."""
-    from .approvals import resolve_uncertain, NotReady
-    if type(body.get("done")) is not bool:
-        raise ApiError(400, "done doit valoir true ou false")
-    a = db.approval(approval_id)
-    if not a or a["status"] != "uncertain":
-        raise ApiError(409, "Cette demande n'est pas dans l'état incertain")
-    try:
-        msg = resolve_uncertain(cfg, db, approval_id, body["done"])
-    except NotReady as e:
-        raise ApiError(409, str(e))
-    except ValueError as e:
-        raise ApiError(400, str(e))
-    current = db.approval(approval_id)
-    return {"ok": True, "message": msg, "status": current["status"] if current else "unknown"}
-
-
-def add_objective(cfg, db, body: dict) -> dict:
-    text = str(body.get("text") or "").strip()
-    if len(text) < 5:
-        raise ApiError(400, "Objectif trop court")
-    if len(text) > 1000:
-        raise ApiError(400, "Objectif trop long (1 000 caractères maximum)")
-    from .activities import exists
-    act = body.get("activity") or None
-    if act and not exists(db, act):
-        raise ApiError(400, "Activité inconnue")
-    oid = db.add_objective(text[:1000], act)
-    db.log("proprietaire", "objective", f"Nouvel objectif #{oid}")
-    return {"ok": True, "id": oid}
-
-
-def set_objective(cfg, db, oid: int, body: dict) -> dict:
-    st = body.get("status")
-    if st not in ("active", "paused", "done"):
-        raise ApiError(400, "status doit valoir active, paused ou done")
-    # Une vérification hors transaction serait contournable par une délégation
-    # concurrente entre le contrôle et le changement de statut.
-    if db.conn.in_transaction:
-        raise ApiError(409, "Transaction d'objectif déjà ouverte")
-    with db.conn:
-        db.conn.execute("BEGIN IMMEDIATE")
-        row = db.one("SELECT id,status FROM objectives WHERE id=?", (oid,))
-        if not row:
-            raise ApiError(404, "Objectif introuvable")
-        db.conn.execute("UPDATE objectives SET status=? WHERE id=?", (st, oid))
-        if st != "active":
-            db.conn.execute("UPDATE tasks SET status='blocked', result='Objectif mis en pause par le propriétaire' WHERE objective_id=? AND status='pending'", (oid,))
-    db.log("proprietaire", "objective", f"Objectif #{oid} → {st}")
-    return {"ok": True}
-
-
-def retry_task(cfg, db, task_id: int) -> dict:
-    from .task_retry import retry_legacy, RetryRefused
-    if cfg.get("runtime", "selected_text_enabled", default=False) is True:
-        raise ApiError(403, "Relance historique interdite en mode individuel")
-    try:
-        n = retry_legacy(cfg, db, task_id)
-    except RetryRefused as exc:
-        raise ApiError(409, str(exc)) from None
-    if not n:
-        raise ApiError(400, "Seules les tâches en échec ou bloquées peuvent être relancées")
-    db.log("proprietaire", "task", f"Tâche #{task_id} relancée")
-    return {"ok": True}
 
 
 # ====================================================================== serveur HTTP
@@ -960,7 +227,6 @@ class _DeadlineInput(io.RawIOBase):
             super().close()
 
 
-
 # ============================================================================ Routes GET propriétaire
 # Table déclarative (plan d'audit, étape 3) : motif, gestionnaire (cfg, db, q, *arguments) et forme de la
 # réponse : "json" (corps JSON, statut 200), "preview" ((octets, type) servis par _preview, isolés) ou
@@ -999,118 +265,6 @@ class GetRoute:
             args = _match_route(self.pattern[:fixed], parts[:fixed]) if len(parts) >= fixed else None
             return None if args is None else [*args, "/".join(parts[fixed:])]
         return _match_route(self.pattern, parts)
-
-
-def _get_module_finance_list(cfg, db, q):
-    from .module_authorization import receipt
-    return [receipt(cfg, db, row[0]) for row in db.q(
-        "SELECT id FROM approvals WHERE action='module_finance_simulation' ORDER BY id DESC LIMIT 100")]
-
-
-def _get_module_finance(cfg, db, q, request_id):
-    from .module_authorization import receipt
-    try:
-        return receipt(cfg, db, request_id)
-    except ValueError:
-        raise ApiError(409, "Reçu financier indisponible")
-
-
-def _get_settings_company(cfg, db, q):
-    from .business.legal_profile import view as legal_view
-    return legal_view(cfg)
-
-
-def _get_business_crm(cfg, db, q):
-    # CRM sur la vraie base (05/12/2026) ; en démonstration isolée, route servie avant la table.
-    from .business.owner_crm import board as crm_board
-    return crm_board(db, q("q") or "")
-
-
-def _get_report(cfg, db, q):
-    from .reports import monthly
-    m = q("month", "") or None
-    if m and not re.fullmatch(r"\d{4}-\d{2}", m):
-        raise ApiError(400, "Mois au format AAAA-MM")
-    return monthly(cfg, db, m)
-
-
-def _get_costs_uncertain(cfg, db, q):
-    from .module_finance import uncertain_spend
-    return uncertain_spend(cfg, db)
-
-
-def _get_finances_receipts(cfg, db, q):
-    from .business import receipts
-    year = _query_int(q("year"), now().year)
-    if not 2000 <= year <= 2100:
-        raise ApiError(400, "Année invalide")
-    out = receipts.summary(cfg, db.conn, year)
-    if q("format") == "csv":
-        data = receipts.csv_text(out["entries"]).encode("utf-8")
-        return {"filename": f"livre-des-recettes-{year}.csv", "data": base64.b64encode(data).decode("ascii")}
-    return out
-
-
-def _video_settings_errors(fn):
-    def wrapped(cfg, db, q, *args):
-        from . import video_settings as vs
-        try:
-            return fn(cfg, db, q, *args)
-        except vs.SettingsError as e:
-            raise ApiError(400, str(e))
-    return wrapped
-
-
-@_video_settings_errors
-def _get_video_settings(cfg, db, q):
-    from . import video_settings as vs
-    return vs.status(cfg, db)
-
-
-@_video_settings_errors
-def _get_video_voices(cfg, db, q):
-    from . import video_settings as vs
-    return vs.voices(q("provider", "openai"))
-
-
-@_video_settings_errors
-def _get_video_sample(cfg, db, q, name):
-    from . import video_settings as vs
-    return vs.sample_file(cfg, name).read_bytes(), "audio/mpeg"
-
-
-def _get_agent_rules(cfg, db, q):
-    return [dict(r) for r in db.q("SELECT id, agent, rule, reason, created_at FROM agent_rules WHERE active=1 ORDER BY agent, id")]
-
-
-def _get_prospects(cfg, db, q):
-    from . import prospects
-    return {"prospects": prospects.listing(db, limit=500), "counts": prospects.counts(db)}
-
-
-def _get_missions(cfg, db, q):
-    from .missions import missions
-    return missions(db)
-
-
-def _get_mission(cfg, db, q, kind, ref):
-    from .missions import detail
-    if kind not in ("objectif", "commande") or not ref.isdigit():
-        raise ApiError(404, "Route inconnue")
-    try:
-        m = detail(db, kind, int(ref))
-        return {**m, **mission_history(db, kind, int(ref))}
-    except KeyError as e:
-        raise ApiError(404, str(e))
-
-
-def _get_events(cfg, db, q):
-    if q("journal") == "1":
-        if q("catalog") == "1":
-            return journal_catalog(db)
-        return journal_events(db, before=_query_int(q("before"), 0), limit=_query_int(q("limit"), 50),
-                              agent=q("agent"), kind=q("kind"), mission=q("mission"), importance=q("importance"))
-    return events(cfg, db, _query_int(q("since"), 0), _query_int(q("limit"), 40))
 
 
 GET_ROUTES = (
@@ -1179,198 +333,6 @@ class PostRoute:
 
     def enabled(self, cfg) -> bool:
         return self.flag is None or cfg.get("runtime", self.flag, default=False) is True
-
-
-def _post_settings_company(cfg, db, body, **_):
-    # Profil légal (company.legal de config.json, fichier local) depuis Paramètres.
-    from .business.legal_profile import save as legal_save
-    try:
-        return legal_save(cfg, body)
-    except ValueError as exc:
-        raise ApiError(400, str(exc)[:200]) from None
-
-
-def _post_costs_reconcile(cfg, db, body, **_):
-    # Dépense d'IA incertaine : le propriétaire déclare le montant vérifié sur la facture du fournisseur.
-    from .module_finance import reconcile_from_dashboard
-    try:
-        return reconcile_from_dashboard(cfg, db, body)
-    except ValueError as exc:
-        raise ApiError(400, str(exc)[:200]) from None
-
-
-def _post_business_commercial(cfg, db, body, **_):
-    # Catalogue, devis et factures réels ; en démonstration isolée, route servie plus haut par la démo.
-    from .business.owner_commercial import action
-    from .business.crm import Conflict
-    try:
-        return action(cfg, db, body)
-    except Conflict as exc:
-        raise ApiError(409, str(exc)[:200] or "Conflit : recharger") from None
-    except (ValueError, TypeError) as exc:
-        raise ApiError(400, str(exc)[:200] or "Paramètres refusés") from None
-
-
-def _post_business_pipeline(cfg, db, body, **_):
-    # Pipeline réel (lot 4) ; en démonstration isolée, route servie plus haut par la démo.
-    from .business.owner_pipeline import action
-    from .business.crm import Conflict
-    try:
-        return action(db, body)
-    except Conflict as exc:
-        raise ApiError(409, str(exc)[:200] or "Conflit : recharger le pipeline") from None
-    except (ValueError, TypeError) as exc:
-        raise ApiError(400, str(exc)[:200] or "Paramètres du pipeline refusés") from None
-
-
-SUPPORT_FIELDS = {"support_board": ({"action"}, {"state"}), "support_decide": ({"action", "id", "revision", "decision"}, {"reason"})}
-
-
-def _post_business_support(cfg, db, body, **_):
-    # Support réel (lot 5) : tickets depuis la boîte mail ; en démonstration isolée, route servie par la démo.
-    from . import support_tickets as st
-    name = body.get("action") if isinstance(body, dict) else None
-    if name not in SUPPORT_FIELDS:
-        raise ApiError(400, "Action support inconnue")
-    required, optional = SUPPORT_FIELDS[name]
-    if not required <= set(body) or set(body) - required - optional:
-        raise ApiError(400, "Paramètres support invalides")
-    try:
-        if name == "support_board":
-            return st.board(db, body.get("state", "open"))
-        return st.decide(db, body["id"], body["revision"], body["decision"], body.get("reason", ""))
-    except st.Conflict as exc:
-        raise ApiError(409, str(exc)[:200]) from None
-    except ValueError as exc:
-        raise ApiError(400, str(exc)[:200]) from None
-
-
-MARKETING_FIELDS = {
-    "marketing_board": {"action"},
-    "campaign_create": {"action", "name", "tag", "brief"},
-    "campaign_update": {"action", "id", "revision", "name", "tag", "brief", "subject", "body"},
-    "campaign_ask_agent": {"action", "id", "revision"},
-    "campaign_prepare": {"action", "id", "revision", "confirm"},
-    "campaign_send": {"action", "id", "confirm"},
-    "campaign_cancel": {"action", "id", "revision", "confirm"},
-}
-
-
-def _post_business_marketing(cfg, db, body, **_):
-    # Marketing réel (lot 6) : campagnes email vers le CRM ; en démonstration isolée, route servie par la démo.
-    from . import marketing_campaigns as mc
-    name = body.get("action") if isinstance(body, dict) else None
-    if name not in MARKETING_FIELDS or set(body) != MARKETING_FIELDS[name]:
-        raise ApiError(400, "Action ou paramètres marketing invalides")
-    try:
-        if name == "marketing_board":
-            return mc.board(db)
-        if name == "campaign_create":
-            return mc.create(db, body["name"], body["tag"], body["brief"])
-        if name == "campaign_update":
-            return mc.update(db, body["id"], body["revision"], body["name"], body["tag"], body["brief"], body["subject"], body["body"])
-        if name == "campaign_ask_agent":
-            return mc.ask_agent(db, body["id"], body["revision"])
-        if name == "campaign_prepare":
-            return mc.prepare(cfg, db, body["id"], body["revision"], body["confirm"])
-        if name == "campaign_send":
-            return mc.send_batch(cfg, db, body["id"], body["confirm"])
-        return mc.cancel(cfg, db, body["id"], body["revision"], body["confirm"])
-    except mc.Conflict as exc:
-        raise ApiError(409, str(exc)[:200]) from None
-    except ValueError as exc:
-        raise ApiError(400, str(exc)[:200]) from None
-
-
-def _post_business_crm(cfg, db, body, **_):
-    from .business.owner_crm import action
-    from .business.crm import Conflict
-    try:
-        return action(db, body)
-    except Conflict as exc:
-        raise ApiError(409, str(exc)[:200] or "Conflit : recharger la fiche") from None
-    except (ValueError, TypeError) as exc:
-        raise ApiError(400, str(exc)[:200] or "Paramètres CRM refusés") from None
-
-
-def _post_module_finance(cfg, db, body, request_id, **_):
-    from .module_authorization import decide_owner
-    from .process_lock import MaintenanceBusy
-    try:
-        return decide_owner(cfg, db, request_id, body)
-    except (ValueError, MaintenanceBusy):
-        raise ApiError(409, "Décision financière refusée") from None
-
-
-def _post_approval(cfg, db, body, approval_id, *, demo_path=None):
-    if demo_path is not None:
-        row = db.approval(approval_id)
-        if row is None or row["action"] != "decision":
-            raise ApiError(403, "Seules les décisions fictives sans effet sont ouvertes")
-    return decide_approval(cfg, db, approval_id, body)
-
-
-def _post_mission_verify(cfg, db, body, kind, ref, **_):
-    from .missions import verify
-    if kind not in ("objectif", "commande") or not ref.isdigit():
-        raise ApiError(404, "Route inconnue")
-    try:
-        return {"ok": True, "message": verify(cfg, db, kind, int(ref), body.get("verdict"), str(body.get("note") or "")[:1000])}
-    except KeyError as e:
-        raise ApiError(404, str(e))
-    except ValueError as e:
-        raise ApiError(400, str(e))
-
-
-def _video_errors(fn):
-    def wrapped(cfg, db, body, *args, **_):
-        from . import video_settings as vs
-        from .video import VideoError
-        try:
-            return fn(cfg, db, body, *args)
-        except (vs.SettingsError, VideoError) as e:
-            raise ApiError(400, str(e))
-        except Exception as e:                         # budget atteint…
-            if type(e).__name__ == "BudgetExceeded":
-                raise ApiError(400, str(e))
-            raise
-    return wrapped
-
-
-@_video_errors
-def _post_video_sample(cfg, db, body):
-    from . import video_settings as vs
-    name = vs.sample(cfg, db, str(body.get("channel") or ""), str(body.get("provider") or ""), str(body.get("voice") or ""))
-    return {"ok": True, "url": f"/api/video/sample/{name}"}
-
-
-@_video_errors
-def _post_video_channel(cfg, db, body, channel):
-    from . import video_settings as vs
-    return {"ok": True, "channel": vs.save_channel(cfg, channel, body), "message": "Réglages enregistrés et appliqués."}
-
-
-@_video_errors
-def _post_video_captures(cfg, db, body):
-    from .captures import CaptureError, capture_app
-    try:
-        ids = capture_app(cfg, db, echo=lambda *a: None)
-    except CaptureError as e:
-        raise ApiError(400, f"Captures impossibles : {e}")
-    return {"ok": True, "message": f"{len(ids)} capture(s) de l'app prêtes."}
-
-
-def _post_agent_rule_remove(cfg, db, body, rule_id, **_):
-    from .audit import remove_rule
-    try:
-        return {"ok": True, "message": remove_rule(db, rule_id)}
-    except KeyError as e:
-        raise ApiError(404, str(e))
-
-
-def _post_chat_thread(cfg, db, body, **_):
-    from .chat import new_thread
-    return {"id": new_thread(db)}
 
 
 POST_ROUTES = (
@@ -1837,93 +799,6 @@ def _gzip_cached(path: Path, data: bytes) -> bytes:
     if key not in _GZ:
         _GZ[key] = gzip.compress(data, 6)
     return _GZ[key]
-
-
-def library(db, query: str = "", item: int = 0):
-    """Bibliothèque de recherches : liste (filtrée par mots-clés) ou contenu complet d'une entrée."""
-    if item:
-        r = db.one("SELECT * FROM web_cache WHERE id=?", (item,))
-        if not r:
-            raise ApiError(404, "Entrée introuvable")
-        return dict(r)
-    rows = db.cache_search(query, 60) if query.strip() else db.q("SELECT * FROM web_cache ORDER BY id DESC LIMIT 60")
-    stats = db.one("SELECT COUNT(*) AS n, COALESCE(SUM(kind='search'),0) AS s FROM web_cache")
-    return {"total": stats["n"], "searches": stats["s"],
-            "items": [{"id": r["id"], "kind": r["kind"], "key": r["key"].split("|", 1)[-1] if r["kind"] == "search" else r["key"],
-                       "agent": r["agent"], "task_id": r["task_id"], "created_at": r["created_at"], "size": len(r["content"])} for r in rows]}
-
-
-def _chat_history(db, thread: int = 0) -> dict:
-    from .chat import history, latest_thread
-    thread = thread or latest_thread(db)
-    t = db.one("SELECT * FROM chat_threads WHERE id=?", (thread,)) if thread else None
-    return {"thread": dict(t) if t else None, "messages": history(db, thread) if t else []}
-
-
-def _chat_threads(db) -> list[dict]:
-    from .chat import threads
-    return threads(db)
-
-
-def _create_selected_text(cfg, db, body):
-    """Création locale d'une tâche autonome, sans appel ni planification."""
-    if (not isinstance(body, dict) or set(body) != {"agent", "title", "description"}
-            or any(not isinstance(body[k], str) for k in ("agent", "title", "description"))):
-        raise ApiError(400, "Tâche individuelle invalide")
-    agent, title, description = body["agent"], body["title"].strip(), body["description"].strip()
-    if agent not in ROLES or not 1 <= len(title) <= 200 or not 1 <= len(description) <= 20000:
-        raise ApiError(400, "Agent, titre ou consigne invalide")
-    tid = db.add_task(title, agent, description, created_by="owner")
-    db.log("proprietaire", "task", f"Tâche textuelle #{tid} créée", tid)
-    return task_detail(cfg, db, tid)
-
-
-def _execute_selected_text(cfg, db, task_id, body):
-    """Port propriétaire opt-in. Aucun cycle général ni appel sans confirmation."""
-    from .runner import _confirmed_text_matches
-    from .orchestrator import Studio
-    from copy import deepcopy
-    from .llm import make_llm, LLMError, resolve_provider, OPENAI_URL
-    if (not isinstance(body, dict) or set(body) != {"confirm", "digest", "max_micros"}
-            or body["confirm"] is not True):
-        raise ApiError(400, "Confirmation explicite requise")
-    if task_id <= 0:
-        raise ApiError(400, "Identifiant invalide")
-    confirmation = {"digest": body["digest"], "max_micros": body["max_micros"]}
-    task = db.task(task_id)
-    if not _confirmed_text_matches(cfg, db, task, confirmation):
-        raise ApiError(409, "Tâche, configuration ou confirmation non éligible")
-    # Même configuration figée pour le client, le modèle, la réservation et
-    # le règlement. L'original reste partagé avec les autres routes.
-    frozen = deepcopy(cfg)
-    if not _confirmed_text_matches(frozen, db, task, confirmation):
-        raise ApiError(409, "Configuration modifiée avant exécution")
-    provider = resolve_provider(frozen)
-    frozen.data["provider"] = provider
-    if not _confirmed_text_matches(frozen, db, task, confirmation):
-        raise ApiError(409, "Fournisseur modifié avant exécution")
-    try:
-        # Construction native uniquement, le runner refait le contrôle après claim.
-        client = make_llm(frozen)
-    except LLMError:
-        raise ApiError(409, "Fournisseur indisponible") from None
-    if (getattr(client, "provider", provider) != provider
-            or (provider == "openai" and getattr(client, "url", OPENAI_URL) != OPENAI_URL)):
-        raise ApiError(409, "Destination fournisseur divergente")
-    outcome = Studio(frozen, db, client).run_selected_text(task_id, confirmation=confirmation)
-    if outcome == "skipped":
-        raise ApiError(409, "Tâche déjà acquise ou confirmation périmée")
-    return {"status": outcome, "task": task_detail(cfg, db, task_id)}
-
-
-def _chat_send(cfg, db, body: dict) -> dict:
-    from .chat import send, ChatBusy
-    try:
-        return send(cfg, db, body.get("text", ""), int(body.get("thread") or 0) or None)
-    except ChatBusy as e:
-        raise ApiError(409, str(e)) from None
-    except ValueError as e:
-        raise ApiError(400, str(e))
 
 
 class _GuardedServer(ThreadingHTTPServer):

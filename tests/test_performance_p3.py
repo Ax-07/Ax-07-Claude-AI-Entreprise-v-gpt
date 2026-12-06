@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from ai_studio import server
+from ai_studio.api import pilotage
 from test_core import Base
 
 
@@ -49,7 +50,7 @@ class PerformanceReadTest(Base):
         self.db.run("INSERT INTO costs(ts,day,month,agent,model,usd) VALUES (?,?,?,?,?,?)",
                     (fixed.isoformat(),day,day[:7],"data","fixture",0.125))
         for days in (7,30):
-            with patch.object(server,"now",return_value=fixed):
+            with patch.object(pilotage,"now",return_value=fixed):
                 report,sql = self.trace(lambda: server.insights(self.cfg,self.db,days))
             task_queries=[q for q in sql if "FROM tasks" in q]
             self.assertEqual(len(task_queries),1)
@@ -93,10 +94,10 @@ class PerformanceReadTest(Base):
         self.db.add_approval("data",ids[0],"decision",{"question":"Fictif"},"Fixture")
         self.db.run("INSERT INTO costs(ts,day,month,agent,model,usd) VALUES (?,?,?,?,?,?)",
                     (stamp,stamp[:10],stamp[:7],"data","fixture",0.125))
-        with patch.object(server,"now",return_value=fixed):
+        with patch.object(pilotage,"now",return_value=fixed):
             rows,sql=self.trace(lambda:server.agents(self.cfg,self.db))
         self.assertEqual(len(sql),5)
-        self.assertEqual([r["name"] for r in rows],[r.name for r in server.ROLES.values()])
+        self.assertEqual([r["name"] for r in rows],[r.name for r in pilotage.ROLES.values()])
         data=next(r for r in rows if r["name"]=="data")
         self.assertEqual((data["pending"],data["done"],data["failed"],data["blocked"],data["decisions"]),(1,3,1,1,1))
         self.assertEqual((data["verified"],data["partial"],data["rejected"],data["cost_month"]),(1,1,1,0.125))
