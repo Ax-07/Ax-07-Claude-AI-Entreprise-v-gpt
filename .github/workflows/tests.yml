@@ -129,7 +129,7 @@ jobs:
         run: python -m outils.recette_integration_historique_b
       - name: Automation native adoptée (10 recettes source composées)
         run: python -m outils.recette_automation_hote
-      - name: CRM et commerce démo adoptés (18 recettes HTTP source)
+      - name: CRM et commerce démo adoptés (15 recettes HTTP source)
         run: python -m outils.recette_business_hote
       - name: Dépendances du vrai lanceur Windows (Python 3.11)
         if: runner.os == 'Windows' && matrix.python == '3.11'

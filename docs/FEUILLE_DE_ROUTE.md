@@ -33,7 +33,7 @@ Rien de ce qui suit ne se règle dans le code ; l'application est prête à s'en
 
 **Fin du lot** : un devis accepté donne un acompte puis un solde, avec PDF, envoi validé et recettes justes ; tests et parcours navigateur.
 
-## Lot 3 — Retirer la facturation de démonstration (décision)
+## Lot 3 — Retirer la facturation de démonstration (fait le 06/12/2026, ADR-020)
 
 L'ancien module de facturation fictive (`business/billing*.py`, sa partie de `demo_api.py` et son écran) est remplacé par les vraies factures depuis le 05/12. Le retirer évite la confusion entre les deux. Données fictives seulement : rien de réel n'est perdu.
 

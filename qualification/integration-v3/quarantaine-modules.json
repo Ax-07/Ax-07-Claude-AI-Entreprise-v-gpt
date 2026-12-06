@@ -1,10 +1,4 @@
 {
- "test_business_billing.BillingTest.test_pdf_version_and_real_pdf": {
-  "cause": "PDF réel impossible en root : le navigateur refuse de tourner sans bac à sable (machine de développement)",
-  "si": [
-   "root"
-  ]
- },
  "test_business_commercial.CommercialTest.test_real_pdf": {
   "cause": "PDF réel impossible en root : le navigateur refuse de tourner sans bac à sable (machine de développement)",
   "si": [

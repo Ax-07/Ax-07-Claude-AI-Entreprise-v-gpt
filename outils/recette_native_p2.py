@@ -6,8 +6,6 @@ les mêmes 9 recettes s'exécutent sur ce code intégré depuis le 05/12/2026.
 """
 import io
 import os
-import sqlite3
-from contextlib import closing
 from datetime import date,timedelta
 from pathlib import Path
 import subprocess
@@ -20,7 +18,6 @@ sys.path.insert(0,str(ROOT))
 sys.path.insert(0,str(ROOT/"tests"))
 
 from ai_studio import auth, backup, medias, module_native_backup as nb, module_authorization as ma
-from ai_studio import module_coordination as mc
 from ai_studio.config import load_config
 from ai_studio.db import DB
 from ai_studio.module_maintenance import CoordinationError
@@ -46,7 +43,6 @@ from ai_studio.multimedia.locking import operation_lock
 from ai_studio.video import _which
 from ai_studio.business.crm import CRM
 from ai_studio.business.commercial import Commercial
-from ai_studio.business.billing import Billing
 from test_core import Base
 from test_module_authorization import AuthMixin
 
@@ -64,7 +60,7 @@ def automation_document():
             "limits":{"max_steps":10,"max_iterations":0,"max_parallel_steps":1,"max_duration_seconds":300,"max_retries":0}}
 
 
-def billed_fixture(db,crm,cid):
+def ordered_fixture(db,crm,cid):
     db.kv_set("crm_demo_initialized","1")
     c=Commercial(db,crm)
     offer=c.propose_offer("P2-FIXTURE",{"name":"Service P2 fictif","kind":"service",
@@ -78,20 +74,7 @@ def billed_fixture(db,crm,cid):
     for decision in ("submit","validate","accept"):
         q=c.decide_quote(q["id"],q["revision"],q["version"]["digest"],decision,True)
     order=c.convert(q["id"],q["revision"],q["version"]["digest"],True)
-    billing=Billing(db,crm)
-    doc=billing.plan(order["id"],order["digest"],0,due,due,"Conditions fictives")[0]
-    doc=billing.issue(doc["id"],doc["revision"],doc["version"]["digest"],True)
-    v=doc["version"]["digest"]
-    payment=billing.propose_payment(doc["id"],v,358,"p2-payment")
-    payment=billing.decide_payment(payment["id"],payment["revision"],payment["digest"],"approve",True)
-    billing.apply_event(payment["id"],billing.fixture_event(payment["id"],"succeeded"),True)
-    credit=billing.credit(doc["id"],v,120,"Avoir après paiement",True)
-    credit=billing.issue(credit["id"],credit["revision"],credit["version"]["digest"],True)
-    refund=billing.propose_refund(doc["id"],v,payment["id"],credit["id"],120,"p2-refund")
-    refund=billing.decide_payment(refund["id"],refund["revision"],refund["digest"],"approve",True)
-    event=billing.fixture_event(refund["id"],"succeeded")
-    result=billing.apply_event(refund["id"],event,True)
-    return billing,doc,order,refund,event,result
+    return c,order
 
 
 class NativeCoordinationTest(AuthMixin,Base):
@@ -315,10 +298,9 @@ class NativeCoordinationTest(AuthMixin,Base):
         with self.assertRaises(StudioError):
             Queue(restored).enqueue(self.project["id"],self.project["revision"],"draft")
 
-    def test_billing_and_native_cloud_references_survive_roundtrip(self):
-        billing,doc,order,refund,event,result=billed_fixture(self.db,self.crm,self.cid)
-        board=billing.board()
-        self.assertEqual(board["orders"][0]["billing_summary"]["net_received_cents"],238)
+    def test_order_and_native_cloud_references_survive_roundtrip(self):
+        commercial,order=ordered_fixture(self.db,self.crm,self.cid)
+        board=commercial.board()
         refs=[verified_media_reference(self.cloud,self.job["id"])]
         service=Service(self.cloud)
         for key,request in (("png",Request("demo","demo-image","text_to_image","Fixture",1,"1:1")),
@@ -343,11 +325,10 @@ class NativeCoordinationTest(AuthMixin,Base):
         for ref in refs:
             self.assertEqual(revalidate_reference(repo,ref),ref)
         self.db=DB(self.cfg.db_path)
-        restored=Billing(self.db,CRM(self.db))
+        restored=Commercial(self.db,CRM(self.db))
         self.assertEqual(restored.board(),board)
-        self.assertEqual(restored.apply_event(refund["id"],event,True),result)
-        self.assertEqual([r[0] for r in self.db.q("SELECT amount_cents FROM sales ORDER BY id")],[358,-120])
-        self.assertEqual(restored.c.mission(order["id"])["status"],"paused")
+        self.assertEqual(restored.order(order["id"])["digest"],order["digest"])
+        self.assertEqual(restored.mission(order["id"])["status"],"paused")
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM costs")[0],2)
 
     def test_live_and_pending_cloud_refused(self):
@@ -358,33 +339,6 @@ class NativeCoordinationTest(AuthMixin,Base):
         with self.assertRaisesRegex(CoordinationError,"Cloud non terminale"):
             nb.capture(self.cfg,"pending")
         self.assertFalse((self.cfg.data_dir/nb.ROOT/"pending").exists())
-
-
-class BillingGuardTest(Base):
-    def test_legacy_and_native_receipt_tampering_refused(self):
-        crm=CRM(self.db)
-        cid=crm.contact("billing@example.invalid","Client fictif")
-        billing,doc,order,refund,event,result=billed_fixture(self.db,crm,cid)
-        archive=self.dir/"billing-proof.sqlite"
-        with closing(sqlite3.connect(archive)) as copy:
-            self.db.conn.backup(copy)
-        self.db.conn.close()
-        mc.guard_shared_restore(self.cfg,archive)
-        with closing(mc._open(archive)) as saved:
-            nb._billing_check(saved)
-        # Alter only the disposable archived receipt. All CRM tables stay
-        # identical: this is the formerly uncovered restore boundary.
-        with closing(sqlite3.connect(archive)) as copy:
-            copy.execute("DROP TRIGGER crm_billing_sales_no_update")
-            copy.execute("UPDATE sales SET amount_cents=-119 WHERE id=?",("hq-demo-payment-"+str(refund["id"]),))
-            copy.commit()
-        with self.assertRaisesRegex(CoordinationError,"Reçus de facturation CRM"):
-            mc.guard_shared_restore(self.cfg,archive)
-        with closing(mc._open(archive)) as saved:
-            with self.assertRaisesRegex(CoordinationError,"facturation CRM"):
-                nb._billing_check(saved)
-        self.db=DB(self.cfg.db_path)
-        self.assertEqual(Billing(self.db,CRM(self.db)).balance(doc["id"])["net_received_cents"],238)
 
 
 if __name__=="__main__":
@@ -400,6 +354,6 @@ if __name__=="__main__":
         raise SystemExit(84)
     program=unittest.main(verbosity=2,exit=False)
     result=program.result
-    if result.testsRun!=9 or result.skipped:
-        raise SystemExit("Recette native incomplète : 9 tests requis sans exclusion.")
+    if result.testsRun!=8 or result.skipped:
+        raise SystemExit("Recette native incomplète : 8 tests requis sans exclusion.")
     raise SystemExit(0 if result.wasSuccessful() else 1)

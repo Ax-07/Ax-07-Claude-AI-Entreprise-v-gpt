@@ -4,22 +4,23 @@ from ai_studio.business.support import Support
 from ai_studio.business.crm import Conflict
 from ai_studio.business import deliverable_review
 from ai_studio.business.restore_guard import check
-import test_business_billing as fixtures
+import test_business_crm
+import test_business_commercial as fixtures
 
 class SupportTest(unittest.TestCase):
-    setUp=fixtures.BillingTest.setUp
-    prepare=fixtures.BillingTest.prepare
-    plan=fixtures.BillingTest.plan
-    issue=fixtures.BillingTest.issue
-    pay=fixtures.BillingTest.pay
+    setUp=test_business_crm.CRMTest.setUp
+
+    def prepare(self):
+        c,cid=fixtures.CommercialTest.prepare(self)
+        i=fixtures.CommercialTest.approved(self,c)
+        q=fixtures.CommercialTest.draft(self,c,cid,i)
+        q=fixtures.CommercialTest.accept(self,c,q)
+        return c,c.convert(q["id"],q["revision"],q["version"]["digest"],True)
 
     def ready(self):
         b,o=self.prepare()
-        d=self.issue(b,self.plan(b,o,0)[0])
-        i=self.pay(b,d,358,"support-pay")
-        b.apply_event(i["id"],b.fixture_event(i["id"],"succeeded"),True)
-        review=deliverable_review.submit(b.c,o["id"],0,"Livrable fictif","# Rapport fictif\n## Résultat\nContenu vérifié.")
-        deliverable_review.decide(b.c,o["id"],review["id"],review["digest"],"approve","Qualité vérifiée",True)
+        review=deliverable_review.submit(b,o["id"],0,"Livrable fictif","# Rapport fictif\n## Résultat\nContenu vérifié.")
+        deliverable_review.decide(b,o["id"],review["id"],review["digest"],"approve","Qualité vérifiée",True)
         return Support(self.db,self.crm),o,review
 
     def test_delivery_feedback_exact_replay_and_no_side_effect(self):
@@ -41,17 +42,13 @@ class SupportTest(unittest.TestCase):
         for table in ("tasks","costs","approvals"):
             self.assertEqual(self.db.one("SELECT count(*) FROM "+table)[0],0)
 
-    def test_unpaid_or_nonlatest_delivery_refused(self):
+    def test_unapproved_or_nonlatest_delivery_refused(self):
         b,o=self.prepare()
-        r=deliverable_review.submit(b.c,o["id"],0,"Livrable fictif","# Rapport fictif\n## Résultat\nContenu vérifié.")
+        r=deliverable_review.submit(b,o["id"],0,"Livrable fictif","# Rapport fictif\n## Résultat\nContenu vérifié.")
         s=Support(self.db,self.crm)
         with self.assertRaises(Conflict): s.deliver(o["id"],o["digest"],r["id"],r["digest"],True)
-        deliverable_review.decide(b.c,o["id"],r["id"],r["digest"],"approve","Qualité vérifiée",True)
-        with self.assertRaises(Conflict): s.deliver(o["id"],o["digest"],r["id"],r["digest"],True)
-        d=self.issue(b,self.plan(b,o,0)[0])
-        i=self.pay(b,d,358,"support-pay")
-        b.apply_event(i["id"],b.fixture_event(i["id"],"succeeded"),True)
-        deliverable_review.submit(b.c,o["id"],1,"Version suivante","# Rapport fictif\n## Résultat\nAutre contenu.")
+        deliverable_review.decide(b,o["id"],r["id"],r["digest"],"approve","Qualité vérifiée",True)
+        deliverable_review.submit(b,o["id"],1,"Version suivante","# Rapport fictif\n## Résultat\nAutre contenu.")
         with self.assertRaises(Conflict): s.deliver(o["id"],o["digest"],r["id"],r["digest"],True)
         self.assertIsNone(s.board()["orders"][0]["delivery"])
 
@@ -78,7 +75,6 @@ class SupportTest(unittest.TestCase):
         self.assertEqual(s.board()["orders"][0]["tickets"][0],u)
 
     def test_redelivery_and_feedback_amendment_chain(self):
-        from ai_studio.business.indicators import summarize
         s,o,r=self.ready()
         d=s.deliver(o["id"],o["digest"],r["id"],r["digest"],True)
         feedback=s.feedback(d["id"],d["digest"],False,"Premier retour",True)
@@ -94,15 +90,9 @@ class SupportTest(unittest.TestCase):
         y=s.revise(o["id"],1,x["digest"],"redelivery",payload,True)
         self.assertEqual(y["delivery"]["deliverable_id"],r2["id"])
         self.assertIsNone(y["feedback"])
-        self.assertIsNone(summarize(self.db)["support"]["satisfaction_demo_bps"])
         z=s.revise(o["id"],2,y["digest"],"feedback",{"satisfied":False,"note":"Autre problème fictif","reason":"Retour après correction"},True)
         self.assertEqual(z["revision"],3)
         self.assertEqual(len(s.board()["orders"][0]["tickets"]),2)
-        report=summarize(self.db)
-        self.assertEqual(report["support"]["satisfaction_demo_bps"],0)
-        self.assertEqual(report["support"]["responded_orders"],1)
-        self.assertEqual(report["finance"]["net_received_cents"],358)
-        self.assertIsNone(report["availability"]["customer_satisfaction_bps"])
         self.assertEqual(s.board()["orders"][0]["feedback"],feedback)
         for table in ("tasks","costs","approvals"):
             self.assertEqual(self.db.one("SELECT count(*) FROM "+table)[0],0)
@@ -151,4 +141,4 @@ class SupportTest(unittest.TestCase):
         self.assertEqual(len(current["tickets"]),1)
         self.assertEqual(self.db.one("SELECT count(*) FROM crm_support_revisions")[0],1)
         self.assertEqual(self.db.one("SELECT count(*) FROM crm_support_feedback")[0],1)
-        self.assertEqual(self.db.one("SELECT count(*) FROM sales")[0],1)
+        self.assertEqual(self.db.one("SELECT count(*) FROM sales")[0],0)

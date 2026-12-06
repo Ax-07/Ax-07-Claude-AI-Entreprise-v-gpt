@@ -1,7 +1,6 @@
 """Essential local demo support. No delivery transport, notification or agent."""
 import re
-from .billing import Billing, components, invoice_lines
-from .commercial import confirmed, check_digest, fingerprint
+from .commercial import Commercial, confirmed, check_digest, fingerprint
 from .crm import Conflict
 from .crm.store import clean
 from .pipeline import integer
@@ -37,8 +36,7 @@ def record_digest(row):
 
 class Support:
     def __init__(self,db,crm):
-        self.b=Billing(db,crm)
-        self.c=self.b.c
+        self.c=Commercial(db,crm)
         self.crm=crm
         self.conn=crm.conn
         with crm.transaction():
@@ -68,28 +66,6 @@ class Support:
         row=self.c.get(table,"id",ident)
         check_digest(row["digest"],record_digest(row))
         return row
-
-    def _paid(self,order):
-        # Reuse E's exact-cent components and balances under the same lock as
-        # the delivery proof. No payment state, new receipt or ledger is written.
-        plan=self.conn.execute("SELECT id FROM crm_billing_plans WHERE order_id=?",(order["id"],)).fetchone()
-        if not plan: raise Conflict("Plan de facturation fictif requis")
-        docs=self.b.plan_docs(plan["id"])
-        main=[d for d in docs if d["kind"]!="credit"]
-        expected=components(invoice_lines(self.c.quote(order["quote_id"])["version"]["data"]))
-        actual=[0]*len(expected)
-        if not main: raise Conflict("Facture fictive requise")
-        for d in main:
-            if d["state"]!="issued": raise Conflict("Toutes les factures doivent être émises")
-            values=components(d["version"]["data"]["lines"])
-            if len(values)!=len(expected): raise Conflict("Plan non réconcilié")
-            actual=[a+b for a,b in zip(actual,values)]
-            balance=self.b.balance(d["id"])
-            if balance["due_cents"] or balance["refund_due_cents"]:
-                raise Conflict("Règlement fictif non soldé")
-            if any(i["state"] not in ("succeeded","failed","rejected") for i in self.b.intents(d["id"])):
-                raise Conflict("Intention de règlement non terminale")
-        if actual!=expected: raise Conflict("Plan non réconcilié")
 
     def _delivery(self,ident):
         row=self._read(TABLES[0],ident)
@@ -121,7 +97,6 @@ class Support:
             check_digest(deliverable_digest,review["digest"])
             if not review["decision"] or review["decision"]["verdict"]!="approve":
                 raise Conflict("Livrable non approuvé")
-            self._paid(order)
             return self._insert(TABLES[0],{"order_id":order_id,"order_digest":order_digest,
                                 "deliverable_id":deliverable_id,"deliverable_digest":deliverable_digest})
 

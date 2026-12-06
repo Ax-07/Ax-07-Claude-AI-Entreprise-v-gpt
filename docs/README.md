@@ -10,7 +10,7 @@ Mise à jour le 06/12/2026. Trois familles : ce qui est **à jour** (à suivre),
 | [ETAT.md](ETAT.md) | État du produit en une page : ce qui marche, ce qui est en démonstration |
 | [FEUILLE_DE_ROUTE.md](FEUILLE_DE_ROUTE.md) | Lots à venir, dans l'ordre, avec leur critère de fin |
 | [CONTINUITE.md](CONTINUITE.md) | Reprendre le développement : architecture, commandes de test, CI, journal des PR |
-| [socle/DECISIONS.md](socle/DECISIONS.md) | Registre des décisions (ADR-001 à ADR-019) |
+| [socle/DECISIONS.md](socle/DECISIONS.md) | Registre des décisions (ADR-001 à ADR-020) |
 | [CONCEPTION.md](CONCEPTION.md) | Vision, principes, agents, garde-fous, modèle de données |
 | [CONTRIBUTION.md](CONTRIBUTION.md) | Branches, PR, revue, CI |
 | [VIDEO.md](VIDEO.md) | Studio vidéo : mise en route, chaînes, publication YouTube |
@@ -23,7 +23,7 @@ Le statut actuel de chaque module est celui de [ETAT.md](ETAT.md) ; ces dossiers
 
 | Dossier | Contenu | Statut actuel |
 |---|---|---|
-| [business/](business/) | CRM, pipeline, catalogue, devis, facturation, indicateurs, marketing, support (phases A à I) | CRM, devis, factures, avoirs et recettes réels ; facturation de démonstration, pipeline, support, marketing encore en démonstration |
+| [business/](business/) | CRM, pipeline, catalogue, devis, facturation, indicateurs, marketing, support (phases A à I) | CRM, devis, factures (acomptes et solde), avoirs et recettes réels ; facturation de démonstration retirée (ADR-020) ; pipeline, support, marketing encore en démonstration |
 | [automation/](automation/) | Automation Center : format de workflow, contrats, simulation (phases A à L) | Simulation seulement ; stockage adopté |
 | [studio/](studio/) | Montage (`studio-edit`) : API, architecture, rendu FFmpeg (phases B à I) | Ouvert sur la vraie base ; rendu des exports manuel |
 | [multimedia/](multimedia/) | Creative et fournisseurs vidéo, image, voix (phases A à H) | Port exposé ; Runway en sommeil |
