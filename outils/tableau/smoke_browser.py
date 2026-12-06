@@ -271,10 +271,11 @@ def main():
                 # Envoi au client : demande créée dans le centre de décisions, rien ne part sans validation.
                 page.once("dialog", lambda dialog: dialog.accept())
                 page.get_by_role("button", name="Envoyer FAC-000001 au client").click()
-                # Le PDF est généré par le navigateur local avant la mise au coffre : démarrage à froid lent en CI.
+                # Le PDF est généré par le navigateur local avant la mise au coffre : démarrage à froid lent en CI
+                # (plus de 30 s observé) ; même délai maximal que le générateur (pdf.html_to_pdf, 120 s).
                 try:
                     expect(page.locator("[data-invoice-state=issued] [data-send-state=pending]")).to_contain_text(
-                        "en attente de ta validation", timeout=30000)
+                        "en attente de ta validation", timeout=120000)
                 except AssertionError:
                     print("Messages de la page :", page.locator("[role=status],[role=alert],.toast").all_inner_texts())
                     raise
