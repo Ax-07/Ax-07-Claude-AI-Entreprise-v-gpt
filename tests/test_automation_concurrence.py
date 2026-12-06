@@ -53,3 +53,28 @@ class AutomationConcurrence(Base):
                 with native_entry.native_profile(self.cfg):
                     pass
         self.assertLess(time.monotonic() - started, 1)
+
+    def test_ecriture_attend_un_autre_processus_au_dela_de_5_s(self):
+        """Stockage Automation tenu en écriture 5,5 s par un autre accès : l'écriture suivante attend
+        (« database is locked » vu sous Windows en CI avec l'ancienne limite de 5 s)."""
+        import sqlite3
+        from contextlib import closing
+        from ai_studio.automation.workflows import Repository, WRITE_WAIT_SECONDS
+        path = self.dir / "automation-essai.db"
+        Repository(path)
+        held = threading.Event()
+
+        def hold():
+            with closing(sqlite3.connect(str(path), isolation_level=None)) as db:
+                db.execute("BEGIN IMMEDIATE")
+                held.set()
+                time.sleep(5.5)
+                db.rollback()
+        t = threading.Thread(target=hold)
+        t.start()
+        held.wait()
+        started = time.monotonic()
+        Repository(path)                                   # lève OperationalError avec l'ancienne limite
+        self.assertGreater(time.monotonic() - started, 5)
+        t.join()
+        self.assertGreater(WRITE_WAIT_SECONDS, 5)

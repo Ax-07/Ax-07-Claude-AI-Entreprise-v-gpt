@@ -29,6 +29,8 @@ class ExchangeDisabled(PermissionError):
 def now():
     return datetime.now(timezone.utc).isoformat()
 
+WRITE_WAIT_SECONDS = 30
+
 class Repository:
     def __init__(self, path, *, exchange_enabled=False):
         # Caller must supply a private, trusted filesystem path, never user input.
@@ -93,7 +95,9 @@ class Repository:
 
     @contextmanager
     def _transaction(self):
-        with access(self.path), closing(sqlite3.connect(str(self.path), timeout=5, isolation_level=None)) as db:
+        # Écritures concurrentes (plusieurs processus, fsync complet) : sous Windows, 5 s ne suffisaient
+        # pas toujours en CI (« database is locked ») ; l'attente reste bornée.
+        with access(self.path), closing(sqlite3.connect(str(self.path), timeout=WRITE_WAIT_SECONDS, isolation_level=None)) as db:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("PRAGMA synchronous=FULL")

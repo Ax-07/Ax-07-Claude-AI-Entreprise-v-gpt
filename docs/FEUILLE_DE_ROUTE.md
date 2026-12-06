@@ -20,7 +20,7 @@ Rien de ce qui suit ne se règle dans le code ; l'application est prête à s'en
 
 ## Lot 1 — Fiabiliser la CI (fait le 06/12/2026)
 
-- Fait : le test Automation des quatre validations concurrentes (503 sous Windows) venait d'une attente de 1 s sur la réservation de la base commune ; portée à 15 s, maintenance toujours refusée aussitôt.
+- Fait : le test Automation des quatre validations concurrentes (503 sous Windows) venait d'une attente de 1 s sur la réservation de la base commune ; portée à 15 s, maintenance toujours refusée aussitôt ; même cause pour les écritures concurrentes de plusieurs processus (« database is locked »), attente portée de 5 à 30 s.
 - Surveiller la génération PDF au démarrage (délai du parcours porté à 120 s).
 
 **Fin du lot** : trois exécutions complètes de la CI (9 jobs) vertes sans relance.

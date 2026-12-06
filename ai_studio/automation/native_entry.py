@@ -35,7 +35,7 @@ def native_profile(cfg, *, create=False):
                 from .workflows import Repository
                 Repository(store)
             _ordinary(store)
-            with closing(sqlite3.connect(store.as_uri()+"?mode=ro",uri=True,timeout=1)) as probe:
+            with closing(sqlite3.connect(store.as_uri()+"?mode=ro",uri=True,timeout=COMMON_WAIT_SECONDS)) as probe:
                 if probe.execute("PRAGMA user_version").fetchone()[0]!=SCHEMA_VERSION:
                     raise HostMaintenance("native V10 store required")
             # Les opérations Automation concurrentes se succèdent sur cette réservation : attendre

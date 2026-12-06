@@ -34,7 +34,7 @@ Application locale (Python 3.10+, SQLite, bibliothèque standard ; `cryptography
 
 ```
 ruff check .                                                     # Pyflakes (F) et syntaxe (E9), bloquant en CI
-python -m outils.ci_socle_tests --expected 751                   # valeur de .github/workflows/tests.yml
+python -m outils.ci_socle_tests --expected 752                   # valeur de .github/workflows/tests.yml
 python -m outils.ci_modules_tests --strict                       # quarantaine : qualification/integration-v3/QUARANTAINE_MODULES.md
 python3 outils/tableau/build.py                                  # après toute modification de index_source.html
 python -m outils.tableau.smoke_browser                           # parcours navigateur réel (Playwright)
@@ -130,5 +130,5 @@ Retrait des modes parallèle et isolé (06/12/2026, ADR-019, décision du propri
 
 Documentation réorganisée (06/12/2026) : `CONTINUITE.md` raccourci (ce fichier ; journal antérieur au 04/12 archivé dans `historique/`), index `docs/README.md`, feuille de route `FEUILLE_DE_ROUTE.md`, README et conception mis à jour.
 
-CI fiable, lot 1 de la feuille de route (06/12/2026) : le test Automation des quatre validations concurrentes échouait parfois sous Windows (trois 503). Cause : chaque opération Automation réserve la base commune (`BEGIN IMMEDIATE`, `native_entry.native_profile`) pendant toute sa durée, et la suivante n'attendait que 1 s avant d'abandonner (`HostMaintenance` → 503). Attente portée à `COMMON_WAIT_SECONDS` = 15 s ; une maintenance réelle (verrou P0 exclusif) refuse toujours sans attendre. Reproduit puis corrigé : `tests/test_automation_concurrence.py` (2) ; socle 751.
+CI fiable, lot 1 de la feuille de route (06/12/2026) : le test Automation des quatre validations concurrentes échouait parfois sous Windows (trois 503). Cause : chaque opération Automation réserve la base commune (`BEGIN IMMEDIATE`, `native_entry.native_profile`) pendant toute sa durée, et la suivante n'attendait que 1 s avant d'abandonner (`HostMaintenance` → 503). Attente portée à `COMMON_WAIT_SECONDS` = 15 s ; une maintenance réelle (verrou P0 exclusif) refuse toujours sans attendre. Même famille, vue à la deuxième exécution de vérification : `test_automation_engine.test_processes_acquire_and_execute` (quatre processus) échouait sous Windows sur « database is locked » ; les écritures du dépôt Automation (`workflows.Repository._transaction`) attendaient 5 s, portées à `WRITE_WAIT_SECONDS` = 30 s, et le contrôle de lecture du stockage à 15 s. Chaque cas est reproduit par un test qui échoue avec l'ancienne limite : `tests/test_automation_concurrence.py` (3) ; socle 752.
 
