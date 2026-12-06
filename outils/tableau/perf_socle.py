@@ -19,6 +19,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from ai_studio import server, missions
+from ai_studio.api import pilotage
 from ai_studio.config import load_config
 from ai_studio.db import DB
 
@@ -103,7 +104,7 @@ def main():
         try:
             seed(db)
             changes=db.conn.total_changes
-            with patch.object(old,"now",return_value=FIXED),patch.object(server,"now",return_value=FIXED):
+            with patch.object(old,"now",return_value=FIXED),patch.object(pilotage,"now",return_value=FIXED):
                 results={"objectives":compare(db,lambda:old.objectives(cfg,db),lambda:server.objectives(cfg,db)),
                          "insights_7":compare(db,lambda:old.insights(cfg,db,7),lambda:server.insights(cfg,db,7)),
                          "insights_30":compare(db,lambda:old.insights(cfg,db,30),lambda:server.insights(cfg,db,30))}
@@ -111,15 +112,15 @@ def main():
             # Same large fixture plus representative historical sales and dual
             # links, several roles and costs, without altering first-lot measures.
             stamp=FIXED.isoformat()
-            for i,name in enumerate(server.ROLES):
-                db.conn.execute("UPDATE tasks SET agent=? WHERE id % ? = ?",(name,len(server.ROLES),i))
+            for i,name in enumerate(pilotage.ROLES):
+                db.conn.execute("UPDATE tasks SET agent=? WHERE id % ? = ?",(name,len(pilotage.ROLES),i))
             db.conn.execute("INSERT INTO sales(id,created_at,recorded_at,amount,currency,livemode,stage) VALUES (?,?,?,?,?,?,?)",
                             ("fixture-order",stamp,stamp,1,"EUR",0,"a_livrer"))
             order=db.one("SELECT rowid FROM sales WHERE id='fixture-order'")[0]
             db.conn.execute("UPDATE tasks SET order_ref=? WHERE id%11=0",(order,))
             db.conn.commit()
             changes=db.conn.total_changes
-            with patch.object(old,"now",return_value=FIXED),patch.object(server,"now",return_value=FIXED), \
+            with patch.object(old,"now",return_value=FIXED),patch.object(pilotage,"now",return_value=FIXED), \
                  patch.object(old_missions,"now",return_value=FIXED),patch.object(missions,"now",return_value=FIXED), \
                  patch.object(old_missions,"iso",return_value=stamp),patch.object(missions,"iso",return_value=stamp):
                 results["agents"]=compare(db,lambda:old.agents(cfg,db),lambda:server.agents(cfg,db))
