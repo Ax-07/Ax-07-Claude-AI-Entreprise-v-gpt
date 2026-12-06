@@ -965,6 +965,214 @@ class _DeadlineInput(io.RawIOBase):
 
 
 
+# ============================================================================ Routes GET propriétaire
+# Table déclarative (plan d'audit, étape 3) : motif, gestionnaire (cfg, db, q, *arguments) et forme de la
+# réponse : "json" (corps JSON, statut 200), "preview" ((octets, type) servis par _preview, isolés) ou
+# "download" ((octets, nom) en pièce jointe). Un gestionnaire lève ApiError pour tout autre statut.
+# <id> : entier ; <nom> : un segment ; <reste> (dernier) : les segments restants, éventuellement aucun.
+def _match_route(pattern, parts):
+    """Arguments extraits d'un chemin découpé (<id> entier, <nom> texte), ou None."""
+    if len(parts) != len(pattern):
+        return None
+    args = []
+    for want, got in zip(pattern, parts):
+        if want == "<id>":
+            if not got.isdigit():
+                return None
+            args.append(int(got))
+        elif want == "<nom>":
+            args.append(got)
+        elif want != got:
+            return None
+    return args
+
+
+class GetRoute:
+    __slots__ = ("pattern", "handler", "kind")
+
+    def __init__(self, pattern: str, handler, kind: str = "json"):
+        if kind not in ("json", "preview", "download"):
+            raise ValueError(kind)
+        self.pattern = tuple(pattern.split("/"))
+        self.handler = handler
+        self.kind = kind
+
+    def match(self, parts):
+        if self.pattern[-1] == "<reste>":
+            fixed = len(self.pattern) - 1
+            args = _match_route(self.pattern[:fixed], parts[:fixed]) if len(parts) >= fixed else None
+            return None if args is None else [*args, "/".join(parts[fixed:])]
+        return _match_route(self.pattern, parts)
+
+
+def _get_parallel_incident(cfg, db, q):
+    from .parallel_incident import inspect_incident
+    from .process_lock import MaintenanceBusy
+    try:
+        return inspect_incident(cfg, db)
+    except (ValueError, MaintenanceBusy) as exc:
+        raise ApiError(409, str(exc)) from None
+
+
+def _get_module_finance_list(cfg, db, q):
+    from .module_authorization import receipt
+    return [receipt(cfg, db, row[0]) for row in db.q(
+        "SELECT id FROM approvals WHERE action='module_finance_simulation' ORDER BY id DESC LIMIT 100")]
+
+
+def _get_module_finance(cfg, db, q, request_id):
+    from .module_authorization import receipt
+    try:
+        return receipt(cfg, db, request_id)
+    except ValueError:
+        raise ApiError(409, "Reçu financier indisponible")
+
+
+def _get_settings_company(cfg, db, q):
+    from .business.legal_profile import view as legal_view
+    return legal_view(cfg)
+
+
+def _get_business_crm(cfg, db, q):
+    # CRM sur la vraie base (05/12/2026) ; en démonstration isolée, route servie avant la table.
+    from .business.owner_crm import board as crm_board
+    return crm_board(db, q("q") or "")
+
+
+def _get_report(cfg, db, q):
+    from .reports import monthly
+    m = q("month", "") or None
+    if m and not re.fullmatch(r"\d{4}-\d{2}", m):
+        raise ApiError(400, "Mois au format AAAA-MM")
+    return monthly(cfg, db, m)
+
+
+def _get_costs_uncertain(cfg, db, q):
+    from .module_finance import uncertain_spend
+    return uncertain_spend(cfg, db)
+
+
+def _get_finances_receipts(cfg, db, q):
+    from .business import receipts
+    year = _query_int(q("year"), now().year)
+    if not 2000 <= year <= 2100:
+        raise ApiError(400, "Année invalide")
+    out = receipts.summary(cfg, db.conn, year)
+    if q("format") == "csv":
+        data = receipts.csv_text(out["entries"]).encode("utf-8")
+        return {"filename": f"livre-des-recettes-{year}.csv", "data": base64.b64encode(data).decode("ascii")}
+    return out
+
+
+def _video_settings_errors(fn):
+    def wrapped(cfg, db, q, *args):
+        from . import video_settings as vs
+        try:
+            return fn(cfg, db, q, *args)
+        except vs.SettingsError as e:
+            raise ApiError(400, str(e))
+    return wrapped
+
+
+@_video_settings_errors
+def _get_video_settings(cfg, db, q):
+    from . import video_settings as vs
+    return vs.status(cfg, db)
+
+
+@_video_settings_errors
+def _get_video_voices(cfg, db, q):
+    from . import video_settings as vs
+    return vs.voices(q("provider", "openai"))
+
+
+@_video_settings_errors
+def _get_video_sample(cfg, db, q, name):
+    from . import video_settings as vs
+    return vs.sample_file(cfg, name).read_bytes(), "audio/mpeg"
+
+
+def _get_agent_rules(cfg, db, q):
+    return [dict(r) for r in db.q("SELECT id, agent, rule, reason, created_at FROM agent_rules WHERE active=1 ORDER BY agent, id")]
+
+
+def _get_prospects(cfg, db, q):
+    from . import prospects
+    return {"prospects": prospects.listing(db, limit=500), "counts": prospects.counts(db)}
+
+
+def _get_missions(cfg, db, q):
+    from .missions import missions
+    return missions(db)
+
+
+def _get_mission(cfg, db, q, kind, ref):
+    from .missions import detail
+    if kind not in ("objectif", "commande") or not ref.isdigit():
+        raise ApiError(404, "Route inconnue")
+    try:
+        m = detail(db, kind, int(ref))
+        return {**m, **mission_history(db, kind, int(ref))}
+    except KeyError as e:
+        raise ApiError(404, str(e))
+
+
+def _get_events(cfg, db, q):
+    if q("journal") == "1":
+        if q("catalog") == "1":
+            return journal_catalog(db)
+        return journal_events(db, before=_query_int(q("before"), 0), limit=_query_int(q("limit"), 50),
+                              agent=q("agent"), kind=q("kind"), mission=q("mission"), importance=q("importance"))
+    return events(cfg, db, _query_int(q("since"), 0), _query_int(q("limit"), 40))
+
+
+GET_ROUTES = (
+    GetRoute("status", lambda cfg, db, q: status(cfg, db)),
+    GetRoute("agents", lambda cfg, db, q: agents(cfg, db)),
+    GetRoute("approvals", lambda cfg, db, q: approvals(cfg, db)),
+    GetRoute("approvals/<id>/livrable/<reste>", lambda cfg, db, q, aid, sub: deliverable_preview(cfg, db, aid, sub), "preview"),
+    GetRoute("approvals/<id>/media", lambda cfg, db, q, aid: media_preview(cfg, db, aid), "preview"),
+    GetRoute("approvals/<id>/video", lambda cfg, db, q, aid: (video_preview(cfg, db, aid), "video/mp4"), "preview"),
+    GetRoute("approvals/<id>/preview", lambda cfg, db, q, aid: (page_preview(cfg, db, aid),), "preview"),
+    GetRoute("costs", lambda cfg, db, q: costs(cfg, db)),
+    GetRoute("costs/uncertain", _get_costs_uncertain),
+    GetRoute("finances/receipts", _get_finances_receipts),
+    GetRoute("report", _get_report),
+    GetRoute("objectives", lambda cfg, db, q: objectives(cfg, db)),
+    GetRoute("files", lambda cfg, db, q: files(cfg, db)),
+    GetRoute("file", lambda cfg, db, q: file_content(cfg, db, q("path"))),
+    GetRoute("download", lambda cfg, db, q: file_download(cfg, q("path")), "download"),
+    GetRoute("map", lambda cfg, db, q: map_settings(cfg, db)),
+    GetRoute("integrations", lambda cfg, db, q: integrations(cfg, db)),
+    GetRoute("sales", lambda cfg, db, q: sales(cfg, db)),
+    GetRoute("sales/<id>", lambda cfg, db, q, oid: order_detail(cfg, db, oid)),
+    GetRoute("inbox", lambda cfg, db, q: inbox(cfg, db)),
+    GetRoute("activities", lambda cfg, db, q: activities(cfg, db)),
+    GetRoute("studio", lambda cfg, db, q: studio(cfg, db)),
+    GetRoute("maintenance", lambda cfg, db, q: maintenance(cfg, db)),
+    GetRoute("queue", lambda cfg, db, q: queue(cfg, db)),
+    GetRoute("tasks", lambda cfg, db, q: tasks(cfg, db, q("status"), q("agent"), _query_int(q("limit"), 50))),
+    GetRoute("tasks/<id>", lambda cfg, db, q, tid: task_detail(cfg, db, tid)),
+    GetRoute("chat", lambda cfg, db, q: _chat_history(db, _query_int(q("thread"), 0))),
+    GetRoute("chat/threads", lambda cfg, db, q: _chat_threads(db)),
+    GetRoute("missions", _get_missions),
+    GetRoute("missions/<nom>/<nom>", _get_mission),
+    GetRoute("library", lambda cfg, db, q: library(db, q("q"), _query_int(q("id"), 0))),
+    GetRoute("insights", lambda cfg, db, q: insights(cfg, db, _query_int(q("days"), 7))),
+    GetRoute("events", _get_events),
+    GetRoute("agent-rules", _get_agent_rules),
+    GetRoute("prospects", _get_prospects),
+    GetRoute("settings/company", _get_settings_company),
+    GetRoute("business/crm", _get_business_crm),
+    GetRoute("parallel-incident", _get_parallel_incident),
+    GetRoute("module-finance", _get_module_finance_list),
+    GetRoute("module-finance/<id>", _get_module_finance),
+    GetRoute("video/settings", _get_video_settings),
+    GetRoute("video/voices", _get_video_voices),
+    GetRoute("video/sample/<nom>", _get_video_sample, "preview"),
+)
+
+
 # ============================================================================ Routes POST propriétaire
 # Table déclarative (plan d'audit, étape 3) : chaque route exige par défaut l'en-tête Origin exact, en plus
 # des contrôles communs (session, X-AI-Studio, Origin éventuelle identique, Sec-Fetch-Site). Les routes
@@ -981,19 +1189,7 @@ class PostRoute:
 
     def match(self, parts):
         """Arguments extraits (<id> entier, <nom> texte) ou None."""
-        if len(parts) != len(self.pattern):
-            return None
-        args = []
-        for want, got in zip(self.pattern, parts):
-            if want == "<id>":
-                if not got.isdigit():
-                    return None
-                args.append(int(got))
-            elif want == "<nom>":
-                args.append(got)
-            elif want != got:
-                return None
-        return args
+        return _match_route(self.pattern, parts)
 
     def enabled(self, cfg) -> bool:
         return self.flag is None or cfg.get("runtime", self.flag, default=False) is True
@@ -1232,6 +1428,19 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                              "font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(body)
+
+        def _download(self, data: bytes, name: str):
+            """Fichier de l'espace de travail en pièce jointe : jamais interprété par le navigateur."""
+            from urllib.parse import quote
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(name, safe=""))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
 
         def _preview(self, body: bytes, ctype: str = "text/html; charset=utf-8"):
             """Aperçu d'une page ou d'un livrable avant validation : aucun script, isolé (sandbox)."""
@@ -1477,136 +1686,16 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                 if demo_path is not None and method=="GET" and parts==["video","voices"]:
                     return self._send(403, {"error":"Consultation fournisseur désactivée en démonstration"})
                 if method == "GET":
-                    if parts == ["parallel-incident"]:
-                        from .parallel_incident import inspect_incident
-                        from .process_lock import MaintenanceBusy
-                        try:
-                            return self._send(200, inspect_incident(cfg, db))
-                        except (ValueError, MaintenanceBusy) as exc:
-                            raise ApiError(409, str(exc)) from None
-                    if parts == ["module-finance"]:
-                        from .module_authorization import receipt
-                        return self._send(200, [receipt(cfg, db, row[0]) for row in db.q(
-                            "SELECT id FROM approvals WHERE action='module_finance_simulation' ORDER BY id DESC LIMIT 100")])
-                    if len(parts) == 2 and parts[0] == "module-finance" and parts[1].isdigit():
-                        from .module_authorization import receipt
-                        try:
-                            return self._send(200, receipt(cfg, db, int(parts[1])))
-                        except ValueError:
-                            raise ApiError(409, "Reçu financier indisponible")
-                    routes = {
-                        "status": lambda: status(cfg, db), "agents": lambda: agents(cfg, db),
-                        "approvals": lambda: approvals(cfg, db), "costs": lambda: costs(cfg, db),
-                        "objectives": lambda: objectives(cfg, db), "files": lambda: files(cfg, db),
-                        "map": lambda: map_settings(cfg, db), "integrations": lambda: integrations(cfg, db),
-                        "sales": lambda: sales(cfg, db), "inbox": lambda: inbox(cfg, db),
-                        "activities": lambda: activities(cfg, db),
-                        "studio": lambda: studio(cfg, db), "maintenance": lambda: maintenance(cfg, db),
-                    }
-                    if len(parts) == 2 and parts[0] == "sales" and parts[1].isdigit():
-                        return self._send(200, order_detail(cfg, db, int(parts[1])))
-                    if parts == ["settings", "company"]:
-                        from .business.legal_profile import view as legal_view
-                        return self._send(200, legal_view(cfg))
-                    if parts == ["business", "crm"]:
-                        # CRM sur la vraie base (05/12/2026) ; en démonstration isolée, route servie plus haut.
-                        from .business.owner_crm import board as crm_board
-                        return self._send(200, crm_board(db, q("q") or ""))
-                    if parts == ["queue"]:
-                        return self._send(200, queue(cfg, db))
-                    if parts == ["tasks"]:
-                        return self._send(200, tasks(cfg, db, q("status"), q("agent"), _query_int(q("limit"), 50)))
-                    if len(parts) == 2 and parts[0] == "tasks" and parts[1].isdigit():
-                        return self._send(200, task_detail(cfg, db, int(parts[1])))
-                    if len(parts) >= 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "livrable":
-                        return self._preview(*deliverable_preview(cfg, db, int(parts[1]), "/".join(parts[3:])))
-                    if len(parts) == 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "media":
-                        return self._preview(*media_preview(cfg, db, int(parts[1])))
-                    if len(parts) == 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "video":
-                        return self._preview(video_preview(cfg, db, int(parts[1])), "video/mp4")
-                    if len(parts) == 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "preview":
-                        return self._preview(page_preview(cfg, db, int(parts[1])))
-                    if parts == ["chat"]:
-                        return self._send(200, _chat_history(db, _query_int(q("thread"), 0)))
-                    if parts == ["chat", "threads"]:
-                        return self._send(200, _chat_threads(db))
-                    if parts == ["report"]:
-                        import re as _re
-                        from .reports import monthly
-                        m = q("month", "") or None
-                        if m and not _re.fullmatch(r"\d{4}-\d{2}", m):
-                            raise ApiError(400, "Mois au format AAAA-MM")
-                        return self._send(200, monthly(cfg, db, m))
-                    if parts == ["costs", "uncertain"]:
-                        from .module_finance import uncertain_spend
-                        return self._send(200, uncertain_spend(cfg, db))
-                    if parts == ["finances", "receipts"]:
-                        import base64 as _b64
-                        from .business import receipts
-                        year = _query_int(q("year"), now().year)
-                        if not 2000 <= year <= 2100:
-                            raise ApiError(400, "Année invalide")
-                        out = receipts.summary(cfg, db.conn, year)
-                        if q("format") == "csv":
-                            data = receipts.csv_text(out["entries"]).encode("utf-8")
-                            return self._send(200, {"filename": f"livre-des-recettes-{year}.csv",
-                                                    "data": _b64.b64encode(data).decode("ascii")})
+                    for route in GET_ROUTES:
+                        args = route.match(parts)
+                        if args is None:
+                            continue
+                        out = route.handler(cfg, db, q, *args)
+                        if route.kind == "preview":
+                            return self._preview(*out)
+                        if route.kind == "download":
+                            return self._download(*out)
                         return self._send(200, out)
-                    if parts[:1] == ["video"]:
-                        from . import video_settings as vs
-                        try:
-                            if parts == ["video", "settings"]:
-                                return self._send(200, vs.status(cfg, db))
-                            if parts == ["video", "voices"]:
-                                return self._send(200, vs.voices(q("provider", "openai")))
-                            if len(parts) == 3 and parts[1] == "sample":
-                                return self._preview(vs.sample_file(cfg, parts[2]).read_bytes(), "audio/mpeg")
-                        except vs.SettingsError as e:
-                            raise ApiError(400, str(e))
-                    if parts == ["agent-rules"]:
-                        return self._send(200, [dict(r) for r in db.q("SELECT id, agent, rule, reason, created_at FROM agent_rules WHERE active=1 ORDER BY agent, id")])
-                    if parts == ["prospects"]:
-                        from . import prospects
-                        return self._send(200, {"prospects": prospects.listing(db, limit=500), "counts": prospects.counts(db)})
-                    if parts == ["missions"]:
-                        from .missions import missions
-                        return self._send(200, missions(db))
-                    if len(parts) == 3 and parts[0] == "missions" and parts[1] in ("objectif", "commande") and parts[2].isdigit():
-                        from .missions import detail
-                        try:
-                            m = detail(db, parts[1], int(parts[2]))
-                            return self._send(200, {**m, **mission_history(db, parts[1], int(parts[2]))})
-                        except KeyError as e:
-                            raise ApiError(404, str(e))
-                    if parts == ["library"]:
-                        return self._send(200, library(db, q("q"), _query_int(q("id"), 0)))
-                    if parts == ["insights"]:
-                        return self._send(200, insights(cfg, db, _query_int(q("days"), 7)))
-                    if parts == ["events"]:
-                        if q("journal") == "1":
-                            if q("catalog") == "1":
-                                return self._send(200, journal_catalog(db))
-                            return self._send(200, journal_events(db, before=_query_int(q("before"), 0),
-                                limit=_query_int(q("limit"), 50), agent=q("agent"), kind=q("kind"),
-                                mission=q("mission"), importance=q("importance")))
-                        return self._send(200, events(cfg, db, _query_int(q("since"), 0), _query_int(q("limit"), 40)))
-                    if parts == ["download"]:
-                        from urllib.parse import quote
-                        data, name = file_download(cfg, q("path"))
-                        self.send_response(200)
-                        self.send_header("Content-Type", "application/octet-stream")
-                        self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(name, safe=""))
-                        self.send_header("Cache-Control", "no-store")
-                        self.send_header("X-Content-Type-Options", "nosniff")
-                        self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
-                        self.send_header("Content-Length", str(len(data)))
-                        self.end_headers()
-                        self.wfile.write(data)
-                        return
-                    if parts == ["file"]:
-                        return self._send(200, file_content(cfg, db, q("path")))
-                    if len(parts) == 1 and parts[0] in routes:
-                        return self._send(200, routes[parts[0]]())
                 elif method == "POST":
                     if parts[:1] == ["creative"]:
                         from .multimedia.owner_http import handle
