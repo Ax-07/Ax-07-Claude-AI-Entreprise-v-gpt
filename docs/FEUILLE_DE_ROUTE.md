@@ -53,7 +53,7 @@ L'ancien module de facturation fictive (`business/billing*.py`, sa partie de `de
 
 **Fin du lot** : un email client devient un ticket, la réponse validée part, le ticket se ferme.
 
-## Lot 6 — Marketing réel
+## Lot 6 — Marketing réel (fait le 06/12/2026)
 
 - Audiences construites depuis le CRM, en respectant le registre d'opposition (STOP) et la base légale de chaque contact.
 - Contenus préparés par l'agent Marketing ; toute diffusion passe par la file de validation.

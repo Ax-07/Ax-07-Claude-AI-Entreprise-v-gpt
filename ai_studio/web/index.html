@@ -340,7 +340,7 @@ document.addEventListener("keydown", e => { if(e.key==="Escape") $("#chat").clas
 // ------------------------------------------------ navigation (même menu que la maquette)
 const NAV=[["PILOTAGE",[
 ["home","Vue d’ensemble","HOME",()=>{}],["decisions","Centre de décisions","SHIELD",()=>openDecisions()],["missions","Missions","FLAG",()=>openMissions("open")],["objectives","Objectifs","TARGET",()=>openObjectives()],["agents","Équipe IA","USERS",()=>openTeam()],["city","Ville de l’entreprise","GRID",()=>{}]]],
-["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["crm","Sales Center · CRM","USERS",()=>openCRM()],["pipeline","Pipeline commercial","TARGET",()=>openPipeline()],["commercial","Catalogue et devis","COIN",()=>openCommercial()],["support","Support client","USERS",()=>openSupport()],["marketing","Marketing Hub démo","TARGET",()=>openMarketing()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["automation","Automation Center","GRID",()=>openAutomation()],["analyses","Finances","CHART",()=>openCosts()]]],
+["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["crm","Sales Center · CRM","USERS",()=>openCRM()],["pipeline","Pipeline commercial","TARGET",()=>openPipeline()],["commercial","Catalogue et devis","COIN",()=>openCommercial()],["support","Support client","USERS",()=>openSupport()],["marketing","Marketing Hub","TARGET",()=>openMarketing()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["automation","Automation Center","GRID",()=>openAutomation()],["analyses","Finances","CHART",()=>openCosts()]]],
 ["RESSOURCES",[["files","Documents","BOOK",()=>openFiles()],["events","Journal d’activité","BELL",()=>openEvents()],["integrations","Intégrations","PLUG",()=>openIntegrations()],["maintenance","Maintenance","SHIELD",()=>openMaintenance()],["settings","Paramètres","GEAR",()=>openSettings()]]]];
 let studioStart="videos";
 const ROUTES=Object.fromEntries(NAV.flatMap(([,rows])=>rows.map(r=>[r[0],r])));
@@ -756,7 +756,76 @@ async function openProspects(filter){
 function openProspect(p){const source=/^https?:\/\//i.test(p.source||"")?h("a",{href:p.source,target:"_blank",rel:"noopener noreferrer",class:"link"},"Consulter la source publique"):null;modal(p.company||p.name||p.email,h("div",{class:"v2stack"},metricTiles([["Statut",(PST[p.status]||[p.status])[0]],["Contact",p.email],["Offre",p.offer||"—"]]),h("div",{class:"box"},h("span",{},"Premier contact : "+dateLabel(p.first_contact_at)),h("span",{},"Réponse : "+dateLabel(p.replied_at)),h("span",{},"Action suivante : "+dateLabel(p.next_action_at)),source),h("h3",{},"Notes"),h("div",{class:"pre"},p.notes||"Aucune note."),p.status==="stop"||p.status==="refus"?h("p",{class:"st-failed"},"Ne pas recontacter."):null));}
 
 // ------------------------------------------------ Sales Center : démonstration isolée
+// Marketing réel (lot 6, 06/12/2026) : campagnes email vers le CRM ; la démonstration isolée sert la même route.
+async function openMarketingReal(first){
+  const epoch=navEpoch,alive=()=>PAGE==="marketing"&&epoch===navEpoch;
+  const root=h("div",{class:"v2stack"}),status=h("p",{role:"status","aria-label":"État marketing"},""),content=h("div",{class:"v2stack"});
+  const call=p=>api("POST","/api/business/marketing",p);
+  const btn=(label,fn,cls="btn")=>h("button",{class:cls,type:"button",onclick:fn},label);
+  const input=(label,value="",max=160)=>h("input",{type:"text","aria-label":label,value,maxlength:max});
+  const area=(label,value="",max=8000)=>h("textarea",{"aria-label":label,maxlength:max,rows:6},value);
+  const field=(control)=>h("label",{class:"support-field"},h("span",{},control.getAttribute("aria-label")),control);
+  const when=x=>x?new Date(x).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"}):"—";
+  const stateLabel={draft:"Brouillon",prepared:"Préparée — envois soumis à ta validation",cancelled:"Annulée"};
+  const recLabel={sent:"envoyé",pending:"en attente de ta validation",refused:"refusé",failed:"non envoyé",uncertain:"issue incertaine",bounced:"rebond"};
+  let board=first,busy=false;
+  async function load(){const r=await call({action:"marketing_board"});if(alive()){board=r;draw();}}
+  async function run(payload,done,ask){
+    if(busy||!alive()||(ask&&!confirm(ask)))return;busy=true;status.textContent="Opération en cours…";
+    try{const r=await call(payload);if(alive()){await load();status.textContent=typeof done==="function"?done(r):done;}}
+    catch(e){if(alive())status.textContent=e.message;}finally{busy=false;}
+  }
+  function draft(c){
+    const name=input("Nom campagne "+c.id,c.name),tag=input("Étiquette CRM campagne "+c.id,c.tag,50),brief=area("Brief campagne "+c.id,c.brief,2000);
+    const subject=input("Objet campagne "+c.id,c.subject,200),body=area("Texte campagne "+c.id,c.body);
+    const a=c.audience;
+    return h("div",{class:"v2stack"},
+      h("div",{class:"topactions support-form"},field(name),field(tag)),field(brief),field(subject),field(body),
+      h("p",{class:"small muted"},c.text_source==="agent"?"Texte proposé par l’agent Marketing : relis-le avant de préparer l’envoi.":"La signature légale et la phrase d’opposition « STOP » sont ajoutées automatiquement à chaque email."),
+      h("div",{class:"topactions"},
+        btn("Enregistrer la campagne "+c.id,()=>run({action:"campaign_update",id:c.id,revision:c.revision,name:name.value,tag:tag.value,brief:brief.value,subject:subject.value,body:body.value},"Campagne enregistrée.")),
+        c.task&&["pending","running","waiting"].includes(c.task.status)?h("span",{class:"small"},"L’agent Marketing rédige (tâche #"+c.task.id+")."):
+          btn("Demander le texte à l’agent Marketing",()=>run({action:"campaign_ask_agent",id:c.id,revision:c.revision},"Tâche confiée à l’agent Marketing."))),
+      h("h4",{},"Audience : "+a.eligible.length+" destinataire"+(a.eligible.length>1?"s":"")+" retenu"+(a.eligible.length>1?"s":"")),
+      h("p",{class:"small muted"},"Contacts du CRM portant l’étiquette, sans opposition, avec une base légale enregistrée dans leur fiche pour la finalité « marketing » et le canal email (consentement ou intérêt légitime, en cours)."),
+      dossierTable(["Contact","Base légale"],a.eligible.map(p=>h("tr",{"data-campaign-eligible":p.email},h("td",{},(p.name?p.name+" · ":"")+p.email),h("td",{},p.basis==="consent"?"consentement":"intérêt légitime"))),"Personne n’est retenu."),
+      a.excluded.length?h("details",{},h("summary",{},a.excluded.length+" contact(s) écarté(s)"),...a.excluded.map(p=>h("p",{class:"small","data-campaign-excluded":p.email},p.email+" — "+p.why))):null,
+      h("div",{class:"topactions"},
+        btn("Préparer l’envoi de la campagne "+c.id,()=>run({action:"campaign_prepare",id:c.id,revision:c.revision,confirm:true},r=>"Envoi préparé : "+r.recipients.length+" emails attendent ta validation.","Créer une demande d’envoi par destinataire retenu ? Le texte et la liste seront figés ; rien ne part sans ta validation."),"btn pri"),
+        btn("Abandonner la campagne "+c.id,()=>run({action:"campaign_cancel",id:c.id,revision:c.revision,confirm:true},"Campagne abandonnée.","Abandonner ce brouillon ?"))));
+  }
+  function sent(c){
+    const n=c.counts;
+    return h("div",{class:"v2stack"},
+      metricTiles([["Envoyés",n.sent],["En attente de validation",n.pending],["Refusés",n.refused],["Non envoyés",n.failed+n.uncertain],["Rebonds",n.bounced],["Réponses reçues",n.replies],["Opposés depuis",n.opposed_since]]),
+      h("p",{},h("strong",{},c.subject)),h("p",{class:"small",style:{whiteSpace:"pre-wrap"}},c.body),
+      dossierTable(["Destinataire","État"],c.recipients.map(r=>h("tr",{"data-campaign-recipient":r.email,"data-recipient-state":r.state},
+        h("td",{},r.email+(r.opposed?" · opposition enregistrée":"")+(r.replied?" · a répondu":"")),h("td",{},(recLabel[r.state]||r.state)+" (demande #"+r.approval_id+")")))),
+      c.state==="prepared"&&n.pending?h("div",{class:"topactions"},
+        btn("Valider et envoyer 10 emails de la campagne "+c.id,()=>run({action:"campaign_send",id:c.id,confirm:true},r=>r.validated+" email(s) validé(s)"+(r.blocked.length?", "+r.blocked.length+" bloqué(s) : "+r.blocked[0].error:"")+". Reste "+r.remaining+" à valider.","Valider et envoyer maintenant jusqu’à 10 emails de cette campagne ? L’opposition de chaque destinataire est revérifiée au moment de l’envoi."),"btn pri"),
+        btn("Annuler les envois restants",()=>run({action:"campaign_cancel",id:c.id,revision:c.revision,confirm:true},"Envois restants refusés.","Refuser tous les envois encore en attente de cette campagne ?"))):null);
+  }
+  function card(c){
+    return h("article",{class:"box","data-campaign":c.id,"data-campaign-state":c.state},
+      h("h3",{},"Campagne "+c.id+" · "+c.name),h("p",{class:"small"},stateLabel[c.state]+" · étiquette « "+c.tag+" » · créée le "+when(c.created_at)),
+      c.state==="draft"?draft(c):sent(c),
+      h("details",{},h("summary",{},"Historique"),...c.events.map(e=>h("p",{class:"small"},when(e.created_at)+" · "+e.event+" · "+e.actor+(e.detail?" · "+e.detail:"")))));
+  }
+  function draw(){
+    const name=input("Nom de la nouvelle campagne"),tag=input("Étiquette CRM de l’audience","",50),brief=area("Brief de la nouvelle campagne","",2000);
+    tag.setAttribute("list","campaign-tags");
+    put(content,h("form",{class:"box v2stack",onsubmit:e=>{e.preventDefault();run({action:"campaign_create",name:name.value,tag:tag.value,brief:brief.value},"Campagne créée.");}},
+        h("h3",{},"Nouvelle campagne email"),h("div",{class:"topactions support-form"},field(name),field(tag)),field(brief),
+        h("datalist",{id:"campaign-tags"},board.tags.map(t=>h("option",{value:t}))),h("button",{class:"btn pri",type:"submit"},"Créer la campagne")),
+      ...(board.campaigns.length?board.campaigns.map(card):[h("p",{class:"muted"},"Aucune campagne.")]));
+  }
+  put(root,h("p",{class:"box"},"Marketing — campagnes email vers tes contacts du CRM. L’audience exclut toute opposition (STOP) et tout contact sans base légale marketing en cours. Chaque email passe par ta validation ; l’opposition est revérifiée au moment de l’envoi."),status,content);
+  modal("Marketing Hub",root);draw();if(alive())status.textContent="Marketing réel.";
+}
+
 async function openMarketing(){
+  const first=await api("POST","/api/business/marketing",{action:"marketing_board"});
+  if(first.mode==="owner")return openMarketingReal(first);
   const epoch=navEpoch,alive=()=>PAGE==="marketing"&&epoch===navEpoch;
   const root=h("div",{class:"v2stack"}),status=h("p",{role:"status","aria-label":"État marketing"},"Chargement…"),forms=h("div",{class:"v2stack"}),content=h("div",{class:"v2stack"});
   const call=p=>api("POST","/api/business/demo",p),btn=(label,fn)=>h("button",{class:"btn",type:"button",onclick:fn},label);

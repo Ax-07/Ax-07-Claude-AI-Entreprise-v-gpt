@@ -55,7 +55,7 @@ class SupportReel(Base):
             approvals.decide(self.cfg, self.db, aid, True)
 
     def test_migration_v5(self):
-        self.assertEqual(schema.STUDIO_MIGRATIONS[-1], "studio-support-tickets-v5")
+        self.assertIn("studio-support-tickets-v5", schema.STUDIO_MIGRATIONS)
         self.assertEqual(schema.check_version(self.db.conn, schema.STUDIO_MIGRATIONS), len(schema.STUDIO_MIGRATIONS))
         self.assertIn("ticket_id", {r[1] for r in self.db.q("PRAGMA table_info(inbox)")})
 

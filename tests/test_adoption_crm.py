@@ -18,6 +18,10 @@ def downgrade_to_v3(db):
         db.run(f'DROP {row["type"].upper()} "{row["name"]}"')
     for row in db.q("SELECT name FROM sqlite_master WHERE lower(name) GLOB 'crm_*' AND type='table'"):
         db.run(f'DROP TABLE "{row["name"]}"')
+    for row in db.q("SELECT name FROM sqlite_master WHERE name GLOB 'marketing_campaign*' AND type='trigger'"):
+        db.run(f'DROP TRIGGER "{row["name"]}"')                          # marketing (v6), postérieur à l'adoption
+    for table in ("marketing_campaign_events", "marketing_campaign_recipients", "marketing_campaigns"):
+        db.run(f"DROP TABLE {table}")
     db.run("ALTER TABLE inbox DROP COLUMN ticket_id")                    # support (v5), postérieur à l'adoption
     for row in db.q("SELECT type, name FROM sqlite_master WHERE name GLOB 'support_*' AND type='trigger'"):
         db.run(f'DROP TRIGGER "{row["name"]}"')

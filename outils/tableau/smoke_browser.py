@@ -325,6 +325,40 @@ def main():
                 page.once("dialog", lambda dialog: dialog.accept("Question réglée par téléphone"))
                 ticket.get_by_role("button", name=re.compile("^Fermer sans réponse")).click()
                 expect(page.locator("#workbody")).to_contain_text("Aucun ticket ouvert.")
+                # Marketing réel (lot 6) : campagne créée et préparée depuis l'écran ; le contact opposé est écarté.
+                db = DB(cfg.db_path)
+                try:
+                    from datetime import date as _d, timedelta as _t
+                    from ai_studio.business.crm import evidence as _evidence
+                    crm = _CRM(db)
+                    for email, basis in (("lea@client.example", "consent"), ("stop@client.example", "consent"),
+                                         ("sans@client.example", None)):
+                        cid = crm.contact(email, email.split("@")[0], source="owner")
+                        crm.tags(cid, crm._snapshot(cid)["revision"], ["newsletter"])
+                        if basis:
+                            _evidence.record(crm, cid, crm._snapshot(cid)["revision"], purpose="marketing", channel="email",
+                                             basis=basis, evidence_ref="formulaire", review_on=(_d.today() + _t(days=300)).isoformat())
+                    crm.suppress("stop@client.example")
+                finally:
+                    db.conn.close()
+                page.locator('[data-page="marketing"]').click()
+                expect(page.locator("#workbody")).to_contain_text("Marketing réel.", timeout=20000)
+                page.get_by_label("Nom de la nouvelle campagne").fill("Lettre de décembre")
+                page.get_by_label("Étiquette CRM de l’audience").fill("newsletter")
+                page.get_by_role("button", name="Créer la campagne").click()
+                campaign = page.locator("[data-campaign][data-campaign-state=draft]")
+                expect(campaign.locator("[data-campaign-eligible]")).to_have_count(1)
+                expect(campaign.locator('[data-campaign-eligible="lea@client.example"]')).to_be_visible()
+                expect(campaign).to_contain_text("stop@client.example — opposition (STOP)")
+                campaign.get_by_label(re.compile("^Objet campagne")).fill("Nos nouveautés")
+                campaign.get_by_label(re.compile("^Texte campagne")).fill("Bonjour,\nvoici nos nouveautés.")
+                campaign.get_by_role("button", name=re.compile("^Enregistrer la campagne")).click()
+                expect(page.locator("[role=status][aria-label='État marketing']")).to_contain_text("Campagne enregistrée.")
+                page.once("dialog", lambda dialog: dialog.accept())
+                page.locator("[data-campaign]").get_by_role("button", name=re.compile("^Préparer l’envoi")).click()
+                prepared = page.locator("[data-campaign][data-campaign-state=prepared]")
+                expect(prepared.locator('[data-campaign-recipient="lea@client.example"][data-recipient-state=pending]')).to_have_count(1)
+                expect(prepared.locator("[data-campaign-recipient]")).to_have_count(1)
                 # Finances : la facture réglée et l'avoir remboursé alimentent le livre des recettes.
                 page.locator('[data-page="analyses"]').click()
                 expect(page.get_by_text("pour ta déclaration URSSAF")).to_be_visible()

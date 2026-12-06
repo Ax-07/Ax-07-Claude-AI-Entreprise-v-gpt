@@ -175,6 +175,25 @@ def send_email(ctx: ToolContext, to: str, reason: str, subject: str = "", body: 
             f"Rien d'autre à faire pour l'envoyer, ni relance ni demande au propriétaire.{note}")
 
 
+@tool("propose_campaign_text",
+      "Enregistre l'objet et le texte proposés pour une campagne email du propriétaire (campagne en brouillon, sur la "
+      "tâche de cette campagne uniquement). N'envoie rien : le propriétaire relit, prépare l'envoi et valide chaque email.",
+      {"campaign_id": {"type": "integer"}, "subject": {"type": "string", "description": "objet de l'email (200 caractères au plus)"},
+       "body": {"type": "string", "description": "texte de l'email, sans signature légale ni phrase d'opposition (ajoutées d'office)"}},
+      ["campaign_id", "subject", "body"])
+def propose_campaign_text(ctx: ToolContext, campaign_id: int, subject: str, body: str) -> str:
+    from ..marketing_campaigns import agent_proposal
+    if ctx.task is None:
+        return "Refusé : réservé à la tâche de la campagne."
+    try:
+        agent_proposal(ctx.db, ctx.task["id"], int(campaign_id), subject, body)
+    except ValueError as e:
+        return f"Refusé : {e}"
+    ctx.db.log(ctx.agent, "marketing", f"Texte proposé pour la campagne #{campaign_id}")
+    return (f"Texte enregistré pour la campagne #{campaign_id}. Le propriétaire le relira ; aucun envoi n'est fait. "
+            "Termine ta tâche en résumant ton choix d'objet et d'angle.")
+
+
 @tool("email_templates", "Liste les modèles d'emails (prospection, relance, réponse) et les champs à remplir pour send_email.", {})
 def email_templates(ctx: ToolContext) -> str:
     from .. import email_templates as et

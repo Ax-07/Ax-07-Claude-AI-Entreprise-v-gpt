@@ -308,7 +308,8 @@ class DB:
             if self.path != ":memory:":
                 schema.enable_wal(self.conn)
             schema.migrate(self.conn, schema.STUDIO_MIGRATIONS, (self._baseline_r09, self._task_dependencies_v1, self._task_execution_scope_v1,
-                                                                    self._crm_opposition_v3, self._support_tickets_v5))
+                                                                    self._crm_opposition_v3, self._support_tickets_v5,
+                                                                    self._marketing_campaigns_v6))
             # R05 : adoption métier permanente, distincte du versionnement.
             self._adopt_missing_budget_reservations()
             from .module_witness import verify_open
@@ -420,6 +421,11 @@ class DB:
     def _support_tickets_v5(self, conn):
         # Lot 5 (06/12/2026) : tickets du support réel, construits depuis la boîte mail (aucune donnée modifiée).
         from .support_tickets import install
+        install(conn)
+
+    def _marketing_campaigns_v6(self, conn):
+        # Lot 6 (06/12/2026) : campagnes email réelles vers le CRM (aucune donnée modifiée).
+        from .marketing_campaigns import install
         install(conn)
 
     def _migrate(self):
