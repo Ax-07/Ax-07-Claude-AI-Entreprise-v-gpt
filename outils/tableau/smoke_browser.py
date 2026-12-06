@@ -201,7 +201,22 @@ def main():
                 with page.expect_download() as download:
                     page.get_by_role("link", name="Télécharger", exact=True).first.click()
                 assert download.value.suggested_filename == "rapport-demo.txt"
-                for key, title in (("sales", "Clients et commandes"), ("studio", "Studio vidéo"),
+                # Menu par métier (06/12/2026) : six groupes repliables, choix mémorisé, page ouverte toujours visible.
+                groups = page.locator("[data-navgroup]")
+                expect(groups).to_have_count(6)
+                assert groups.all_inner_texts()[0].startswith("PILOTAGE")
+                ventes = page.locator('[data-navgroup="VENTES"]')
+                ventes.click()
+                expect(ventes).to_have_attribute("aria-expanded", "false")
+                expect(page.locator('[data-page="crm"]')).to_be_hidden()
+                page.reload()
+                expect(page.locator('[data-navgroup="VENTES"]')).to_have_attribute("aria-expanded", "false")
+                page.goto(page.url.split("#")[0] + "#crm")
+                expect(page.locator('[data-page="crm"]')).to_be_visible(timeout=20000)
+                expect(page.locator('[data-navgroup="VENTES"]')).to_have_attribute("aria-expanded", "true")
+                expect(page.locator('[data-navcount="support"]')).to_have_count(1)
+                expect(page.locator('[data-navcount="inbox"]')).to_have_count(1)
+                for key, title in (("sales", "Commandes Stripe"), ("studio", "Studio vidéo"),
                                    ("maintenance", "Maintenance"), ("settings", "Paramètres"),
                                    ("objectives", "Objectifs")):
                     page.locator(f'[data-page="{key}"]').click()

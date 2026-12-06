@@ -252,6 +252,8 @@ Le tableau de bord Command HQ est branché sur le moteur par une API locale ; la
 
 **Maquette** : [Command HQ](https://claude.ai/artifact/CvRpS2tPDf75zQ9GG3chXB) — menu latéral (niveau du HQ, XP, progression globale), tuiles d'indicateurs, carte isométrique avec vue ville et vue bureaux, fiche du pôle, fil d'activité, succès, cartes d'agents, file de tâches, pipeline de revenus.
 
+**Menu latéral** (06/12/2026) : six groupes par métier, repliables (choix mémorisé dans le navigateur) — Pilotage, Ventes, Clients, Marketing et contenus, Finances, Système — avec des compteurs d'attente sur le Centre de décisions, la Messagerie et le Support client.
+
 **Correspondance des écrans avec les données**
 
 | Élément du tableau de bord | Source réelle |
@@ -264,8 +266,8 @@ Le tableau de bord Command HQ est branché sur le moteur par une API locale ; la
 | Fiche du pôle | tâches et mémoire de l'agent du pôle |
 | Succès, niveau du HQ, XP | calculés à partir des tâches terminées et des revenus |
 | Centre de décisions (Valider / Refuser) | approvals |
-| Sales Center, Pipeline, Catalogue et devis | CRM, opportunités, devis, factures et avoirs |
-| Support client, Marketing Hub | tickets du support, campagnes email |
+| Ventes : Contacts (CRM), Pipeline, Devis et factures, Commandes Stripe | CRM, opportunités, devis, factures et avoirs, ventes Stripe |
+| Clients : Messagerie, Support client ; Marketing | emails reçus, tickets du support, campagnes email |
 
 **API locale** : un serveur HTTP Python standard sur `http://127.0.0.1:8765`, accessible uniquement depuis le PC. Le serveur (`ai_studio/server.py`) sert aussi la page du tableau de bord (`ai_studio/web/index.html`). Lancement : `python -m ai_studio serveur`, ou `run --tableau` pour le moteur et le tableau de bord ensemble.
 
@@ -304,7 +306,7 @@ L'installation prend une dizaine de minutes sur Windows et ne demande que Python
 
 ## 12. Tests et qualité
 
-Les tests n'appellent jamais l'API : un faux modèle rejoue des réponses au format exact de l'API. Au 06/12/2026 : 778 tests du socle et 415 tests des modules, exécutés à chaque PR sous Linux et Windows (Python 3.10, 3.11, 3.13), avec le lint Pyflakes, deux parcours navigateur réels et la recette de l'exécutable de bureau. La couverture des lignes de `ai_studio/` est mesurée en CI (seuil 78 %). Commandes et procédures : [CONTINUITE.md](CONTINUITE.md).
+Les tests n'appellent jamais l'API : un faux modèle rejoue des réponses au format exact de l'API. Au 06/12/2026 : 780 tests du socle et 415 tests des modules, exécutés à chaque PR sous Linux et Windows (Python 3.10, 3.11, 3.13), avec le lint Pyflakes, deux parcours navigateur réels et la recette de l'exécutable de bureau. La couverture des lignes de `ai_studio/` est mesurée en CI (seuil 78 %). Commandes et procédures : [CONTINUITE.md](CONTINUITE.md).
 
 **Règles qualité** : tout nouvel outil ou agent arrive avec son test ; les tests passent avant chaque livraison ; le premier lancement réel de chaque version est fait avec `run --once` et un objectif simple.
 

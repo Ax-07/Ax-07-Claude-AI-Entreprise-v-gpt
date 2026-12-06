@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 import sys
 from datetime import datetime, timedelta, timezone
 
@@ -24,6 +25,20 @@ def engine_state(cfg, db) -> dict:
     paused = db.one("SELECT message, ts FROM events WHERE kind='budget' ORDER BY id DESC LIMIT 1")
     return {"last_cycle_at": last, "running": alive,
             "last_budget_event": _row(paused) if paused else None}
+
+
+def _nav_counts(db) -> dict:
+    """Compteurs du menu (06/12/2026) : messages pas encore traités et tickets du support ouverts.
+    Message non traité = reçu ou en attente du plafond, ou confié à un agent dont la tâche n'est pas finie."""
+    counts = {}
+    try:
+        counts["inbox"] = db.one(
+            "SELECT COUNT(*) FROM inbox i LEFT JOIN tasks t ON t.id=i.task_id WHERE i.status IN ('received','waiting','new') "
+            "OR (i.status='queued' AND (t.id IS NULL OR t.status IN ('pending','running','blocked')))")[0]
+        counts["support"] = db.one("SELECT COUNT(*) FROM support_tickets WHERE state='open'")[0]
+    except sqlite3.DatabaseError:            # base scellée de l'exécutable P4 : tables non listées refusées
+        pass
+    return counts
 
 
 def status(cfg, db) -> dict:
@@ -78,6 +93,7 @@ def status(cfg, db) -> dict:
                   "failed": counts.get("failed", 0), "blocked": counts.get("blocked", 0), "done_today": done_today},
         "active_agents": active_agents, "agents_total": len(ROLES),
         "approvals_pending": len(db.pending_approvals()),
+        "nav_counts": _nav_counts(db),
         "approval_counts": approval_counts,
         "verified_rate": round(100 * verified / evaluated) if evaluated else None,
         "evaluated_tasks": evaluated,

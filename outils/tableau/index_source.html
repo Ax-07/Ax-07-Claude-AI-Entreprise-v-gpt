@@ -77,7 +77,7 @@ tr.click{cursor:pointer}tr.click:hover td{background:rgba(255,255,255,.03)}
 .wrap{display:grid;grid-template-columns:230px minmax(0,1fr);gap:20px;align-items:start;max-width:1800px}
 .side{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto;gap:12px;padding:16px 12px}
 .pn{background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:none;backdrop-filter:none}
-.side>.box{padding:12px}.navgroup{font-size:10px;letter-spacing:.12em;color:var(--muted);font-weight:600;padding:12px 12px 3px}
+.side>.box{padding:12px}.navgroup{font-size:10px;letter-spacing:.12em;color:var(--muted);font-weight:600;padding:12px 12px 3px;display:flex;align-items:center;justify-content:space-between;width:100%;background:none;border:0;cursor:pointer;text-align:left;font-family:inherit}.navgroup:hover{color:var(--text,#e2e8f0)}.navgroup:focus-visible{outline:2px solid #818cf8;outline-offset:2px;border-radius:6px}.navgroup[aria-expanded=false] .navchev{transform:rotate(-90deg)}.navchev{transition:transform .15s;font-size:11px}.navsection,.navlist{display:flex;flex-direction:column;gap:4px}.navlist[hidden]{display:none}.navcount{margin-left:auto;color:#fde68a;font-variant-numeric:tabular-nums}
 .navlink{padding:9px 10px;gap:9px;font-size:13px;border-radius:8px}.navlink.on{background:#29345e;border-color:#6366f1;box-shadow:none}
 .topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.topbar h1{font:700 28px/1.25 "Space Grotesk",sans-serif;margin:2px 0 4px}.eyebrow{font-size:10px;letter-spacing:.13em;color:#a5b4fc;margin:0}.topbar p{margin:0}
 .topactions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.btn{min-height:40px}.btn.pri{background:#4f46c7;border-color:#818cf8}.btn:disabled{cursor:not-allowed}
@@ -338,10 +338,14 @@ $("#chatform").onsubmit = async e => { e.preventDefault(); const text = $("#chat
 document.addEventListener("keydown", e => { if(e.key==="Escape") $("#chat").classList.remove("on"); });
 
 // ------------------------------------------------ navigation (même menu que la maquette)
+// Menu par métier (06/12/2026, choix du propriétaire) : groupes repliables (choix mémorisé), compteurs d'attente.
 const NAV=[["PILOTAGE",[
 ["home","Vue d’ensemble","HOME",()=>{}],["decisions","Centre de décisions","SHIELD",()=>openDecisions()],["missions","Missions","FLAG",()=>openMissions("open")],["objectives","Objectifs","TARGET",()=>openObjectives()],["agents","Équipe IA","USERS",()=>openTeam()],["city","Ville de l’entreprise","GRID",()=>{}]]],
-["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["crm","Sales Center · CRM","USERS",()=>openCRM()],["pipeline","Pipeline commercial","TARGET",()=>openPipeline()],["commercial","Catalogue et devis","COIN",()=>openCommercial()],["support","Support client","USERS",()=>openSupport()],["marketing","Marketing Hub","TARGET",()=>openMarketing()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["automation","Automation Center","GRID",()=>openAutomation()],["analyses","Finances","CHART",()=>openCosts()]]],
-["RESSOURCES",[["files","Documents","BOOK",()=>openFiles()],["events","Journal d’activité","BELL",()=>openEvents()],["integrations","Intégrations","PLUG",()=>openIntegrations()],["maintenance","Maintenance","SHIELD",()=>openMaintenance()],["settings","Paramètres","GEAR",()=>openSettings()]]]];
+["VENTES",[["prospects","Prospection","TARGET",()=>openProspects()],["crm","Contacts (CRM)","USERS",()=>openCRM()],["pipeline","Pipeline","TARGET",()=>openPipeline()],["commercial","Devis et factures","COIN",()=>openCommercial()],["sales","Commandes Stripe","COIN",()=>openSales()]]],
+["CLIENTS",[["inbox","Messagerie","MAIL",()=>openInbox()],["support","Support client","USERS",()=>openSupport()]]],
+["MARKETING ET CONTENUS",[["marketing","Marketing","TARGET",()=>openMarketing()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)]]],
+["FINANCES",[["analyses","Finances","CHART",()=>openCosts()]]],
+["SYSTÈME",[["automation","Automation","GRID",()=>openAutomation()],["files","Documents","BOOK",()=>openFiles()],["events","Journal d’activité","BELL",()=>openEvents()],["integrations","Intégrations","PLUG",()=>openIntegrations()],["maintenance","Maintenance","SHIELD",()=>openMaintenance()],["settings","Paramètres","GEAR",()=>openSettings()]]]];
 let studioStart="videos";
 const ROUTES=Object.fromEntries(NAV.flatMap(([,rows])=>rows.map(r=>[r[0],r])));
 function navigate(key, push=true, studioTab="videos"){
@@ -349,6 +353,7 @@ function navigate(key, push=true, studioTab="videos"){
   if(!ROUTES[key])key="home";closeModal();navEpoch++;PAGE=key;workStack=[];currentWork="";$("#workback").hidden=true;
   const home=key==="home"||key==="city";$("#overview").hidden=!home;$("#workspace").hidden=home;
   $("#pagetitle").textContent=key==="home"?"Centre de commandement":ROUTES[key][1];
+  navUnfold(key);
   document.querySelectorAll("[data-page]").forEach(b=>{const on=b.dataset.page===key;b.classList.toggle("on",on);if(on)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
   if(push&&location.hash!=="#"+key)history.pushState(null,"","#"+key);
   $(".side").classList.remove("navopen");$("#navtoggle").setAttribute("aria-expanded","false");
@@ -357,7 +362,26 @@ function navigate(key, push=true, studioTab="videos"){
   const epoch=navEpoch;Promise.resolve().then(()=>{if(epoch===navEpoch)return ROUTES[key][3]();}).catch(e=>{if(epoch===navEpoch&&PAGE===key)put($("#workbody"),h("p",{role:"alert"},e.message),h("button",{class:"btn",onclick:()=>navigate(key,false)},"Réessayer"));});
   window.scrollTo(0,0);
 }
-put($("#nav"),NAV.flatMap(([group,rows])=>[h("span",{class:"navgroup"},group),...rows.map(([key,l,i])=>h("button",{class:"navlink","data-page":key,onclick:()=>navigate(key)},ico(i==="MAIL"?"BELL":i,"#a5b4fc",18),l,key==="decisions"?h("span",{id:"navcount",style:{marginLeft:"auto",color:"#fde68a"}}):null))]));
+const NAV_FOLD_KEY="hq-menu-replie";
+let navFolded=new Set();
+try{navFolded=new Set(JSON.parse(localStorage.getItem(NAV_FOLD_KEY)||"[]"));}catch(e){navFolded=new Set();}
+function navSaveFolds(){try{localStorage.setItem(NAV_FOLD_KEY,JSON.stringify([...navFolded]));}catch(e){}}
+function navSetFold(group,folded){
+  if(folded)navFolded.add(group);else navFolded.delete(group);
+  const head=document.querySelector(`[data-navgroup="${group}"]`),list=document.querySelector(`[data-navlist="${group}"]`);
+  if(head)head.setAttribute("aria-expanded",String(!folded));if(list)list.hidden=folded;
+}
+// La page ouverte reste visible : son groupe se déplie s'il était replié.
+function navUnfold(key){const g=NAV.find(([,rows])=>rows.some(r=>r[0]===key));if(g&&navFolded.has(g[0])){navSetFold(g[0],false);navSaveFolds();}}
+const NAV_COUNTED={decisions:"Décisions en attente",inbox:"Messages non traités",support:"Tickets ouverts"};
+put($("#nav"),NAV.map(([group,rows])=>{
+  const id="navlist-"+group.toLowerCase().replace(/[^a-zà-ÿ]+/g,"-");
+  return h("div",{class:"navsection"},
+    h("button",{class:"navgroup",type:"button","data-navgroup":group,"aria-expanded":String(!navFolded.has(group)),"aria-controls":id,onclick:()=>{navSetFold(group,!navFolded.has(group));navSaveFolds();}},h("span",{},group),h("span",{class:"navchev","aria-hidden":"true"},"▾")),
+    h("div",{class:"navlist",id,"data-navlist":group,role:"group","aria-label":group,hidden:navFolded.has(group)},
+      ...rows.map(([key,l,i])=>h("button",{class:"navlink","data-page":key,onclick:()=>navigate(key)},ico(i==="MAIL"?"BELL":i,"#a5b4fc",18),l,
+        NAV_COUNTED[key]?h("span",{class:"navcount","data-navcount":key,id:key==="decisions"?"navcount":null,title:NAV_COUNTED[key]}):null))));
+}));
 $("#navtoggle").onclick=()=>{$(".side").classList.toggle("navopen");$("#navtoggle").setAttribute("aria-expanded",$(".side").classList.contains("navopen"));};
 $("#globalchat").onclick=openChat;$("#newmission").onclick=()=>navigate("objectives");$("#urgentgo").onclick=()=>navigate("decisions");
 window.addEventListener("popstate",()=>navigate(location.hash.slice(1)||"home",false));
@@ -391,7 +415,9 @@ function renderStatus(s){
   const run = s.engine.running, limit=b.day>=b.day_limit||b.month>=b.month_limit;
   put($("#engine"), h("span",{class:"live",style:{width:"8px",height:"8px",borderRadius:"50%",background:run?"#34D399":"#F87171",boxShadow:`0 0 10px ${run?"#34D399":"#F87171"}`,animation:run?null:"none"}}), h("span",{style:{color:run?"#34D399":"#FCA5A5"}}, !run?"Dernier cycle absent ou ancien":limit?"Cycle récent · plafond atteint":t.running?"Production en cours":"Cycle récent"));
   const ac=s.approval_counts||{}, urgent=(ac.pending||0)+(ac.uncertain||0);
-  $("#belldot").style.display = urgent ? "block" : "none";$("#navcount").textContent=urgent||"";
+  $("#belldot").style.display = urgent ? "block" : "none";
+  const nc={decisions:urgent,...(s.nav_counts||{})};
+  document.querySelectorAll("[data-navcount]").forEach(e=>{const n=nc[e.dataset.navcount]||0;e.textContent=n?String(n):"";e.setAttribute("aria-label",n?NAV_COUNTED[e.dataset.navcount]+" : "+n:"");});
   const clear=!urgent&&!ac.review&&!ac.processing&&!s.orders_to_deliver&&!t.blocked;$("#urgent").classList.toggle("clear",clear);$("#urgent h2").textContent=clear?"Aucune action prioritaire":"À traiter en priorité";
   $("#urgenttext").textContent=`${ac.pending||0} à décider · ${ac.uncertain||0} incident(s) · ${ac.review||0} en relecture · ${ac.processing||0} en exécution · ${s.orders_to_deliver||0} commande(s) réelle(s) à livrer · ${t.blocked||0} tâche(s) bloquée(s)`;
   const alerts=[];if(s.test_mode)alerts.push("MODE TEST — destinataires email limités");if(!run)alerts.push("Moteur : dernier cycle absent ou ancien");if(s.backup_external_problem)alerts.push(`Copie externe des sauvegardes suspendue : ${s.backup_external_problem}`);if(s.uncertain_spend)alerts.push(`Budget API : ${s.uncertain_spend} dépense(s) incertaine(s) à vérifier dans Finances`);if(b.day>=b.day_limit||b.month>=b.month_limit)alerts.push("Budget API : plafond atteint");else if(b.day_limit&&b.day/b.day_limit>=.8)alerts.push("Budget API : plus de 80 % du plafond quotidien consommé");
