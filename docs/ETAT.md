@@ -13,14 +13,14 @@ L'application tourne sur ton PC (tableau de bord sur `http://127.0.0.1:8765`, la
 | Agents et missions | Donner un objectif ; le PDG le découpe en tâches pour les agents, dans les plafonds de budget | Objectifs, Missions, Agents |
 | Validations | Relire, modifier, accepter ou refuser chaque action externe ; une issue incertaine n'est jamais rejouée à l'aveugle | Décisions |
 | Budget de l'IA | Plafonds jour, mois, tâche et mission ; une dépense dont le coût est inconnu bloque la tâche jusqu'à ce que tu saisisses le montant vérifié | Finances → « Dépenses d'IA à vérifier » |
-| Ventes Stripe | Offres versionnées, liens de paiement validés, suivi des commandes et des livraisons | Clients et commandes |
+| Ventes Stripe | Offres versionnées, liens de paiement validés, suivi des commandes et des livraisons | Ventes → Commandes Stripe |
 | Prospection et emails | Emails préparés par les agents, relus juridiquement, envoyés après ta validation ; boîte de réception lue ; oppositions (STOP) respectées partout | Prospection, Messagerie |
-| CRM | Contacts et entreprises réels, registre d'opposition commun | Sales Center · CRM |
-| Marketing | Campagnes email vers les contacts du CRM d'une étiquette, sans opposition et avec une base légale marketing en cours ; texte écrit par toi ou proposé par l'agent Marketing ; une demande d'envoi par destinataire, validée par lots ; suivi des envois, rebonds, réponses et oppositions | Marketing Hub |
-| Support client | Chaque email d'un client (ou d'un inconnu, jamais d'un prospect) ouvre un ticket relié au contact du CRM et à sa commande ; réponse préparée par l'agent Support, envoyée après ta validation, puis ticket fermé (rouvert si le client répond) ; délais de première réponse réels | Support client |
-| Pipeline commercial | Opportunités sur tes vrais contacts, étapes réglables, rappels ; gagnée quand son devis est accepté, perdue quand il est refusé ; prévisions pondérées, conversions par cohorte, taux d'acceptation des devis | Pipeline commercial |
-| Devis | Catalogue, devis numérotés DEV-000001, mentions légales de ton profil, PDF | Catalogue et devis |
-| Factures et avoirs | Factures FAC-000001 numérotées à l'émission, immuables ; factures d'acompte (pourcentage ou montant) et facture de solde qui les déduit ; règlement enregistré ; avoirs AV-000001 ; PDF | Catalogue et devis → Factures |
+| CRM | Contacts et entreprises réels, registre d'opposition commun | Ventes → Contacts (CRM) |
+| Marketing | Campagnes email vers les contacts du CRM d'une étiquette, sans opposition et avec une base légale marketing en cours ; texte écrit par toi ou proposé par l'agent Marketing ; une demande d'envoi par destinataire, validée par lots ; suivi des envois, rebonds, réponses et oppositions | Marketing et contenus → Marketing |
+| Support client | Chaque email d'un client (ou d'un inconnu, jamais d'un prospect) ouvre un ticket relié au contact du CRM et à sa commande ; réponse préparée par l'agent Support, envoyée après ta validation, puis ticket fermé (rouvert si le client répond) ; délais de première réponse réels | Clients → Support client |
+| Pipeline commercial | Opportunités sur tes vrais contacts, étapes réglables, rappels ; gagnée quand son devis est accepté, perdue quand il est refusé ; prévisions pondérées, conversions par cohorte, taux d'acceptation des devis | Ventes → Pipeline |
+| Devis | Catalogue, devis numérotés DEV-000001, mentions légales de ton profil, PDF | Ventes → Devis et factures |
+| Factures et avoirs | Factures FAC-000001 numérotées à l'émission, immuables ; factures d'acompte (pourcentage ou montant) et facture de solde qui les déduit ; règlement enregistré ; avoirs AV-000001 ; PDF | Ventes → Devis et factures |
 | Envoi des documents | Devis, facture ou avoir envoyé au client par email, après ta validation | Bouton « Envoyer au client » |
 | Finances | CA du mois (Stripe + factures réglées), bilan par offre, livre des recettes en CSV, cotisations URSSAF estimées, alerte de seuil de TVA | Finances |
 | Profil légal | Identité, SIRET, régime de TVA, type de clientèle, délais, médiateur, CGV | Paramètres |
@@ -50,6 +50,6 @@ Le plan d'audit du 04/12 est terminé (fiabilité, lint, couverture, routes en t
 
 ## Où vérifier
 
-- Tests : 778 tests du socle et 415 tests des modules tournent à chaque PR sous Linux et Windows (Python 3.10, 3.11 et 3.13), plus les parcours navigateur et l'exécutable de bureau. Lint Pyflakes bloquant.
+- Tests : 780 tests du socle et 415 tests des modules tournent à chaque PR sous Linux et Windows (Python 3.10, 3.11 et 3.13), plus les parcours navigateur et l'exécutable de bureau. Lint Pyflakes bloquant.
 - Couverture : 80,1 % des lignes de `ai_studio/` le 06/12 (socle 85,4 %, business 86,9 %, automation 93,3 %, multimedia 73,7 %, studio 53,7 %) ; affichée dans le résumé de chaque exécution de la CI, échec sous 78 %.
 - Reprendre le développement : [CONTINUITE.md](CONTINUITE.md). Conception : [CONCEPTION.md](CONCEPTION.md). Carte de toute la documentation : [README.md](README.md).
