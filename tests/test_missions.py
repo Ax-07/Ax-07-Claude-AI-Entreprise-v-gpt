@@ -277,6 +277,9 @@ class ProjectManagerTest(Base):
         self.assertEqual(len(wake), 1)
         self.assertIn("Article 1", wake[0]["description"]); self.assertIn("Article 2", wake[0]["description"])
         self.assertIsNone(missions.wake_pm(self.db, self.db.task(wake[0]["id"])))          # pas de réveil sur ses propres tâches
+        desc = wake[0]["description"]
+        self.assertTrue(desc.startswith(missions.FOLLOW_UP_HEAD) and desc.endswith(missions.FOLLOW_UP_FOOT))
+        self.assertLess(desc.index("Article 2"), desc.index(missions.FOLLOW_UP_FOOT))   # étapes avant la consigne finale
         # clôture : refusée tant qu'il reste du travail, puis acceptée et soumise au propriétaire
         c = self.db.add_task("Article 3", "marketing", objective_id=oid)
         ctx = self.ctx("chef_projet", wake[0]["id"])
@@ -464,3 +467,21 @@ class ProjectManagerTest(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SuiviBorne(unittest.TestCase):
+    """Constat 10 de l'audit : la consigne de suivi garde les 20 dernières étapes et compte les précédentes."""
+    def test_vingt_dernieres_etapes_et_compteur(self):
+        desc = ""
+        for i in range(1, 46):
+            desc = missions._follow_up(desc, f"- #{i} marketing « Étape {i} » → done")
+        steps = [r for r in desc.splitlines() if r.startswith("- #")]
+        self.assertEqual(len(steps), missions.FOLLOW_UP_KEEP)
+        self.assertEqual((steps[0], steps[-1]), ("- #26 marketing « Étape 26 » → done", "- #45 marketing « Étape 45 » → done"))
+        self.assertIn("(25 étape(s) antérieure(s) non listée(s) : voir list_tasks)", desc)
+        self.assertEqual(desc.count("non listée"), 1)
+        self.assertTrue(desc.endswith(missions.FOLLOW_UP_FOOT))
+
+    def test_consigne_courte_inchangee(self):
+        self.assertEqual(missions._follow_up("", "- #1 a « b » → done"),
+                         "Étape(s) terminée(s) dans ta mission :\n- #1 a « b » → done\n\n" + missions.FOLLOW_UP_FOOT)
