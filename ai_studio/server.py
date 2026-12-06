@@ -937,6 +937,197 @@ class _DeadlineInput(io.RawIOBase):
             super().close()
 
 
+
+# ============================================================================ Routes POST propriétaire
+# Table déclarative (plan d'audit, étape 3) : chaque route exige par défaut l'en-tête Origin exact, en plus
+# des contrôles communs (session, X-AI-Studio, Origin éventuelle identique, Sec-Fetch-Site). Les routes
+# historiques sans Origin exacte sont nommées une à une (exact_origin=False) ; une nouvelle route ne peut
+# donc pas oublier ce contrôle. Un gestionnaire renvoie le corps JSON de la réponse 200 ou lève ApiError.
+class PostRoute:
+    __slots__ = ("pattern", "handler", "exact_origin", "flag")
+
+    def __init__(self, pattern: str, handler, *, exact_origin: bool = True, flag: str | None = None):
+        self.pattern = tuple(pattern.split("/"))
+        self.handler = handler
+        self.exact_origin = exact_origin
+        self.flag = flag                    # option runtime.<flag> requise (route absente sinon : 404)
+
+    def match(self, parts):
+        """Arguments extraits (<id> entier, <nom> texte) ou None."""
+        if len(parts) != len(self.pattern):
+            return None
+        args = []
+        for want, got in zip(self.pattern, parts):
+            if want == "<id>":
+                if not got.isdigit():
+                    return None
+                args.append(int(got))
+            elif want == "<nom>":
+                args.append(got)
+            elif want != got:
+                return None
+        return args
+
+    def enabled(self, cfg) -> bool:
+        return self.flag is None or cfg.get("runtime", self.flag, default=False) is True
+
+
+def _post_settings_company(cfg, db, body, **_):
+    # Profil légal (company.legal de config.json, fichier local) depuis Paramètres.
+    from .business.legal_profile import save as legal_save
+    try:
+        return legal_save(cfg, body)
+    except ValueError as exc:
+        raise ApiError(400, str(exc)[:200]) from None
+
+
+def _post_costs_reconcile(cfg, db, body, **_):
+    # Dépense d'IA incertaine : le propriétaire déclare le montant vérifié sur la facture du fournisseur.
+    from .module_finance import reconcile_from_dashboard
+    try:
+        return reconcile_from_dashboard(cfg, db, body)
+    except ValueError as exc:
+        raise ApiError(400, str(exc)[:200]) from None
+
+
+def _post_business_commercial(cfg, db, body, **_):
+    # Catalogue, devis et factures réels ; en démonstration isolée, route servie plus haut par la démo.
+    from .business.owner_commercial import action
+    from .business.crm import Conflict
+    try:
+        return action(cfg, db, body)
+    except Conflict as exc:
+        raise ApiError(409, str(exc)[:200] or "Conflit : recharger") from None
+    except (ValueError, TypeError) as exc:
+        raise ApiError(400, str(exc)[:200] or "Paramètres refusés") from None
+
+
+def _post_business_crm(cfg, db, body, **_):
+    from .business.owner_crm import action
+    from .business.crm import Conflict
+    try:
+        return action(db, body)
+    except Conflict as exc:
+        raise ApiError(409, str(exc)[:200] or "Conflit : recharger la fiche") from None
+    except (ValueError, TypeError) as exc:
+        raise ApiError(400, str(exc)[:200] or "Paramètres CRM refusés") from None
+
+
+def _post_parallel_incident(cfg, db, body, **_):
+    from .parallel_incident import resolve_incident
+    from .process_lock import MaintenanceBusy
+    try:
+        return resolve_incident(cfg, db, body)
+    except (ValueError, MaintenanceBusy) as exc:
+        raise ApiError(409, str(exc)) from None
+
+
+def _post_module_finance(cfg, db, body, request_id, **_):
+    from .module_authorization import decide_owner
+    from .process_lock import MaintenanceBusy
+    try:
+        return decide_owner(cfg, db, request_id, body)
+    except (ValueError, MaintenanceBusy):
+        raise ApiError(409, "Décision financière refusée") from None
+
+
+def _post_approval(cfg, db, body, approval_id, *, demo_path=None):
+    if demo_path is not None:
+        row = db.approval(approval_id)
+        if row is None or row["action"] != "decision":
+            raise ApiError(403, "Seules les décisions fictives sans effet sont ouvertes")
+    return decide_approval(cfg, db, approval_id, body)
+
+
+def _post_mission_verify(cfg, db, body, kind, ref, **_):
+    from .missions import verify
+    if kind not in ("objectif", "commande") or not ref.isdigit():
+        raise ApiError(404, "Route inconnue")
+    try:
+        return {"ok": True, "message": verify(cfg, db, kind, int(ref), body.get("verdict"), str(body.get("note") or "")[:1000])}
+    except KeyError as e:
+        raise ApiError(404, str(e))
+    except ValueError as e:
+        raise ApiError(400, str(e))
+
+
+def _video_errors(fn):
+    def wrapped(cfg, db, body, *args, **_):
+        from . import video_settings as vs
+        from .video import VideoError
+        try:
+            return fn(cfg, db, body, *args)
+        except (vs.SettingsError, VideoError) as e:
+            raise ApiError(400, str(e))
+        except Exception as e:                         # budget atteint…
+            if type(e).__name__ == "BudgetExceeded":
+                raise ApiError(400, str(e))
+            raise
+    return wrapped
+
+
+@_video_errors
+def _post_video_sample(cfg, db, body):
+    from . import video_settings as vs
+    name = vs.sample(cfg, db, str(body.get("channel") or ""), str(body.get("provider") or ""), str(body.get("voice") or ""))
+    return {"ok": True, "url": f"/api/video/sample/{name}"}
+
+
+@_video_errors
+def _post_video_channel(cfg, db, body, channel):
+    from . import video_settings as vs
+    return {"ok": True, "channel": vs.save_channel(cfg, channel, body), "message": "Réglages enregistrés et appliqués."}
+
+
+@_video_errors
+def _post_video_captures(cfg, db, body):
+    from .captures import CaptureError, capture_app
+    try:
+        ids = capture_app(cfg, db, echo=lambda *a: None)
+    except CaptureError as e:
+        raise ApiError(400, f"Captures impossibles : {e}")
+    return {"ok": True, "message": f"{len(ids)} capture(s) de l'app prêtes."}
+
+
+def _post_agent_rule_remove(cfg, db, body, rule_id, **_):
+    from .audit import remove_rule
+    try:
+        return {"ok": True, "message": remove_rule(db, rule_id)}
+    except KeyError as e:
+        raise ApiError(404, str(e))
+
+
+def _post_chat_thread(cfg, db, body, **_):
+    from .chat import new_thread
+    return {"id": new_thread(db)}
+
+
+POST_ROUTES = (
+    PostRoute("settings/company", _post_settings_company),
+    PostRoute("costs/reconcile", _post_costs_reconcile),
+    PostRoute("business/commercial", _post_business_commercial),
+    PostRoute("business/crm", _post_business_crm),
+    PostRoute("parallel-incident/resolve", _post_parallel_incident),
+    PostRoute("tasks", lambda cfg, db, body, **_: _create_selected_text(cfg, db, body), flag="selected_text_enabled"),
+    PostRoute("tasks/<id>/execute-text", lambda cfg, db, body, tid, **_: _execute_selected_text(cfg, db, tid, body),
+              flag="selected_text_enabled"),
+    PostRoute("module-finance/<id>", _post_module_finance),
+    # Routes historiques : contrôles communs seulement (Origin vérifiée si présente).
+    PostRoute("approvals/<id>", _post_approval, exact_origin=False),
+    PostRoute("approvals/<id>/resolve", lambda cfg, db, body, aid, **_: resolve_approval(cfg, db, aid, body), exact_origin=False),
+    PostRoute("objectives", lambda cfg, db, body, **_: add_objective(cfg, db, body), exact_origin=False),
+    PostRoute("map", lambda cfg, db, body, **_: set_map(cfg, db, body), exact_origin=False),
+    PostRoute("chat", lambda cfg, db, body, **_: _chat_send(cfg, db, body), exact_origin=False),
+    PostRoute("missions/<nom>/<nom>", _post_mission_verify, exact_origin=False),
+    PostRoute("video/sample", _post_video_sample, exact_origin=False),
+    PostRoute("video/channel/<nom>", _post_video_channel, exact_origin=False),
+    PostRoute("video/captures", _post_video_captures, exact_origin=False),
+    PostRoute("agent-rules/<id>/remove", _post_agent_rule_remove, exact_origin=False),
+    PostRoute("chat/threads", _post_chat_thread, exact_origin=False),
+    PostRoute("objectives/<id>", lambda cfg, db, body, oid, **_: set_objective(cfg, db, oid, body), exact_origin=False),
+    PostRoute("tasks/<id>/retry", lambda cfg, db, body, tid, **_: retry_task(cfg, db, tid), exact_origin=False),
+)
+
 def make_handler(cfg, demo_path=None, *, creative_demo=False):
     # Opt-in explicite de la démonstration ; jamais la base commune.
     demo_lock = threading.Lock()
@@ -1401,134 +1592,13 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                         from .studio.creative_api import owner
                         return owner(self,cfg,db,parts[1])
                     body = self._body()
-                    if parts == ["settings", "company"]:
-                        # Profil légal (company.legal de config.json, fichier local) depuis Paramètres.
-                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                    for route in POST_ROUTES:
+                        args = route.match(parts)
+                        if args is None or not route.enabled(cfg):
+                            continue
+                        if route.exact_origin and self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
                             raise ApiError(403, "Origine explicite requise")
-                        from .business.legal_profile import save as legal_save
-                        try:
-                            return self._send(200, legal_save(cfg, body))
-                        except ValueError as exc:
-                            raise ApiError(400, str(exc)[:200]) from None
-                    if parts == ["costs", "reconcile"]:
-                        # Dépense d'IA incertaine : le propriétaire déclare le montant vérifié sur la facture du fournisseur.
-                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
-                            raise ApiError(403, "Origine explicite requise")
-                        from .module_finance import reconcile_from_dashboard
-                        try:
-                            return self._send(200, reconcile_from_dashboard(cfg, db, body))
-                        except ValueError as exc:
-                            raise ApiError(400, str(exc)[:200]) from None
-                    if parts == ["business", "commercial"]:
-                        # Catalogue et devis réels (05/12/2026) ; en démonstration isolée, route servie plus haut.
-                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
-                            raise ApiError(403, "Origine explicite requise")
-                        from .business.owner_commercial import action as commercial_owner_action
-                        from .business.crm import Conflict as CommercialConflict
-                        try:
-                            return self._send(200, commercial_owner_action(cfg, db, body))
-                        except CommercialConflict as exc:
-                            raise ApiError(409, str(exc)[:200] or "Conflit : recharger") from None
-                        except (ValueError, TypeError) as exc:
-                            raise ApiError(400, str(exc)[:200] or "Paramètres refusés") from None
-                    if parts == ["business", "crm"]:
-                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
-                            raise ApiError(403, "Origine explicite requise")
-                        from .business.owner_crm import action as crm_owner_action
-                        from .business.crm import Conflict as CRMConflict
-                        try:
-                            return self._send(200, crm_owner_action(db, body))
-                        except CRMConflict as exc:
-                            raise ApiError(409, str(exc)[:200] or "Conflit : recharger la fiche") from None
-                        except (ValueError, TypeError) as exc:
-                            raise ApiError(400, str(exc)[:200] or "Paramètres CRM refusés") from None
-                    if parts == ["parallel-incident", "resolve"]:
-                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
-                            raise ApiError(403, "Origine explicite requise")
-                        from .parallel_incident import resolve_incident
-                        from .process_lock import MaintenanceBusy
-                        try:
-                            return self._send(200, resolve_incident(cfg, db, body))
-                        except (ValueError, MaintenanceBusy) as exc:
-                            raise ApiError(409, str(exc)) from None
-                    if parts == ["tasks"] and cfg.get("runtime", "selected_text_enabled", default=False) is True:
-                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
-                            raise ApiError(403, "Origine explicite requise")
-                        return self._send(200, _create_selected_text(cfg, db, body))
-                    if (len(parts) == 3 and parts[0] == "tasks" and parts[1].isdigit()
-                            and parts[2] == "execute-text"
-                            and cfg.get("runtime", "selected_text_enabled", default=False) is True):
-                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
-                            raise ApiError(403, "Origine explicite requise")
-                        return self._send(200, _execute_selected_text(cfg, db, _query_int(parts[1], 0), body))
-                    if len(parts) == 2 and parts[0] == "module-finance" and parts[1].isdigit():
-                        from .module_authorization import decide_owner
-                        from .process_lock import MaintenanceBusy
-                        if self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
-                            raise ApiError(403, "Origine explicite requise")
-                        try:
-                            return self._send(200, decide_owner(cfg, db, int(parts[1]), body))
-                        except (ValueError, MaintenanceBusy):
-                            raise ApiError(409, "Décision financière refusée")
-                    if len(parts) == 2 and parts[0] == "approvals" and parts[1].isdigit():
-                        if demo_path is not None:
-                            row=db.approval(int(parts[1]))
-                            if row is None or row["action"]!="decision":
-                                return self._send(403, {"error":"Seules les décisions fictives sans effet sont ouvertes"})
-                        return self._send(200, decide_approval(cfg, db, int(parts[1]), body))
-                    if len(parts) == 3 and parts[0] == "approvals" and parts[1].isdigit() and parts[2] == "resolve":
-                        return self._send(200, resolve_approval(cfg, db, int(parts[1]), body))
-                    if parts == ["objectives"]:
-                        return self._send(200, add_objective(cfg, db, body))
-                    if parts == ["map"]:
-                        return self._send(200, set_map(cfg, db, body))
-                    if parts == ["chat"]:
-                        return self._send(200, _chat_send(cfg, db, body))
-                    if len(parts) == 3 and parts[0] == "missions" and parts[1] in ("objectif", "commande") and parts[2].isdigit():
-                        from .missions import verify
-                        try:
-                            return self._send(200, {"ok": True, "message": verify(cfg, db, parts[1], int(parts[2]), body.get("verdict"), str(body.get("note") or "")[:1000])})
-                        except KeyError as e:
-                            raise ApiError(404, str(e))
-                        except ValueError as e:
-                            raise ApiError(400, str(e))
-                    if parts[:1] == ["video"]:
-                        from . import video_settings as vs
-                        from .video import VideoError
-                        try:
-                            if parts == ["video", "sample"]:
-                                name = vs.sample(cfg, db, str(body.get("channel") or ""), str(body.get("provider") or ""),
-                                                 str(body.get("voice") or ""))
-                                return self._send(200, {"ok": True, "url": f"/api/video/sample/{name}"})
-                            if len(parts) == 3 and parts[1] == "channel":
-                                return self._send(200, {"ok": True, "channel": vs.save_channel(cfg, parts[2], body),
-                                                        "message": "Réglages enregistrés et appliqués."})
-                            if parts == ["video", "captures"]:
-                                from .captures import CaptureError, capture_app
-                                try:
-                                    ids = capture_app(cfg, db, echo=lambda *a: None)
-                                except CaptureError as e:
-                                    raise ApiError(400, f"Captures impossibles : {e}")
-                                return self._send(200, {"ok": True, "message": f"{len(ids)} capture(s) de l'app prêtes."})
-                        except (vs.SettingsError, VideoError) as e:
-                            raise ApiError(400, str(e))
-                        except Exception as e:                         # budget atteint…
-                            if type(e).__name__ == "BudgetExceeded":
-                                raise ApiError(400, str(e))
-                            raise
-                    if len(parts) == 3 and parts[0] == "agent-rules" and parts[1].isdigit() and parts[2] == "remove":
-                        from .audit import remove_rule
-                        try:
-                            return self._send(200, {"ok": True, "message": remove_rule(db, int(parts[1]))})
-                        except KeyError as e:
-                            raise ApiError(404, str(e))
-                    if parts == ["chat", "threads"]:
-                        from .chat import new_thread
-                        return self._send(200, {"id": new_thread(db)})
-                    if len(parts) == 2 and parts[0] == "objectives" and parts[1].isdigit():
-                        return self._send(200, set_objective(cfg, db, int(parts[1]), body))
-                    if len(parts) == 3 and parts[0] == "tasks" and parts[1].isdigit() and parts[2] == "retry":
-                        return self._send(200, retry_task(cfg, db, int(parts[1])))
+                        return self._send(200, route.handler(cfg, db, body, *args, demo_path=demo_path))
                 return self._send(404, {"error": "Route inconnue"})
             except ApiError as e:
                 return self._send(e.status, {"error": str(e)})
