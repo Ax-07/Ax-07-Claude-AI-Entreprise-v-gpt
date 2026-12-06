@@ -2,7 +2,7 @@
 
 Application locale de pilotage d'entreprise, organisée autour de 14 rôles d'agents et de modules natifs. La branche d'intégration est un **candidat de développement**, pas une version commerciale ni un moteur à lancer 24 h/24 aujourd'hui.
 
-**Pour commencer :** [État du projet](docs/integration-v3/ETAT_DU_PROJET.md) · [Recette Windows/VS Code fictive](docs/integration-v3/RECETTE_LOCALE.md) · [Architecture et gouvernance](docs/integration-v3/ARCHITECTURE_08_01.md) · [Historique](docs/CONTINUITE.md). La référence de code qualifiée de 08.00 reste `3f3c23ac11dd981fbd033bc2eb49eb347eb5add8` (CI 46851869162, 4 410 exécutions, zéro skip, sept ZIP contrôlés). 08.01 est clôturée ; la refonte graphique 08.02 est suspendue. La [nouvelle orientation opérationnelle](docs/integration-v3/ORIENTATION_OPERATIONNELLE.md) prime pour les prochains travaux. La référence PC reste 3f3c23a.
+**Pour commencer :** [État du projet, en clair](docs/ETAT.md) · [état au 02/12 (historique)](docs/integration-v3/ETAT_DU_PROJET.md) · [Recette Windows/VS Code fictive](docs/integration-v3/RECETTE_LOCALE.md) · [Architecture et gouvernance](docs/integration-v3/ARCHITECTURE_08_01.md) · [Historique](docs/CONTINUITE.md). La référence de code qualifiée de 08.00 reste `3f3c23ac11dd981fbd033bc2eb49eb347eb5add8` (CI 46851869162, 4 410 exécutions, zéro skip, sept ZIP contrôlés). 08.01 est clôturée ; la refonte graphique 08.02 est suspendue. La [nouvelle orientation opérationnelle](docs/integration-v3/ORIENTATION_OPERATIONNELLE.md) prime pour les prochains travaux. La référence PC reste 3f3c23a.
 
 ## L'équipe définie dans le code
 
