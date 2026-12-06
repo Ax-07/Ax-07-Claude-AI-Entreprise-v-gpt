@@ -90,4 +90,4 @@ ElevenLabs est le fournisseur de voix par défaut (y compris pour les chaînes s
 
 ## Moteur IA local indépendant
 
-Voir [IA_LOCALES.md](IA_LOCALES.md). Première candidate : supervision NVIDIA, sélection GPU par UUID, installation isolée, modèles Wan autorisés, génération manuelle et file persistante. L'inférence n'a pas été testée sur le GPU cible. Pas de génération automatique ni de montage hybride à ce stade.
+Voir IA_LOCALES.md (retiré le 05/12/2026, ADR-017). Première candidate : supervision NVIDIA, sélection GPU par UUID, installation isolée, modèles Wan autorisés, génération manuelle et file persistante. L'inférence n'a pas été testée sur le GPU cible. Pas de génération automatique ni de montage hybride à ce stade.
