@@ -18,6 +18,11 @@ def downgrade_to_v3(db):
         db.run(f'DROP {row["type"].upper()} "{row["name"]}"')
     for row in db.q("SELECT name FROM sqlite_master WHERE lower(name) GLOB 'crm_*' AND type='table'"):
         db.run(f'DROP TABLE "{row["name"]}"')
+    db.run("ALTER TABLE inbox DROP COLUMN ticket_id")                    # support (v5), postérieur à l'adoption
+    for row in db.q("SELECT type, name FROM sqlite_master WHERE name GLOB 'support_*' AND type='trigger'"):
+        db.run(f'DROP TRIGGER "{row["name"]}"')
+    db.run("DROP TABLE support_ticket_events")
+    db.run("DROP TABLE support_tickets")
     db.run("DELETE FROM _hq_schema_migrations WHERE version>=4")
     db.run("PRAGMA user_version=3")
 
@@ -30,7 +35,7 @@ class CrmAdoptionTest(Base):
 
     def test_new_database_has_native_guard(self):
         self.assertEqual(schema.check_version(self.db.conn, schema.STUDIO_MIGRATIONS), len(schema.STUDIO_MIGRATIONS))
-        self.assertEqual(schema.STUDIO_MIGRATIONS[-1], "studio-crm-opposition-v3")
+        self.assertIn("studio-crm-opposition-v3", schema.STUDIO_MIGRATIONS)
         self.assertTrue(host_guard_present(self.db.conn))
 
     def test_upgrade_keeps_history_and_imports_existing_stops(self):
@@ -41,7 +46,7 @@ class CrmAdoptionTest(Base):
         downgrade_to_v3(self.db)
         self.assertFalse(host_guard_present(self.db.conn))
         db = self.reopen()
-        self.assertEqual(schema.check_version(db.conn, schema.STUDIO_MIGRATIONS), 4)
+        self.assertEqual(schema.check_version(db.conn, schema.STUDIO_MIGRATIONS), len(schema.STUDIO_MIGRATIONS))
         self.assertTrue(host_guard_present(db.conn))
         self.assertEqual([r[0] for r in db.q("SELECT email FROM crm_suppressions")], ["refus@exemple.fr"])
         self.assertEqual(prospects.get(db, "client@exemple.fr")["status"], "contacte")
@@ -69,7 +74,7 @@ class CrmAdoptionTest(Base):
         db = self.reopen()
         self.assertEqual([r[0] for r in db.q("SELECT name FROM sqlite_master ORDER BY name")], [r[0] for r in before])
         self.assertEqual(db.one("SELECT COUNT(*) FROM crm_suppressions")[0], 1)
-        self.assertEqual(db.one("SELECT COUNT(*) FROM _hq_schema_migrations")[0], 4)
+        self.assertEqual(db.one("SELECT COUNT(*) FROM _hq_schema_migrations")[0], len(schema.STUDIO_MIGRATIONS))
 
 
 if __name__ == "__main__":

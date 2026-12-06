@@ -188,13 +188,16 @@ def _message_id(approval_id: int, key: str) -> str:
     return f"<studio-{approval_id}-{key[:16]}@{domain}>"
 
 
-def _after_success(cfg, db, action: str, payload: dict) -> None:
+def _after_success(cfg, db, action: str, payload: dict, approval_id: int | None = None) -> None:
     """Suites locales d'une opération réussie (prospect, boîte mail, commande, offre)."""
     if action == "send_email" and payload.get("prospect"):
         from . import prospects
         prospects.on_sent(cfg, db, payload["prospect"], payload.get("template", ""))
     if action == "send_email" and payload.get("in_reply_to"):
         db.run("UPDATE inbox SET status='replied' WHERE id=?", (payload["in_reply_to"],))
+        if approval_id is not None:
+            from .support_tickets import on_reply_sent
+            on_reply_sent(db, payload["in_reply_to"], approval_id)
     if action == "send_email" and payload.get("order"):
         from .commerce import mark_delivered
         mark_delivered(db, payload["order"], f"Livrable envoyé : {payload.get('attachment')}")
@@ -214,7 +217,7 @@ def _mark_executed(cfg, db, approval_id: int, action: str, payload: dict, res: s
     db.set_approval(approval_id, status="executed", decided_at=iso(), result=res,
                     payload=json.dumps(payload, ensure_ascii=False))
     try:
-        _after_success(cfg, db, action, payload)
+        _after_success(cfg, db, action, payload, approval_id)
     except Exception:
         db.log("systeme", "erreur", f"Demande #{approval_id} exécutée, mais sa suite locale a échoué")
 

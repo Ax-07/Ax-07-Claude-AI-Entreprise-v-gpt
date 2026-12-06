@@ -308,7 +308,7 @@ class DB:
             if self.path != ":memory:":
                 schema.enable_wal(self.conn)
             schema.migrate(self.conn, schema.STUDIO_MIGRATIONS, (self._baseline_r09, self._task_dependencies_v1, self._task_execution_scope_v1,
-                                                                    self._crm_opposition_v3))
+                                                                    self._crm_opposition_v3, self._support_tickets_v5))
             # R05 : adoption métier permanente, distincte du versionnement.
             self._adopt_missing_budget_reservations()
             from .module_witness import verify_open
@@ -415,6 +415,11 @@ class DB:
         # Adoption du registre d'opposition CRM (garde B3) dans la base principale : tables crm_*,
         # déclencheurs d'immuabilité et reprise des STOP historiques des prospects (aucune suppression).
         from .business.suppression import install
+        install(conn)
+
+    def _support_tickets_v5(self, conn):
+        # Lot 5 (06/12/2026) : tickets du support réel, construits depuis la boîte mail (aucune donnée modifiée).
+        from .support_tickets import install
         install(conn)
 
     def _migrate(self):

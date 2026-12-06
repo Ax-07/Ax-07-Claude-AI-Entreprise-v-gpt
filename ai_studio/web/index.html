@@ -340,7 +340,7 @@ document.addEventListener("keydown", e => { if(e.key==="Escape") $("#chat").clas
 // ------------------------------------------------ navigation (même menu que la maquette)
 const NAV=[["PILOTAGE",[
 ["home","Vue d’ensemble","HOME",()=>{}],["decisions","Centre de décisions","SHIELD",()=>openDecisions()],["missions","Missions","FLAG",()=>openMissions("open")],["objectives","Objectifs","TARGET",()=>openObjectives()],["agents","Équipe IA","USERS",()=>openTeam()],["city","Ville de l’entreprise","GRID",()=>{}]]],
-["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["crm","Sales Center · CRM","USERS",()=>openCRM()],["pipeline","Pipeline commercial","TARGET",()=>openPipeline()],["commercial","Catalogue et devis","COIN",()=>openCommercial()],["support","Support client démo","USERS",()=>openSupport()],["marketing","Marketing Hub démo","TARGET",()=>openMarketing()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["automation","Automation Center","GRID",()=>openAutomation()],["analyses","Finances","CHART",()=>openCosts()]]],
+["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["crm","Sales Center · CRM","USERS",()=>openCRM()],["pipeline","Pipeline commercial","TARGET",()=>openPipeline()],["commercial","Catalogue et devis","COIN",()=>openCommercial()],["support","Support client","USERS",()=>openSupport()],["marketing","Marketing Hub démo","TARGET",()=>openMarketing()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["automation","Automation Center","GRID",()=>openAutomation()],["analyses","Finances","CHART",()=>openCosts()]]],
 ["RESSOURCES",[["files","Documents","BOOK",()=>openFiles()],["events","Journal d’activité","BELL",()=>openEvents()],["integrations","Intégrations","PLUG",()=>openIntegrations()],["maintenance","Maintenance","SHIELD",()=>openMaintenance()],["settings","Paramètres","GEAR",()=>openSettings()]]]];
 let studioStart="videos";
 const ROUTES=Object.fromEntries(NAV.flatMap(([,rows])=>rows.map(r=>[r[0],r])));
@@ -821,7 +821,57 @@ async function openMarketing(){
   modal("Marketing Hub · Démo",root);try{await load();if(alive())status.textContent="Données fictives uniquement.";}catch(e){if(alive())status.textContent=e.message;}
 }
 
+// Support réel (lot 5, 06/12/2026) : tickets construits depuis la boîte mail ; la démonstration isolée sert la même route.
+async function openSupportReal(first){
+  const epoch=navEpoch,alive=()=>PAGE==="support"&&epoch===navEpoch;
+  const root=h("div",{class:"v2stack"}),status=h("p",{role:"status","aria-label":"État support"},""),content=h("div",{class:"v2stack"});
+  const call=p=>api("POST","/api/business/support",p);
+  const btn=(label,fn,cls="btn")=>h("button",{class:cls,type:"button",onclick:fn},label);
+  const hours=x=>x==null?"—":x<48?String(x).replace(".",",")+" h":Math.round(x/24)+" j";
+  const when=x=>x?new Date(x).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"}):"—";
+  const replyState={pending:"en attente de ta validation",review:"en relecture",processing:"en cours d’envoi",uncertain:"issue incertaine",executed:"envoyée",rejected:"refusée",failed:"échec"};
+  let board=first,filter="open",busy=false;
+  async function load(){const r=await call({action:"support_board",state:filter});if(alive()){board=r;draw();}}
+  async function decide(t,decision){
+    let reason="";
+    if(decision==="close"){reason=prompt("Pourquoi fermer ce ticket sans réponse ? (spam, simple remerciement…)");if(!reason||!reason.trim())return;}
+    if(busy||!alive())return;busy=true;status.textContent="Opération en cours…";
+    try{await call({action:"support_decide",id:t.id,revision:t.revision,decision,reason});if(alive()){await load();status.textContent=decision==="close"?"Ticket fermé.":"Ticket rouvert.";}}
+    catch(e){if(alive())status.textContent=e.message;}finally{busy=false;}
+  }
+  function message(m){
+    return h("div",{class:"box","data-support-message":m.id},
+      h("div",{class:"small muted"},"Reçu le "+when(m.received_at)+" · "+m.from_addr+(m.reason?" · ⚠ "+m.reason:"")),
+      h("strong",{},m.subject||"(sans objet)"),h("p",{style:{whiteSpace:"pre-wrap"}},m.body),
+      m.task?h("div",{class:"small"},"Tâche #"+m.task.id+" de l’agent Support · "+m.task.status):null,
+      ...m.replies.map(r=>h("div",{class:"box","data-support-reply":r.approval_id,"data-reply-state":r.status},
+        h("div",{class:"small"},"Réponse préparée (demande #"+r.approval_id+") — "+(replyState[r.status]||r.status)),
+        h("strong",{},r.subject),h("p",{style:{whiteSpace:"pre-wrap"}},r.body),
+        r.status==="pending"?btn("Ouvrir le centre de décisions",()=>navigate("decisions")):null)));
+  }
+  function card(t){
+    return h("article",{class:"box","data-support-ticket":t.id,"data-ticket-state":t.state},
+      h("h3",{},"Ticket "+t.id+" · "+t.subject),
+      h("p",{},(t.name?t.name+" · ":"")+t.email+(t.contact?" · contact CRM : "+(t.contact.name||t.contact.email):" · pas encore dans le CRM")+(t.order?" · commande n°"+t.order.n+" ("+(t.order.product||"commande")+", "+t.order.stage+")":"")),
+      h("p",{class:"small"},(t.state==="open"?"Ouvert":"Fermé le "+when(t.closed_at))+" · ouvert le "+when(t.opened_at)
+        +(t.response_hours!=null?" · première réponse en "+hours(t.response_hours):t.pending_reply?" · réponse prête, en attente de ta validation":t.state==="open"?" · en attente de réponse":"")),
+      ...t.messages.map(message),
+      h("details",{},h("summary",{},"Historique du ticket"),...t.events.map(e=>h("p",{class:"small"},when(e.created_at)+" · "+e.event+" · "+e.actor+(e.detail?" · "+e.detail:"")))),
+      h("div",{class:"topactions"},t.state==="open"?btn("Fermer sans réponse "+t.id,()=>decide(t,"close")):btn("Rouvrir le ticket "+t.id,()=>decide(t,"reopen"))));
+  }
+  function draw(){
+    const st=board.stats;
+    const filters=h("div",{class:"topactions"},...[["open","Ouverts"],["closed","Fermés"],["all","Tous"]].map(([k,l])=>btn(l,()=>{filter=k;load();},k===filter?"btn pri":"btn")));
+    put(content,metricTiles([["Tickets ouverts",st.open],["Attente la plus longue",hours(st.oldest_open_hours)],["Première réponse (médiane, 30 j)",hours(st.median_response_hours_30d)],["Première réponse (moyenne, 30 j)",hours(st.average_response_hours_30d)],["Répondus (30 j)",st.answered_30d],["Fermés sans réponse (30 j)",st.closed_without_reply_30d]]),
+      filters,...(board.tickets.length?board.tickets.map(card):[h("p",{class:"muted"},filter==="open"?"Aucun ticket ouvert.":"Aucun ticket.")]));
+  }
+  put(root,h("p",{class:"box"},"Support client — chaque email d’un client (ou d’un inconnu, jamais d’un prospect) ouvre un ticket. L’agent Support prépare la réponse ; elle part seulement après ta validation dans le centre de décisions, et le ticket se ferme. Si le client répond, le ticket se rouvre."),status,content);
+  modal("Customer Support",root);draw();if(alive())status.textContent="Support réel.";
+}
+
 async function openSupport(){
+  const first=await api("POST","/api/business/support",{action:"support_board"});
+  if(first.mode==="owner")return openSupportReal(first);
   const epoch=navEpoch,alive=()=>PAGE==="support"&&epoch===navEpoch;
   const root=h("div",{class:"v2stack"}),status=h("p",{role:"status","aria-label":"État support"},"Chargement…"),content=h("div",{class:"v2stack"});
   const call=p=>api("POST","/api/business/demo",p);
