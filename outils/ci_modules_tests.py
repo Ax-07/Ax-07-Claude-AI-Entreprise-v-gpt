@@ -36,7 +36,7 @@ EXCLUDED = {
                     "test_studio_stream.py", "test_studio_templates_api.py")},
     "test_automation_http.py": "remplacé par adapted/tests/test_automation_http_hote.py (session de l'hôte pour les requêtes brutes)",
     "test_business_b2.py": "remplacé par adapted/tests/test_business_b2_hote.py (vraie configuration de l'hôte)",
-    "test_business_demo_api.py": "exécuté par outils/recette_business_hote.py avec le lanceur de démonstration (18 tests)",
+    "test_business_demo_api.py": "exécuté par outils/recette_business_hote.py avec le lanceur de démonstration (15 tests)",
 }
 # Tests non exécutés, un par un, parce qu'ils décrivent une API ou un contrat que l'hôte n'a pas
 # (décision produit) ou qu'un contrat plus récent a remplacé. Chaque identifiant doit exister.

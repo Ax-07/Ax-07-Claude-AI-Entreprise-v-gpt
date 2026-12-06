@@ -29,7 +29,6 @@ L'application tourne sur ton PC (tableau de bord sur `http://127.0.0.1:8765`, la
 
 Ces écrans affichent des données fictives (marquées « démo ») et n'agissent sur rien :
 
-- **Facturation démo** : ancien module, remplacé par les factures réelles ;
 - **Support client démo**, **Marketing Hub démo** et **Pipeline commercial démo** ;
 - **Automation Center** : workflows simulés, aucun déclencheur réel ;
 - **Creative (vidéo par API Runway)** : branché mais en sommeil, à reprendre plus tard.
@@ -41,7 +40,7 @@ Le plan d'audit du 04/12 est terminé (fiabilité, lint, couverture, routes en t
 0. **De ton côté, avant la première vente** : clé Stripe restreinte, profil légal, taux de cotisations, phrase secrète des sauvegardes, plateforme agréée de facturation électronique (réception obligatoire depuis le 01/09/2026), nom de domaine.
 1. ~~Fiabiliser la CI~~ (fait le 06/12).
 2. ~~Acomptes sur devis~~ (fait le 06/12).
-3. Retirer la facturation de démonstration (à décider).
+3. ~~Retirer la facturation de démonstration~~ (fait le 06/12).
 4. Pipeline commercial, 5. support client, 6. marketing en réel.
 7. Rendu automatique des exports du montage et tests du studio.
 8. Facture électronique en émission (avant le 01/09/2027).
@@ -49,6 +48,6 @@ Le plan d'audit du 04/12 est terminé (fiabilité, lint, couverture, routes en t
 
 ## Où vérifier
 
-- Tests : 758 tests du socle et 434 tests des modules tournent à chaque PR sous Linux et Windows (Python 3.10, 3.11 et 3.13), plus les parcours navigateur et l'exécutable de bureau. Lint Pyflakes bloquant.
+- Tests : 758 tests du socle et 415 tests des modules tournent à chaque PR sous Linux et Windows (Python 3.10, 3.11 et 3.13), plus les parcours navigateur et l'exécutable de bureau. Lint Pyflakes bloquant.
 - Couverture : 80,1 % des lignes de `ai_studio/` le 06/12 (socle 85,4 %, business 86,9 %, automation 93,3 %, multimedia 73,7 %, studio 53,7 %) ; affichée dans le résumé de chaque exécution de la CI, échec sous 78 %.
 - Reprendre le développement : [CONTINUITE.md](CONTINUITE.md). Conception : [CONCEPTION.md](CONCEPTION.md). Carte de toute la documentation : [README.md](README.md).

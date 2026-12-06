@@ -301,7 +301,7 @@ L'installation prend une dizaine de minutes sur Windows et ne demande que Python
 
 ## 12. Tests et qualité
 
-Les tests n'appellent jamais l'API : un faux modèle rejoue des réponses au format exact de l'API. Au 06/12/2026 : 758 tests du socle et 434 tests des modules, exécutés à chaque PR sous Linux et Windows (Python 3.10, 3.11, 3.13), avec le lint Pyflakes, deux parcours navigateur réels et la recette de l'exécutable de bureau. La couverture des lignes de `ai_studio/` est mesurée en CI (80,1 %, seuil 78 %). Commandes et procédures : [CONTINUITE.md](CONTINUITE.md).
+Les tests n'appellent jamais l'API : un faux modèle rejoue des réponses au format exact de l'API. Au 06/12/2026 : 758 tests du socle et 415 tests des modules, exécutés à chaque PR sous Linux et Windows (Python 3.10, 3.11, 3.13), avec le lint Pyflakes, deux parcours navigateur réels et la recette de l'exécutable de bureau. La couverture des lignes de `ai_studio/` est mesurée en CI (80,1 %, seuil 78 %). Commandes et procédures : [CONTINUITE.md](CONTINUITE.md).
 
 **Règles qualité** : tout nouvel outil ou agent arrive avec son test ; les tests passent avant chaque livraison ; le premier lancement réel de chaque version est fait avec `run --once` et un objectif simple.
 
@@ -313,7 +313,7 @@ La feuille de route initiale en six phases a été suivie jusqu'à la boucle com
 
 ## 14. Décisions et questions ouvertes
 
-**Décisions prises** (fondatrices ; les décisions suivantes, ADR-001 à ADR-019, sont dans [socle/DECISIONS.md](socle/DECISIONS.md))
+**Décisions prises** (fondatrices ; les décisions suivantes, ADR-001 à ADR-020, sont dans [socle/DECISIONS.md](socle/DECISIONS.md))
 
 | Décision | Raison |
 | --- | --- |

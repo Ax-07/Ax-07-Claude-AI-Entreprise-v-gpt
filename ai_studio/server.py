@@ -1624,7 +1624,7 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                         self.connection.settimeout(30)
                         body = self._body() if method == "POST" else {}
                         action = body.get("action")
-                        if isinstance(action,str) and action.startswith(("billing_","support_","marketing_")) and self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
+                        if isinstance(action,str) and action.startswith(("support_","marketing_")) and self.headers.get("Origin") != f"http://{self.headers.get('Host')}":
                             return self._send(403, {"error":"Origine exacte obligatoire pour les opérations commerciales sensibles fictives"})
                         with demo_lock:
                             return self._send(200, dispatch(demo_path,method,q("q"),body,cfg))

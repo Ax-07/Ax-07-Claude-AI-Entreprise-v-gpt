@@ -70,31 +70,6 @@ def _crm_state(conn, tables):
     return result
 
 
-BILLING_TABLES = frozenset(("crm_billing_plans","crm_billing_documents","crm_billing_versions",
-                            "crm_billing_intents","crm_billing_events"))
-
-
-def billing_evidence(conn):
-    """Garde de persistance, pas un calcul de facture ou de solde."""
-    tables = _tables(conn)
-    billing = {t for t in tables if t.startswith("crm_billing_")}
-    receipts = bool("sales" in tables and conn.execute(
-        "SELECT 1 FROM sales WHERE id GLOB 'hq-demo-payment-*' LIMIT 1").fetchone())
-    if not billing and not receipts:
-        return None
-    if billing != BILLING_TABLES or "sales" not in tables:
-        raise CoordinationError("Preuves de facturation CRM incomplètes.")
-    cols = tuple(tuple(row) for row in conn.execute("PRAGMA table_info(sales)"))
-    if "amount_cents" not in {row[1] for row in cols}:
-        raise CoordinationError("Centimes des reçus CRM absents.")
-    if ("kv" not in tables or not conn.execute("SELECT 1 FROM kv WHERE k='crm_demo_initialized' AND v='1'").fetchone()
-            or conn.execute("SELECT 1 FROM sales WHERE livemode IS NOT 0 OR id NOT GLOB 'hq-demo-payment-*'").fetchone()):
-        raise CoordinationError("Facturation CRM hors profil fictif.")
-    if conn.execute("SELECT 1 FROM crm_billing_intents WHERE state NOT IN ('succeeded','failed','rejected')").fetchone():
-        raise CoordinationError("Intention de facturation CRM non terminale.")
-    return cols, Counter(tuple(row) for row in conn.execute("SELECT * FROM sales WHERE id GLOB 'hq-demo-payment-*'"))
-
-
 def require_legacy_stop_preserved(live, saved):
     """Refuse loss of historical STOP even when no CRM feature is installed."""
     def stops(conn):
@@ -143,11 +118,6 @@ def guard_shared_restore(cfg, archived_db, *, crm_override=False):
             if any(_exists(root / name) for name in ("creative-finance.bound", "creative-snapshots", "multimedia")) \
                     or _creative(live) or _creative(saved):
                 raise CoordinationError("Historique Cloud : restauration globale interdite, bridge natif requis.")
-            # Les reçus signés en centimes sont dans sales, hors des tables
-            # crm_*. Même si toutes les tables CRM sont identiques, leur
-            # perte ou divergence interdit la restauration historique.
-            if billing_evidence(live) != billing_evidence(saved):
-                raise CoordinationError("Reçus de facturation CRM divergents.")
             current = {t for t in _tables(live) if t.lower().startswith("crm_")}
             archived = {t for t in _tables(saved) if t.lower().startswith("crm_")}
             _require_invoices_preserved(live, saved)

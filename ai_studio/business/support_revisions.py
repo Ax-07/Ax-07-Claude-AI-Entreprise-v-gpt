@@ -80,7 +80,6 @@ def revise(s,oid,revision,digest,kind,data,confirm):
             check_digest(data["deliverable_digest"],review["digest"])
             if review["seq"]<=prior["seq"] or not review["decision"] or review["decision"]["verdict"]!="approve":
                 raise Conflict("Nouvelle version approuvée requise")
-            s._paid(order)
             data={"deliverable_id":did,"deliverable_digest":review["digest"],"reason":reason}
         elif kind=="feedback":
             if set(data)!={"satisfied","note","reason"} or type(data["satisfied"]) is not bool:

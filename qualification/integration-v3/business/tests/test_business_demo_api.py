@@ -2,7 +2,7 @@ from test_server import ServerBase
 
 class DemoApiTest(ServerBase):
     def post(self,path,body):
-        if isinstance(body.get('action'),str) and body['action'].startswith(('billing_','support_','marketing_')):
+        if isinstance(body.get('action'),str) and body['action'].startswith(('support_','marketing_')):
             return self.req('POST',path,body,{'X-AI-Studio':'1','Origin':f'http://127.0.0.1:{self.port}'})
         return super().post(path,body)
 
@@ -211,112 +211,12 @@ class DemoApiTest(ServerBase):
         self.assertEqual(self.post(path,decision)[0],400)
         self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_demo_deliverables'"))
 
-    def test_billing_demo_cycle_api_permissions_and_no_real_effect(self):
-        from test_business_commercial import offer,quote
-        from test_business_billing import due
+    def test_demo_billing_and_indicators_removed(self):
+        # Lot 3 (ADR-020) : la facturation fictive et ses indicateurs n'existent plus.
         path="/api/business/demo"
-        self.assertEqual(self.req("POST",path,{"action":"billing_board"},session=False)[0],401)
-        self.assertEqual(self.req("POST",path,{"action":"billing_board"})[0],403)
-        p=self.post(path,{"action":"commercial_offer","reference":"BILLING","fields":offer()})[1]
-        i=self.post(path,{"action":"commercial_offer_decide","id":p["offer_id"],"revision":p["revision"],"digest":p["pending_version"]["digest"],"decision":"approve","confirm":True})[1]
-        st,q,_=self.post(path,{"action":"commercial_quote","contact_id":1,"contact_revision":1,"fields":quote(i["offer_id"],i["current_version"]["id"])})
-        self.assertEqual(st,200)
-        for decision in ("submit","validate","accept"):
-            st,q,_=self.post(path,{"action":"commercial_quote_decide","id":q["id"],"revision":q["revision"],"digest":q["version"]["digest"],"decision":decision,"confirm":True})
-            self.assertEqual(st,200)
-        st,o,_=self.post(path,{"action":"commercial_convert","id":q["id"],"revision":q["revision"],"digest":q["version"]["digest"],"confirm":True})
-        self.assertEqual(st,200)
-        st,result,_=self.post(path,{"action":"billing_plan","id":o["id"],"digest":o["digest"],"deposit_bps":0,"due_on":due(),"balance_due_on":due(60),"terms":"Fixture"})
-        self.assertEqual(st,200);d=result["documents"][0]
-        issue={"action":"billing_issue","id":d["id"],"revision":d["revision"],"digest":d["version"]["digest"],"confirm":True}
-        self.assertEqual(self.post(path,{**issue,"confirm":False})[0],400)
-        st,d,_=self.post(path,issue);self.assertEqual(st,200)
-        st,i,_=self.post(path,{"action":"billing_propose_payment","id":d["id"],"digest":d["version"]["digest"],"amount_cents":358,"request_key":"api-fixture"})
-        self.assertEqual(st,200)
-        event=self.post(path,{"action":"billing_event_fixture","id":i["id"],"kind":"succeeded"})[1]
-        apply={"action":"billing_event_apply","id":i["id"],"event":event,"confirm":True}
-        self.assertEqual(self.post(path,apply)[0],400)
-        self.assertEqual(self.post(path,{"action":"billing_decide_payment","id":i["id"],"revision":i["revision"],"digest":i["digest"],"decision":"approve","confirm":True})[0],200)
-        self.assertEqual(self.post(path,{**apply,"event":{**event,"currency":"USD"}})[0],400)
-        self.assertEqual(self.post(path,apply)[0],200)
-        self.assertEqual(self.post(path,apply)[0],200)
-        board=self.post(path,{"action":"billing_board"})[1]
-        self.assertEqual(board["documents"][0]["balance"]["received_cents"],358)
-        self.assertEqual(board["documents"][0]["balance"]["due_cents"],0)
-        self.assertEqual(len(board["events"]),1)
-        paid_credit={"action":"billing_credit_paid","id":d["id"],"digest":d["version"]["digest"],"amount_cents":58,"reason":"Avoir fictif après règlement","confirm":True}
-        self.assertEqual(self.post(path,{**paid_credit,"confirm":False})[0],400)
-        st,credit,_=self.post(path,paid_credit);self.assertEqual(st,200)
-        st,credit,_=self.post(path,{"action":"billing_issue","id":credit["id"],"revision":credit["revision"],"digest":credit["version"]["digest"],"confirm":True});self.assertEqual(st,200)
-        proposal={"action":"billing_propose_refund","id":d["id"],"digest":d["version"]["digest"],"receipt_intent_id":i["id"],"credit_id":credit["id"],"amount_cents":58,"request_key":"refund-api"}
-        self.assertEqual(self.post(path,{**proposal,"credit_id":999})[0],400)
-        st,r,_=self.post(path,proposal);self.assertEqual(st,200)
-        event=self.post(path,{"action":"billing_event_fixture","id":r["id"],"kind":"succeeded"})[1]
-        apply={"action":"billing_event_apply","id":r["id"],"event":event,"confirm":True}
-        self.assertEqual(self.post(path,apply)[0],400)
-        self.assertEqual(self.post(path,{"action":"billing_decide_payment","id":r["id"],"revision":r["revision"],"digest":r["digest"],"decision":"approve","confirm":True})[0],200)
-        self.assertEqual(self.post(path,{**apply,"event":{**event,"receipt_intent_id":999}})[0],400)
-        self.assertEqual(self.post(path,apply)[0],200)
-        self.assertEqual(self.post(path,apply)[0],200)
-        summary=self.post(path,{"action":"billing_reconcile"})[1]["orders"][0]["summary"]
-        self.assertEqual((summary["received_cents"],summary["refunded_cents"],summary["net_received_cents"],summary["due_cents"],summary["refund_due_cents"]),(358,58,300,0,0))
-        self.assertEqual(self.post(path,{"action":"billing_pay_real","id":i["id"]})[0],400)
-        self.assertEqual(self.post(path,{"action":"billing_pdf","id":d["id"],"version_id":999})[0],400)
-        self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_billing_documents'"))
-        for table in ("sales","tasks","costs","approvals","objectives"):
-            self.assertEqual(self.db.one("SELECT count(*) FROM "+table)[0],0)
-
-    def test_business_indicators_permissions_and_isolation(self):
-        path="/api/business/demo"
-        request={"action":"billing_indicators"}
-        self.assertEqual(self.req("POST",path,request,session=False)[0],401)
-        self.assertEqual(self.req("POST",path,request)[0],403)
-        self.assertEqual(self.req("POST",path,request,{"X-AI-Studio":"1","Origin":"https://foreign.invalid"})[0],403)
-        st,report,_=self.post(path,request)
-        self.assertEqual(st,200)
-        self.assertIs(report["authorization"],False)
-        self.assertIs(report["reconciled"],True)
-        self.assertEqual(report["finance"]["net_received_cents"],0)
-        self.assertEqual(self.post(path,request)[1],report)
-        self.assertEqual(self.post(path,{**request,"mode":"live"})[0],400)
-        self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_billing_documents'"))
-        for table in ("sales","tasks","costs","approvals","objectives"):
-            self.assertEqual(self.db.one("SELECT count(*) FROM "+table)[0],0)
-
-    def test_indicator_period_export_permissions(self):
-        import base64,json
-        from datetime import date
-        path="/api/business/demo"
-        day=date.today().isoformat()
-        query={"action":"billing_indicators","start":day,"end":day}
-        st,report,_=self.post(path,query)
-        self.assertEqual(st,200)
-        self.assertEqual(report["periods"]["current"]["start"],day)
-        exp={**query,"action":"billing_indicators_export","format":"json"}
-        self.assertEqual(self.req("POST",path,exp,session=False)[0],401)
-        self.assertEqual(self.req("POST",path,exp)[0],403)
-        self.assertEqual(self.req("POST",path,exp,{"X-AI-Studio":"1","Origin":"https://foreign.invalid"})[0],403)
-        st,result,_=self.post(path,exp)
-        self.assertEqual(st,200)
-        self.assertEqual(json.loads(base64.b64decode(result["data"])),report)
-        self.assertEqual(self.post(path,{**exp,"format":"xlsx"})[0],400)
-        self.assertEqual(self.post(path,{**query,"end":None})[0],400)
-        self.assertEqual(self.post(path,{**query,"start":"2000-01-01"})[0],400)
-        self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_billing_documents'"))
-
-    def test_billing_owner_origin_exports_and_closed_actions(self):
-        path="/api/business/demo"
-        request={"action":"billing_history","kind":"events","size":1}
-        self.assertEqual(self.req("POST",path,request,{"X-AI-Studio":"1"},session=False)[0],401)
-        self.assertEqual(self.req("POST",path,request,{"X-AI-Studio":"1"})[0],403)
-        self.assertEqual(self.req("POST",path,request,{"X-AI-Studio":"1","Origin":"https://foreign.invalid"})[0],403)
-        self.assertEqual(self.req("POST",path,request,{"X-AI-Studio":"1","Origin":f"http://127.0.0.1:{self.port}","Sec-Fetch-Site":"cross-site"})[0],403)
-        st,page,_=self.post(path,request);self.assertEqual(st,200);self.assertEqual(page["rows"],[])
-        self.assertEqual(self.post(path,{"action":"billing_export","kind":"events","format":"xlsx"})[0],400)
-        self.assertEqual(self.post(path,{"action":"billing_history","kind":"sales"})[0],400)
-        self.assertEqual(self.post(path,{"action":"billing_credit_paid","confirm":1})[0],400)
-        self.assertEqual(self.post(path,{"action":"billing_refund_real"})[0],400)
-        self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name='crm_billing_documents'"))
+        for action in ("billing_board","billing_plan","billing_history","billing_pdf","billing_indicators","billing_indicators_export"):
+            self.assertEqual(self.req("POST",path,{"action":action},{"X-AI-Studio":"1","Origin":f"http://127.0.0.1:{self.port}"})[0],400)
+        self.assertIsNone(self.db.one("SELECT 1 FROM sqlite_master WHERE name LIKE 'crm_billing_%'"))
 
     def test_support_owner_exact_origin_and_isolation(self):
         path="/api/business/demo"

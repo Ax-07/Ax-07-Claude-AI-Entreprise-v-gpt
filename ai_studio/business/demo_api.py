@@ -211,51 +211,6 @@ def dispatch(path, method, query, body, cfg=None):
             if action=="support_ticket": return service.create_ticket(body["order_id"],body["order_digest"],body["request_key"],body["title"],body["confirm"])
             if action=="support_transition": return service.transition(body["id"],body["revision"],body["digest"],body["state"],body["reason"],body["confirm"])
             if action=="support_revise": return service.revise(body["order_id"],body["revision"],body["digest"],body["kind"],body["data"],body["confirm"])
-        if action in ("billing_indicators","billing_indicators_export"):
-            from .indicators import summarize
-            from .indicator_export import export_report
-            allowed={"action","start","end"} | ({"format"} if action=="billing_indicators_export" else set())
-            if set(body)-allowed or ("start" in body)!=("end" in body): raise ValueError("Paramètres indicateurs inconnus")
-            if "start" in body and (not isinstance(body["start"],str) or not isinstance(body["end"],str)): raise ValueError("Dates requises")
-            if action=="billing_indicators_export" and body.get("format") not in ("csv","json"): raise ValueError("Format indicateurs inconnu")
-            result=summarize(db,body.get("start"),body.get("end"))
-            return export_report(result,body["format"]) if action=="billing_indicators_export" else result
-        if isinstance(action,str) and action.startswith("billing_"):
-            from .billing import Billing
-            from . import billing_pdf
-            operations={"billing_board","billing_plan","billing_revise","billing_issue","billing_credit","billing_propose_payment","billing_propose_refund","billing_credit_paid","billing_history","billing_export",
-                        "billing_decide_payment","billing_event_fixture","billing_event_apply","billing_reconcile","billing_versions","billing_pdf","billing_quality"}
-            if action not in operations: raise ValueError("Unknown billing action")
-            service=Billing(db,crm)
-            if action=="billing_board": return service.board()
-            if action=="billing_reconcile":
-                result=service.board()
-                return {"mode":"demo","authorization":False,"orders":[{"id":o["id"],"summary":o["billing_summary"]} for o in result["orders"]]}
-            if action=="billing_plan": return {"documents":service.plan(body.get("id"),body.get("digest"),body.get("deposit_bps"),body.get("due_on"),body.get("balance_due_on"),body.get("terms"))}
-            if action=="billing_revise": return service.revise(body.get("id"),body.get("revision"),body.get("digest"),body.get("due_on"),body.get("terms"))
-            if action=="billing_issue": return service.issue(body.get("id"),body.get("revision"),body.get("digest"),body.get("confirm"))
-            if action=="billing_credit": return service.credit(body.get("id"),body.get("digest"),body.get("amount_cents"),body.get("reason"))
-            if action=="billing_credit_paid":
-                from .commercial import confirmed
-                confirmed(body.get("confirm"))
-                return service.credit(body.get("id"),body.get("digest"),body.get("amount_cents"),body.get("reason"),True)
-            if action=="billing_propose_refund": return service.propose_refund(body.get("id"),body.get("digest"),body.get("receipt_intent_id"),body.get("credit_id"),body.get("amount_cents"),body.get("request_key"))
-            if action in ("billing_history","billing_export"):
-                from .billing_history import history,export_page
-                page=history(service,body.get("kind"),body.get("after",0),body.get("until"),body.get("size",50))
-                if action=="billing_history": return page
-                return export_page(page,body.get("format"))
-            if action=="billing_propose_payment": return service.propose_payment(body.get("id"),body.get("digest"),body.get("amount_cents"),body.get("request_key"))
-            if action=="billing_decide_payment": return service.decide_payment(body.get("id"),body.get("revision"),body.get("digest"),body.get("decision"),body.get("confirm"))
-            if action=="billing_event_fixture": return service.fixture_event(body.get("id"),body.get("kind"))
-            if action=="billing_event_apply": return service.apply_event(body.get("id"),body.get("event"),body.get("confirm"))
-            if action=="billing_versions": return {"versions":service.versions(body.get("id"))}
-            if action in ("billing_pdf","billing_quality"):
-                doc,v=service.document_version(body.get("id"),body.get("version_id"))
-                if action=="billing_quality": return billing_pdf.inspect(doc,v)
-                raw=billing_pdf.render(doc,v,cfg)
-                name=doc["number"] if doc["state"]=="issued" and doc["version"]["id"]==v["id"] else "BROUILLON-DEMO-"+str(doc["id"])
-                return {"data":base64.b64encode(raw).decode("ascii"),"filename":name+"-v"+str(v["seq"])+".pdf"}
         if isinstance(action,str) and action.startswith("commercial_"):
             from .commercial import Commercial
             return commercial_action(Commercial(db,crm),action,body,cfg)

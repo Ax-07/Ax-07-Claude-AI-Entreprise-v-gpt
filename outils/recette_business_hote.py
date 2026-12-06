@@ -1,4 +1,4 @@
-"""Rejouer les 18 recettes HTTP CRM originales sur le serveur composé.
+"""Rejouer les 15 recettes HTTP CRM originales sur le serveur composé.
 
 Aucun montage de source, aucune modification du test d'origine. Le seul
 adaptateur est l'ouverture explicite du store de démonstration côté serveur.
@@ -17,7 +17,7 @@ from test_business_demo_api import DemoApiTest
 def main():
     with patch("test_server.make_server",side_effect=lambda cfg,port:server.make_server(cfg,port,demo_mode=True)):
         result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(DemoApiTest))
-    return 0 if result.testsRun==18 and result.wasSuccessful() and not result.skipped else 1
+    return 0 if result.testsRun==15 and result.wasSuccessful() and not result.skipped else 1
 
 if __name__=="__main__":
     raise SystemExit(main())

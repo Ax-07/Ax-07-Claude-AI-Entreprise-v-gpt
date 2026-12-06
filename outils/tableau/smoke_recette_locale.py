@@ -109,7 +109,7 @@ def main():
                     expect(page.locator("#automation-editor")).to_be_visible(timeout=20000)
                     expect(page.locator("#auto-workflow")).to_contain_text("Conception fictive")
                     page.screenshot(path=str(out/"consolidation-automation.png"))
-                    for key in ("crm", "pipeline", "commercial", "billing", "support", "marketing"):
+                    for key in ("crm", "pipeline", "commercial", "support", "marketing"):
                         # CRM : /api/business/crm, servi par la démo fictive dans ce lanceur isolé.
                         with page.expect_response(lambda response: "/api/business/" in response.url,
                                                   timeout=20000) as response:
@@ -197,7 +197,7 @@ def main():
                     expect(page.locator("#timeline-grid [data-clip]")).to_have_count(2,timeout=20000)
                     page.screenshot(path=str(out/"consolidation-studio-timeline.png"))
                     assert not errors, "Erreurs JavaScript dans les parcours consolidés"
-                    print("Recette locale : Prospects, Automation, six écrans Business, Creative et timeline Studio (export réel/scission/undo/redo) accessibles",flush=True)
+                    print("Recette locale : Prospects, Automation, cinq écrans Business, Creative et timeline Studio (export réel/scission/undo/redo) accessibles",flush=True)
                 finally:
                     browser.close()
         finally:
