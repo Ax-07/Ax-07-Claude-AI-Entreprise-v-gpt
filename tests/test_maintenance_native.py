@@ -109,16 +109,37 @@ class MaintenanceNative(unittest.TestCase):
         db = self._db()
         self.assertIsNone(db.kv_get("last_backup_day"))
 
-    def test_copie_externe_du_bundle(self):
+    def test_copie_externe_du_bundle_en_clair(self):
         ext = tempfile.TemporaryDirectory()
         self.addCleanup(ext.cleanup)
-        self.cfg.data.setdefault("backup", {})["external_dir"] = ext.name
+        self.cfg.data.setdefault("backup", {}).update(external_dir=ext.name, external_encrypt=False)
         self._native_store()
         report = mn.run(self.cfg)
         self.assertEqual(report["status"], "ok", report)
         self.assertTrue(report.get("external"))
         copied = Path(ext.name) / "AI-Enterprise-Studio" / "natifs" / Path(report["bundle"]).name
         self.assertTrue((copied / "manifest.json").is_file())
+
+    def test_copie_externe_du_bundle_chiffree(self):
+        from ai_studio import backup_crypto as bc
+        ext = tempfile.TemporaryDirectory()
+        self.addCleanup(ext.cleanup)
+        self.cfg.data.setdefault("backup", {})["external_dir"] = ext.name
+        self._native_store()
+        with patch.dict(os.environ, {"BACKUP_PASSPHRASE": "phrase de test assez longue"}):
+            report = mn.run(self.cfg)
+            self.assertEqual(report["status"], "ok", report)
+            if bc.problem():                  # sans cryptography (socle de la CI) : copie refusée, rien en clair
+                self.assertEqual(report.get("external_error"), "BackupError", report)
+                self.assertFalse(Path(ext.name, "AI-Enterprise-Studio").exists())
+                return
+            self.assertTrue(report.get("external"), report)
+            root = Path(ext.name) / "AI-Enterprise-Studio-chiffre"
+            sealed = root / "natifs" / (Path(report["bundle"]).name + bc.SUFFIX)
+            self.assertTrue(sealed.is_file())
+            self.assertEqual(len(list(root.glob("*" + bc.SUFFIX))), 1)        # base commune
+            bc.decrypt_file(sealed, None, bc.passphrase())
+        self.assertFalse((Path(ext.name) / "AI-Enterprise-Studio").exists(), "rien en clair sur la destination")
 
     def _schedule(self):
         from ai_studio.automation.design import candidate

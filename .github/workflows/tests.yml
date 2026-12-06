@@ -81,7 +81,7 @@ jobs:
       - name: Compilation
         run: python -m compileall -q ai_studio tests
       - name: Tests socle (sans exclusion, dont scénarios de mission documentaire de bout en bout)
-        run: python -m outils.ci_socle_tests --expected 909 --couverture "${{ runner.temp }}/couverture-socle.json"
+        run: python -m outils.ci_socle_tests --expected 916 --couverture "${{ runner.temp }}/couverture-socle.json"
       - name: Toutes les suites des modules sur le code intégré (cliquet de quarantaine, sans Excel)
         run: python -m outils.ci_modules_tests --strict --couverture "${{ runner.temp }}/couverture-modules.json"
       - name: Couverture des lignes de ai_studio/ (socle + modules ; seuil plancher, Linux, Python 3.13)
@@ -119,6 +119,10 @@ jobs:
       - name: Bibliothèque cryptographique existante Distribution (recette B8)
         run: |
           python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-crypto.txt
+      - name: Sauvegardes externes chiffrées avec cryptography (ADR-018 ; le socle a vérifié le refus sans le module)
+        run: python -m unittest discover -s tests -p "test_sauvegarde_chiffree.py" -v
+      - name: Bundles natifs chiffrés avec cryptography (ADR-018)
+        run: python -m unittest discover -s tests -p "test_maintenance_native.py" -v
       - name: Recette B8 dossier technique versionné (une sans exclusion)
         run: python -m outils.recette_integration_b8
       - name: Suites historiques B (107 Linux, 108 Windows, zéro skip)

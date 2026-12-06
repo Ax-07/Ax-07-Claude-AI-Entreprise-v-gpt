@@ -91,9 +91,22 @@ def _prune_bundles(root: Path, keep: int) -> list[str]:
 
 def _copy_bundle_external(cfg, bundle: Path, digest: str, keep: int) -> Path | None:
     from . import module_native_backup as native
+    from . import backup
     ext = cfg.get("backup", "external_dir", default="")
     if not ext:
         return None
+    if backup.external_encrypted(cfg):           # ADR-018 : fichier chiffré, jamais le bundle en clair
+        from . import backup_crypto as bc
+        reason = bc.problem()
+        if reason:
+            raise native.CoordinationError("Copie externe non chiffrable : " + reason)
+        root = backup.external_root(cfg) / "natifs"
+        target = root / (bundle.name + bc.SUFFIX)
+        if target.exists():
+            return target
+        bc.encrypt_tree(bundle, target, backup._crypto_workdir(cfg), bc.passphrase())
+        bc.prune(root, keep, PREFIX + "*" + bc.SUFFIX)
+        return target
     root = Path(os.path.expandvars(os.path.expanduser(ext))) / "AI-Enterprise-Studio" / "natifs"
     target = root / bundle.name
     if target.exists():

@@ -180,7 +180,17 @@ def status(cfg, db) -> dict:
         "stripe": bool(os.environ.get("STRIPE_SECRET_KEY")),
         "revenue": revenue(db),
         "uncertain_spend": _uncertain_spend_count(db),
+        "backup_external_problem": _backup_external_problem(cfg),
     }
+
+
+def _backup_external_problem(cfg) -> str | None:
+    """Copie externe configurée mais non chiffrable (phrase secrète ou module absent) : elle est suspendue."""
+    try:
+        from .backup import external_problem
+        return external_problem(cfg)
+    except Exception:
+        return None
 
 
 def _uncertain_spend_count(db) -> int:
