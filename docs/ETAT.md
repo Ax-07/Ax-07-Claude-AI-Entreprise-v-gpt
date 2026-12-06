@@ -16,6 +16,7 @@ L'application tourne sur ton PC (tableau de bord sur `http://127.0.0.1:8765`, la
 | Ventes Stripe | Offres versionnées, liens de paiement validés, suivi des commandes et des livraisons | Clients et commandes |
 | Prospection et emails | Emails préparés par les agents, relus juridiquement, envoyés après ta validation ; boîte de réception lue ; oppositions (STOP) respectées partout | Prospection, Messagerie |
 | CRM | Contacts et entreprises réels, registre d'opposition commun | Sales Center · CRM |
+| Pipeline commercial | Opportunités sur tes vrais contacts, étapes réglables, rappels ; gagnée quand son devis est accepté, perdue quand il est refusé ; prévisions pondérées, conversions par cohorte, taux d'acceptation des devis | Pipeline commercial |
 | Devis | Catalogue, devis numérotés DEV-000001, mentions légales de ton profil, PDF | Catalogue et devis |
 | Factures et avoirs | Factures FAC-000001 numérotées à l'émission, immuables ; factures d'acompte (pourcentage ou montant) et facture de solde qui les déduit ; règlement enregistré ; avoirs AV-000001 ; PDF | Catalogue et devis → Factures |
 | Envoi des documents | Devis, facture ou avoir envoyé au client par email, après ta validation | Bouton « Envoyer au client » |
@@ -29,7 +30,7 @@ L'application tourne sur ton PC (tableau de bord sur `http://127.0.0.1:8765`, la
 
 Ces écrans affichent des données fictives (marquées « démo ») et n'agissent sur rien :
 
-- **Support client démo**, **Marketing Hub démo** et **Pipeline commercial démo** ;
+- **Support client démo** et **Marketing Hub démo** ;
 - **Automation Center** : workflows simulés, aucun déclencheur réel ;
 - **Creative (vidéo par API Runway)** : branché mais en sommeil, à reprendre plus tard.
 
@@ -41,13 +42,13 @@ Le plan d'audit du 04/12 est terminé (fiabilité, lint, couverture, routes en t
 1. ~~Fiabiliser la CI~~ (fait le 06/12).
 2. ~~Acomptes sur devis~~ (fait le 06/12).
 3. ~~Retirer la facturation de démonstration~~ (fait le 06/12).
-4. Pipeline commercial, 5. support client, 6. marketing en réel.
+4. ~~Pipeline commercial réel~~ (fait le 06/12) ; 5. support client, 6. marketing en réel.
 7. Rendu automatique des exports du montage et tests du studio.
 8. Facture électronique en émission (avant le 01/09/2027).
 9. Vidéo par API avec Runway (à décider).
 
 ## Où vérifier
 
-- Tests : 758 tests du socle et 415 tests des modules tournent à chaque PR sous Linux et Windows (Python 3.10, 3.11 et 3.13), plus les parcours navigateur et l'exécutable de bureau. Lint Pyflakes bloquant.
+- Tests : 764 tests du socle et 415 tests des modules tournent à chaque PR sous Linux et Windows (Python 3.10, 3.11 et 3.13), plus les parcours navigateur et l'exécutable de bureau. Lint Pyflakes bloquant.
 - Couverture : 80,1 % des lignes de `ai_studio/` le 06/12 (socle 85,4 %, business 86,9 %, automation 93,3 %, multimedia 73,7 %, studio 53,7 %) ; affichée dans le résumé de chaque exécution de la CI, échec sous 78 %.
 - Reprendre le développement : [CONTINUITE.md](CONTINUITE.md). Conception : [CONCEPTION.md](CONCEPTION.md). Carte de toute la documentation : [README.md](README.md).

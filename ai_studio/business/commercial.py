@@ -311,6 +311,10 @@ class Commercial:
             if decision=="validate" and quote_pdf.inspect(q["number"],v["seq"],v["data"])["errors"]: raise Conflict("Contrôle qualité refusé")
             self.conn.execute("UPDATE crm_quotes SET state=?,revision=revision+1 WHERE id=?",(target,qid))
             self.event("quote",qid,revision+1,target,digest)
+            if self.mode=="owner" and target in ("accepted","refused"):
+                # Lot 4 : l'opportunité citée suit le devis, dans la même transaction.
+                from .pipeline import quote_outcome
+                quote_outcome(self.conn,self.quote(qid),"owner")
             return self.quote(qid)
 
     def convert(self,qid,revision,digest,confirm):

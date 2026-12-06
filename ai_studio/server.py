@@ -1211,6 +1211,18 @@ def _post_business_commercial(cfg, db, body, **_):
         raise ApiError(400, str(exc)[:200] or "Paramètres refusés") from None
 
 
+def _post_business_pipeline(cfg, db, body, **_):
+    # Pipeline réel (lot 4) ; en démonstration isolée, route servie plus haut par la démo.
+    from .business.owner_pipeline import action
+    from .business.crm import Conflict
+    try:
+        return action(db, body)
+    except Conflict as exc:
+        raise ApiError(409, str(exc)[:200] or "Conflit : recharger le pipeline") from None
+    except (ValueError, TypeError) as exc:
+        raise ApiError(400, str(exc)[:200] or "Paramètres du pipeline refusés") from None
+
+
 def _post_business_crm(cfg, db, body, **_):
     from .business.owner_crm import action
     from .business.crm import Conflict
@@ -1307,6 +1319,7 @@ POST_ROUTES = (
     PostRoute("costs/reconcile", _post_costs_reconcile),
     PostRoute("business/commercial", _post_business_commercial),
     PostRoute("business/crm", _post_business_crm),
+    PostRoute("business/pipeline", _post_business_pipeline),
     PostRoute("tasks", lambda cfg, db, body, **_: _create_selected_text(cfg, db, body), flag="selected_text_enabled"),
     PostRoute("tasks/<id>/execute-text", lambda cfg, db, body, tid, **_: _execute_selected_text(cfg, db, tid, body),
               flag="selected_text_enabled"),
@@ -1616,7 +1629,7 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
             try:
                 parts = path.split("/")[2:]          # /api/<a>/<b>
                 # En démonstration isolée, le CRM du tableau de bord (/api/business/crm) reste la démo fictive.
-                if path == "/api/business/demo" or (path in ("/api/business/crm", "/api/business/commercial") and demo_path is not None):
+                if path == "/api/business/demo" or (path in ("/api/business/crm", "/api/business/commercial", "/api/business/pipeline") and demo_path is not None):
                     if demo_path is None:
                         return self._send(503, {"error":"Démonstration indisponible : utiliser le lanceur local isolé."})
                     from .business.demo_api import dispatch

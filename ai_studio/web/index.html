@@ -340,7 +340,7 @@ document.addEventListener("keydown", e => { if(e.key==="Escape") $("#chat").clas
 // ------------------------------------------------ navigation (même menu que la maquette)
 const NAV=[["PILOTAGE",[
 ["home","Vue d’ensemble","HOME",()=>{}],["decisions","Centre de décisions","SHIELD",()=>openDecisions()],["missions","Missions","FLAG",()=>openMissions("open")],["objectives","Objectifs","TARGET",()=>openObjectives()],["agents","Équipe IA","USERS",()=>openTeam()],["city","Ville de l’entreprise","GRID",()=>{}]]],
-["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["crm","Sales Center · CRM","USERS",()=>openCRM()],["pipeline","Pipeline commercial démo","TARGET",()=>openPipeline()],["commercial","Catalogue et devis","COIN",()=>openCommercial()],["support","Support client démo","USERS",()=>openSupport()],["marketing","Marketing Hub démo","TARGET",()=>openMarketing()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["automation","Automation Center","GRID",()=>openAutomation()],["analyses","Finances","CHART",()=>openCosts()]]],
+["ENTREPRISE",[["sales","Clients et commandes","COIN",()=>openSales()],["prospects","Prospection","TARGET",()=>openProspects()],["crm","Sales Center · CRM","USERS",()=>openCRM()],["pipeline","Pipeline commercial","TARGET",()=>openPipeline()],["commercial","Catalogue et devis","COIN",()=>openCommercial()],["support","Support client démo","USERS",()=>openSupport()],["marketing","Marketing Hub démo","TARGET",()=>openMarketing()],["inbox","Messagerie","MAIL",()=>openInbox()],["studio","Studio vidéo","GRID",()=>openStudio(studioStart)],["automation","Automation Center","GRID",()=>openAutomation()],["analyses","Finances","CHART",()=>openCosts()]]],
 ["RESSOURCES",[["files","Documents","BOOK",()=>openFiles()],["events","Journal d’activité","BELL",()=>openEvents()],["integrations","Intégrations","PLUG",()=>openIntegrations()],["maintenance","Maintenance","SHIELD",()=>openMaintenance()],["settings","Paramètres","GEAR",()=>openSettings()]]]];
 let studioStart="videos";
 const ROUTES=Object.fromEntries(NAV.flatMap(([,rows])=>rows.map(r=>[r[0],r])));
@@ -1067,7 +1067,10 @@ async function openPipeline(){
   const epoch=navEpoch, alive=()=>PAGE==="pipeline"&&epoch===navEpoch;
   const root=h("div",{class:"v2stack"}), status=h("p",{role:"status","aria-label":"État pipeline"},"Chargement…"), content=h("div",{class:"v2stack"}), history=h("pre",{class:"pre","aria-label":"Historique pipeline"});
   let board=null,busy=false,drag=null,historyPage=null;
-  const path="/api/business/demo",call=payload=>api("POST",path,payload);
+  // Vraie base depuis le lot 4 (06/12/2026) ; la démonstration isolée sert la même route.
+  const path="/api/business/pipeline",call=payload=>api("POST",path,payload);
+  const QUOTE_STATES={draft:"brouillon",submitted:"soumis",validated:"validé",accepted:"accepté",refused:"refusé",converted:"converti"};
+  const DEMO=()=>!board||board.mode==="demo",done=()=>DEMO()?"Opération enregistrée (démo).":"Opération enregistrée.";
   const money=c=>new Intl.NumberFormat("fr-FR",{style:"currency",currency:"EUR"}).format(c/100);
   const input=(label,value="",attrs={})=>h("input",{"aria-label":label,value,...attrs});
   function select(label,opts,value){const e=h("select",{"aria-label":label},opts.map(([v,t])=>h("option",{value:String(v)},t)));e.value=String(value??"");return e;}
@@ -1086,14 +1089,15 @@ async function openPipeline(){
   async function reload(){const r=await call({action:"pipeline_board"});if(!alive())return;board=r;draw();}
   async function action(payload,after){
     if(busy||!alive())return;busy=true;status.textContent="Opération en cours…";
-    try{const r=await call(payload);if(!alive())return;if(after)await after(r);else await reload();if(alive())status.textContent="Opération enregistrée (démo).";}
+    try{const r=await call(payload);if(!alive())return;if(after)await after(r);else await reload();if(alive())status.textContent=done();}
     catch(e){if(alive())status.textContent=e.message;}finally{busy=false;}
   }
   function move(o,s,revision){
     if(!s||s.id===o.stage_id)return;
+    if(!DEMO()&&s.kind==="won"){status.textContent="Une opportunité est gagnée quand son devis est accepté : crée le devis en la choisissant, puis accepte-le dans Catalogue et devis.";return;}
     let reason="";
-    if(s.kind==="lost"){reason=prompt("Motif de perte fictif");if(!reason||!reason.trim())return;}
-    if(s.kind!=="open"&&!confirm("Clôturer cette opportunité fictive ? Aucun paiement ni envoi."))return;
+    if(s.kind==="lost"){reason=prompt(DEMO()?"Motif de perte fictif":"Motif de perte");if(!reason||!reason.trim())return;}
+    if(s.kind!=="open"&&!confirm(DEMO()?"Clôturer cette opportunité fictive ? Aucun paiement ni envoi.":"Clôturer cette opportunité ? Aucun paiement ni envoi."))return;
     return action({action:"pipeline_move",id:o.id,revision:o.revision,stage_id:s.id,board_revision:revision,loss_reason:reason});
   }
   function showHistory(entity,id,after=0){return action({action:"pipeline_history",entity,id,after},r=>{historyPage={entity,id,next:r.next_after};history.textContent=JSON.stringify(r.rows,null,2);});}
@@ -1126,13 +1130,13 @@ async function openPipeline(){
   }
   function draw(){
     const stages=activeStages(),revision=board.revision,stats=board.stats;
-    const email=input("Email contact opportunité","demo@example.invalid",{type:"email",required:true}), create=fields("Nouvelle opportunité");
+    const email=input("Email contact opportunité",DEMO()?"demo@example.invalid":"",{type:"email",required:true}), create=fields("Nouvelle opportunité");
     const initial=select("Étape initiale",stages.filter(s=>s.kind==="open").map(s=>[s.id,s.name]),stages.find(s=>s.kind==="open")?.id);
     const form=h("form",{class:"topactions",onsubmit:async e=>{
       e.preventDefault();if(busy||!alive())return;busy=true;status.textContent="Opération en cours…";
-      try{const c=await call({action:"lookup",entity:"contact",key:email.value});if(!alive())return;
+      try{const c=await api("POST","/api/business/crm",{action:"lookup",entity:"contact",key:email.value});if(!alive())return;
         await call({action:"pipeline_create",contact_id:c.row.id,stage_id:Number(initial.value),board_revision:revision,fields:create.read()});
-        await reload();if(alive())status.textContent="Opération enregistrée (démo).";
+        await reload();if(alive())status.textContent=done();
       }catch(err){if(alive())status.textContent=err.message;}finally{busy=false;}
     }},email,initial,...create.nodes,h("button",{class:"btn pri",type:"submit"},"Créer opportunité"));
     const newName=input("Nom nouvelle étape","",{maxlength:80}),newProb=input("Probabilité nouvelle étape",30,{type:"number",min:0,max:100,step:1});
@@ -1147,7 +1151,7 @@ async function openPipeline(){
           button("Archiver étape",()=>{if(confirm("Archiver cette étape vide ?"))action({action:"pipeline_configure",operation:"archive",revision,stage_id:s.id});},s.kind!=="open"||board.opportunities.some(o=>o.stage_id===s.id)));
       }),button("Historique des étapes",()=>showHistory("board",1)));
     function card(o,s){
-      const edit=fields("Opportunité "+o.id,o),target=select("Destination opportunité "+o.id,stages.filter(t=>t.id!==s.id).map(t=>[t.id,t.name]),"");
+      const edit=fields("Opportunité "+o.id,o),target=select("Destination opportunité "+o.id,stages.filter(t=>t.id!==s.id&&(DEMO()||t.kind!=="won")).map(t=>[t.id,t.name]),"");
       const reminderLabel=input("Libellé rappel "+o.id,"",{maxlength:200}),due=input("Échéance rappel "+o.id,board.today,{type:"date"});
       const documentRef=input("Référence document "+o.id,"",{type:"number",min:1,step:1});
       const reminders=o.reminders.map(r=>h("div",{class:"small"},r.label+" · "+r.due_on+" · "+r.state+(r.state==="pending"&&r.due_on<=board.today?" · Échu":""),
@@ -1161,6 +1165,7 @@ async function openPipeline(){
         h("div",{class:"small muted"},o.opposed?"Opposition enregistrée — aucun envoi":o.contact_archived?"Contact historique archivé":"Contact CRM"),
         h("div",{class:"small"},o.close_on||"Sans date", " · Priorité "+o.priority),
         o.loss_reason?h("p",{},o.loss_reason):null,
+        o.quotes?h("div",{class:"small","data-pipeline-quotes":o.quotes.map(q=>q.number+":"+q.state).join(" ")},o.quotes.length?"Devis : "+o.quotes.map(q=>q.number+" ("+QUOTE_STATES[q.state]+", "+money(q.total_cents)+")").join(" · "):"Aucun devis : le choisir à la création d’un devis dans Catalogue et devis"):null,
         s.kind==="open"?h("div",{class:"topactions"},target,button("Déplacer opportunité "+o.id,()=>move(o,stages.find(t=>t.id===Number(target.value)),revision))):null,
         s.kind==="open"?h("details",{},h("summary",{},"Modifier la fiche"),...edit.nodes,button("Enregistrer opportunité "+o.id,()=>action({action:"pipeline_update",id:o.id,revision:o.revision,fields:edit.read()}))):null,
         h("details",{},h("summary",{},"Rappels ("+o.reminders.length+")"),...reminders,s.kind==="open"?h("div",{},reminderLabel,due,button("Créer rappel "+o.id,()=>action({action:"pipeline_reminder",id:o.id,revision:o.revision,label:reminderLabel.value,due_on:due.value}))):null),
@@ -1174,13 +1179,18 @@ async function openPipeline(){
         ondrop:e=>{e.preventDefault();const captured=drag;drag=null;if(captured&&e.dataTransfer.getData("text/plain")===String(captured.o.id))move(captured.o,s,captured.revision);}},
         h("h3",{},s.name+" ("+items.length+")"),h("p",{class:"small muted"},s.probability+" % indicatifs"),...items.map(o=>card(o,s)));
     }));
-    put(content,metricTiles([["Potentiel ouvert",money(stats.open_cents)],["Prévision pondérée",money(stats.weighted_cents)],["Gagné fictif",money(stats.won_cents)],["Conversions clôturées",stats.won+stats.lost?Math.round(stats.won*100/(stats.won+stats.lost))+" %":"—"],["Rappels échus",stats.due]]),
-      h("p",{class:"small muted"},"Probabilités réglables et indicatives, pas des probabilités statistiques ni du chiffre d’affaires réel. Montants en centimes EUR."),
+    const q=board.quotes,rate=bps=>bps==null?"—":Math.round(bps/100)+" %";
+    put(content,metricTiles([["Potentiel ouvert",money(stats.open_cents)],["Prévision pondérée",money(stats.weighted_cents)],[DEMO()?"Gagné fictif":"Gagné",money(stats.won_cents)],["Conversions clôturées",stats.won+stats.lost?Math.round(stats.won*100/(stats.won+stats.lost))+" %":"—"],["Rappels échus",stats.due]]),
+      q?h("div",{"data-pipeline-quote-stats":q.by_state.accepted.count+"/"+q.by_state.refused.count},metricTiles([["Devis en attente de réponse",money(q.pending_cents)],["Devis acceptés",q.by_state.accepted.count+" · "+money(q.by_state.accepted.total_cents)],["Devis refusés",String(q.by_state.refused.count)],["Taux d’acceptation",rate(q.accepted_rate_bps)]])):null,
+      h("p",{class:"small muted"},DEMO()?"Probabilités réglables et indicatives, pas des probabilités statistiques ni du chiffre d’affaires réel. Montants en centimes EUR.":"Probabilités réglables et indicatives. Le montant d’une opportunité gagnée est le total TTC du devis accepté ; l’argent réellement encaissé est dans Finances (livre des recettes). Montants en centimes EUR."),
       h("h3",{},"Nouvelle opportunité"),form,config,h("h3",{},"Kanban commercial"),columns,analyticsPanel());
   }
-  put(root,h("p",{class:"box"},"Pipeline commercial fictif — attribution indicative, aucun agent lancé, aucune action extérieure. Glisser-déposer ou sélectionner une destination."),
-    status,content,h("h3",{},"Historique"),button("Historique suivant",()=>{if(historyPage?.next!=null)showHistory(historyPage.entity,historyPage.id,historyPage.next);}),history);
-  modal("Sales Center · Pipeline démo",root);await reload();if(alive())status.textContent="Données fictives uniquement.";
+  const intro=h("p",{class:"box"},"Chargement du pipeline…");
+  put(root,intro,status,content,h("h3",{},"Historique"),button("Historique suivant",()=>{if(historyPage?.next!=null)showHistory(historyPage.entity,historyPage.id,historyPage.next);}),history);
+  modal("Sales Center · Pipeline",root);await reload();if(!alive())return;
+  intro.textContent=DEMO()?"Pipeline commercial fictif — attribution indicative, aucun agent lancé, aucune action extérieure. Glisser-déposer ou sélectionner une destination."
+    :"Pipeline commercial — tes vrais contacts du CRM. Une opportunité est gagnée quand un devis qui la cite est accepté ; un devis refusé la clôt en perdue s’il n’en reste pas d’autre. Aucun envoi, aucun agent lancé.";
+  status.textContent=DEMO()?"Données fictives uniquement.":"Pipeline réel.";
 }
 
 async function openCRM(){
