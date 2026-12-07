@@ -72,3 +72,17 @@ def _post_video_captures(cfg, db, body):
     except CaptureError as e:
         raise ApiError(400, f"Captures impossibles : {e}")
     return {"ok": True, "message": f"{len(ids)} capture(s) de l'app prêtes."}
+
+
+def _post_studio_publication(cfg, db, body, **_):
+    """Montage → Centre de décisions (studio_publication) : proposer un export rendu, ou lire l'état des exports."""
+    from .. import studio_publication as sp
+    from ..studio.models import StudioError
+    try:
+        return sp.handle(cfg, db, body)
+    except sp.Conflict as exc:
+        raise ApiError(409, str(exc)[:200]) from None
+    except StudioError as exc:
+        raise ApiError(getattr(exc, "status", 400), str(exc)[:200]) from None
+    except (ValueError, TypeError) as exc:
+        raise ApiError(400, str(exc)[:200] or "Paramètres de publication refusés") from None
