@@ -846,7 +846,7 @@ async function openMarketingReal(first){
       ...(board.campaigns.length?board.campaigns.map(card):[h("p",{class:"muted"},"Aucune campagne.")]));
   }
   put(root,h("p",{class:"box"},"Marketing — campagnes email vers tes contacts du CRM. L’audience exclut toute opposition (STOP) et tout contact sans base légale marketing en cours. Chaque email passe par ta validation ; l’opposition est revérifiée au moment de l’envoi."),status,content);
-  modal("Marketing Hub",root);draw();if(alive())status.textContent="Marketing réel.";
+  modal("Marketing",root);draw();if(alive())status.textContent="Marketing réel.";
 }
 
 async function openMarketing(){
@@ -913,7 +913,7 @@ async function openMarketing(){
   }
   function draw(){put(forms,...["brand","campaign","item"].map(form));put(content,...["brand","campaign","item"].flatMap(kind=>[h("h3",{},kind==="item"?"Calendrier éditorial fictif":title[kind]+"s"),kind==="item"?calendarControls():null,...board[plural[kind]].map(row=>card(kind,row))]));}
   put(root,h("p",{class:"box"},"Marketing Hub — préparation fictive locale. Aucun envoi, achat, publication, planificateur ni activation. Un état préparé ne confère aucune autorisation."),status,forms,content);
-  modal("Marketing Hub · Démo",root);try{await load();if(alive())status.textContent="Données fictives uniquement.";}catch(e){if(alive())status.textContent=e.message;}
+  modal("Marketing · démo",root);try{await load();if(alive())status.textContent="Données fictives uniquement.";}catch(e){if(alive())status.textContent=e.message;}
 }
 
 // Support réel (lot 5, 06/12/2026) : tickets construits depuis la boîte mail ; la démonstration isolée sert la même route.
@@ -961,7 +961,7 @@ async function openSupportReal(first){
       filters,...(board.tickets.length?board.tickets.map(card):[h("p",{class:"muted"},filter==="open"?"Aucun ticket ouvert.":"Aucun ticket.")]));
   }
   put(root,h("p",{class:"box"},"Support client — chaque email d’un client (ou d’un inconnu, jamais d’un prospect) ouvre un ticket. L’agent Support prépare la réponse ; elle part seulement après ta validation dans le centre de décisions, et le ticket se ferme. Si le client répond, le ticket se rouvre."),status,content);
-  modal("Customer Support",root);draw();if(alive())status.textContent="Support réel.";
+  modal("Support client",root);draw();if(alive())status.textContent="Support réel.";
 }
 
 async function openSupport(){
@@ -1012,7 +1012,7 @@ async function openSupport(){
     put(content,rows.length?rows:h("p",{},"Aucune commande fictive sur cette page."),h("div",{class:"topactions"},btn("Première page support",()=>load()),board.next_after==null?null:btn("Page support suivante",()=>load(board.next_after))));
   }
   put(root,h("p",{class:"box"},"Customer Support — démonstration isolée. Aucun envoi, notification, remboursement ni lancement d’agent. Les retours sont des saisies fictives explicites."),status,content);
-  modal("Customer Support · Démo",root);await load();if(alive())status.textContent="Données fictives uniquement.";
+  modal("Support client · démo",root);await load();if(alive())status.textContent="Données fictives uniquement.";
 }
 
 async function openCommercial(){
@@ -1205,7 +1205,7 @@ async function openCommercial(){
   }
   const intro=h("p",{class:"box"},"Chargement…"),legalWarn=h("div",{});
   put(root,intro,legalWarn,status,content,h("h3",{},"Détails et contrôle qualité"),button("Historique commercial suivant",()=>{if(historyCursor?.next!=null)showHistory(historyCursor.entity,historyCursor.id,historyCursor.next);}),detail,versions);
-  modal("Sales Center · Catalogue et devis",root);await reload();if(alive())status.textContent=demo()?"Données fictives uniquement.":"Catalogue et devis réels.";
+  modal("Devis et factures",root);await reload();if(alive())status.textContent=demo()?"Données fictives uniquement.":"Catalogue et devis réels.";
 }
 
 async function openPipeline(){
@@ -1332,7 +1332,7 @@ async function openPipeline(){
   }
   const intro=h("p",{class:"box"},"Chargement du pipeline…");
   put(root,intro,status,content,h("h3",{},"Historique"),button("Historique suivant",()=>{if(historyPage?.next!=null)showHistory(historyPage.entity,historyPage.id,historyPage.next);}),history);
-  modal("Sales Center · Pipeline",root);await reload();if(!alive())return;
+  modal("Pipeline",root);await reload();if(!alive())return;
   intro.textContent=DEMO()?"Pipeline commercial fictif — attribution indicative, aucun agent lancé, aucune action extérieure. Glisser-déposer ou sélectionner une destination."
     :"Pipeline commercial — tes vrais contacts du CRM. Une opportunité est gagnée quand un devis qui la cite est accepté ; un devis refusé la clôt en perdue s’il n’en reste pas d’autre. Aucun envoi, aucun agent lancé.";
   status.textContent=DEMO()?"Données fictives uniquement.":"Pipeline réel.";
@@ -1538,7 +1538,7 @@ async function openCRM(){
     h("div",{class:"tablewrap"},h("table",{},h("thead",{},h("tr",{},["Email","Fiche / entreprise","Tags","Opposition","Actions"].map(x=>h("th",{scope:"col"},x)))),table)),
     h("div",{class:"topactions"},exchangeVersion,file,h("button",{class:"btn",onclick:upload},"Importer"),h("button",{class:"btn",onclick:()=>download("csv")},"Exporter CSV"),h("button",{class:"btn",onclick:()=>download("xlsx")},"Exporter Excel")),pagingPanel,h("h3",{},"Preuves déclaratives et revue de conservation"),h("p",{class:"small muted"},"Aucune preuve déclarée ne donne un droit d’envoi. Aucune suppression automatique."),proofPanel,retentionPanel,rightsPanel,h("button",{class:"btn",onclick:()=>action({action:"retention_due"},r=>{history.textContent=JSON.stringify(r,null,2);})},"Revues de conservation échues"),status,h("h3",{},"Historique détaillé"),h("div",{class:"topactions"},h("button",{class:"btn",onclick:()=>{if(referencePage?.next_message_before)showReferences(referenceContact,{message_before:referencePage.next_message_before});}},"Échanges précédents"),h("button",{class:"btn",onclick:()=>{if(referencePage?.next_document_before)showReferences(referenceContact,{document_before:referencePage.next_document_before});}},"Documents précédents")),history);
   root.insertBefore(legacyNotice,root.firstChild);
-  modal((DEMO?"Sales Center · CRM démo":"Sales Center · CRM"),root);
+  modal((DEMO?"Contacts (CRM) · démo":"Contacts (CRM)"),root);
   await refresh();
 }
 
@@ -1941,7 +1941,7 @@ async function openSales(){
     put(body,rows.length?rows.map(s=>h("tr",{},h("td",{},h("b",{},"#"+s.n),h("div",{class:"small muted"},new Date(s.created_at).toLocaleDateString("fr-FR"))),h("td",{},s.amount.toLocaleString("fr-FR")+" "+s.currency,!s.livemode?h("span",{class:"pill"},"Test"):null),h("td",{},s.customer_name||s.customer_email||"—",h("div",{class:"small muted"},s.product||"—")),h("td",{},labels[s.stage]||s.stage||"—",s.due_at&&s.stage!=="livree"?h("div",{class:new Date(s.due_at)<new Date()?"st-failed":"small muted"},new Date(s.due_at).toLocaleString("fr-FR")):null),h("td",{},h("button",{class:"btn",onclick:()=>openOrder(s.n)},"Dossier"),s.task_id?h("button",{class:"link",onclick:()=>openTask(s.task_id)},"Tâche"):null))):h("tr",{},h("td",{colspan:5,class:"empty"},"Aucune commande pour ces critères.")));
   }
   q.oninput=draw;filter.onchange=draw;draw();
-  modal("Clients et commandes",h("div",{class:"v2stack"},metricTiles([["Commandes affichées",list.length],["Réelles",list.filter(s=>s.livemode).length],["Tests",list.filter(s=>!s.livemode).length],["À livrer",list.filter(s=>s.stage==="a_livrer").length]]),h("p",{class:"small muted"},"100 dernières ventes synchronisées au maximum. Les paiements de test sont identifiés séparément."),h("div",{class:"topactions"},q,filter,h("button",{class:"btn",onclick:openSales},"Actualiser")),h("div",{class:"tablewrap"},h("table",{},h("thead",{},h("tr",{},...["Commande","Montant","Client / produit","Livraison","Dossier"].map(x=>h("th",{},x)))),body))));
+  modal("Commandes Stripe",h("div",{class:"v2stack"},metricTiles([["Commandes affichées",list.length],["Réelles",list.filter(s=>s.livemode).length],["Tests",list.filter(s=>!s.livemode).length],["À livrer",list.filter(s=>s.stage==="a_livrer").length]]),h("p",{class:"small muted"},"100 dernières ventes synchronisées au maximum. Les paiements de test sont identifiés séparément."),h("div",{class:"topactions"},q,filter,h("button",{class:"btn",onclick:openSales},"Actualiser")),h("div",{class:"tablewrap"},h("table",{},h("thead",{},h("tr",{},...["Commande","Montant","Client / produit","Livraison","Dossier"].map(x=>h("th",{},x)))),body))));
 }
 async function openOrder(id){
   const d=await viewApi("/api/sales/"+id),s=d.order;
