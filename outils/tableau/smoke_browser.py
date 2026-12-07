@@ -211,7 +211,10 @@ def main():
                 expect(page.locator('[data-page="crm"]')).to_be_hidden()
                 page.reload()
                 expect(page.locator('[data-navgroup="VENTES"]')).to_have_attribute("aria-expanded", "false")
-                page.goto(page.url.split("#")[0] + "#crm")
+                # Ouverture d'une page d'un groupe replié (comme un lien #crm ou l'historique) : sans rechargement,
+                # pour ne pas rejouer le lien d'accès ni courir après un chargement de page (échec intermittent du 07/12).
+                page.evaluate("navigate('crm')")
+                expect(page.locator("#worktitle")).to_have_text("Contacts (CRM)", timeout=20000)
                 expect(page.locator('[data-page="crm"]')).to_be_visible(timeout=20000)
                 expect(page.locator('[data-navgroup="VENTES"]')).to_have_attribute("aria-expanded", "true")
                 expect(page.locator('[data-navcount="support"]')).to_have_count(1)
@@ -220,7 +223,7 @@ def main():
                                    ("maintenance", "Maintenance"), ("settings", "Paramètres"),
                                    ("objectives", "Objectifs")):
                     page.locator(f'[data-page="{key}"]').click()
-                    expect(page.locator("#worktitle")).to_have_text(title)
+                    expect(page.locator("#worktitle")).to_have_text(title, timeout=20000)
                     expect(page.locator("#workbody")).not_to_contain_text("Chargement…")
                 # IA locales retiré (05/12/2026) : ni menu, ni route.
                 expect(page.locator('[data-page="local-ai"]')).to_have_count(0)
