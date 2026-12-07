@@ -4,7 +4,9 @@
 1010928 : workflows 46425005729 et 46425015856 terminés, 14/14 jobs verts. 383 tests par environnement push, 388 PR, y compris Windows Python 3.13 (correctif identité native), Range, corruption et liens, restauration complète réelle. Chromium réel réussi dans les deux workflows, artefacts 15381325532 et 15381415306. Phase D1 clôturée logiciel dans son périmètre.
 
 ## Utilisation
-Dans l'éditeur de montage, ouvrir « Exports FFmpeg locaux », choisir la qualité, mettre en file. La file fige la révision actuelle et les empreintes des sources. Le worker est volontairement une commande locale explicite, indépendante du serveur et des agents, à exécuter depuis la racine du dépôt dans un autre terminal :
+Depuis le 07/12/2026 (lot 7), le moteur rend lui-même les exports en file : fil `exports-montage` (`ai_studio/studio/render/auto.py`), un export à la fois, au plus `studio.auto_render_max_per_day` par jour (20), désactivable par `studio.auto_render` ; arrêt du moteur = FFmpeg arrêté et confirmé, export en échec avec motif. La commande ci-dessous reste utile moteur arrêté.
+
+Dans l'éditeur de montage, ouvrir « Exporter », choisir la qualité, mettre en file. La file fige la révision actuelle et les empreintes des sources. Le worker est volontairement une commande locale explicite, indépendante du serveur et des agents, à exécuter depuis la racine du dépôt dans un autre terminal :
 
     python -m ai_studio.studio --data-dir data render-next
 

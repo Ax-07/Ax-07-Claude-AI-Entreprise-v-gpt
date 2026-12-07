@@ -329,6 +329,30 @@ class Studio:
         from .db import DB
         if mail_watch.start(self.cfg, lambda: DB(self.cfg.db_path)):
             echo("Boîte mail surveillée en temps réel : notification dès qu'un email arrive.")
+        exports = self._start_exports(echo)
+        try:
+            return self._loop(echo)
+        finally:
+            # Avant toute sortie (Ctrl+C, maintenance, erreur) : FFmpeg arrêté et confirmé, export marqué.
+            if exports is not None and not exports.stop():
+                echo("Rendu d'export encore en cours d'arrêt : vérifier l'export avant de le remettre en file.")
+
+    def _start_exports(self, echo):
+        """Rendu automatique des exports du montage (studio/render/auto.py), un fil dédié."""
+        try:
+            from .studio.render.auto import AutoRender
+            from .mail_watch import _with_db
+            from .db import DB
+            auto = AutoRender(self.cfg, lambda kind, text: _with_db(
+                lambda: DB(self.cfg.db_path), lambda db: db.log("studio", kind, text)))
+            if auto.start():
+                echo("Exports du montage rendus automatiquement pendant que le moteur tourne.")
+                return auto
+        except Exception as e:  # le moteur ne dépend jamais du montage
+            logging.getLogger(__name__).error("Rendu automatique indisponible : %s", type(e).__name__)
+        return None
+
+    def _loop(self, echo):
         pause = int(self.cfg["runtime"]["cycle_seconds"])
         echo(f"Moteur démarré — cycle toutes les {pause} s. Ctrl+C pour arrêter.")
         while True:

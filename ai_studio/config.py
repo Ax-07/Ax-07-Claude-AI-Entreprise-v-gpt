@@ -118,6 +118,9 @@ DEFAULTS: dict = {
               "channels": {},            # réglages locaux par chaîne (voix choisie…), prioritaires sur catalogue/chaines
               "max_pending": 3,          # vidéos en attente de ta validation au-delà desquelles l'agent n'en propose plus
               "keep_renders": 30},       # rendus non publiés gardés dans data/videos (les plus anciens sont effacés)
+    # Montage : les exports demandés dans l'éditeur sont rendus automatiquement tant que le moteur tourne,
+    # un à la fois, au plus N par jour (rendu local FFmpeg, aucun coût d'API).
+    "studio": {"auto_render": True, "render_poll_seconds": 10, "auto_render_max_per_day": 20},
     "email": {
         "from_name": "AI Enterprise Studio",
         "daily_limit": 20,
