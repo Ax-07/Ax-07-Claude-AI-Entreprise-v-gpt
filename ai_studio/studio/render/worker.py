@@ -1,4 +1,4 @@
-"""Un export par invocation explicite. Aucun agent, aucune exécution shell."""
+"""Un export par appel : commande `render-next` ou rendu automatique du moteur (`auto.py`). Aucun agent, aucune exécution shell."""
 import hashlib
 import os
 import time
@@ -15,6 +15,7 @@ import shutil
 MAX_DISK=8*1024*1024*1024
 MAX_SECONDS=1800
 WORK_NAME="inputs-work"
+STOPPED="Rendu interrompu par l'arrêt du moteur : remettre l'export en file"
 
 
 class CleanupUnconfirmed(StudioError):
@@ -93,7 +94,7 @@ def copy_inputs(queue,job,temp):
     return paths
 
 
-def run_process(queue,job,args,folder):
+def run_process(queue,job,args,folder,should_stop=None):
     progress_path=folder/"progress.txt"
     errors_path=folder/"errors.txt"
     started=time.monotonic()
@@ -114,13 +115,15 @@ def run_process(queue,job,args,folder):
                             value=max(value,int(int(raw)*24/job["plan"]["duration_ticks"]))
                 if queue.progress(job["id"],value):
                     raise StudioError("Export annulé")
+                if should_stop is not None and should_stop():
+                    raise StudioError(STOPPED)
                 if time.monotonic()-started>MAX_SECONDS:
                     raise StudioError("Délai de rendu dépassé")
                 time.sleep(.2)
             require(proc.returncode==0,"FFmpeg : échec du rendu (journal local)")
 
 
-def run_one(cfg,queue):
+def run_one(cfg,queue,should_stop=None):
     with queue.worker_gate():
         job=queue.claim()
         if job is None:
@@ -155,7 +158,7 @@ def run_one(cfg,queue):
                     raise StudioError("Export annulé")
                 from .captions import prepare
                 prepare(cfg,job["plan"],temp)
-                run_process(queue,job,command(cfg,job["plan"],paths,has_audio,output),folder)
+                run_process(queue,job,command(cfg,job["plan"],paths,has_audio,output),folder,should_stop)
                 if queue.progress(jid,99):
                     raise StudioError("Export annulé")
                 result=validate_output(cfg,job["plan"],output)
