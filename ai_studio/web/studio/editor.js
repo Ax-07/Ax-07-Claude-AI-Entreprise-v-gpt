@@ -43,7 +43,7 @@ const arrangementPanel=scoped?null:new ArrangementPanel(el,()=>state);
 if(scoped){
   el("editor-home").href="/studio-creative";el("editor-home").textContent="← Studio / Creative";
   el("scoped-editor-note").hidden=false;
-  el("upload").hidden=el("export-panel").hidden=el("arrangement-panel").hidden=true;
+  el("upload").hidden=el("export-panel").hidden=el("arrangement-panel").hidden=el("assistant-open").hidden=true;
   el("scoped-preview-controls").hidden=false;
   el("scoped-preview-open").onclick=()=>preview.open();
   el("scoped-preview-close").onclick=()=>preview.clear();
@@ -68,6 +68,7 @@ function render(){
 }
 function error(e){el("status").textContent=e.message;}
 el("reload").onclick=()=>{preview.clear();state.load();};
+el("assistant-open").onclick=()=>{const p=el("arrangement-panel");p.open=true;p.scrollIntoView({block:"start",behavior:"smooth"});el("arrangement-brief").focus({preventScroll:true});};
 el("play").onclick=()=>preview.toggle();
 el("fullscreen").onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch(e){error(e);}};
 document.addEventListener("fullscreenchange",()=>{el("fullscreen").textContent=document.fullscreenElement?"Quitter le plein écran":"Plein écran";});
