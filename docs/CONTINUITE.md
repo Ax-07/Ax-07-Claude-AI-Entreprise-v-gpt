@@ -159,3 +159,9 @@ Studio vidéo, refonte étape 1 (07/12/2026, maquette validée par le propriéta
 - Tous les identifiants, libellés et noms de boutons sont conservés (scripts et parcours de recette en dépendent). Cockpit : le bouton du modal Studio devient « Ouvrir le studio de montage ».
 - Vérifié : `smoke_creative_native_editor`, `smoke_creative_monitor`, `smoke_creative_timeline`, `smoke_recette_locale`, plus un parcours Chromium ad hoc (création 16:9 et 9:16, filtres, recherche, ouverture, piste texte, inspecteur, assistant, export, annulation, écran étroit), sans erreur console. Le script de qualification `qualification/integration-v3/studio/outils/tableau/smoke_studio_socle.py` échoue déjà sur `main` (il attend un 401 sur les pages statiques, ancien modèle d'authentification) et n'est pas lancé par la CI.
 
+Studio vidéo, refonte étape 2 (07/12/2026) : timeline, interface seule (le serveur valide toujours chaque révision).
+- `commands.js` : `trimClip` (bord début ou fin calé sur une image, borné par le média source, les clips voisins et une image minimum ; le temps source suit le début), `deleteClip`, `editPoints`.
+- `timeline.js` : poignées de coupe sur chaque bord de clip (aperçu pendant le geste, une seule commande au relâchement), fantôme de dépôt avec position, aimantation à 8 px sur les bords des clips et la tête de lecture (case « Aimantation »). `library.dragging` garde le glisser en cours.
+- Raccourcis (`editor.js`, inactifs dans les champs et la boîte de confirmation) : Espace, ← → (Maj : 1 s), ↑ ↓ points de montage, Début/Fin, S, [ ], Suppr, Ctrl+Z / Ctrl+Maj+Z (ou Ctrl+Y), + −, Échap ; aide « Raccourcis clavier » dans la barre de la timeline. Bouton « Supprimer le clip » dans l'inspecteur.
+- Test : `outils/tableau/smoke_studio_timeline.py` (WAV fictif de 8 s : poignée de fin, [, S, Suppr, annuler/rétablir, dépôt aimanté, navigation, zoom, raccourcis ignorés dans un champ), ajouté au job UX de la CI.
+

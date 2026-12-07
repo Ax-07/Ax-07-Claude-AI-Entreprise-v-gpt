@@ -210,6 +210,8 @@ jobs:
       - name: Moniteur natif Creative B8
         id: b8_browser
         run: python -m outils.tableau.smoke_creative_monitor
+      - name: Timeline du montage (coupe, aimantation, raccourcis)
+        run: python -m outils.tableau.smoke_studio_timeline
       - name: Parcours réel du lanceur local consolidé
         run: python -m outils.tableau.smoke_recette_locale
       - name: Composition Marketing G4 native sur le véritable hôte (une recette source)

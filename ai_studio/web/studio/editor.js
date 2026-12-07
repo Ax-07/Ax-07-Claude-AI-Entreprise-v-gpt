@@ -1,10 +1,10 @@
 import {EditorState} from "./state.js";
 import {CreativeEditorState} from "./creative-state.js";
-import {addTrack,toggleTrack,insert,insertText,updateClip,splitClip,findClip,snap,seconds,ticks} from "./commands.js";
+import {addTrack,toggleTrack,insert,insertText,updateClip,splitClip,trimClip,deleteClip,findClip,snap,seconds,ticks,editPoints,TICKS,MAX_TIME} from "./commands.js";
 import {renderLibrary} from "./library.js";
 import {Timeline} from "./timeline.js";
 import {Playhead} from "./playhead.js";
-import {Preview} from "./preview.js";
+import {Preview,endTime} from "./preview.js";
 import {ScopedMonitor} from "./creative-monitor.js";
 import {ExportPanel} from "./exports.js";
 import {ArrangementPanel} from "./arrangement.js";
@@ -31,7 +31,9 @@ const edit=(fn,choose=true)=>state.edit(fn,choose?id=>{selected=id;}:null);
 const timeline=new Timeline(el("timeline-grid"),{
   seek:v=>{preview.pause();head.set(v);},select,
   toggle:(id,key)=>edit(doc=>toggleTrack(doc,id,key),false),
-  drop:(data,tid,start)=>edit((doc,assets)=>data.kind==="asset"?insert(doc,assets,data.id,tid,start):updateClip(doc,assets,data.id,tid,{start}))
+  drop:(data,tid,start)=>edit((doc,assets)=>data.kind==="asset"?insert(doc,assets,data.id,tid,start):updateClip(doc,assets,data.id,tid,{start})),
+  trim:(cid,edge,time)=>edit((doc,assets)=>trimClip(doc,assets,cid,edge,time)),
+  refresh:()=>render()
 });
 const head=new Playhead(()=>{if(state.document){head.render(el);timeline.head(head.value);preview.sync();}});
 // L'éditeur Creative réutilise la timeline/inspection native mais ne
@@ -79,6 +81,37 @@ el("undo").onclick=()=>state.history("undo");el("redo").onclick=()=>state.histor
 el("properties").onsubmit=e=>{e.preventDefault();try{const {tid,props}=readInspector(el);edit((doc,assets)=>updateClip(doc,assets,selected,tid,props));}catch(e){error(e);}};
 el("add-caption").onsubmit=e=>{e.preventDefault();try{const tid=el("caption-track").value,text=el("caption-text").value,duration=ticks(el("caption-duration").value);edit(doc=>insertText(doc,tid,snap(doc,head.value),text,duration));}catch(e){error(e);}};
 el("split").onclick=()=>edit((doc,assets)=>splitClip(doc,assets,selected,head.value));
+el("delete-clip").onclick=()=>edit(doc=>deleteClip(doc,selected));
+el("magnet").onchange=()=>{timeline.magnet=el("magnet").checked;};
+/* Raccourcis clavier (actifs hors des champs de saisie et de la boîte de confirmation). */
+function setZoom(v){el("zoom").value=String(Math.max(10,Math.min(160,v)));el("zoom").dispatchEvent(new Event("input"));}
+function seek(v){preview.pause();head.set(Math.max(0,Math.min(MAX_TIME,v)));timeline.render(state,selected,head.value);}
+const press=id=>{const b=el(id);if(b&&!b.disabled&&!b.closest("[hidden]"))b.click();};
+document.addEventListener("keydown",e=>{
+  if(!state.document||e.altKey||el("scoped-confirm-dialog").open)return;
+  const t=e.target,tag=t?.tagName;
+  if(["INPUT","SELECT","TEXTAREA"].includes(tag)||t?.isContentEditable)return;
+  const mod=e.ctrlKey||e.metaKey,k=e.key;
+  const onClip=t?.closest?.("#timeline-grid")||t===document.body||t===document.documentElement;
+  if(tag==="BUTTON"&&!onClip&&(k===" "||k==="Enter"))return;
+  let done=true;
+  if(mod&&(k==="z"||k==="Z")&&!e.shiftKey)press("undo");
+  else if(mod&&((k==="z"||k==="Z")&&e.shiftKey||k==="y"||k==="Y"))press("redo");
+  else if(mod)done=false;
+  else if(k===" ")press("play");
+  else if(k==="ArrowLeft"||k==="ArrowRight"){const d=k==="ArrowLeft"?-1:1;if(e.shiftKey)seek(snap(state.document,head.value+d*TICKS));else{preview.pause();head.step(state.document,d);}}
+  else if(k==="ArrowUp"||k==="ArrowDown"){const pts=editPoints(state.document);const v=k==="ArrowUp"?pts.filter(p=>p<head.value).at(-1):pts.find(p=>p>head.value);if(v!==undefined)seek(v);}
+  else if(k==="Home")seek(0);
+  else if(k==="End")seek(endTime(state.document));
+  else if(k==="s"||k==="S")press("split");
+  else if(k==="Delete"||k==="Backspace")press("delete-clip");
+  else if((k==="["||k==="]")&&selected&&state.editable)edit((doc,assets)=>trimClip(doc,assets,selected,k==="["?"start":"end",head.value));
+  else if(k==="+"||k==="=")setZoom(timeline.zoom+10);
+  else if(k==="-"||k==="_")setZoom(timeline.zoom-10);
+  else if(k==="Escape"&&selected){selected=null;render();}
+  else done=false;
+  if(done)e.preventDefault();
+});
 el("zoom").oninput=()=>{timeline.zoom=Number(el("zoom").value);el("zoom-value").textContent=timeline.zoom+" px/s";timeline.render(state,selected,head.value);};
 el("time").onchange=()=>{try{preview.pause();head.fromSeconds(el("time").value);timeline.render(state,selected,head.value);}catch(e){error(e);}};
 el("backward").onclick=()=>{preview.pause();head.step(state.document,-1);};el("forward").onclick=()=>{preview.pause();head.step(state.document,1);};

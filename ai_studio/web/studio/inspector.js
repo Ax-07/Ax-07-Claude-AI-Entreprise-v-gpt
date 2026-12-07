@@ -1,7 +1,7 @@
 import {findClip,compatible,seconds,ticks} from "./commands.js";
 import {DEFAULTS,AUDIO,VISUAL,FADE_KEYS,textTrack} from "./effects.js";
 export function renderInspector(el,state,id){
-  const found=findClip(state.document,id);el("properties").hidden=!found;el("split").disabled=!found||!state.editable||found.track.locked;
+  const found=findClip(state.document,id);el("properties").hidden=!found;el("split").disabled=!found||!state.editable||found.track.locked;el("delete-clip").disabled=el("split").disabled;
   if(!found){el("selection").textContent="Sélectionner un clip";return;}
   const {track,clip}=found,a=state.assets.get(clip.asset_id),textual=clip.asset_id===null;
   const disabled=!state.editable||track.locked,e={...DEFAULTS,...clip.effects};

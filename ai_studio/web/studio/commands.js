@@ -57,3 +57,29 @@ export function splitClip(doc,assets,id,position){
   track.clips=track.clips.filter(x=>x.id!==id);checkClip(track,left,a);track.clips.push(left);checkClip(track,right,a);track.clips.push(right);
   return right.id;
 }
+/* Coupe par un bord (poignées de la timeline, raccourcis [ et ]) : le bord est calé sur une image,
+   borné par le média source, les clips voisins et une durée minimale d'une image. */
+export function trimClip(doc,assets,id,edge,time){
+  const found=findClip(doc,id);require(found,"Clip introuvable");const {track,clip}=found;editable(track);
+  const a=assets.get(clip.asset_id),f=frame(doc),fixed=clip.asset_id===null||a?.kind==="image",end=clip.start+clip.duration;
+  const others=track.clips.filter(x=>x.id!==id);let c;
+  if(edge==="start"){
+    const floor=Math.max(fixed?0:clip.start-clip.source_in,...others.map(x=>x.start+x.duration).filter(e=>e<=clip.start));
+    const start=Math.max(floor,Math.min(end-f,snap(doc,time)));
+    c={...clip,start,duration:end-start,source_in:fixed?0:clip.source_in+(start-clip.start)};
+  }else if(edge==="end"){
+    const ceil=Math.min(fixed?MAX_TIME:clip.start+a.duration_ticks-clip.source_in,...others.map(x=>x.start).filter(s=>s>=end));
+    c={...clip,duration:Math.max(clip.start+f,Math.min(ceil,snap(doc,time)))-clip.start};
+  }else throw Error("Bord inconnu");
+  require(c.duration>0,"Clip trop court");
+  checkClip(track,c,a);track.clips=track.clips.map(x=>x.id===id?c:x);return id;
+}
+export function deleteClip(doc,id){
+  const found=findClip(doc,id);require(found,"Sélectionner un clip");editable(found.track);
+  found.track.clips=found.track.clips.filter(x=>x.id!==id);return null;
+}
+/* Points de montage (débuts et fins de clips) pour la navigation ↑/↓ et l'aimantation. */
+export function editPoints(doc,exclude=null){
+  const s=new Set([0]);for(const t of doc.tracks)for(const c of t.clips)if(c.id!==exclude){s.add(c.start);s.add(c.start+c.duration);}
+  return [...s].sort((x,y)=>x-y);
+}
