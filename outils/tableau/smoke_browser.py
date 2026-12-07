@@ -219,12 +219,19 @@ def main():
                 expect(page.locator('[data-navgroup="VENTES"]')).to_have_attribute("aria-expanded", "true")
                 expect(page.locator('[data-navcount="support"]')).to_have_count(1)
                 expect(page.locator('[data-navcount="inbox"]')).to_have_count(1)
-                for key, title in (("sales", "Commandes Stripe"), ("studio", "Studio vidéo"),
+                for key, title in (("sales", "Commandes Stripe"),
                                    ("maintenance", "Maintenance"), ("settings", "Paramètres"),
                                    ("objectives", "Objectifs")):
                     page.locator(f'[data-page="{key}"]').click()
                     expect(page.locator("#worktitle")).to_have_text(title, timeout=20000)
                     expect(page.locator("#workbody")).not_to_contain_text("Chargement…")
+                # Studio vidéo : une seule page, ouverte directement par le menu ; retour au cockpit par le navigateur.
+                page.locator('[data-page="studio"]').click()
+                expect(page).to_have_url(re.compile(r"/studio/index\.html$"), timeout=20000)
+                expect(page.locator("#sec-channels")).to_be_visible()
+                expect(page.get_by_role("link", name="← Command HQ")).to_have_attribute("href", "/")
+                page.go_back()
+                expect(page.locator("#worktitle")).to_have_text("Objectifs", timeout=20000)
                 # IA locales retiré (05/12/2026) : ni menu, ni route.
                 expect(page.locator('[data-page="local-ai"]')).to_have_count(0)
                 # Profil légal modifiable depuis Paramètres (05/12/2026).
@@ -414,6 +421,8 @@ def main():
                 expect(page.locator("#workbody")).to_contain_text("ELEVENLABS_API_KEY absente")
                 page.screenshot(path=str(out / "integrations-1440.png"), animations="disabled")
                 page.get_by_role("button", name="Configurer les voix").click()
+                # Réglages des voix : section de l'accueil unique du studio (07/12/2026).
+                expect(page).to_have_url(re.compile(r"/studio/index\.html#reglages$"), timeout=20000)
                 expect(page.get_by_label("Fournisseur de voix")).to_be_visible()
                 page.get_by_label("Chaîne", exact=True).select_option("promo-fr")
                 expect(page.get_by_label("Fournisseur de voix")).to_have_value("elevenlabs")
@@ -424,15 +433,17 @@ def main():
                 page.get_by_label("Voix", exact=True).select_option("cedar")
                 page.get_by_label("Vidéos par semaine", exact=True).fill("3")
                 page.get_by_role("button", name="Enregistrer les réglages").click()
-                expect(page.locator("#workbody")).to_contain_text("Réglages enregistrés")
+                expect(page.locator("#voice-settings")).to_contain_text("Réglages enregistrés")
                 saved = json.loads((Path(tmp) / "config.json").read_text(encoding="utf-8"))["video"]["channels"]["demo-fr"]
                 assert saved["voice"] == "cedar" and saved["cadence_per_week"] == 3
                 assert saved["active"] is False
                 page.screenshot(path=str(out / "studio-reglages-1440.png"), animations="disabled")
                 page.get_by_label("Fournisseur de voix").select_option("elevenlabs")
                 page.get_by_role("button", name="Charger les voix").click()
-                expect(page.locator("#workbody")).to_contain_text("ELEVENLABS_API_KEY")
+                expect(page.locator("#voice-settings")).to_contain_text("ELEVENLABS_API_KEY")
                 expect(page.get_by_role("button", name="Enregistrer les réglages")).to_be_disabled()
+                page.go_back()
+                expect(page.locator("#worktitle")).to_have_text("Intégrations", timeout=20000)
                 page.locator('[data-page="objectives"]').click()
                 page.get_by_label("Nouvel objectif").fill("Créer un document de démonstration")
                 page.get_by_label("Critères de réussite", exact=True).fill("Un texte sans donnée réelle.")
