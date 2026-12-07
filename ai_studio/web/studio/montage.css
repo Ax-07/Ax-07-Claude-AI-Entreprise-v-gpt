@@ -45,7 +45,7 @@ main#workspace>section,main#workspace>aside{min-width:0;min-height:0;background:
 .media-card[draggable=true]{cursor:grab}.media-card select,.media-card button{font-size:.75rem;padding:.25rem .4rem}
 
 /* Moniteur */
-.screen{position:relative;width:100%;max-width:min(100%,calc((100vh - 48px - 40vh - 120px) * 16 / 9));aspect-ratio:16/9;background:#000;border:1px solid var(--line);border-radius:4px;display:grid;
+.screen{position:relative;width:100%;max-width:min(100%,calc((100vh - 48px - 40vh - 120px) * var(--rw,16) / var(--rh,9)));aspect-ratio:var(--rw,16)/var(--rh,9);background:#000;border:1px solid var(--line);border-radius:4px;display:grid;
   grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);align-items:center;justify-items:center;overflow:hidden;text-align:center;padding:.2rem}
 .screen video,.screen img{grid-area:1/1;display:block;width:100%;height:100%;min-height:0;object-fit:contain;max-height:100%}.screen audio{display:none}
 .screen .preview-placeholder{grid-area:1/1;color:#5b6787;overflow-wrap:anywhere}
@@ -74,7 +74,7 @@ main#workspace>section,main#workspace>aside{min-width:0;min-height:0;background:
 .arrangement-comparison section{min-width:0;border:1px solid var(--line);border-radius:8px;padding:.5rem;max-height:340px;overflow:auto;background:var(--app)}
 .arrangement-track{margin:.4rem 0}.arrangement-track ul{padding-left:1.1rem;overflow-wrap:anywhere}
 .arrangement-bar{position:relative;height:10px;background:#1e293b;margin:.3rem 0}.arrangement-bar span{position:absolute;height:100%;background:var(--accent);min-width:1px}
-.arrangement-monitor{position:relative;background:#06080c;aspect-ratio:16/9;display:grid;place-items:center;overflow:hidden;color:#ddd}
+.arrangement-monitor{position:relative;background:#06080c;aspect-ratio:var(--rw,16)/var(--rh,9);max-height:420px;margin:0 auto;display:grid;place-items:center;overflow:hidden;color:#ddd}
 .arrangement-monitor video,.arrangement-monitor img{max-width:100%;max-height:100%;position:absolute;object-fit:contain;inset:0;margin:auto}.arrangement-monitor audio{display:none}
 #arrangement-audit{max-height:200px;overflow:auto;overflow-wrap:anywhere}
 .toolbar{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}.toolbar h2{margin:0 .4rem 0 0}.toolbar-spacer{flex:1}
@@ -132,3 +132,7 @@ label.inline{display:flex;align-items:center;gap:.3rem}label.inline input{width:
 #publish-form textarea{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line2);border-radius:7px;padding:.4rem .6rem;resize:vertical}
 #publish-send{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
 .publish-state{color:var(--ok);font-weight:600}
+
+/* Format du projet (9:16, 1:1) : le moniteur et les lecteurs suivent --rw/--rh posés sur l'espace de travail. */
+#workspace.vertical .screen{max-height:100%}
+.format-badge{font:600 11px var(--mono);color:#c7d2fe;border:1px solid var(--line2);border-radius:999px;padding:.1rem .5rem}.format-badge:empty{display:none}

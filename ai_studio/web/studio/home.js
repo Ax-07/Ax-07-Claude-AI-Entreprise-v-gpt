@@ -13,7 +13,7 @@
     list.replaceChildren();
     for(const v of rows){
       const li=document.createElement("li");li.className="review-card";
-      const thumb=document.createElement("div");thumb.className="thumb f"+String(v.format||"16:9").replace(":","x");thumb.textContent=v.duration?Math.round(v.duration)+" s":"Vidéo";
+      const thumb=document.createElement("div");thumb.className="thumb "+(v.format==="short"?"f9x16":"f16x9");thumb.textContent=v.duration?Math.round(v.duration)+" s":"Vidéo";
       const title=document.createElement("strong");title.textContent=v.title||"Vidéo sans titre";
       const meta=document.createElement("span");meta.className="meta";meta.textContent=(channels[v.channel]||v.channel||"")+" · "+String(v.updated_at||v.created_at||"").slice(0,10);
       const link=document.createElement("a");link.className="button primary";link.href="/#decisions";link.textContent="Décider";
