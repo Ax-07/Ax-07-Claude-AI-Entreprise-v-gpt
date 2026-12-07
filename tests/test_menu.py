@@ -12,7 +12,7 @@ SOURCE = (Path(__file__).resolve().parents[1] / "outils" / "tableau" / "index_so
 
 class MenuLateral(unittest.TestCase):
     def test_groupes_par_metier_dans_l_ordre(self):
-        nav = SOURCE[SOURCE.index("const NAV=[["):SOURCE.index("let studioStart=")]
+        nav = SOURCE[SOURCE.index("const NAV=[["):SOURCE.index("const ROUTES=")]
         groups = re.findall(r'\["([A-ZÈ ]+)",\[', nav)
         self.assertEqual(groups, ["PILOTAGE", "VENTES", "CLIENTS", "MARKETING ET CONTENUS", "FINANCES", "SYSTÈME"])
         pages = re.findall(r'\["([a-z-]+)","[^"]+","[A-Z]+"', nav)
