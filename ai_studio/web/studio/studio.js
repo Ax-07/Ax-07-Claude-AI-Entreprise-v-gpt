@@ -39,15 +39,42 @@ async function run(action) {
   catch (err) { status(err.message + (dirty ? " · Modification non enregistrée." : "")); }
   finally { busy = false; controls(); }
 }
-async function listProjects() {
-  const rows = await api("projects");
-  el("projects").replaceChildren();
-  for (const p of rows) item(el("projects"),p.document.name + (p.document.archived?" · Archivé":""),async()=>{
-    await save(); await open(p.id);
-  },"Ouvrir");
+let projectRows = [], projectFilter = "";
+function ratio(d) {
+  const w=d.settings.width,h=d.settings.height;
+  return w===h?"1:1":w>h?"16:9":"9:16";
 }
+function renderProjects() {
+  const q=(el("home-search")?.value||"").trim().toLocaleLowerCase(), archived=el("show-archived")?.checked;
+  el("projects").replaceChildren();
+  for (const p of projectRows) {
+    const d=p.document, format=ratio(d);
+    if ((d.archived&&!archived&&current?.id!==p.id)||(projectFilter&&format!==projectFilter)||(q&&!d.name.toLocaleLowerCase().includes(q))) continue;
+    const li=document.createElement("li");li.className="project-card"+(current?.id===p.id?" active":"");li.dataset.project=p.id;
+    const thumb=document.createElement("div");thumb.className="thumb f"+format.replace(":","x");thumb.textContent=format;
+    const name=document.createElement("strong");name.textContent=d.name+(d.archived?" · Archivé":"");
+    const clips=d.tracks.reduce((n,t)=>n+t.clips.length,0);
+    const meta=document.createElement("span");meta.className="meta";
+    meta.textContent=d.settings.width+"×"+d.settings.height+" · "+clips+" clip"+(clips>1?"s":"")+" · "+String(p.updated||"").slice(0,10);
+    const actions=document.createElement("div");actions.className="actions";
+    const openBtn=document.createElement("button");openBtn.textContent="Ouvrir";openBtn.addEventListener("click",()=>run(async()=>{await save();await open(p.id);}));
+    const editBtn=document.createElement("a");editBtn.className="button";editBtn.textContent="Monter";editBtn.href="/studio/montage.html?project="+encodeURIComponent(p.id);
+    actions.append(openBtn,editBtn);li.append(thumb,name,meta,actions);el("projects").append(li);
+  }
+  if(!el("projects").childElementCount){const li=document.createElement("li");li.className="empty";li.textContent=projectRows.length?"Aucun projet ne correspond.":"Aucun projet pour l’instant : crée le premier à droite.";el("projects").append(li);}
+}
+async function listProjects() { projectRows = await api("projects"); renderProjects(); }
+el("home-search")?.addEventListener("input",renderProjects);
+el("show-archived")?.addEventListener("change",renderProjects);
+for (const b of document.querySelectorAll("[data-format]")) b.addEventListener("click",()=>{
+  projectFilter=b.dataset.format;
+  for (const o of document.querySelectorAll("[data-format]")) o.setAttribute("aria-pressed",String(o===b));
+  renderProjects();
+});
+el("home-new")?.addEventListener("click",()=>{el("new-name").focus();el("sec-new").scrollIntoView({block:"nearest"});});
 function apply(p) {
   current = p; dirty = false;
+  for (const li of el("projects").querySelectorAll("[data-project]")) li.classList.toggle("active",li.dataset.project===p.id);
   el("editor").hidden = false; el("name").value = p.document.name;
   el("details").textContent = p.document.settings.width+" × "+p.document.settings.height+" · Révision "+p.revision;
   el("archive").textContent = p.document.archived?"Désarchiver":"Archiver";

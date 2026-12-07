@@ -60,10 +60,12 @@ L'ancien module de facturation fictive (`business/billing*.py`, sa partie de `de
 
 **Fin du lot** : une campagne réelle peut être préparée, validée et suivie, sans jamais écrire à un contact opposé.
 
-## Lot 7 — Montage vidéo (reporté le 06/12/2026)
+## Lot 7 — Montage vidéo (repris le 07/12/2026 avec la refonte de l'interface)
 
-Reporté par le propriétaire : l'interface du montage doit d'abord être revue. Le lot reprendra avec cette refonte.
-
+Refonte en trois étapes, d'après la maquette validée par le propriétaire (artefact « Studio vidéo · refonte ») :
+1. ~~Accueil unique du studio et disposition de l'éditeur en quatre zones~~ (fait le 07/12/2026).
+2. Timeline : glisser-déposer amélioré, poignées de coupe, raccourcis clavier.
+3. Export automatique (points ci-dessous) et envoi au Centre de décisions depuis l'export ; formats 9:16 ensuite.
 
 - Rendu automatique des exports du montage (`studio-edit`), aujourd'hui lancé à la main (`python -m ai_studio.studio render-next`), dans la fenêtre du moteur et sous les plafonds.
 - Tests du module `studio/` (couverture 53,7 %, la plus basse du projet).
