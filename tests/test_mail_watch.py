@@ -1,9 +1,11 @@
 """Surveillance de la boîte mail en temps réel (IMAP IDLE simulé) et notification à l'arrivée d'un email."""
 import os
+import sqlite3
 import threading
 import unittest
 import unittest.mock
 
+from ai_studio.db import DB
 from ai_studio import commerce, mail_watch
 from test_commerce import Base, FakeIMAP, mail
 
@@ -51,13 +53,23 @@ class MailWatchTest(Base):
             if isinstance(c, Exception):
                 raise c
             return c
-        synced = []
+        synced, opened = [], []
         stop = threading.Event()
+
+        def open_db():
+            opened.append(DB(self.cfg.db_path))
+            return opened[-1]
         with unittest.mock.patch.object(commerce, "sync_inbox", lambda cfg, db: synced.append(1)), \
              unittest.mock.patch.object(stop, "wait", lambda s: None):
-            mail_watch.watch(self.cfg, lambda: self.db, connect=connect, stop=stop, max_loops=2)
+            mail_watch.watch(self.cfg, open_db, connect=connect, stop=stop, max_loops=2)
         self.assertEqual(synced, [1])                                    # un relevé dès l'arrivée
         self.assertIn("interrompue", self.db.one("SELECT message FROM events ORDER BY id DESC LIMIT 1")[0])
+        # 07/12/2026 : chaque connexion du fil est fermée après usage, aucune ne reste ouverte entre deux relevés
+        # (sinon un arrêt du processus laisse -wal et -shm, qui bloquent la sauvegarde native).
+        self.assertEqual(len(opened), 2)
+        for db in opened:
+            with self.assertRaises(sqlite3.ProgrammingError):
+                db.conn.execute("SELECT 1")
 
     def test_owner_notified_when_email_arrives(self):
         os.environ.update(SMTP_HOST="smtp.gmail.com", SMTP_USER="studio@gmail.com", SMTP_PASSWORD="x")

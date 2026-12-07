@@ -41,12 +41,22 @@ def wait_for_mail(M, timeout: float = IDLE_SECONDS) -> bool:
     return changed
 
 
+def _with_db(open_db, action):
+    """Connexion propre à ce fil, ouverte le temps d'une action puis fermée (07/12/2026) : un fil démon
+    arrêté avec le processus ne doit jamais laisser une base ouverte, donc des fichiers -wal et -shm
+    qui bloqueraient la sauvegarde native du lanceur."""
+    db = open_db()
+    try:
+        return action(db)
+    finally:
+        db.conn.close()
+
+
 def watch(cfg, open_db, connect=None, stop: threading.Event | None = None, max_loops: int | None = None) -> None:
-    """Boucle de surveillance. open_db() renvoie une connexion à la base propre à ce fil."""
+    """Boucle de surveillance. open_db() renvoie une connexion à la base propre à ce fil, fermée après usage."""
     from .commerce import imap_settings, sync_inbox
     from .process_lock import task_gate, MaintenanceBusy
     stop = stop or threading.Event()
-    db = open_db()
     loops, last_error = 0, ""
     while not stop.is_set() and (max_loops is None or loops < max_loops):
         loops += 1
@@ -60,7 +70,7 @@ def watch(cfg, open_db, connect=None, stop: threading.Event | None = None, max_l
                 if wait_for_mail(M):
                     try:
                         with task_gate(cfg.db_path):
-                            sync_inbox(cfg, db)
+                            _with_db(open_db, lambda db: sync_inbox(cfg, db))
                     except MaintenanceBusy:
                         pass  # le prochain relevé périodique reprend le traitement
             finally:
@@ -72,7 +82,8 @@ def watch(cfg, open_db, connect=None, stop: threading.Event | None = None, max_l
         except Exception as e:                              # coupure réseau, mot de passe changé… : on réessaie
             msg = type(e).__name__
             if msg != last_error:
-                db.log("systeme", "email", f"Surveillance en temps réel de la boîte mail interrompue ({msg}) : nouvel essai dans 1 min")
+                _with_db(open_db, lambda db: db.log(
+                    "systeme", "email", f"Surveillance en temps réel de la boîte mail interrompue ({msg}) : nouvel essai dans 1 min"))
                 last_error = msg
             stop.wait(60)
 

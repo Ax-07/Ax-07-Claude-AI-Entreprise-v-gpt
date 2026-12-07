@@ -41,7 +41,7 @@ def _regular(path, directory=False):
 def _open(path):
     _regular(path)
     if any(_exists(Path(str(path) + suffix)) for suffix in ("-wal", "-shm", "-journal")):
-        raise CoordinationError("Fichiers SQLite auxiliaires : arrêter et vérifier le store.")
+        raise CoordinationError(f"Fichiers SQLite auxiliaires ({path.name}) : arrêter et vérifier le store.")
     return sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
 
 

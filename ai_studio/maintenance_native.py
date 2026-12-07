@@ -123,6 +123,34 @@ def _copy_bundle_external(cfg, bundle: Path, digest: str, keep: int) -> Path | N
     return target
 
 
+def settle_sqlite(cfg) -> list[str]:
+    """Lanceur, moteur arrêté, verrou exclusif tenu : une base laissée avec ses fichiers -wal, -shm ou -journal
+    (processus arrêté sans fermer une connexion, coupure) est rouverte normalement, ce qui applique son journal
+    comme le ferait toute ouverture après un arrêt brutal : rien n'est supprimé, les transactions confirmées
+    rejoignent le fichier principal. Point de contrôle complet, contrôle d'intégrité, fermeture ; si un fichier
+    annexe subsiste, la capture le refusera comme avant. Renvoie les bases remises d'aplomb (07/12/2026)."""
+    import sqlite3
+    from contextlib import closing
+    from . import module_coordination as mc
+    from .process_lock import acquire
+    data = Path(cfg.data_dir)
+    recovered = []
+    with acquire(cfg.db_path, exclusive=True):
+        for path in (Path(cfg.db_path), data / "automation.db"):
+            if not mc._exists(path) or not any(mc._exists(Path(str(path) + s)) for s in ("-wal", "-shm", "-journal")):
+                continue
+            mc._regular(path)
+            with closing(sqlite3.connect(path, isolation_level=None)) as conn:
+                conn.execute("PRAGMA busy_timeout=5000")
+                busy = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                if busy and busy[0]:
+                    raise RuntimeError(f"{path.name} encore utilisée : arrêter toutes les connexions.")
+                if conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                    raise RuntimeError(f"{path.name} : contrôle d'intégrité en échec, vérifier la base.")
+            recovered.append(path.name)
+    return recovered
+
+
 def run(cfg) -> dict:
     """Lanceur, moteur et tableau de bord arrêtés. Ne lève jamais : la relance du moteur doit suivre."""
     from . import backup
@@ -139,6 +167,7 @@ def run(cfg) -> dict:
             report["status"] = "deja"
             _record(cfg, report)
             return report
+        report["recovered"] = settle_sqlite(cfg)
         bundle, digest = native.capture(cfg, name)
         common = _publish_common(cfg, bundle, today)
         report.update(status="ok", bundle=str(bundle), digest=digest, common=str(common))
@@ -167,6 +196,9 @@ def _record(cfg, report: dict) -> None:
         if report["status"] == "deja":
             db.kv_set("last_backup_day", report["day"])
         elif report["status"] == "ok":
+            if report.get("recovered"):
+                db.log("systeme", "sauvegarde", "Base(s) remise(s) d'aplomb avant la sauvegarde (journal SQLite appliqué) : "
+                                                 + ", ".join(report["recovered"]))
             db.kv_set("last_backup_day", report["day"])
             db.kv_set("native_bundle_digest:" + Path(report["bundle"]).name, report["digest"])
             db.log("systeme", "sauvegarde", f"Sauvegarde native du jour vérifiée ({', '.join(report['stores'])}) — "
