@@ -135,8 +135,10 @@ def main():
                             expect(page.locator("#workbody")).to_contain_text("Marque fictive",timeout=20000)
                             expect(page.locator("#workbody")).to_contain_text("Campagne fictive")
                         page.screenshot(path=str(out/f"consolidation-{key}.png"))
+                    # Un seul studio (07/12/2026) : le menu ouvre l'accueil du studio, qui mène à la simulation Creative.
                     page.locator('[data-page="studio"]').click()
-                    page.locator("#creative-demo-open").click()
+                    expect(page.locator("#sec-agent-videos")).to_be_visible(timeout=20000)
+                    page.get_by_role("link",name="Creative · simulation",exact=True).click()
                     expect(page.locator("#creative-provider")).to_be_visible(timeout=20000)
                     page.locator("#creative-provider").select_option("demo")
                     page.locator("#creative-prompt").fill("Recette Creative native fictive")
