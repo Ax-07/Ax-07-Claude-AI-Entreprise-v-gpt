@@ -100,6 +100,25 @@ class MaintenanceNative(unittest.TestCase):
         self.assertEqual(native.restore_missing(self.cfg, bundle.name, report["digest"], confirmed=True),
                          ["multimedia"])
 
+    def test_base_laissee_ouverte_remise_d_aplomb_avant_capture(self):
+        # 07/12/2026 : un processus arrêté sans fermer sa connexion laisse studio.db avec -wal et -shm.
+        # Le lanceur, moteur arrêté, rouvre la base (journal appliqué, rien supprimé) puis capture.
+        import subprocess
+        import sys
+        self._native_store()
+        code = ("import os,sqlite3,sys;c=sqlite3.connect(sys.argv[1]);c.execute('PRAGMA journal_mode=WAL');"
+                "c.execute(\"INSERT INTO kv(k,v) VALUES ('test:apres-coupure','garde')\");c.commit();os._exit(0)")
+        subprocess.run([sys.executable, "-c", code, str(self.cfg.db_path)], check=True)
+        self.assertTrue(Path(str(self.cfg.db_path) + "-wal").exists())
+        report = mn.run(self.cfg)
+        self.assertEqual(report["status"], "ok", report)
+        self.assertEqual(report["recovered"], ["studio.db"])
+        for suffix in ("-wal", "-shm"):
+            self.assertFalse(Path(str(self.cfg.db_path) + suffix).exists())
+        db = self._db()
+        self.assertEqual(db.kv_get("test:apres-coupure"), "garde")       # la transaction confirmée est conservée
+        self.assertIn("remise(s) d'aplomb", db.one("SELECT message FROM events WHERE message LIKE '%aplomb%'")[0])
+
     def test_echec_de_capture_journalise_et_previent_sans_lever(self):
         self._native_store()
         with patch.object(native, "capture", side_effect=native.CoordinationError("moteur actif")):
