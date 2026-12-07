@@ -23,8 +23,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
-        python: ["3.10", "3.11", "3.13"]     # 3.10 : minimum documenté ; 3.11 : version du propriétaire
+        # Allégée le 07/12/2026 (décision du propriétaire) : Windows avec la version du propriétaire (3.11, celle de
+        # son PC), Linux avec la version minimale documentée (3.10) et la plus récente (3.13).
+        include:
+          - os: windows-latest
+            python: "3.11"
+          - os: ubuntu-latest
+            python: "3.10"
+          - os: ubuntu-latest
+            python: "3.13"
     env:
       PYTHONIOENCODING: utf-8
       PYTHONUTF8: "1"
@@ -87,14 +94,14 @@ jobs:
       - name: Couverture des lignes de ai_studio/ (socle + modules ; seuil plancher, Linux, Python 3.13)
         if: runner.os == 'Linux' && matrix.python == '3.13'
         run: python -m outils.couverture "${{ runner.temp }}/couverture-socle.json" "${{ runner.temp }}/couverture-modules.json" --minimum 78
-      - name: Lint (règles Pyflakes F et syntaxe E9, ruff épinglé ; Linux, Python 3.11)
-        if: runner.os == 'Linux' && matrix.python == '3.11'
+      - name: Lint (règles Pyflakes F et syntaxe E9, ruff épinglé ; Linux, Python 3.13)
+        if: runner.os == 'Linux' && matrix.python == '3.13'
         run: |
           python -m venv "$RUNNER_TEMP/lint"
           "$RUNNER_TEMP/lint/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-lint.txt
           "$RUNNER_TEMP/lint/bin/ruff" check ai_studio outils tests qualification
-      - name: Suites des modules avec l'import/export Excel (Linux, Python 3.11)
-        if: runner.os == 'Linux' && matrix.python == '3.11'
+      - name: Suites des modules avec l'import/export Excel (Linux, Python 3.13)
+        if: runner.os == 'Linux' && matrix.python == '3.13'
         # Environnement virtuel séparé : les étapes suivantes de ce job restent sans openpyxl.
         run: |
           python -m venv "$RUNNER_TEMP/excel"

@@ -6,8 +6,16 @@ Mise à jour le 06/12/2026. Remplace les règles du chantier 08.01 (branche `int
 
 - `main` est la branche de référence. Chaque lot de la [feuille de route](FEUILLE_DE_ROUTE.md) part de `main` sur une branche `reprise/<sujet>` et revient par une PR.
 - Une PR ne mélange pas un changement de comportement avec un reformatage ou un déplacement de fichiers sans rapport.
-- Fusion (commit de fusion) seulement quand les 9 jobs de CI sont verts. Un job relancé après un échec intermittent est signalé dans la PR et dans [CONTINUITE.md](CONTINUITE.md).
+- Fusion (commit de fusion) seulement quand les 6 jobs de CI sont verts. Un job relancé après un échec intermittent est signalé dans la PR et dans [CONTINUITE.md](CONTINUITE.md).
 - Ne jamais réécrire l'historique publié (pas de `push --force` sur `main`, pas de rebase de commits fusionnés).
+
+## Tests en local (07/12/2026)
+
+La CI rejoue tout à chaque PR ; en local, on teste de façon ciblée et on ne relance la suite complète que si le risque le justifie.
+
+- **Par défaut** : `ruff check .`, les tests des fichiers modifiés et de ceux qui en dépendent directement (`python -m unittest discover -s tests -p "test_<sujet>*.py"`), et le parcours navigateur concerné si l'écran change (`outils.tableau.smoke_browser`, `smoke_recette_locale`).
+- **Suite complète en local** (socle `ci_socle_tests`, modules `ci_modules_tests --strict`, recettes d'intégration, recette P4) seulement pour : une migration de la base, la sauvegarde ou la restauration, la sécurité du serveur (accès, gardes, origine), l'exécutable de bureau (P4), ou un déplacement de code touchant beaucoup de fichiers.
+- Dans tous les cas, fusion seulement CI verte ; la PR dit ce qui a été lancé en local.
 
 ## Contenu d'une PR
 
