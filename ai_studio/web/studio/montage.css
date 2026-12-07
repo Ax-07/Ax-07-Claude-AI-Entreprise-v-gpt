@@ -125,3 +125,10 @@ label.inline{display:flex;align-items:center;gap:.3rem}label.inline input{width:
 .shortcuts>summary::-webkit-details-marker{display:none}
 .shortcuts .pop-body{position:absolute;right:0;bottom:calc(100% + 6px);z-index:30;width:min(440px,90vw);margin:0;background:var(--app);border:1px solid var(--line2);border-radius:10px;padding:.8rem;display:grid;grid-template-columns:auto 1fr;gap:.3rem .8rem;box-shadow:0 18px 48px rgba(0,0,0,.55)}
 .shortcuts dt{font:12px var(--mono);color:#c7d2fe}.shortcuts dd{margin:0;color:var(--fg)}
+
+/* Envoi d'un export au Centre de décisions */
+#publish-form{display:grid;gap:.4rem;margin-top:.8rem;padding-top:.8rem;border-top:1px solid var(--line)}
+#publish-form h3{margin:0;font-size:.9rem}#publish-form input:not([type=checkbox]),#publish-form select,#publish-form textarea{width:100%}
+#publish-form textarea{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line2);border-radius:7px;padding:.4rem .6rem;resize:vertical}
+#publish-send{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700}
+.publish-state{color:var(--ok);font-weight:600}

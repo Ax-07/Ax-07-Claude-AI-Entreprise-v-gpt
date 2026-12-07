@@ -545,7 +545,7 @@ function approvalLines(a){ const pl = a.payload, lines = [];
     "Si tu valides, les agents pourront l'utiliser dans des vidéos publiques. Ta note éventuelle devient son titre.");
   else if (a.action==="youtube_upload") lines.push(`Chaîne : ${pl.channel} · vidéo n°${pl.video_id} · ${Math.round(pl.duration||0)} s · ${pl.size_mb} Mo`,
     `Visibilité demandée : ${({private:"privée",unlisted:"non répertoriée",public:"publique"})[pl.privacy]||pl.privacy}` + (pl.publish_at ? ` · programmée le ${pl.publish_at}` : ""),
-    `Titre : ${pl.title}`, "", pl.description||"", "", `Tags : ${(pl.tags||[]).join(", ")}`, "", "Voix off :", pl.narration||"");
+    `Titre : ${pl.title}`, "", pl.description||"", "", `Tags : ${(pl.tags||[]).join(", ")}`, "", ...(pl.montage_export?[`Montage du studio : révision ${pl.montage_revision}, export ${String(pl.montage_export).slice(0,8)} (envoyé par toi)`]:["Voix off :", pl.narration||""]));
   else if (a.action==="stripe_payment_link") lines.push(`Produit : ${pl.product_name}`, `Montant : ${pl.amount_eur} €` + (pl.recurring ? ` / ${pl.recurring==="month"?"mois":"an"}` : ""));
   else if (a.action==="agent_rule") lines.push(`Agent : ${pl.agent}`, "", `Consigne proposée : ${pl.rule}`, "", `Preuve : ${pl.evidence}`,
     ...(pl.current && pl.current.length ? ["", "Consignes déjà en vigueur pour cet agent :", ...pl.current.map(r => "- " + r)] : []),

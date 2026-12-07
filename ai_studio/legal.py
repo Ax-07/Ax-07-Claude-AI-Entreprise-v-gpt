@@ -257,10 +257,14 @@ def _apply_verdict(cfg, db, a, verdict: str, notes: str) -> str:
         return "Avis enregistré : il s'affiche sur la demande de validation."
     rounds = correction_round(db, a)
     maxr = int(cfg.get("legal_review", "max_rounds", default=2))
-    if verdict == "ok" or rounds >= maxr:
+    # Demande du propriétaire lui-même (montage envoyé depuis le studio) : aucun agent à qui la renvoyer ;
+    # l'avis s'affiche sur sa demande, bloquée sauf avis favorable (dérogation explicite, comme après N corrections).
+    owner = a["agent"] == "proprietaire"
+    if verdict == "ok" or rounds >= maxr or owner:
         blocked = verdict != "ok"
-        release(db, a, text + (f" (après {rounds} correction(s) : demande BLOQUÉE, validable seulement avec une dérogation "
-                               "explicite)" if blocked else ""), blocked=blocked)
+        release(db, a, text + ((" (ta demande : BLOQUÉE, corrige et renvoie depuis le studio, ou valide avec une dérogation "
+                                "explicite)" if owner else f" (après {rounds} correction(s) : demande BLOQUÉE, validable seulement "
+                                "avec une dérogation explicite)") if blocked else ""), blocked=blocked)
         db.log("juridique", "juridique", f"Avis sur la demande #{a['id']} : {VERDICTS[verdict]} → transmise au propriétaire")
         return ("Avis enregistré : la demande est transmise au propriétaire avec ton avis."
                 + (" (Nombre maximal de corrections atteint : c'est lui qui tranche.)" if verdict != "ok" else ""))

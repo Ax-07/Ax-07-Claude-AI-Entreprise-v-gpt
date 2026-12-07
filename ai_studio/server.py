@@ -133,6 +133,7 @@ from .api.video import (  # noqa: F401
     _post_video_sample,
     _post_video_channel,
     _post_video_captures,
+    _post_studio_publication,
 )
 from .api.chat import (  # noqa: F401
     _post_chat_thread,
@@ -343,6 +344,7 @@ POST_ROUTES = (
     PostRoute("business/pipeline", _post_business_pipeline),
     PostRoute("business/support", _post_business_support),
     PostRoute("business/marketing", _post_business_marketing),
+    PostRoute("studio/publication", _post_studio_publication),
     PostRoute("tasks", lambda cfg, db, body, **_: _create_selected_text(cfg, db, body), flag="selected_text_enabled"),
     PostRoute("tasks/<id>/execute-text", lambda cfg, db, body, tid, **_: _execute_selected_text(cfg, db, tid, body),
               flag="selected_text_enabled"),
