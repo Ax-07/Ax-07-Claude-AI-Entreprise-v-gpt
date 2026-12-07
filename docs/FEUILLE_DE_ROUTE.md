@@ -65,7 +65,9 @@ L'ancien module de facturation fictive (`business/billing*.py`, sa partie de `de
 Refonte en trois étapes, d'après la maquette validée par le propriétaire (artefact « Studio vidéo · refonte ») :
 1. ~~Accueil unique du studio et disposition de l'éditeur en quatre zones~~ (fait le 07/12/2026).
 2. ~~Timeline : glisser-déposer amélioré, poignées de coupe, raccourcis clavier~~ (fait le 07/12/2026).
-3. ~~Export automatique et envoi au Centre de décisions depuis l'export~~ (faits le 07/12/2026) ; reste le 9:16 de bout en bout (profils de rendu verticaux).
+3. ~~Export automatique, envoi au Centre de décisions depuis l'export, 9:16 de bout en bout~~ (faits le 07/12/2026).
+
+Reste du lot : couverture de `studio/` au-dessus de 70 %.
 
 - ~~Rendu automatique des exports du montage~~ (fait le 07/12/2026 : fil `exports-montage` du moteur). Ancien texte : rendu des exports (`studio-edit`), aujourd'hui lancé à la main (`python -m ai_studio.studio render-next`), dans la fenêtre du moteur et sous les plafonds.
 - Tests du module `studio/` (couverture 53,7 %, la plus basse du projet).

@@ -43,6 +43,7 @@ def main():
             a = media.import_stream(cfg, store, io.BytesIO(raw), "silence-fictif.wav", len(raw))
             store.set_license(a["id"], {**EMPTY_LICENSE, "status": "owned"}, EMPTY_LICENSE)
             pid = store.create("Timeline fictive")["id"]
+            vertical = store.create("Short fictif", "9:16")["id"]
             srv = make_server(cfg, 0)
             threading.Thread(target=srv.serve_forever, daemon=True).start()
             base = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -120,6 +121,14 @@ def main():
 
                 page.locator("#shortcuts summary").click()
                 expect(page.locator("#shortcuts")).to_contain_text("Scinder le clip sélectionné")
+                # Projet 9:16 : badge, moniteur vertical, dimensions réelles de chaque qualité.
+                page.goto(base + "/studio/montage.html?project=" + vertical)
+                expect(page.locator("#project-format")).to_have_text("9:16", timeout=20000)
+                expect(page.locator("#export-profile option[value=draft]")).to_have_text("Brouillon · 480×852")
+                expect(page.locator("#export-profile option[value=high]")).to_have_text("Haute · 1080×1920")
+                box = page.locator("#monitor").bounding_box()
+                assert box["height"] > box["width"] * 1.5, box
+                page.screenshot(path=str(Path(tempfile.gettempdir()) / "studio-vertical.png"))
                 assert not errors, errors
                 browser.close()
             print("COMMANDHQ STUDIO TIMELINE CHROMIUM OK")
