@@ -110,3 +110,18 @@ body:fullscreen{overflow:auto}
 /* Écrans étroits : on empile, on garde la timeline */
 @media (max-width:1100px){main#workspace{grid-template-columns:260px minmax(0,1fr);grid-template-rows:auto auto minmax(250px,auto);grid-template-areas:"lib mon" "side side" "tl tl"}body{height:auto;overflow:auto}}
 @media (max-width:700px){main#workspace{grid-template-columns:minmax(0,1fr);grid-template-areas:"mon" "lib" "side" "tl"}.appbar #status{flex-basis:100%;max-width:none}}
+
+/* Timeline, étape 2 : poignées de coupe, fantôme de dépôt, aimantation, raccourcis */
+.clip{display:block}.clip-name{display:block;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.clip.dragging{opacity:.45}.clip.trimming{outline:2px solid #fff;outline-offset:-2px;z-index:2}
+.trim{position:absolute;top:0;bottom:0;width:8px;cursor:ew-resize;z-index:1;background:rgba(11,16,32,.0);touch-action:none}
+.trim.start{left:0;border-left:3px solid transparent}.trim.end{right:0;border-right:3px solid transparent}
+.clip:hover .trim.start,.clip[aria-pressed=true] .trim.start,.clip.trimming .trim.start{border-left-color:rgba(11,16,32,.65)}
+.clip:hover .trim.end,.clip[aria-pressed=true] .trim.end,.clip.trimming .trim.end{border-right-color:rgba(11,16,32,.65)}
+.trim-tip{position:absolute;right:4px;bottom:2px;font:10px var(--mono);background:#0b1020;color:#fff;padding:0 .3rem;border-radius:4px;pointer-events:none}
+.drop-ghost{position:absolute;top:6px;height:40px;border:2px dashed var(--accent);border-radius:6px;background:rgba(129,140,248,.18);color:#c7d2fe;font:10px var(--mono);padding:2px 4px;pointer-events:none;z-index:2;white-space:nowrap;overflow:hidden}
+label.inline{display:flex;align-items:center;gap:.3rem}label.inline input{width:auto}
+.shortcuts{position:relative}.shortcuts>summary{cursor:pointer;color:var(--muted);list-style:none;border:1px solid var(--line2);border-radius:7px;padding:.35rem .6rem}
+.shortcuts>summary::-webkit-details-marker{display:none}
+.shortcuts .pop-body{position:absolute;right:0;bottom:calc(100% + 6px);z-index:30;width:min(440px,90vw);margin:0;background:var(--app);border:1px solid var(--line2);border-radius:10px;padding:.8rem;display:grid;grid-template-columns:auto 1fr;gap:.3rem .8rem;box-shadow:0 18px 48px rgba(0,0,0,.55)}
+.shortcuts dt{font:12px var(--mono);color:#c7d2fe}.shortcuts dd{margin:0;color:var(--fg)}
