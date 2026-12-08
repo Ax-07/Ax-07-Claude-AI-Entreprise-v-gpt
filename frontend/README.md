@@ -35,6 +35,8 @@ Le mode individuel à texte sélectionné et les règles de la distribution P4 r
 
 ## Validation et limites
 
+La CI dédiée `Frontend React` est configurée pour les push sur la branche de migration, les PR touchant le frontend et le déclenchement manuel. Installation gelée, tests, typecheck et build ; sans secret ni écriture de données. Son premier résultat reste à vérifier.
+
 - `pnpm test` : contrat GET, erreurs de session et HTTP, filtres et indicateurs.
 - `python -m unittest discover -s tests -p test_server.py` : test étendu de session et CSP stricte,
   y compris les alias et la revalidation 304.
@@ -71,7 +73,7 @@ Le mode individuel à texte sélectionné et les règles de la distribution P4 r
 
 ## Suite
 
-1. Valider le lot navigation (tests, build, navigateur sous CSP) ; brancher la CI frontend.
+1. Valider la CI frontend et le lot navigation en navigateur sous CSP.
 2. Compléter la parité de l'équipe IA et le socle de navigation/états partagés.
 3. Migrer progressivement les autres modules avec des recettes de non-régression.
 4. Vérifier la distribution et les parcours métier complets avant toute bascule de l'entrée par défaut.

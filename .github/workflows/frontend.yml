@@ -1,0 +1,41 @@
+# CI du frontend : isolée de la CI historique, sans secret ni action métier.
+name: Frontend React
+on:
+  push:
+    branches: [migration/react-frontend]
+  pull_request:
+    paths:
+      - 'frontend/**'
+      - 'outils/tableau/index_source.html'
+      - '.github/workflows/frontend.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: frontend-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Activer pnpm épinglé
+        run: |
+          corepack enable pnpm
+          test "$(pnpm --version)" = "11.29.0"
+      - name: Installer depuis le verrou
+        run: pnpm install --frozen-lockfile
+      - name: Tests unitaires
+        run: pnpm test
+      - name: Typage et build
+        run: pnpm run build
