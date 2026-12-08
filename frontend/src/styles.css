@@ -191,3 +191,12 @@
 @media (prefers-reduced-motion: reduce) {
   .hq-shell, .hq-shell *, .hq-shell *::before, .hq-shell *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+
+/* Carte originale : attributs SVG et classes statiques, sans style inline. */
+.hq-city-canvas { min-width: 640px; }
+.hq-city-artwork { display:block; width:100%; height:auto; }
+.hq-city-artwork .bld, .hq-city-artwork .office { cursor:pointer; }
+.hq-city-artwork .hq-city-selected { filter:drop-shadow(0 0 5px #818cf8); }
+.hq-city-artwork .hq-city-decision { filter:drop-shadow(0 0 5px #fbbf24); }
+.hq-city-artwork .hq-city-blocked { filter:drop-shadow(0 0 5px #f87171); }

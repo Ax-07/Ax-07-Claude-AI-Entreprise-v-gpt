@@ -7,6 +7,10 @@ export interface Agent {
   mission?: string;
   model?: string;
   verified?: number;
+  pending?: number;
+  blocked?: number;
+  decisions?: number;
+  done?: number;
   success_rate?: number | null;
   cost_month?: number;
   current?: { title: string } | null;
@@ -20,6 +24,10 @@ export function isAgent(value: unknown): value is Agent {
   if (typeof row.name !== 'string' || typeof row.title !== 'string') return false;
   for (const key of ['division', 'pole', 'state', 'mission', 'model']) {
     if (row[key] !== undefined && typeof row[key] !== 'string') return false;
+  }
+  for (const key of ['pending', 'blocked', 'decisions', 'done']) {
+    const n = row[key];
+    if (n !== undefined && (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0)) return false;
   }
   for (const key of ['verified', 'cost_month', 'success_rate']) {
     const field = row[key];

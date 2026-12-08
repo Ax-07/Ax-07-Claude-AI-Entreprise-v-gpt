@@ -3,7 +3,6 @@ import http.client
 from concurrent.futures import ThreadPoolExecutor
 from test_server import ServerBase
 from test_automation import document
-from ai_studio.auth import COOKIE, get_key
 from ai_studio.automation.engine import Engine
 from ai_studio.automation.http_api import storage
 
@@ -16,7 +15,7 @@ class AutomationHttpTest(ServerBase):
         return self.req("POST", ROOT + path, body, h, session=session)
 
     def raw(self, path, raw, extra=None):
-        h = {"Host": f"127.0.0.1:{self.port}", "Cookie": f"{COOKIE}={get_key(self.cfg)}",
+        h = {"Host": f"127.0.0.1:{self.port}", "Cookie": self.owner_cookie(),
              "Content-Type": "application/json", "X-AI-Studio": "1",
              "Origin": f"http://127.0.0.1:{self.port}"}
         h.update(extra or {})

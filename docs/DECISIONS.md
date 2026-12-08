@@ -98,3 +98,5 @@ Mis à jour le 08/12/2026. Une entrée par choix d'architecture, nouvelle dépen
 - ADR-045 (migration React) : paramètres avec préférences UI seulement persistées dans Zustand, moteur en lecture seule, profil légal en modifications partielles confirmées et relues (non atomiques), retrait de consignes via API native. Aucune clé ni donnée légale en stockage local.
 
 - ADR-046 (migration React) : Automation reste exclusivement désactivée et simulée. Éditeur SVG React pour éviter une modification CSP ou du verrou pnpm ; React Flow à qualifier ultérieurement. Contrats natifs de version et événement conservés, aucune exécution réelle ni retry automatique. Espaces avancés historiques jusqu'à migration spécifique.
+
+- ADR-047 (migration React) : conserver les illustrations originales de la ville, reconstruire uniquement le SVG statique via balises et attributs autorisés, références locales et sans styles inline. États réels des agents et préférences natives, modes de supervision, pas de lancement d'action. Chat historique conservé.
