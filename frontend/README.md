@@ -90,6 +90,12 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 - Objectifs : états, activités, consigne intégrale, progression et accès au dossier. Les créations, pauses, reprises, vérifications, archivages, suppressions et relances restent dans le cockpit existant. Les résultats des tâches sont les extraits bornés par l'API mission ; le détail complet de tâche reste historique.
 - Aucun POST, aucun paquet supplémentaire, cache éphémère. CI du Centre de décisions précédente verte (48101924788). Tests de contrats, routage, filtres et parenté ajoutés ; CI et recette navigateur à vérifier.
 
+## Objectifs — premières écritures React
+
+- Création et pause/réactivation depuis React via POST /api/objectives et /api/objectives/<id>, avec cookie même origine, en-tête X-AI-Studio et validation serveur inchangée. Le formulaire compose la consigne historique (résultat, activité, échéance et budget indicatifs, critères), puis affiche le texte exact à confirmer. Le composant Textarea provient du registre shadcn Base UI déjà épinglé.
+- TanStack Query : pas de retry, networkMode always (pas de reprise hors ligne), pas de cache optimiste ; invalidation des objectifs, missions, status, agents, tendances, activités et dossiers sur toute issue. Verrou local anti double-clic. Réponse réseau/serveur incertaine : blocage local jusqu'à relecture explicite ; vérifier le cockpit avant toute nouvelle tentative. Pas d'idempotence serveur ajoutée, donc ne pas répéter après rechargement sans vérifier.
+- Création possible seulement après chargement des activités et objectifs ; pause/réactivation avec état relu avant confirmation. Les vérifications, archivages, suppressions et approbations sensibles restent historiques. Tests exclusivement sur faux fetch, aucun objectif réel créé. CI précédente 48104793959 verte ; nouvelle CI et recette navigateur à vérifier.
+
 ## Suite
 
 1. Valider la CI et le tableau de bord en navigateur sous CSP ; compléter la parité des vues pilotage.

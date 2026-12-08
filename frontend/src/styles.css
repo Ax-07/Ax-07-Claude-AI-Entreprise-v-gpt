@@ -173,3 +173,7 @@
     .hq-shell[data-sidebar-state="collapsed"] .hq-nav-count { position: absolute; top: 0; right: 0; font-size: .6rem; padding: 0 .2rem; }
   }
 }
+
+@layer components {
+  .cn-textarea { @apply rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring; resize: vertical; }
+}
