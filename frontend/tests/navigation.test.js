@@ -27,8 +27,10 @@ test('la navigation reprend les identifiants réels du cockpit sans Creative sim
   assert.equal(pageHref('inbox'), '/react-preview/index.html#/inbox');
   assert.equal(pageHref('support'), '/react-preview/index.html#/support');
   assert.equal(resolvePreviewPage('#/support'), 'support');
+  assert.equal(pageHref('marketing'), '/react-preview/index.html#/marketing');
+  assert.equal(resolvePreviewPage('#/marketing'), 'marketing');
   assert.equal(pageHref('studio'), '/studio/index.html');
-  for (const id of ids.filter(id => id !== 'agents' && id !== 'studio' && id !== 'home' && id !== 'decisions' && id !== 'missions' && id !== 'objectives' && id !== 'crm' && id !== 'prospects' && id !== 'pipeline' && id !== 'commercial' && id !== 'sales' && id !== 'inbox' && id !== 'support')) assert.equal(pageHref(id), '/#' + id);
+  for (const id of ids.filter(id => id !== 'agents' && id !== 'studio' && id !== 'home' && id !== 'decisions' && id !== 'missions' && id !== 'objectives' && id !== 'crm' && id !== 'prospects' && id !== 'pipeline' && id !== 'commercial' && id !== 'sales' && id !== 'inbox' && id !== 'support' && id !== 'marketing')) assert.equal(pageHref(id), '/#' + id);
   assert.deepEqual(navigation.filter(group => groupContainsPage(group, previewPage)).map(group => group.id), ['pilotage']);
 });
 

@@ -96,3 +96,9 @@ jobs:
           PYTHONPATH: tests
           PYTHONUTF8: '1'
         run: python -m unittest discover -s tests/gestion_commerciale -p test_support_reel.py -v
+      - name: Marketing réel (audience, STOP, SMTP fictif)
+        working-directory: .
+        env:
+          PYTHONPATH: tests
+          PYTHONUTF8: '1'
+        run: python -m unittest discover -s tests/gestion_commerciale -p test_marketing_reel.py -v
