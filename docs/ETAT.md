@@ -1,6 +1,6 @@
 # État du projet — en clair
 
-Mis à jour le 06/12/2026. Une page pour savoir ce qui marche, ce qui est en démonstration et ce qui reste à faire. Le détail technique de chaque étape est dans [CONTINUITE.md](CONTINUITE.md).
+Mis à jour le 08/12/2026. Une page pour savoir ce qui marche, ce qui est en démonstration et ce qui reste à faire. Le détail technique de chaque étape est dans [CONTINUITE.md](CONTINUITE.md).
 
 ## En résumé
 
@@ -25,7 +25,7 @@ L'application tourne sur ton PC (tableau de bord sur `http://127.0.0.1:8765`, la
 | Finances | CA du mois (Stripe + factures réglées), bilan par offre, livre des recettes en CSV, cotisations URSSAF estimées, alerte de seuil de TVA | Finances |
 | Profil légal | Identité, SIRET, régime de TVA, type de clientèle, délais, médiateur, CGV | Paramètres |
 | Vidéo YouTube | Vidéos générées (voix, images, montage FFmpeg), publication après validation | Studio vidéo |
-| Montage | Projets, médiathèque, arrangements, exports (rendu lancé à la main) | Studio vidéo → montage |
+| Montage | Projets, médiathèque, timeline (coupe, aimantation, raccourcis), formats 16:9, 9:16 et 1:1, exports rendus automatiquement par le moteur, envoi d'un export au Centre de décisions | Studio vidéo |
 | Sauvegardes | Sauvegarde quotidienne vérifiée, restauration (`restaurer`), stores des modules inclus ; copie externe chiffrée (phrase secrète `BACKUP_PASSPHRASE` dans `.env`, relue par `dechiffrer-sauvegarde`) | Ligne de commande |
 
 ## Ce qui est encore en démonstration
@@ -44,12 +44,12 @@ Le plan d'audit du 04/12 est terminé (fiabilité, lint, couverture, routes en t
 2. ~~Acomptes sur devis~~ (fait le 06/12).
 3. ~~Retirer la facturation de démonstration~~ (fait le 06/12).
 4. ~~Pipeline commercial réel~~, 5. ~~support client réel~~ et 6. ~~marketing réel~~ (faits le 06/12).
-7. Rendu automatique des exports du montage et tests du studio (reporté : interface du montage à revoir d'abord).
+7. ~~Montage vidéo : refonte de l'interface, rendu automatique des exports, tests du studio~~ (fait les 07 et 08/12).
 8. Facture électronique en émission (avant le 01/09/2027).
 9. Vidéo par API avec Runway (à décider).
 
 ## Où vérifier
 
-- Tests : 781 tests du socle et 415 tests des modules tournent à chaque PR sous Linux et Windows (Python 3.10, 3.11 et 3.13), plus les parcours navigateur et l'exécutable de bureau. Lint Pyflakes bloquant.
-- Couverture : 80,1 % des lignes de `ai_studio/` le 06/12 (socle 85,4 %, business 86,9 %, automation 93,3 %, multimedia 73,7 %, studio 53,7 %) ; affichée dans le résumé de chaque exécution de la CI, échec sous 78 %.
+- Tests : 817 tests du socle, 433 tests des modules et les recettes natives tournent à chaque PR sous Linux et Windows (Python 3.10, 3.11 et 3.13), plus les parcours navigateur et l'exécutable de bureau. Lint Pyflakes bloquant.
+- Couverture : 87,9 % des lignes de `ai_studio/` le 08/12, recettes natives comprises (socle 87,1 %, business 87,4 %, automation 93,4 %, multimedia 79,5 %, studio 92,7 %) ; affichée dans le résumé de chaque exécution de la CI, échec sous 78 % au total ou sous 70 % pour `studio/`.
 - Reprendre le développement : [CONTINUITE.md](CONTINUITE.md). Conception : [CONCEPTION.md](CONCEPTION.md). Carte de toute la documentation : [README.md](README.md).

@@ -88,12 +88,9 @@ jobs:
       - name: Compilation
         run: python -m compileall -q ai_studio tests
       - name: Tests socle (sans exclusion, dont scénarios de mission documentaire de bout en bout)
-        run: python -m outils.ci_socle_tests --expected 798 --couverture "${{ runner.temp }}/couverture-socle.json"
+        run: python -m outils.ci_socle_tests --expected 817 --couverture "${{ runner.temp }}/couverture-socle.json"
       - name: Toutes les suites des modules sur le code intégré (cliquet de quarantaine, sans Excel)
         run: python -m outils.ci_modules_tests --strict --couverture "${{ runner.temp }}/couverture-modules.json"
-      - name: Couverture des lignes de ai_studio/ (socle + modules ; seuil plancher, Linux, Python 3.13)
-        if: runner.os == 'Linux' && matrix.python == '3.13'
-        run: python -m outils.couverture "${{ runner.temp }}/couverture-socle.json" "${{ runner.temp }}/couverture-modules.json" --minimum 78
       - name: Lint (règles Pyflakes F et syntaxe E9, ruff épinglé ; Linux, Python 3.13)
         if: runner.os == 'Linux' && matrix.python == '3.13'
         run: |
@@ -108,21 +105,21 @@ jobs:
           "$RUNNER_TEMP/excel/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-excel.txt
           "$RUNNER_TEMP/excel/bin/python" -m outils.ci_modules_tests --strict
       - name: Recettes natives P2 obligatoires (modules intégrés)
-        run: python -m outils.recette_native_p2
+        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_native_p2.json" outils.recette_native_p2
       - name: Recettes B1 natives sur les sources adoptées (six sans exclusion)
-        run: python -m outils.recette_integration_b
+        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b.json" outils.recette_integration_b
       - name: Recettes B2 natives (six sans exclusion)
-        run: python -m outils.recette_integration_b2
+        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b2.json" outils.recette_integration_b2
       - name: Recettes B3 natives (six sans exclusion)
-        run: python -m outils.recette_integration_b3
+        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b3.json" outils.recette_integration_b3
       - name: Recettes B4 plages natives (trois sans exclusion)
-        run: python -m outils.recette_integration_b4
+        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b4.json" outils.recette_integration_b4
       - name: Recettes B5 consentement historique (deux sans exclusion)
-        run: python -m outils.recette_integration_b5
+        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b5.json" outils.recette_integration_b5
       - name: Recettes B6 historique et dossier distinct (trois sans exclusion)
-        run: python -m outils.recette_integration_b6
+        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b6.json" outils.recette_integration_b6
       - name: Recette B7 contexte propriétaire natif (une sans exclusion)
-        run: python -m outils.recette_integration_b7
+        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b7.json" outils.recette_integration_b7
       - name: Bibliothèque cryptographique existante Distribution (recette B8)
         run: |
           python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-crypto.txt
@@ -131,9 +128,15 @@ jobs:
       - name: Bundles natifs chiffrés avec cryptography (ADR-018)
         run: python -m unittest discover -s tests -p "test_maintenance_native.py" -v
       - name: Recette B8 dossier technique versionné (une sans exclusion)
-        run: python -m outils.recette_integration_b8
+        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b8.json" outils.recette_integration_b8
       - name: Suites historiques B (107 Linux, 108 Windows, zéro skip)
-        run: python -m outils.recette_integration_historique_b
+        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_historique_b.json" outils.recette_integration_historique_b
+      - name: Couverture des lignes de ai_studio/ (socle, modules et recettes natives ; seuils plancher, Linux, Python 3.13)
+        if: runner.os == 'Linux' && matrix.python == '3.13'
+        run: >-
+          python -m outils.couverture "${{ runner.temp }}/couverture-socle.json" "${{ runner.temp }}/couverture-modules.json"
+          "${{ runner.temp }}/couverture-recette_native_p2.json" "${{ runner.temp }}/couverture-recette_integration_b.json" "${{ runner.temp }}/couverture-recette_integration_b2.json" "${{ runner.temp }}/couverture-recette_integration_b3.json" "${{ runner.temp }}/couverture-recette_integration_b4.json" "${{ runner.temp }}/couverture-recette_integration_b5.json" "${{ runner.temp }}/couverture-recette_integration_b6.json" "${{ runner.temp }}/couverture-recette_integration_b7.json" "${{ runner.temp }}/couverture-recette_integration_b8.json" "${{ runner.temp }}/couverture-recette_integration_historique_b.json"
+          --minimum 78 --minimum-zone studio/=70
       - name: Automation native adoptée (10 recettes source composées)
         run: python -m outils.recette_automation_hote
       - name: CRM et commerce démo adoptés (15 recettes HTTP source)
