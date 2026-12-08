@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {parseBoard,offerCommand,quoteCommand,invoiceDraft,invoiceCommand,validateCommand,pdfNameValid} from '../src/features/commercial/model.ts';
+import {getCommercial,executeCommercial,getCommercialPdf} from '../src/api/commercial.ts';
+import {commercialMutationOptions} from '../src/features/commercial/queries.ts';
+import {ApiError} from '../src/api/agents.ts';
+import {UncertainWriteError} from '../src/api/owner-write.ts';
+const digest='a'.repeat(64), customer={name:'Fixture',email:'fixture@example.invalid',address:'Fixture'};
+const doc={currency:'EUR',total_cents:12000,net_cents:12000,tax_cents:0,customer,lines:[],seller:{mentions:[]},valid_until:'2027-01-01'};
+const v={id:1,seq:1,digest,data:doc};
+const quote={id:1,revision:1,number:'DEV-000001',state:'accepted',version:v,sends:[]};
+const offer={offer_id:1,reference:'FIXTURE',revision:1,archived:0,current_version:null,pending_version:{...v,data:{currency:'EUR',price_cents:12000,name:'Fixture'}}};
+const invoice={id:1,quote_id:1,revision:1,digest,number:null,state:'draft',kind:'final',paid:false,paid_on:null,due_cents:12000,credited_cents:0,deposits_cents:0,data:doc,credits:[],sends:[]};
+const raw={mode:'owner',authorization:false,currency:'EUR',legal_missing:[],catalog:[offer],quotes:[quote],invoices:[],legacy:[]};
+const res=(r,status=200)=>new Response(JSON.stringify(r),{status});
+const board=parseBoard(raw);
+test('contrat réel, montants en centimes et versions',()=>{
+  assert.equal(board.quotes[0].version.data.total_cents,12000);
+  assert.equal(parseBoard({...raw,mode:'demo'}),null);
+  assert.equal(parseBoard({...raw,quotes:[{...quote,number:'DEV-DEMO-000001'}]}),null);
+  assert.equal(parseBoard({...raw,quotes:[{...quote,version:{...v,digest:'bad'}}]}),null);
+  assert.equal(parseBoard({...raw,invoices:[{...invoice,state:'issued'}]}),null);
+  assert.equal(parseBoard({...raw,invoices:[invoice]}).invoices[0].number,null);
+});
+test('transitions et révisions exactes, brouillon et acomptes',()=>{
+  assert.throws(()=>quoteCommand(board.quotes[0],'accept'));
+  assert.equal(offerCommand(board.catalog[0],'approve').digest,digest);
+  assert.throws(()=>offerCommand(board.catalog[0],'archive'));
+  const c=invoiceDraft(board,board.quotes[0],'2026-12-08');
+  assert.equal(c.quote_id,1);assert.throws(()=>invoiceDraft({...board,legalMissing:['adresse']},board.quotes[0],'2026-12-08'));
+  const withDraft=parseBoard({...raw,invoices:[invoice]});
+  assert.throws(()=>invoiceDraft(withDraft,withDraft.quotes[0],'2026-12-08'));
+  const withDeposit=parseBoard({...raw,invoices:[{...invoice,kind:'deposit'}]});
+  assert.throws(()=>invoiceDraft(withDeposit,withDeposit.quotes[0],'2026-12-08'));
+  assert.throws(()=>validateCommand(board,{...c,revision:2}));
+  assert.throws(()=>invoiceCommand(withDraft,withDraft.invoices[0],'invoice_paid','2026-12-08'));
+});
+test('POST confirmé et réponse métier contrôlée sans relance',async()=>{
+  const c=invoiceDraft(board,board.quotes[0],'2026-12-08');let n=0;
+  assert.ok(await executeCommercial(c,{fetcher:async(url,opts)=>{assert.equal(url,'/api/business/commercial');assert.equal(opts.method,'POST');assert.equal(opts.credentials,'same-origin');assert.equal(opts.headers['X-AI-Studio'],'1');if(++n===1){assert.deepEqual(JSON.parse(opts.body),{action:'commercial_board'});return res(raw);}assert.deepEqual(JSON.parse(opts.body),c);return res(invoice);}}));assert.equal(n,2);
+  n=0;await assert.rejects(executeCommercial(c,{fetcher:async()=>{n++;return res({...raw,quotes:[{...quote,revision:2}]});}}),ApiError);assert.equal(n,1);
+  n=0;await assert.rejects(executeCommercial(c,{fetcher:async()=>++n===1?res(raw):res({},500)}),UncertainWriteError);assert.equal(n,2);
+  await assert.rejects(getCommercial({fetcher:async()=>res({...raw,mode:'demo'})}),ApiError);
+  const opts=commercialMutationOptions();assert.equal(opts.retry,false);assert.equal(opts.networkMode,'always');assert.equal(opts.gcTime,0);
+});
+test('émission et règlement : états, numéros, refus des réponses incohérentes',async()=>{
+  const draftBoard=parseBoard({...raw,invoices:[invoice]});
+  const issued={...invoice,number:'FAC-000001',state:'issued',revision:2};
+  let n=0;assert.ok(await executeCommercial(invoiceCommand(draftBoard,draftBoard.invoices[0],'invoice_issue'),{fetcher:async()=>++n===1?res({...raw,invoices:[invoice]}):res(issued)}));
+  const ib=parseBoard({...raw,invoices:[issued]});
+  assert.throws(()=>invoiceCommand(ib,ib.invoices[0],'invoice_cancel'));
+  const paid=invoiceCommand(ib,ib.invoices[0],'invoice_paid','2026-12-08','virement');
+  n=0;assert.ok(await executeCommercial(paid,{fetcher:async()=>++n===1?res({...raw,invoices:[issued]}):res({...issued,revision:3,paid:true,paid_on:'2026-12-08'})}));
+  n=0;await assert.rejects(executeCommercial(paid,{fetcher:async()=>++n===1?res({...raw,invoices:[issued]}):res({...issued,revision:3})}),UncertainWriteError);
+});
+test('PDF : référence exacte et format vérifiés',async()=>{
+  const ref={action:'commercial_pdf',id:1,version_id:1};let n=0;
+  const r=await getCommercialPdf(ref,{fetcher:async(url,opts)=>{if(++n===1)return res(raw);assert.deepEqual(JSON.parse(opts.body),ref);return res({filename:'DEV-000001-v1.pdf',data:btoa('%PDF-fixture')});}});
+  assert.equal(r.filename,'DEV-000001-v1.pdf');assert.equal(pdfNameValid('../evil.pdf'),false);
+  n=0;await assert.rejects(getCommercialPdf({...ref,version_id:2},{fetcher:async()=>{n++;return res(raw);}}),ApiError);assert.equal(n,1);
+  n=0;await assert.rejects(getCommercialPdf(ref,{fetcher:async()=>++n===1?res(raw):res({filename:'DEV-000001-v1.pdf',data:btoa('not pdf')})}),ApiError);
+});

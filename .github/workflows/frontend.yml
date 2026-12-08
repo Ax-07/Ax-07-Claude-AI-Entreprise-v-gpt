@@ -66,3 +66,12 @@ jobs:
           PYTHONPATH: tests
           PYTHONUTF8: '1'
         run: python -m unittest discover -s tests/gestion_commerciale -p test_pipeline_reel.py -v
+      - name: Devis et factures réels (hors rendu Chromium)
+        working-directory: .
+        env:
+          PYTHONPATH: tests
+          PYTHONUTF8: '1'
+        run: |
+          python -m unittest discover -s tests/gestion_commerciale -p test_devis_reels.py -k test_parcours_complet -v
+          python -m unittest discover -s tests/gestion_commerciale -p test_factures.py -k test_numerotation -v
+          python -m unittest discover -s tests/gestion_commerciale -p test_factures.py -k test_devis_accepte_requis -v

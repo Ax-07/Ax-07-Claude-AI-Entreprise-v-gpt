@@ -120,6 +120,12 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 - Pipeline réel uniquement : Kanban des étapes serveur, filtres, montants en centimes, horizons et taux de devis calculés côté serveur. Création sur email CRM exact, édition, déplacements entre étapes ouvertes par glisser-déposer ou sélecteur, perte motivée après résolution des rappels, création et résolution des rappels. Victoire manuelle interdite. Confirmation, relecture et révisions natives, mutations sans retry ni stockage persistant. Les montants ne sont pas des encaissements.
 - Configuration des étapes, cohortes détaillées, historique, liaison des documents restent historiques ; glisser-déposer HTML natif et tableaux shadcn, dnd-kit/TanStack Table différés sans nouveau verrou. Tests faux fetch et pipeline Python réel sur base temporaire. CI précédente 48112681920 verte (38 tests frontend). Nouvelle CI et recette navigateur à vérifier.
 
+## Catalogue, devis et factures — lot 1
+
+- Route réelle #/commercial, catalogue et versions, devis et lignes figées, factures et avoirs, profil légal manquant, états d'envoi, recherche et pagination locale. Factures limitées aux 500 dernières ; aucun montant recalculé en client. PDF de version courante/émis téléchargé via réponse existante, vérification nom et signature, recette navigateur restante.
+- Décisions sur offres et devis, création du brouillon de facture finale depuis devis accepté, émission/annulation du brouillon, enregistrement d'un règlement reçu hors application. Confirmation humaine, relecture, révision/digest natifs, pas de retry ni succès optimiste ; aucune action externe. Le serveur conserve ses règles et ses séquences. Relecture client non atomique ; contrôles métier transactionnels existants.
+- Création/édition d'offres et devis, options et promotions, qualité détaillée, historiques, acomptes/avoirs/remboursements et préparation des envois restent historiques. Tests faux fetch et CI Python ciblée sans test PDF Chromium. CI précédente 48114390349 verte (43 tests). Aucun nouveau paquet ou changement backend.
+
 ## Suite
 
 1. Valider la CI et le tableau de bord en navigateur sous CSP ; compléter la parité des vues pilotage.
