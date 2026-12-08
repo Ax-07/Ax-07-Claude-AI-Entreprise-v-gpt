@@ -129,3 +129,11 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_server.py -k test_integrations -v
           python -m unittest discover -s tests -p test_server.py -k test_studio_and_maintenance_are_read_only_views -v
+      - name: Paramètres (profil légal et consignes sur fixtures)
+        working-directory: .
+        env:
+          PYTHONPATH: tests
+          PYTHONUTF8: '1'
+        run: |
+          python -m unittest discover -s tests/gestion_commerciale -p test_profil_legal.py -v
+          python -m unittest discover -s tests -p test_server.py -k test_agent_rules_list_and_remove -v

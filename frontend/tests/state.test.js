@@ -14,7 +14,7 @@ test('Zustand ne possède que des préférences d’interface et actions', () =>
     assert.equal(store.getState().sidebarOpen, false);
     store.getState().setAgentsView('table');
     assert.equal(store.getState().agentsView, 'table');
-    assert.deepEqual(Object.keys(store.getState()).sort(), ['agentsView', 'foldedGroups', 'setAgentsView', 'sidebarOpen', 'toggleGroup', 'toggleSidebar']);
+    assert.deepEqual(Object.keys(store.getState()).sort(), ['agentsView', 'compact', 'foldedGroups', 'quiet', 'resetPreferences', 'setAgentsView', 'setCompact', 'setQuiet', 'sidebarOpen', 'toggleGroup', 'toggleSidebar']);
   } finally { store.setState(initial, true); }
 });
 
@@ -33,19 +33,26 @@ test('Query : pas de retry des mutations ni de polling après refus de session',
   } finally { client.clear(); }
 });
 
-test('persistance : uniquement les trois préférences UI, restauration et filtrage', () => {
+test('persistance : uniquement les cinq préférences UI, restauration et filtrage', () => {
   const values = new Map();
   const storage = { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) };
   const store = createUIStore(storage);
   store.getState().toggleSidebar();
   store.getState().setAgentsView('table');
   store.getState().toggleGroup('ventes');
+  store.getState().setCompact(true);
+  store.getState().setQuiet(true);
   const saved = JSON.parse(values.get('command-hq-react-ui-v1'));
-  assert.deepEqual(saved.state, { sidebarOpen: false, agentsView: 'table', foldedGroups: ['ventes'] });
+  assert.deepEqual(saved.state, { sidebarOpen: false, agentsView: 'table', foldedGroups: ['ventes'], compact: true, quiet: true });
   const restored = createUIStore(storage);
   assert.equal(restored.getState().sidebarOpen, false);
   assert.equal(restored.getState().agentsView, 'table');
   assert.deepEqual(restored.getState().foldedGroups, ['ventes']);
+  assert.equal(restored.getState().compact,true);
+  assert.equal(restored.getState().quiet,true);
+  restored.getState().resetPreferences();
+  assert.equal(restored.getState().compact,false);
+  assert.equal(restored.getState().quiet,false);
   assert.deepEqual(readPreferences({ sidebarOpen: 'false', agentsView: 'other', foldedGroups: ['ventes', 'bad', 'ventes'], secret: 'ignored' }),
-    { sidebarOpen: true, agentsView: 'cards', foldedGroups: ['ventes'] });
+    { sidebarOpen: true, agentsView: 'cards', foldedGroups: ['ventes'], compact: false, quiet: false });
 });

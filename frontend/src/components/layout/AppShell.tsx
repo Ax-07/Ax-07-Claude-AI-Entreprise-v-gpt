@@ -26,13 +26,15 @@ export function AppShell({ children, page }: { children: ReactNode; page: Previe
   const status = useStatus();
   const counts = status.isError || !status.data ? {} : navigationCounts(status.data);
   const info = pageInfo(page);
+  const compact = useUIStore(state => state.compact);
+  const quiet = useUIStore(state => state.quiet);
   const open = useUIStore(state => state.sidebarOpen);
   const toggle = useUIStore(state => state.toggleSidebar);
   const folded = useUIStore(state => state.foldedGroups);
   const toggleGroup = useUIStore(state => state.toggleGroup);
   const [mobileOpen, setMobileOpen] = useState(false);
   return (
-    <div className="hq-shell" data-sidebar-state={open ? 'expanded' : 'collapsed'} data-mobile-open={mobileOpen}>
+    <div className="hq-shell" data-compact={compact} data-quiet={quiet} data-sidebar-state={open ? 'expanded' : 'collapsed'} data-mobile-open={mobileOpen}>
       <a className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-card focus:p-3" href="#main" onClick={event => { event.preventDefault(); document.getElementById("main")?.focus(); }}>Aller au contenu</a>
       <header className="hq-topbar flex min-w-0 items-center gap-3 border-b bg-background px-4 py-3">
         <Button type="button" className="hq-desktop-toggle" variant="outline" size="icon"
@@ -53,7 +55,7 @@ export function AppShell({ children, page }: { children: ReactNode; page: Previe
         <span className="ml-auto shrink-0 text-xs text-muted-foreground">Aperçu React</span>
       </header>
       <Sidebar id="app-navigation" collapsible="icon" aria-label="Menu Command HQ">
-        <SidebarHeader className="hq-sidebar-brand gap-1">
+        <SidebarHeader className="hq-sidebar-brand flex-row gap-1">
           <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <BotIcon className="size-5" aria-hidden="true" />
           </div>

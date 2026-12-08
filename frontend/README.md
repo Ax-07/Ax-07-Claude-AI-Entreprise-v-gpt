@@ -160,6 +160,10 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 - Routes #/integrations et #/maintenance. État de configuration des services, distinction configuration/accès effectif, compteurs voix et chaînes. Diagnostic ElevenLabs par consentement explicite et clic, liste de voix seulement via API existante, sans synthèse, sans retry ni déclenchement automatique. Aucun secret saisi ni champ de clé projeté. Les détails textuels restent ceux du serveur.
 - Maintenance en consultation : dernier cycle (pas une preuve d'arrêt), erreurs Stripe/IMAP, dernier événement budget, sauvegarde quotidienne et 30 dernières sauvegardes. Manifeste présent ne signifie pas intégrité vérifiée. Aucune commande de sauvegarde/restauration/suppression depuis le navigateur. Configuration des voix reste historique. Tests faux fetch et tests Python existants sans fournisseur réel. CI précédente 48161486236 verte. Aucun changement backend/dépendance. Recette navigateur restante.
 
+## Paramètres
+
+- Route #/settings. Cinq préférences Zustand locales (menu, vue agents, groupes, compact, quiet) avec restauration des défauts ; ancien état v1 compatible, aucune donnée légale persistée. CSS statique, respect de prefers-reduced-motion. Moteur/plafonds en lecture seule. Profil légal : champs natifs, validation, différence avant/après, POST partiel après relecture, réponse serveur contrôlée. Consignes actives : retrait confirmé après relecture, historique serveur conservé. Pas de retry ni de CAS atomique du profil ; éviter les modifications simultanées depuis plusieurs interfaces. Aucun changement backend/dépendance. Réglages Studio et secrets restent locaux. Tests faux fetch et Python ciblés. CI Intégrations 48162589451 verte. Recette navigateur restante.
+
 ## Suite
 
 1. Valider la CI et le tableau de bord en navigateur sous CSP ; compléter la parité des vues pilotage.

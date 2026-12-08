@@ -19,6 +19,7 @@ import DocumentsPage from '@/features/documents/DocumentsPage';
 import JournalPage from '@/features/journal/JournalPage';
 import IntegrationsPage from '@/features/system/IntegrationsPage';
 import MaintenancePage from '@/features/system/MaintenancePage';
+import SettingsPage from '@/features/settings/SettingsPage';
 
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
@@ -33,5 +34,5 @@ export function App() {
     document.title = pageInfo(page).label + ' — Command HQ';
     window.scrollTo(0, 0);
   }, [page, hash]);
-  return <AppShell page={page}>{page === 'agents' ? <AgentsPage /> : page === 'decisions' ? <DecisionsPage /> : page === 'missions' ? <MissionsPage selected={missionRefFromHash(hash)} /> : page === 'objectives' ? <ObjectivesPage /> : page === 'crm' ? <CrmPage /> : page === 'prospects' ? <ProspectsPage /> : page === 'pipeline' ? <PipelinePage /> : page === 'commercial' ? <CommercialPage /> : page === 'sales' ? <SalesPage selected={orderRefFromHash(hash)} /> : page === 'inbox' ? <InboxPage /> : page === 'support' ? <SupportPage /> : page === 'marketing' ? <MarketingPage /> : page === 'analyses' ? <FinancePage /> : page === 'files' ? <DocumentsPage /> : page === 'events' ? <JournalPage /> : page === 'integrations' ? <IntegrationsPage /> : page === 'maintenance' ? <MaintenancePage /> : <DashboardPage />}</AppShell>;
+  return <AppShell page={page}>{page === 'agents' ? <AgentsPage /> : page === 'decisions' ? <DecisionsPage /> : page === 'missions' ? <MissionsPage selected={missionRefFromHash(hash)} /> : page === 'objectives' ? <ObjectivesPage /> : page === 'crm' ? <CrmPage /> : page === 'prospects' ? <ProspectsPage /> : page === 'pipeline' ? <PipelinePage /> : page === 'commercial' ? <CommercialPage /> : page === 'sales' ? <SalesPage selected={orderRefFromHash(hash)} /> : page === 'inbox' ? <InboxPage /> : page === 'support' ? <SupportPage /> : page === 'marketing' ? <MarketingPage /> : page === 'analyses' ? <FinancePage /> : page === 'files' ? <DocumentsPage /> : page === 'events' ? <JournalPage /> : page === 'integrations' ? <IntegrationsPage /> : page === 'maintenance' ? <MaintenancePage /> : page === 'settings' ? <SettingsPage /> : <DashboardPage />}</AppShell>;
 }
