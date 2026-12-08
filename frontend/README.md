@@ -164,6 +164,10 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 
 - Route #/settings. Cinq préférences Zustand locales (menu, vue agents, groupes, compact, quiet) avec restauration des défauts ; ancien état v1 compatible, aucune donnée légale persistée. CSS statique, respect de prefers-reduced-motion. Moteur/plafonds en lecture seule. Profil légal : champs natifs, validation, différence avant/après, POST partiel après relecture, réponse serveur contrôlée. Consignes actives : retrait confirmé après relecture, historique serveur conservé. Pas de retry ni de CAS atomique du profil ; éviter les modifications simultanées depuis plusieurs interfaces. Aucun changement backend/dépendance. Réglages Studio et secrets restent locaux. Tests faux fetch et Python ciblés. CI Intégrations 48162589451 verte. Recette navigateur restante.
 
+## Automation — premier lot
+
+- Route #/automation, catalogue natif de neuf blocs, liste et historique paginés, éditeur React/SVG sélection et déplacement souris/clavier, inspecteur, ports typés et garde cycles, budgets déclaratifs, validation serveur et sauvegarde CAS expected_version. Versions historiques en lecture seule. Simulations pures uniquement, version immuable et clé de requête, contrôle expected_event conservé comme chaîne, aucune relance automatique. Données éphémères, aucun transport réel. Import/export/duplication, supervision globale, planificateur, annuaire, échanges, templates, connecteurs, design et précontrôle restent historiques. React Flow différé pour qualification CSP/lockfile ; pas de nouvelle dépendance. CI Paramètres 48164654512 verte. Tests faux fetch et HTTP natif isolé. Recette navigateur requise (drag, focus et CSP). 
+
 ## Suite
 
 1. Valider la CI et le tableau de bord en navigateur sous CSP ; compléter la parité des vues pilotage.

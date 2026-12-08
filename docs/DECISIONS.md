@@ -96,3 +96,5 @@ Mis à jour le 08/12/2026. Une entrée par choix d'architecture, nouvelle dépen
 - ADR-044 (migration React) : intégrations en consultation, diagnostic vocal explicite via port natif, sans synthèse ni retry. Maintenance en lecture seule ; manifeste et cycle récent ne prouvent ni intégrité ni arrêt. Aucune restauration ou commande système depuis React. Secrets hors interface.
 
 - ADR-045 (migration React) : paramètres avec préférences UI seulement persistées dans Zustand, moteur en lecture seule, profil légal en modifications partielles confirmées et relues (non atomiques), retrait de consignes via API native. Aucune clé ni donnée légale en stockage local.
+
+- ADR-046 (migration React) : Automation reste exclusivement désactivée et simulée. Éditeur SVG React pour éviter une modification CSP ou du verrou pnpm ; React Flow à qualifier ultérieurement. Contrats natifs de version et événement conservés, aucune exécution réelle ni retry automatique. Espaces avancés historiques jusqu'à migration spécifique.
