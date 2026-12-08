@@ -4,6 +4,8 @@ import {record} from '../features/missions/model.ts';
 import {ident,parseDoc,parseProject,parseProjects,parseHistory,parseAsset,parseAssets,projectName,presets,changedDoc,equal,uploadValid,type Command,type Project,type Doc} from '../features/studio/model.ts';
 import {parseJob,parseJobs,validProfile,cancellable,preflight,type Profile,type Job} from '../features/studio/exports.ts';
 import type {Asset} from '../features/studio/model.ts';
+import * as Templates from '../features/studio/templates.ts';
+import * as Arrangements from '../features/studio/arrangements.ts';
 type IO={signal?:AbortSignal;fetcher?:typeof fetch};
 const root='/api/studio-edit';
 function projectPath(id:string){if(!ident(id))throw new ApiError(400,'Projet invalide.');return '/projects/'+id;}
@@ -55,4 +57,42 @@ export async function enqueueExport(p:Project,profile:Profile,assets:Map<string,
 export async function cancelExport(j:Job,io:IO={}){
  if(!parseJob(j)||!cancellable(j))throw new ApiError(400,'Export non annulable.');
  return request('/exports/'+j.id+'/cancel',x=>{const r=parseJob(x);return r&&r.id===j.id&&r.project_id===j.project_id&&r.revision===j.revision&&r.profile===j.profile&&!cancellable(r)?r:null;},io,{});
+}
+
+function templatePath(id:string,v?:number){if(!ident(id)||v!==undefined&&!Templates.version(v))throw new ApiError(400,'Modèle invalide.');return '/templates/'+id+(v===undefined?'':'/'+v);}
+export const getTemplates=(io?:IO)=>request('/templates',x=>Templates.parseList(x),io);
+export const getTemplateVersions=(id:string,io?:IO)=>request(templatePath(id),x=>Templates.parseList(x,id),io);
+export const getTemplate=(id:string,v:number,io?:IO)=>request(templatePath(id,v),x=>{const t=Templates.parseTemplate(x);return t?.template_id===id&&t.version===v?t:null;},io);
+export async function executeTemplate(c:Templates.TemplateCommand,assets:Map<string,Asset>,io:IO={}){
+ if(c.kind==='capture'){
+  const body=Templates.captureData(c.project,c.name,c.category),head=c.head;
+  if(head&&(!Templates.parseSummary(head)||head.version>=50))throw new ApiError(400,'Version invalide.');
+  const t=await request(head?templatePath(head.template_id)+'/versions':'/templates',x=>{const t=Templates.parseTemplate(x);return t&&t.version===(head?head.version+1:1)&&(!head||t.template_id===head.template_id)&&t.source_project===c.project.id&&t.source_revision===c.project.revision&&t.name===body.name&&t.category===body.category?t:null;},io,head?{...body,expected_version:head.version}:body);
+  return {kind:'template' as const,value:t};
+ }
+ if(!Templates.parseTemplate(c.template))throw new ApiError(400,'Modèle invalide.');
+ const t=c.template,path=templatePath(t.template_id,t.version),name=projectName(c.name);
+ if(c.kind==='duplicate'){
+  const value=await request(path+'/duplicate',x=>{const r=Templates.parseTemplate(x);return r&&r.template_id!==t.template_id&&r.version===1&&r.name===name&&r.category===t.category&&equal(r.document,t.document)&&equal(r.parameters,t.parameters)?r:null;},io,{name});
+  return {kind:'template' as const,value};
+ }
+ const parameters=Templates.templateValues(t,c.draft,assets);
+ const value=await request(path+'/instantiate',x=>{const p=parseProject(x);return p&&p.revision===1&&p.id!==t.source_project&&p.document.name===name&&!p.document.archived?p:null;},io,{name,parameters});
+ return {kind:'project' as const,value};
+}
+function arrangementPath(pid:string,aid?:string){if(!ident(pid)||aid!==undefined&&!ident(aid))throw new ApiError(400,'Proposition invalide.');return '/arrangements/'+pid+(aid?'/'+aid:'');}
+export const getArrangements=(pid:string,io?:IO)=>request(arrangementPath(pid),x=>Arrangements.parseList(x,pid),io);
+export const getArrangement=(pid:string,aid:string,io?:IO)=>request(arrangementPath(pid,aid),x=>{const a=Arrangements.parseProposal(x);return a?.id===aid&&a.project_id===pid?a:null;},io);
+export async function proposeArrangement(p:Project,brief:string,seconds:number,ids:string[],assets:Map<string,Asset>,io:IO={}){
+ const body=Arrangements.proposeData(p,brief,seconds,ids,assets);
+ return request(arrangementPath(p.id),x=>{const a=Arrangements.parseProposal(x);return a&&Arrangements.validAppend(p,a)&&a.brief===body.brief&&a.duration_ticks===body.duration_ticks&&equal(a.analysis.map(v=>v.id),ids)?a:null;},io,body);
+}
+export async function decideArrangement(p:Project,a:Arrangements.Proposal,op:Arrangements.Decision,io:IO={}){
+ if(!Arrangements.parseProposal({...a,proposal_id:a.id,source_project:a.project_id,source_revision:a.revision,analysis:a.analysis.map(x=>({id:x.id,kind:x.kind,...(x.technical?{technical:{}}:{})}))})||!Arrangements.canDecide(p,a,op))throw new ApiError(400,'Décision indisponible.');
+ return request(arrangementPath(p.id,a.id)+'/'+op,x=>{
+  const raw=op==='apply'&&record(x)?x.proposal:x,r=Arrangements.parseProposal(raw);
+  if(!r||r.id!==a.id||r.project_id!==p.id||r.revision!==a.revision||r.digest!==a.digest||r.status!==({approve:'approved',reject:'rejected',apply:'applied'} as const)[op])return null;
+  if(op==='apply'){const project=record(x)?parseProject(x.project):null;if(!project||project.id!==p.id||project.revision!==p.revision+1||!equal(project.document,a.after))return null;}
+  return r;
+ },io,{expected_revision:a.revision,digest:a.digest});
 }

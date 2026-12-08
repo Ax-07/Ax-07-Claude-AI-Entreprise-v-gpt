@@ -193,6 +193,10 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 
 - Route #/studio/voices, accessible depuis Studio, Intégrations et Paramètres. Présence de configuration, chaînes, fournisseur, voix, état actif et cadence ; modification partielle confirmée après relecture, retour effectif vérifié. Catalogue ElevenLabs sur clic uniquement, filtre francophone, liste OpenAI locale. Essai vocal natif fixe avec confirmation du coût éventuel, cache et BudgetGuard du serveur, audio sans autoplay ; aucune relance, HTTP 400 TTS considéré ambigu. Le blocage après issue inconnue dure la visite ; vérifier les finances avant une nouvelle visite. Pas de CAS atomique de configuration ni de tarif/cache exact exposé, fichier d'essai partagé. Modèles, instructions et intonation avancés restent en config locale ; pas de génération libre ni import de narration automatique. Aucun backend, CSP ou paquet modifié. CI lot 4 48188358280 verte. Tests faux fetch et HTTP TTS simulée ; recette navigateur restante.
 
+## Studio vidéo — lot 6
+
+- Modèles G1 : catalogue, filtres, capture, versions CAS, duplication, paramètres typés, création indépendante, droits déclaratifs et contrôles natifs. Montage assisté H1 local : proposition append, comparaison textuelle avant/après, approbation puis application avec empreinte et révision, rejet, historique. H2 consultable et rejetable, ajustement/application natifs. Creative protégé et simulation accessibles par liens natifs, aucun jeton ni média réservé transféré au cockpit. Archives portables et aperçus comparatifs audiovisuels différés. Pas de nouvelle dépendance ni backend. CI voix 48189524567 verte ; tests faux fetch et API natives isolées, recette navigateur restante.
+
 ## Suite
 
 1. Valider la CI et le tableau de bord en navigateur sous CSP ; compléter la parité des vues pilotage.

@@ -4,6 +4,9 @@ from test_server import ServerBase
 
 
 class TemplateApiTest(ServerBase):
+    def post(self, path, body):
+        return self.req("POST", path, body, {"X-AI-Studio": "1", "Origin": f"http://127.0.0.1:{self.port}"})
+
     def test_template_routes(self):
         store=Store(self.cfg)
         p=store.create("Source API")
