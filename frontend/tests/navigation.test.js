@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { navigation, pageHref, groupContainsPage, previewPage, resolvePreviewPage, pageInfo } from '../src/components/layout/navigation.ts';
+import { navigation, pageHref, groupContainsPage, previewPage, resolvePreviewPage, pageInfo, missionHref, missionRefFromHash } from '../src/components/layout/navigation.ts';
 
 test('la navigation reprend les identifiants réels du cockpit sans Creative simulé', () => {
   const html = readFileSync(new URL('../../outils/tableau/index_source.html', import.meta.url), 'utf8');
@@ -14,8 +14,10 @@ test('la navigation reprend les identifiants réels du cockpit sans Creative sim
   assert.equal(pageHref('agents'), '/react-preview/index.html#/agents');
   assert.equal(pageHref('home'), '/react-preview/index.html#/home');
   assert.equal(pageHref('decisions'), '/react-preview/index.html#/decisions');
+  assert.equal(pageHref('missions'), '/react-preview/index.html#/missions');
+  assert.equal(pageHref('objectives'), '/react-preview/index.html#/objectives');
   assert.equal(pageHref('studio'), '/studio/index.html');
-  for (const id of ids.filter(id => id !== 'agents' && id !== 'studio' && id !== 'home' && id !== 'decisions')) assert.equal(pageHref(id), '/#' + id);
+  for (const id of ids.filter(id => id !== 'agents' && id !== 'studio' && id !== 'home' && id !== 'decisions' && id !== 'missions' && id !== 'objectives')) assert.equal(pageHref(id), '/#' + id);
   assert.deepEqual(navigation.filter(group => groupContainsPage(group, previewPage)).map(group => group.id), ['pilotage']);
 });
 
@@ -26,4 +28,13 @@ test('routes internes par fragment et fil d’Ariane', () => {
   assert.equal(resolvePreviewPage('#/decisions'), 'decisions');
   assert.equal(resolvePreviewPage('#/unknown'), 'home');
   assert.deepEqual(pageInfo('agents'), { group: 'Pilotage', label: 'Équipe IA' });
+});
+
+test('sous-route dossier : identifiants composés et fragments stricts',()=>{
+  assert.equal(resolvePreviewPage('#/missions/commande/12'),'missions');
+  assert.equal(resolvePreviewPage('#/objectives'),'objectives');
+  assert.deepEqual(missionRefFromHash('#/missions/objectif/1'),{kind:'objectif',id:1});
+  assert.equal(missionHref({kind:'commande',id:1}),'/react-preview/index.html#/missions/commande/1');
+  for(const hash of ['#/missions/evil/1','#/missions/objectif/0','#/missions/objectif/9007199254740992','#/missions/objectif/1/extra'])assert.equal(missionRefFromHash(hash),null);
+  assert.throws(()=>missionHref({kind:'../',id:1}));
 });

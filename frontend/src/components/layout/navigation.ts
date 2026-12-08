@@ -40,19 +40,30 @@ export type NavigationGroup = typeof navigation[number]['id'];
 export type NavigationItem = typeof navigation[number]['items'][number];
 export type PageId = NavigationItem['id'];
 // Les fragments React sont distincts des liens du cockpit historique.
-export type PreviewPage = 'home' | 'agents' | 'decisions';
+export const previewPages = ['home', 'agents', 'decisions', 'missions', 'objectives'] as const;
+export type PreviewPage = typeof previewPages[number];
+export type MissionRef = { kind: 'objectif' | 'commande'; id: number };
+export function missionRefFromHash(hash: string): MissionRef | null {
+  const match = /^#\/missions\/(objectif|commande)\/([1-9]\d*)$/.exec(hash);
+  if (!match) return null;
+  const id = Number(match[2]);
+  return Number.isSafeInteger(id) ? { kind: match[1] as MissionRef['kind'], id } : null;
+}
+export function missionHref(ref: MissionRef): string {
+  if (!['objectif','commande'].includes(ref.kind) || !Number.isSafeInteger(ref.id) || ref.id <= 0) throw new Error('Référence de mission invalide');
+  return '/react-preview/index.html#/missions/' + ref.kind + '/' + ref.id;
+}
 export const previewPage: PreviewPage = 'home';
 export function resolvePreviewPage(hash: string): PreviewPage {
-  return hash === '#/agents' ? 'agents' : hash === '#/decisions' ? 'decisions' : 'home';
+  if (missionRefFromHash(hash)) return 'missions';
+  return previewPages.find(page => hash === '#/' + page) ?? 'home';
 }
 export function pageInfo(page: PageId) {
   const group = navigation.find(group => groupContainsPage(group, page));
   return { group: group?.label ?? '', label: group?.items.find(item => item.id === page)?.label ?? '' };
 }
 export function pageHref(id: PageId): string {
-  if (id === 'home') return '/react-preview/index.html#/home';
-  if (id === 'agents') return '/react-preview/index.html#/agents';
-  if (id === 'decisions') return '/react-preview/index.html#/decisions';
+  if (previewPages.some(page => page === id)) return '/react-preview/index.html#/' + id;
   if (id === 'studio') return '/studio/index.html';
   return '/#' + id;
 }
