@@ -111,3 +111,13 @@ jobs:
           python -m unittest discover -s tests/budget -p test_budget_reconciliation.py -k test_uncertain_keeps_reservation -v
           python -m unittest discover -s tests/ventes -p test_reports.py -v
           python -m unittest discover -s tests -p test_server.py -k test_costs -v
+      - name: Documents et journal (sandbox et pagination serveur)
+        working-directory: .
+        env:
+          PYTHONPATH: tests
+          PYTHONUTF8: '1'
+        run: |
+          python -m unittest discover -s tests -p test_server.py -k test_files_are_sandboxed -v
+          python -m unittest discover -s tests -p test_server.py -k test_v2_download_attachment -v
+          python -m unittest discover -s tests -p test_server.py -k test_library -v
+          python -m unittest discover -s tests -p test_server.py -k test_journal_ -v

@@ -151,6 +151,10 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 - Route #/analyses : recettes annuelles/mensuelles/trimestrielles, livre des recettes hors Stripe et CSV natif, coûts IA par date/agent/mission/activité, budgets actuels, bilan historique par offre et dépenses à vérifier. Graphiques SVG sans styles inline ni nouvelle dépendance. Centimes signés conservés, pas de conversion autonome. Les recettes Stripe EUR réelles excluent les tests ; le serveur ne suit pas les remboursements Stripe. Le rapport historique agrège les devises par offre, et le CA par activité inclut les tests : réserves explicites, distinct du livre des recettes. Module financier isolé laissé natif.
 - Réconciliation définitive via port existant, montant USD et recherches saisis explicitement d'après justificatifs (pas de préremplissage), relecture, confirmation, réponse contrôlée, pas de retry, aucune relance automatique. Relecture non atomique ; verrou financier serveur conservé. Tests faux fetch et tests Python ciblés. CI Marketing 48124559227 verte (68 tests). Recette navigateur/CSV à vérifier.
 
+## Documents et journal
+
+- Routes #/files et #/events, lecture seule. Livrables (300), recherche locale, pages de 25, aperçu texte natif (300 000 caractères), téléchargement via pièce jointe serveur (50 Mio), validation défensive des chemins. Bibliothèque : recherche serveur (60), contenu en texte brut sans chargement de ressources ou appel web. Journal : catalogue, filtres agent/type/importance/mission, curseurs exclusifs serveur, 50 événements/page, liens missions. Pas de cache persistant ; pas de polling du journal afin de préserver la consultation. Actualiser revient au début. Identifiants JS sûrs uniquement. Aperçus protégés et tâches unitaires restent historiques. Tests faux fetch et Python sandbox/download/library/journal. CI Finances 48158853186 verte (73 tests). Recette navigateur restante.
+
 ## Suite
 
 1. Valider la CI et le tableau de bord en navigateur sous CSP ; compléter la parité des vues pilotage.
