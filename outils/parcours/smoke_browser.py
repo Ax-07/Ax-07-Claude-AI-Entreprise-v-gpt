@@ -1,6 +1,6 @@
 """Test UX de Command HQ dans Chromium, uniquement avec une base fictive.
 
-Lancer depuis la racine : python -m outils.tableau.smoke_browser
+Lancer depuis la racine : python -m outils.parcours.smoke_browser
 Dépendance de test uniquement : pip install playwright && python -m playwright install chromium
 """
 from __future__ import annotations

@@ -1,6 +1,6 @@
 # Suites des modules sur le code intégré — quarantaine et périmètre
 
-`python -m outils.ci_modules_tests` exécute toutes les suites conservées dans
+`python -m outils.ci.ci_modules_tests` exécute toutes les suites conservées dans
 `tests/modules/{automation,business,creative,studio,adaptations}/`, contre le code de `main`.
 En plus, `recette_business_hote` joue les 18 tests de l'API de démonstration et `recette_integration_historique_b`
 les 20 tests des contrats financiers Creative (`creative/contracts_finance_r05.py` et `contracts_finance_http.py`,
@@ -13,7 +13,7 @@ Fichiers exclus (liste `EXCLUDED` du lanceur, chacun avec sa raison) :
 - `studio/test_studio_{api,arrangement_api,render_api,stream,templates_api}.py` : remplacés par `adaptations/test_studio_edit_hote.py` (montage `studio-edit` ouvert sur la vraie base ; mêmes cas, seuls l'en-tête Origin des POST et la session du vrai bootstrap sont alignés sur l'hôte) ;
 - `automation/test_automation_http.py` : remplacé par `adaptations/test_automation_http_hote.py` (stockage Automation adopté ; mêmes cas, session du vrai bootstrap pour les requêtes brutes) ;
 - `business/test_business_b2.py` : remplacé par `adaptations/test_business_b2_hote.py` (vraie configuration de l'hôte au lieu de `None`/objet factice ; refus SMTP vérifiés sur le message d'opposition ; une demande en attente est refusée dès l'autorisation) ;
-- `business/test_business_demo_api.py` : exécuté par `outils/recette_business_hote.py` avec le lanceur de démonstration (18 tests).
+- `business/test_business_demo_api.py` : exécuté par `outils/recettes/recette_business_hote.py` avec le lanceur de démonstration (18 tests).
 
 Tests hors périmètre (liste `OUT_OF_SCOPE` du lanceur, non exécutés, chaque identifiant doit exister) :
 

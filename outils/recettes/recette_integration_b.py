@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import unittest
 
-ROOT=Path(__file__).resolve().parents[1]
+ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/"tests"))
 from test_core import Base
 from ai_studio import auth, module_native_backup as native

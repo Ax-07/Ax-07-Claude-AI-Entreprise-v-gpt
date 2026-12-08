@@ -28,7 +28,7 @@ def main():
                    AI_STUDIO_HOME=str(sentinel), ANTHROPIC_API_KEY="sentinel-heritage-fictif",
                    OPENAI_API_KEY="sentinel-openai-fictif")
         proc = subprocess.Popen(
-            [sys.executable, "-m", "outils.recette_individuelle", "--port", "0"],
+            [sys.executable, "-m", "outils.local.recette_individuelle", "--port", "0"],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
             encoding="utf-8", errors="replace", env=env)
         lines = queue.Queue()

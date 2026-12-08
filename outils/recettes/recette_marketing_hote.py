@@ -13,7 +13,7 @@ import sqlite3
 
 # Dérivation du banc G4 d'origine : exécuter uniquement l'arbre hôte
 # réellement consolidé, sans montage de branches ou substitution de service.
-ROOT=Path(__file__).resolve().parents[1]
+ROOT=Path(__file__).resolve().parents[2]
 PINS={"host":subprocess.check_output(["git","-C",str(ROOT),"rev-parse","HEAD"],text=True).strip(),
       "recipe_source":"d1d0578a56b4cbda3b417225eb91f5bada42909a"}
 

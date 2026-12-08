@@ -68,7 +68,7 @@ class NativeB2(NativeB):
     def test_b2_interruption_before_local_commit(self):
         ref=self.done("crash-import")
         self.consent(ref)
-        result=subprocess.run([sys.executable,"-m","outils.recette_integration_b2","--crash",
+        result=subprocess.run([sys.executable,"-m","outils.recettes.recette_integration_b2","--crash",
                        str(self.dir),self.pid,json.dumps(ref)],capture_output=True,timeout=90)
         self.assertEqual(result.returncode,79,result.stderr)
         self.assertEqual(self.store.media_list(),[])

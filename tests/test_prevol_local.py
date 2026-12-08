@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from outils.prevol_local import inspect_profile
+from outils.local.prevol_local import inspect_profile
 
 
 class LocalPreflightTest(unittest.TestCase):

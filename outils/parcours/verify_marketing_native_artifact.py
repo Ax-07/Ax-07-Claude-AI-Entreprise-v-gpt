@@ -115,5 +115,5 @@ def verify(root):
     print("G4 artifact verified: files, P2 manifest, five evidence documents, four editorial channels, two Automation receipt preimages, media bytes and FFprobe.")
 
 if __name__=="__main__":
-    if len(sys.argv)!=2: raise SystemExit("Usage: python -m outils.verify_marketing_native_artifact DIRECTORY")
+    if len(sys.argv)!=2: raise SystemExit("Usage: python -m outils.parcours.verify_marketing_native_artifact DIRECTORY")
     verify(sys.argv[1])

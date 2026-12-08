@@ -70,7 +70,7 @@ Refonte en trois étapes, d'après la maquette validée par le propriétaire (ar
 ~~Couverture de `studio/` au-dessus de 70 %~~ (fait le 08/12/2026 : 92,7 %, seuil de 70 % bloquant en CI).
 
 - ~~Rendu automatique des exports du montage~~ (fait le 07/12/2026 : fil `exports-montage` du moteur). Ancien texte : rendu des exports (`studio-edit`), aujourd'hui lancé à la main (`python -m ai_studio.studio render-next`), dans la fenêtre du moteur et sous les plafonds.
-- ~~Tests du module `studio/`~~ (fait le 08/12/2026). Les 53,7 % venaient surtout de la mesure : les recettes B1 à B8, qui testent la partie Creative du studio à chaque PR, tournaient hors mesure ; elles sont désormais comptées (`outils/couverture_recette.py`). Ajouts : ligne de commande du montage, arrêt des processus FFmpeg, recette I1 reprise (relecture propriétaire, missions et commandes, transfert d'images, révocation). Restent hors mesure les branches propres à Windows (`render/process.py`, `file_identity.py`), exécutées par le job Windows.
+- ~~Tests du module `studio/`~~ (fait le 08/12/2026). Les 53,7 % venaient surtout de la mesure : les recettes B1 à B8, qui testent la partie Creative du studio à chaque PR, tournaient hors mesure ; elles sont désormais comptées (`outils/ci/couverture_recette.py`). Ajouts : ligne de commande du montage, arrêt des processus FFmpeg, recette I1 reprise (relecture propriétaire, missions et commandes, transfert d'images, révocation). Restent hors mesure les branches propres à Windows (`render/process.py`, `file_identity.py`), exécutées par le job Windows.
 
 **Fin du lot** : un export demandé dans l'écran de montage est rendu sans commande manuelle ; couverture de `studio/` au-dessus de 70 %.
 

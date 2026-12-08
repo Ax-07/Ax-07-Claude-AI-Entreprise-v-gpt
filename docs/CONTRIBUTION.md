@@ -13,7 +13,7 @@ Mise à jour le 08/12/2026. Remplace les règles du chantier 08.01 (branche `int
 
 La CI rejoue tout à chaque PR ; en local, on teste de façon ciblée et on ne relance la suite complète que si le risque le justifie.
 
-- **Par défaut** : `ruff check .`, les tests des fichiers modifiés et de ceux qui en dépendent directement (`python -m unittest discover -s tests -p "test_<sujet>*.py"`), et le parcours navigateur concerné si l'écran change (`outils.tableau.smoke_browser`, `smoke_recette_locale`).
+- **Par défaut** : `ruff check .`, les tests des fichiers modifiés et de ceux qui en dépendent directement (`python -m unittest discover -s tests -p "test_<sujet>*.py"`), et le parcours navigateur concerné si l'écran change (`outils.parcours.smoke_browser`, `smoke_recette_locale`).
 - **Suite complète en local** (socle `ci_socle_tests`, modules `ci_modules_tests --strict`, recettes d'intégration, recette P4) seulement pour : une migration de la base, la sauvegarde ou la restauration, la sécurité du serveur (accès, gardes, origine), l'exécutable de bureau (P4), ou un déplacement de code touchant beaucoup de fichiers.
 - Dans tous les cas, fusion seulement CI verte ; la PR dit ce qui a été lancé en local.
 

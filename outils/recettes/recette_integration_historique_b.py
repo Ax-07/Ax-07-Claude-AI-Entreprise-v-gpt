@@ -2,7 +2,7 @@
 
 Ces deux fichiers (`tests/modules/creative/contracts_finance_r05.py`, `contracts_finance_http.py`) ne commencent pas par
 `test_` : le lanceur des modules ne les découvre pas. Les autres suites historiques que cette recette rejouait
-jusqu'au 08/12/2026 sont toutes exécutées par `outils/ci_modules_tests.py`.
+jusqu'au 08/12/2026 sont toutes exécutées par `outils/ci/ci_modules_tests.py`.
 """
 
 from pathlib import Path
@@ -11,7 +11,7 @@ import unittest
 import http.client
 import json
 
-ROOT=Path(__file__).resolve().parents[1]
+ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/"tests"))
 from test_server import login_test_cookie
 loader=unittest.TestLoader()

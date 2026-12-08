@@ -7,7 +7,7 @@
       "command": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
       "args": [
         "-m",
-        "outils.demo_locale"
+        "outils.local.demo_locale"
       ],
       "options": {
         "cwd": "${workspaceFolder}"

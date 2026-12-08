@@ -18,7 +18,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="ci-recette-locale-") as tmp:
         env = dict(os.environ, TEMP=tmp, TMP=tmp, TMPDIR=tmp, PYTHONUTF8="1")
         proc = subprocess.Popen(
-            [sys.executable, "-m", "outils.demo_locale", "--port", "0"],
+            [sys.executable, "-m", "outils.local.demo_locale", "--port", "0"],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
             encoding="utf-8", errors="replace", env=env,
         )

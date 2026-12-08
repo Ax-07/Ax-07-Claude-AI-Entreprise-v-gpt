@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 INTEGRATION_BRANCHES = {"consolidation-socle-v3", "integration-command-hq-v3"}
 # Qualification P4 aussi pour main (05/12/2026) : PR internes vers main et push sur main.
 P4_PR_BASES = {"main"}
@@ -26,7 +26,7 @@ KEPT = (
     "docs/ETAT.md", "docs/DEMONSTRATION.md",
     "requirements/crypto.txt",
     "requirements/recette.txt", "ai_studio/server.py",
-    "tests/test_server.py", "outils/tableau/compose_distribution_p4.py",
+    "tests/test_server.py", "outils/distribution/compose_distribution_p4.py",
     "docs/p4-composition.json", "tests/fixtures/artifacts/example.json", "p4-proof.json",
     "docs/dist/example.md",
 )

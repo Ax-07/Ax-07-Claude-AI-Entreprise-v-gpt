@@ -57,7 +57,7 @@ def _crypto_overlay(pending, records):
             from ai_studio.studio.creative_evidence import packaged_crypto_self_test
             print("COMMANDHQ PACKAGED CREATIVE CRYPTO " + json.dumps(packaged_crypto_self_test(), sort_keys=True))
     raise SystemExit(code)""")
-    add(rel,data,{"kind":"host-derivation","patch":"outils/tableau/compose_distribution_p4.py"})
+    add(rel,data,{"kind":"host-derivation","patch":"outils/distribution/compose_distribution_p4.py"})
     rel="distribution/packaging/smoke_build.py"
     data=files[rel][1]
     # Même recette et mêmes deux auto-tests ; seulement un diagnostic borné.
@@ -83,7 +83,7 @@ def _crypto_overlay(pending, records):
             runtime_versions.update(expected_crypto)
         print(result.stdout.strip())""")
     data=_exact_replace(data,b'for name in ("openssl", "zlib", "expat"):',b'for name in ("openssl", "zlib", "expat", "creative_crypto", "creative_openssl"):')
-    add(rel,data,{"kind":"host-derivation","patch":"outils/tableau/compose_distribution_p4.py"})
+    add(rel,data,{"kind":"host-derivation","patch":"outils/distribution/compose_distribution_p4.py"})
     # Le port P4 conserve sa propre session native et son allowlist read-only.
     # Pour le cockpit partagé, ne pas écraser le hash CSP déjà vérifié.
     rel="ai_studio/distribution_runtime.py"
@@ -99,7 +99,7 @@ def _crypto_overlay(pending, records):
             if ("'sha256-" not in scripts or "'unsafe-inline'" in scripts
                     or "'unsafe-eval'" in scripts or "form-action 'none'" not in policy):
                 raise RuntimeError("Dashboard CSP divergence")''')
-    add(rel,data,{"kind":"host-derivation","patch":"outils/tableau/compose_distribution_p4.py"})
+    add(rel,data,{"kind":"host-derivation","patch":"outils/distribution/compose_distribution_p4.py"})
     lock=git(ROOT,"cat-file","blob","HEAD:"+CRYPTO_LOCK)
     if _blob(lock)!="3711507089427091d310feccf4ad180b0e21a7e0":
         raise RuntimeError("Crypto lock differs")

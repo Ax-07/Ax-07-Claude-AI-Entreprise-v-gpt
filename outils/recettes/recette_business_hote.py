@@ -8,7 +8,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-ROOT=Path(__file__).resolve().parents[1]
+ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/"tests"))
 sys.path.insert(0,str(ROOT/"tests/modules/business"))
 from ai_studio import server

@@ -2,7 +2,7 @@
 
 Origine : automation/tests/test_automation_http.py. Seule la fixture `raw` (requêtes brutes)
 est alignée sur l'hôte : session obtenue par le vrai bootstrap du lien d'accès (owner_cookie)
-au lieu de la clé maîtresse. L'original est exclu du lanceur (outils/ci_modules_tests.py, EXCLUDED).
+au lieu de la clé maîtresse. L'original est exclu du lanceur (outils/ci/ci_modules_tests.py, EXCLUDED).
 """
 import http.client
 

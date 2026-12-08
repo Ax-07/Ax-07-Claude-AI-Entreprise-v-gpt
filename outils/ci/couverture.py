@@ -1,15 +1,15 @@
 """Couverture des lignes de ai_studio/ par les tests, sans dépendance (sys.monitoring, Python 3.12+).
 
 Usage dans un lanceur de tests (même processus) :
-    from outils import couverture
+    from outils.ci import couverture
     mesure = couverture.start()          # None avant Python 3.12 : rien n'est mesuré
     ... exécuter les tests ...
     couverture.save(mesure, "couverture-socle.json")
 
 Rapport (fusion de plusieurs mesures, seuils facultatifs, total et par zone) :
-    python -m outils.couverture couverture-socle.json couverture-modules.json --minimum 70 --minimum-zone studio/=70
+    python -m outils.ci.couverture couverture-socle.json couverture-modules.json --minimum 70 --minimum-zone studio/=70
 
-Les recettes jouées chacune dans leur processus sont mesurées par outils/couverture_recette.py.
+Les recettes jouées chacune dans leur processus sont mesurées par outils/ci/couverture_recette.py.
 
 Limites : le code exécuté dans des sous-processus n'est pas compté ; une ligne compte dès sa première
 exécution (événement LINE désactivé ensuite à cet endroit, coût négligeable). Les lignes exécutables
@@ -23,7 +23,7 @@ import os
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 PACKAGE = ROOT / "ai_studio"
 TOOL_NAME = "couverture-command-hq"
 

@@ -4,7 +4,7 @@ Origine : studio/tests/test_studio_{api,arrangement_api,render_api,stream,templa
 fixture HTTP est alignée sur l'hôte intégré :
 - POST : le navigateur envoie toujours l'en-tête Origin ; l'hôte l'exige exact pour studio-edit ;
 - session : cookie obtenu par le vrai bootstrap du lien d'accès (owner_cookie), plus la clé maîtresse.
-Les originaux sont exclus du lanceur (outils/ci_modules_tests.py, EXCLUDED).
+Les originaux sont exclus du lanceur (outils/ci/ci_modules_tests.py, EXCLUDED).
 """
 import http.client
 

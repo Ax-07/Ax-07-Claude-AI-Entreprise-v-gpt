@@ -6,7 +6,7 @@ import subprocess
 import zipfile
 
 from distribution.packaging.verify_inventory import verify_tree, verify_zip
-from outils.tableau.compose_distribution_p4 import ROOT, NATIVE, PIN
+from outils.distribution.compose_distribution_p4 import ROOT, NATIVE, PIN
 
 
 def main():

@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from pathlib import Path as _Path
 # Le banc P2 historique monte des pins en lecture seule : ne pas l'importer ici.
-sys.path.insert(0,str(_Path(__file__).resolve().parents[1]/"tests"))
+sys.path.insert(0,str(_Path(__file__).resolve().parents[2]/"tests"))
 def automation_document():
     def node(id,kind,config):
         return {"id":id,"type":kind,"type_version":1,"config":config,"position":{"x":0,"y":0}}

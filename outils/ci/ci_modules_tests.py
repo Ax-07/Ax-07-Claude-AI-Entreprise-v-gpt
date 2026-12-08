@@ -12,8 +12,8 @@ Cliquet (tests/modules/quarantaine-modules.json) :
 - une entrée peut ne valoir que sous conditions (« windows », « posix », « root », « sans:<module> », « avec:<module> ») ;
   hors de ces conditions, le test doit réussir.
 
-    python -m outils.ci_modules_tests            # local
-    python -m outils.ci_modules_tests --strict   # CI : aucun test ignoré hors exclusion de plateforme
+    python -m outils.ci.ci_modules_tests            # local
+    python -m outils.ci.ci_modules_tests --strict   # CI : aucun test ignoré hors exclusion de plateforme
 """
 import argparse
 import importlib.util
@@ -23,7 +23,7 @@ import sys
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 BASE = ROOT / "tests" / "modules"
 FOLDERS = ("automation", "business", "creative", "studio", "adaptations")
 # Fichiers non exécutés, chacun avec sa raison (remplacés par une adaptation, ou hors périmètre).
@@ -33,7 +33,7 @@ EXCLUDED = {
                     "test_studio_stream.py", "test_studio_templates_api.py")},
     "test_automation_http.py": "remplacé par adaptations/test_automation_http_hote.py (session de l'hôte pour les requêtes brutes)",
     "test_business_b2.py": "remplacé par adaptations/test_business_b2_hote.py (vraie configuration de l'hôte)",
-    "test_business_demo_api.py": "exécuté par outils/recette_business_hote.py avec le lanceur de démonstration (15 tests)",
+    "test_business_demo_api.py": "exécuté par outils/recettes/recette_business_hote.py avec le lanceur de démonstration (15 tests)",
 }
 # Tests non exécutés, un par un, parce qu'ils décrivent une API ou un contrat que l'hôte n'a pas
 # (décision produit) ou qu'un contrat plus récent a remplacé. Chaque identifiant doit exister.
@@ -123,11 +123,11 @@ def load_suite() -> unittest.TestSuite:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--strict", action="store_true", help="refuser tout test ignoré (CI)")
-    parser.add_argument("--couverture", help="fichier JSON des lignes exécutées (Python 3.12+, outils/couverture.py)")
+    parser.add_argument("--couverture", help="fichier JSON des lignes exécutées (Python 3.12+, outils/ci/couverture.py)")
     args = parser.parse_args(argv)
     mesure = None
     if args.couverture:
-        from outils import couverture
+        from outils.ci import couverture
         mesure = couverture.start()
     entries = json.loads(QUARANTINE.read_text(encoding="utf-8"))
     quarantine = active_quarantine(entries)

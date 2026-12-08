@@ -5,7 +5,7 @@ l'envoi SMTP avec une configuration absente (`None`) ou factice (`SimpleNamespac
 l'hôte intégré lit sa vraie configuration (mode test) avant la garde d'opposition. Ici, une vraie
 configuration pointe sur la base de la fixture ; les refus SMTP doivent venir de l'opposition CRM
 (message vérifié), sans aucune connexion. Une demande en attente est refusée dès l'autorisation. Les autres cas sont repris tels quels.
-L'original est exclu du lanceur (outils/ci_modules_tests.py, EXCLUDED).
+L'original est exclu du lanceur (outils/ci/ci_modules_tests.py, EXCLUDED).
 """
 import tempfile
 from pathlib import Path

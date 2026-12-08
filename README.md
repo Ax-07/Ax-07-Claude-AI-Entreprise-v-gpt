@@ -148,8 +148,8 @@ Les livrables des agents sont dans `data/workspace/`, la base de données dans `
 ## Tests
 
 ```
-python -m outils.ci_socle_tests --expected 817     # socle (nombre attendu : .github/workflows/tests.yml)
-python -m outils.ci_modules_tests --strict         # modules intégrés
+python -m outils.ci.ci_socle_tests --expected 817     # socle (nombre attendu : .github/workflows/tests.yml)
+python -m outils.ci.ci_modules_tests --strict         # modules intégrés
 ```
 
 Les tests utilisent un faux modèle : ils ne consomment rien. Le détail (lint, parcours navigateur, exécutable, couverture) est dans [CONTINUITE.md](docs/CONTINUITE.md).
@@ -170,7 +170,12 @@ ai_studio/
   business/          CRM, devis, factures, avoirs, recettes, profil légal ; démonstrations
   studio/ multimedia/ automation/   montage vidéo, Creative, Automation Center
   backup.py backup_crypto.py        sauvegardes et copie externe chiffrée
-outils/              lanceurs de tests, recettes, construction du tableau de bord
+  web/               pages servies (index.html est généré depuis outils/tableau/)
+tests/               tests du socle ; tests/modules/ : tests des quatre modules (voir tests/README.md)
+outils/              tableau (source du tableau de bord), ci, recettes, parcours navigateur,
+                     distribution (exécutable), local (démonstration) : voir outils/README.md
+requirements/        dépendances épinglées de la CI (lint, Excel, chiffrement, démonstration, navigateur)
+catalogue/           chaînes vidéo et méthodes de travail lues par les agents
 docs/                documentation (carte : docs/README.md)
 ```
 

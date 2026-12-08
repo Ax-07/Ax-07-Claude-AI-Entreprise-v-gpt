@@ -6,11 +6,11 @@ import unittest
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--expected",type=int,required=True)
-    parser.add_argument("--couverture",help="fichier JSON des lignes exécutées (Python 3.12+, outils/couverture.py)")
+    parser.add_argument("--couverture",help="fichier JSON des lignes exécutées (Python 3.12+, outils/ci/couverture.py)")
     args=parser.parse_args()
     mesure=None
     if args.couverture:
-        from outils import couverture
+        from outils.ci import couverture
         mesure=couverture.start()
     suite=unittest.defaultTestLoader.discover("tests")
     result=unittest.TextTestRunner(verbosity=2).run(suite)
