@@ -2,7 +2,7 @@
 
 Aucune clé, base propre, appel de modèle, route HTTP ou activation automatique.
 """
-from ..module_contracts import CONTRACT_VERSION, ModuleContractError, ModuleManifest
+from ai_studio.module_contracts import CONTRACT_VERSION, ModuleContractError, ModuleManifest
 
 MANIFEST = ModuleManifest("demo_readonly", "1.0.0", CONTRACT_VERSION,
                           ("list_tasks", "budget_status"))

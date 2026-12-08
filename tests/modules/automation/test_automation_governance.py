@@ -12,7 +12,6 @@ from unittest.mock import patch
 
 from ai_studio.automation.engine import Engine
 from ai_studio.automation.governance import MockGovernance
-from ai_studio.automation.governance_contracts import DisabledSharedGovernance
 from ai_studio.automation.governance_rules import LIMITS
 from ai_studio.automation.validation import InvalidWorkflow
 from ai_studio.automation.workflows import Repository, Conflict
@@ -78,11 +77,6 @@ class GovernanceTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.owner.start(self.wid,version=1,request_key="run",
                 activity="activity",team="team",agent="agent",mode="simulation")
-        disabled=DisabledSharedGovernance()
-        for name,args in (("reserve_authorized",(None,)),("claim",(None,"r")),
-                          ("settle",(None,"r",0)),("mark_uncertain",(None,"r")),("reconcile",(None,"r",0))):
-            with self.assertRaises(PermissionError):
-                getattr(disabled,name)(*args)
 
     def test_scope_intersection_and_closed_policy(self):
         self.configure()

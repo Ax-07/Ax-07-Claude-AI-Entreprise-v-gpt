@@ -7,7 +7,7 @@ from ai_studio.db import DB
 from ai_studio.llm import BudgetExceeded, BudgetGuard
 from ai_studio.module_contracts import ModuleContractError, ModuleManifest, ModuleRegistry
 from ai_studio import module_finance
-from ai_studio.modules import demo_write
+from integration import module_demo_write as demo_write
 from ai_studio.tools import ToolContext
 from test_core import Base
 from test_server import ServerBase
