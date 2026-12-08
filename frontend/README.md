@@ -102,6 +102,12 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 - Client POST propriétaire partagé avec Objectifs, en-tête X-AI-Studio, aucun retry ni reprise hors ligne, invalidation des vues et traitement distinct des refus métier même avec ok:true. En cas d'issue incertaine, vérifier le dossier avant tout renvoi. Verrou local et mutations en cours visibles dans React ; pas d'idempotence serveur ni de protection entre onglets ajoutée.
 - Suppression définitive, sauvegarde préalable et détail complet de tâche restent historiques. Les tests emploient des fixtures et faux fetch sans action réelle. CI Objectifs précédente verte (48106192441), nouvelle CI et recette navigateur à vérifier.
 
+## Centre de décisions — écritures versionnées
+
+- Réponse, validation, refus, correction, édition email, dérogation explicite (sauf autorisation commerciale), résolution d'issue incertaine après vérification. Modes limités aux actions connues, port finance fictive exclu, aucune validation durant une relecture. Le serveur peut demander une nouvelle relecture après édition. Confirmation en page, aucun retry, cache optimiste ou stockage persistant.
+- GET /api/approvals ajoute decision_version (empreinte de la ligne complète, y compris champs non exposés). React exige cette version et la renvoie en expected_version ; le serveur la compare dans les verrous existants avant décision/résolution. Ancien cockpit compatible sans précondition. Ce n'est ni un jeton de session, ni une protection d'idempotence, ni une preuve que les aperçus ont été lus. Les règles juridiques et d'autorisation restent inchangées.
+- Les états non finaux ou erreurs sont affichés comme tels, même si HTTP indique ok:true. En cas de doute, vérification externe avant nouvelle commande. Tests TS faux fetch et tests Python existants enrichis, CI frontend étendue aux tests ciblés d'autorisation/API ; aucune action externe réelle. CI du lot Missions précédente verte (48108128793). Recette navigateur et CI Python complète restent nécessaires avant bascule.
+
 ## Suite
 
 1. Valider la CI et le tableau de bord en navigateur sous CSP ; compléter la parité des vues pilotage.

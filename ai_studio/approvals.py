@@ -409,19 +409,32 @@ def _follow_up(db, a, payload, text: str) -> None:
                 priority=2, parent_id=a["task_id"], created_by="systeme")
 
 
-def resolve_uncertain(cfg, db, approval_id: int, done: bool) -> str:
+def decision_version(row) -> str:
+    """Empreinte opaque de la ligne examinée, pas une autorisation."""
+    return hashlib.sha256(json.dumps(dict(row), ensure_ascii=False, sort_keys=True,
+                                     separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _check_decision_version(row, expected_version):
+    if expected_version is not None and (row is None or not isinstance(expected_version, str)
+                                         or decision_version(row) != expected_version):
+        raise NotReady("La demande a changé depuis sa consultation : relis-la avant de décider.")
+
+
+def resolve_uncertain(cfg, db, approval_id: int, done: bool, *, expected_version=None) -> str:
     if type(done) is not bool:
         raise ValueError("Confirmation humaine explicite requise.")
     try:
         with approval_gate(cfg.db_path):
-            return _resolve_uncertain(cfg, db, approval_id, done)
+            return _resolve_uncertain(cfg, db, approval_id, done, expected_version=expected_version)
     except MaintenanceBusy as exc:
         raise NotReady("Une autre décision ou reprise est en cours.") from exc
 
 
-def _resolve_uncertain(cfg, db, approval_id: int, done: bool) -> str:
+def _resolve_uncertain(cfg, db, approval_id: int, done: bool, *, expected_version=None) -> str:
     """Le propriétaire a vérifié : l'opération a bien eu lieu (done) ou non (la demande revient à valider)."""
     a = db.approval(approval_id)
+    _check_decision_version(a, expected_version)
     if not a or a["status"] != "uncertain":
         return "Cette demande n'est pas dans l'état incertain."
     payload = json.loads(a["payload"])
@@ -442,18 +455,19 @@ def _resolve_uncertain(cfg, db, approval_id: int, done: bool) -> str:
 
 
 def decide(cfg, db, approval_id: int, approve: bool, note: str = "", edits: dict | None = None,
-           override_legal: bool = False) -> str:
+           override_legal: bool = False, *, expected_version=None) -> str:
     if type(approve) is not bool or type(override_legal) is not bool:
         raise ValueError("Décision humaine explicite requise.")
     try:
         with task_gate(cfg.db_path), approval_gate(cfg.db_path):
-            return _decide(cfg, db, approval_id, approve, note, edits, override_legal)
+            return _decide(cfg, db, approval_id, approve, note, edits, override_legal, expected_version=expected_version)
     except MaintenanceBusy as exc:
         raise NotReady("Une autre décision ou reprise est en cours.") from exc
 
 
-def _decide(cfg, db, approval_id, approve, note, edits, override_legal):
+def _decide(cfg, db, approval_id, approve, note, edits, override_legal, *, expected_version=None):
     a = db.approval(approval_id)
+    _check_decision_version(a, expected_version)
     if not a:
         return "Demande introuvable."
     if a["action"] == "module_finance_simulation":

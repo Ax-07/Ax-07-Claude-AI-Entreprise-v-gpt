@@ -6,6 +6,10 @@ on:
   pull_request:
     paths:
       - 'frontend/**'
+      - 'ai_studio/approvals.py'
+      - 'ai_studio/api/decisions.py'
+      - 'tests/test_server.py'
+      - 'tests/validations/test_approval_authorization.py'
       - 'outils/tableau/index_source.html'
       - '.github/workflows/frontend.yml'
   workflow_dispatch:
@@ -39,3 +43,14 @@ jobs:
         run: pnpm test
       - name: Typage et build
         run: pnpm run build
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.11'
+      - name: Autorisations et API versionnées (transports fictifs)
+        working-directory: .
+        env:
+          PYTHONPATH: tests
+          PYTHONUTF8: '1'
+        run: |
+          python -m unittest discover -s tests/validations -p test_approval_authorization.py -v
+          python -m unittest discover -s tests -p test_server.py -k test_approve_from_dashboard -v

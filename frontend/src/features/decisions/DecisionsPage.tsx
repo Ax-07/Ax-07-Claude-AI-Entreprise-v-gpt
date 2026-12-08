@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { actionLabel, stateLabels, decisionCounts, filterApprovals, detailFields, previewLinks,
   legacyDecisionsHref, type Approval, type DecisionState } from './model';
 import { useApprovals } from './queries';
+import {ApprovalActions} from './ApprovalActions';
 
 function ApprovalStatus({ a }: {a:Approval}) {
   return <div className="flex flex-wrap gap-1">
@@ -27,7 +28,7 @@ function ApprovalDetail({ a }: {a:Approval}) {
         {a.state==='uncertain' && <div role="note" className="rounded-lg border border-destructive p-3 text-sm">
           <strong>Vérification manuelle indispensable</strong>
           <p className="mt-1">{a.result || 'Le résultat de l’exécution est inconnu.'}</p>
-          <p className="mt-1">Vérifie le service externe avant de confirmer l’issue dans le cockpit. Rien ne doit être renvoyé automatiquement.</p>
+          <p className="mt-1">Vérifie le service externe avant de confirmer l’issue. Rien ne doit être renvoyé automatiquement.</p>
         </div>}
         {a.state==='review' && <p className="rounded-lg border p-3 text-sm">La validation est indisponible avant la fin de la relecture juridique.</p>}
         {a.legalBlock && <p className="rounded-lg border border-destructive p-3 text-sm">Demande bloquée : les règles de dérogation et les restrictions propres à l’action restent appliquées par le serveur.</p>}
@@ -39,9 +40,7 @@ function ApprovalDetail({ a }: {a:Approval}) {
           :<p className="text-sm text-muted-foreground">Aucun champ de détail pris en charge dans cet aperçu. Consulte la demande complète dans le cockpit.</p>}
         </div>
         {previewLinks(a).map(link=><a key={link.href} href={link.href} target="_blank" rel="noopener noreferrer" className="text-sm text-primary underline">{link.label} (nouvel onglet)</a>)}
-        <div className="rounded-lg bg-muted p-3 text-sm"><p className="font-medium">Traiter la demande dans le cockpit historique</p>
-          <p className="my-2 text-muted-foreground">Retrouve la demande #{a.id} pour répondre, modifier, refuser, valider ou confirmer une issue incertaine selon les règles existantes. Cet aperçu ne déclenche aucune action.</p>
-          <a className="inline-flex items-center gap-2 text-primary underline" href={legacyDecisionsHref}>Ouvrir les validations <ArrowUpRightIcon className="size-4" aria-hidden="true" /></a></div>
+        <div className="rounded-lg bg-muted p-3 text-sm"><a className="inline-flex items-center gap-2 text-primary underline" href={legacyDecisionsHref}>Ouvrir les validations historiques <ArrowUpRightIcon className="size-4" aria-hidden="true" /></a></div>
       </CardContent>
     </Card>
   </section>;
@@ -60,9 +59,9 @@ export default function DecisionsPage() {
   return <main id="main" tabIndex={-1} className="grid min-w-0 content-start gap-4">
     <header className="flex flex-wrap items-center justify-between gap-3"><div>
       <p className="text-sm text-muted-foreground">Pilotage / Gouvernance</p><h1 className="text-3xl font-semibold tracking-tight">Centre de décisions</h1>
-      <p className="text-sm text-muted-foreground">Examiner les demandes · lecture seule</p></div>
+      <p className="text-sm text-muted-foreground">Examiner et traiter les demandes</p></div>
       <div className="flex flex-wrap items-center gap-2"><Button variant="outline" type="button" disabled={query.isFetching} onClick={()=>void query.refetch()}><RefreshCwIcon className="size-4" aria-hidden="true" />Actualiser</Button>
-        <a href={legacyDecisionsHref} className="text-sm text-primary underline">Traiter dans le cockpit</a></div></header>
+        <a href={legacyDecisionsHref} className="text-sm text-primary underline">Cockpit historique</a></div></header>
     {query.isError && <p role="alert" className="rounded-lg border border-destructive p-4">{query.error.message} <a href={legacyDecisionsHref} className="underline">Retour au cockpit</a></p>}
     {query.isPending && <section role="status" aria-label="Chargement des demandes" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <span className="sr-only">Chargement…</span>{Array.from({length:4},(_,i)=><Skeleton key={i} className="h-24" />)}</section>}
@@ -93,5 +92,6 @@ export default function DecisionsPage() {
       </div>
       <p className="text-xs text-muted-foreground">Les autorisations financières fictives sont séparées. <a href="/module-finance" className="text-primary underline">Ouvrir leur interface dédiée</a>.</p>
     </>}
+    <ApprovalActions a={active??null} onRefresh={async()=>{const r=await query.refetch();return r.isSuccess;}}/>
   </main>;
 }

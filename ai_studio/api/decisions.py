@@ -5,20 +5,24 @@ Déplacé de server.py le 06/12/2026 (lot 10), sans changement de comportement."
 from __future__ import annotations
 
 import json
+import re
 
 from .common import ApiError, _row
 
 
 def approvals(cfg, db) -> list[dict]:
+    from ..approvals import decision_version
     out = []
     for a in db.q("SELECT * FROM approvals WHERE status='uncertain' ORDER BY id"):  # issue inconnue : le propriétaire vérifie
         d = _row(a)
+        d["decision_version"] = decision_version(a)
         d.pop("owner_authorization", None)
         d["payload"] = {k: v for k, v in json.loads(a["payload"]).items() if k != "html"}
         d["uncertain"] = True
         out.append(d)
     for a in db.q("SELECT * FROM approvals WHERE status='review' ORDER BY id"):     # en relecture : visibles, pas encore à décider
         d = _row(a)
+        d["decision_version"] = decision_version(a)
         d.pop("owner_authorization", None)
         d["payload"] = {k: v for k, v in json.loads(a["payload"]).items() if k != "html"}
         d["in_review"] = True
@@ -26,6 +30,7 @@ def approvals(cfg, db) -> list[dict]:
     from ..legal import ready_for_owner
     for a in db.pending_approvals():
         d = _row(a)
+        d["decision_version"] = decision_version(a)
         d.pop("owner_authorization", None)
         d["payload"] = json.loads(a["payload"])
         if not ready_for_owner(cfg, a):
@@ -40,6 +45,15 @@ def approvals(cfg, db) -> list[dict]:
     return out
 
 
+def _version_argument(body):
+    if "expected_version" not in body:
+        return {}
+    version = body["expected_version"]
+    if not isinstance(version, str) or not re.fullmatch(r"[a-f0-9]{64}", version):
+        raise ApiError(400, "Version de décision invalide")
+    return {"expected_version": version}
+
+
 def decide_approval(cfg, db, approval_id: int, body: dict) -> dict:
     from ..approvals import decide
     decision = body.get("decision")
@@ -51,7 +65,7 @@ def decide_approval(cfg, db, approval_id: int, body: dict) -> dict:
     try:
         edits = body.get("edits") if isinstance(body.get("edits"), dict) else None
         msg = decide(cfg, db, approval_id, decision == "approve", str(body.get("note") or "")[:1000], edits,
-                     override_legal=body.get("override_legal") is True)
+                     override_legal=body.get("override_legal") is True, **_version_argument(body))
     except NotReady as e:
         raise ApiError(409, str(e))
     except ValueError as e:
@@ -69,7 +83,7 @@ def resolve_approval(cfg, db, approval_id: int, body: dict) -> dict:
     if not a or a["status"] != "uncertain":
         raise ApiError(409, "Cette demande n'est pas dans l'état incertain")
     try:
-        msg = resolve_uncertain(cfg, db, approval_id, body["done"])
+        msg = resolve_uncertain(cfg, db, approval_id, body["done"], **_version_argument(body))
     except NotReady as e:
         raise ApiError(409, str(e))
     except ValueError as e:

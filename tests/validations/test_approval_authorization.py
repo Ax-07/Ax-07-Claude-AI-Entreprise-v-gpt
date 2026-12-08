@@ -72,7 +72,12 @@ class ApprovalAuthorizationTest(Base):
             seen.append(run)
             return "Envoyé fictif"
         with patch.object(approvals, "missing_setup", return_value=""), patch.dict(approvals.EXECUTORS, {"send_email": transport}):
-            self.assertIn("exécuté", approvals.decide(self.cfg, self.db, aid, True, edits={"subject": "Validé par propriétaire"}))
+            version = approvals.decision_version(self.db.approval(aid))
+            with self.assertRaises(approvals.NotReady):
+                approvals.decide(self.cfg, self.db, aid, True, expected_version="0" * 64)
+            self.assertEqual(seen, [])
+            self.assertIn("exécuté", approvals.decide(self.cfg, self.db, aid, True,
+                edits={"subject": "Validé par propriétaire"}, expected_version=version))
             row = self.db.approval(aid)
             self.assertEqual(seen[0]["subject"], "Validé par propriétaire")
             self.assertEqual(seen[0]["message_id"], json.loads(row["payload"])["message_id"])
@@ -118,7 +123,11 @@ class ApprovalAuthorizationTest(Base):
             approvals.decide(self.cfg, self.db, aid, True)
         old = self.db.approval(aid)
         self.assertTrue(old["owner_authorization"])
-        self.assertIn("Remise", approvals.resolve_uncertain(self.cfg, self.db, aid, False))
+        version = approvals.decision_version(old)
+        with self.assertRaises(approvals.NotReady):
+            approvals.resolve_uncertain(self.cfg, self.db, aid, False, expected_version="0" * 64)
+        self.assertEqual(self.db.approval(aid)["status"], "uncertain")
+        self.assertIn("Remise", approvals.resolve_uncertain(self.cfg, self.db, aid, False, expected_version=version))
         row = self.db.approval(aid)
         self.assertIsNone(row["owner_authorization"])
         self.assertIsNone(row["exec_key"])

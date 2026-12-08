@@ -11,7 +11,7 @@ export const stateLabels: Record<DecisionState, string> = {
 };
 export type Approval = {
   id: number; action: string; agent: string; state: DecisionState;
-  legalBlock: boolean; reviewPending: boolean;
+  legalBlock: boolean; reviewPending: boolean; version: string | null; legalVerdict: string;
   reason: string; review: string; result: string;
   payload: Record<string, unknown>;
 };
@@ -31,7 +31,7 @@ const payloadFields = [
   'to','subject','body','in_reply_to','attachment','qa','review','url','title','file','size','name',
   'channel','video_id','duration','size_mb','privacy','publish_at','description','tags','narration',
   'montage_export','montage_revision','product_name','amount_eur','recurring','agent','rule','evidence',
-  'current','kind','changes','margin_text','question','context','offer_id',
+  'current','kind','changes','margin_text','question','context','offer_id','snapshot','terms','offer_snapshot',
 ] as const;
 export function parseApprovals(value: unknown): Approval[] | null {
   if (!Array.isArray(value)) return null;
@@ -51,6 +51,8 @@ export function parseApprovals(value: unknown): Approval[] | null {
       .map(key => [key, (raw.payload as Record<string, unknown>)[key]]));
     rows.push({ id: raw.id, action: raw.action, agent: raw.agent, state,
       legalBlock: flag(raw.legal_block), reviewPending: flag(raw.review_pending),
+      version: typeof raw.decision_version==='string' && /^[a-f0-9]{64}$/.test(raw.decision_version) ? raw.decision_version : null,
+      legalVerdict: string(raw.legal_verdict),
       reason: string(raw.reason), review: string(raw.review), result: string(raw.result), payload });
   }
   const order = { uncertain: 0, pending: 1, review: 2 };
@@ -76,7 +78,7 @@ const fieldLabels: Record<string,string> = {
   publish_at:'Publication programmée',description:'Description',tags:'Tags',narration:'Voix off',
   montage_export:'Export montage',montage_revision:'Révision montage',product_name:'Produit',amount_eur:'Montant (€)',
   recurring:'Récurrence',agent:'Agent',rule:'Consigne proposée',evidence:'Preuve',current:'Consignes en vigueur',
-  kind:'Type',changes:'Modifications proposées',margin_text:'Marge (contrôle Finance)',question:'Question',context:'Contexte',offer_id:'Offre',
+  kind:'Type',changes:'Modifications proposées',margin_text:'Marge (contrôle Finance)',question:'Question',context:'Contexte',offer_id:'Offre',snapshot:'Version exacte de l’offre',terms:'Conditions commerciales',offer_snapshot:'Version de l’offre',
 };
 function format(value: unknown): string {
   if (typeof value === 'string') return value;
