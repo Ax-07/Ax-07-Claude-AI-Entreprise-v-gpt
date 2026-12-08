@@ -87,7 +87,9 @@ def verify_archived_source(common,cloud_root,manifest,record):
                 "Consentement Creative archivé divergent")
         pid=consent["project_id"]
         binding=common.execute("SELECT v FROM kv WHERE k=?",("studio:mission:v1:"+pid,)).fetchone()
-        require(binding is not None and binding[0]==json.dumps(consent["binding"],sort_keys=True,separators=(",",":")),
+        # Périmètre libre (v3) : le projet ne doit pas avoir été rattaché depuis.
+        require((binding is None) if consent["binding"]=={"version":3} else
+                (binding is not None and binding[0]==json.dumps(consent["binding"],sort_keys=True,separators=(",",":"))),
                 "Liaison de mission archivée divergente")
         require(any(p["id"]==pid for p in manifest["projects"]),"Projet source archivé absent")
         require(_read_source(Path(cloud_root)/"jobs.sqlite3",source["id"],immutable=True)==consent["reference"],

@@ -83,7 +83,7 @@ Refonte en trois étapes, d'après la maquette validée par le propriétaire (ar
 
 ## Lot 9 — Vidéo par API avec Runway (décision)
 
-Creative est branché mais en sommeil. L'activer demande un compte Runway, une clé dans `.env` et des plafonds de dépense dédiés.
+Creative est branché mais en sommeil. L'activer demande un compte Runway, une clé dans `.env` et des plafonds de dépense dédiés. Le pont vers le montage est prêt depuis le 08/12/2026 : un clip peut aller dans n'importe quel projet (ADR-023).
 
 **Fin du lot** : une génération réelle sous plafond, relue et validée avant toute publication.
 

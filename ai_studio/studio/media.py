@@ -124,6 +124,37 @@ def import_locked(cfg, store, stream, name, length, expected_sha=None, conn=None
         tmp.unlink(missing_ok=True)
 
 
+AGENT_VIDEO_UNUSABLE = {"rendering", "failed"}
+
+
+def import_agent_video(cfg, store, db, vid):
+    """Vidéo produite par l'agent Vidéo -> médiathèque du montage (08/12/2026).
+
+    Le fichier rangé dans data/videos est relu et comparé à l'empreinte enregistrée au rendu ; l'import
+    ne donne aucun droit : la licence du média reste « inconnue » jusqu'à ta déclaration.
+    """
+    with store.access():
+        require(type(vid) is int and vid > 0, "Identifiant de vidéo invalide")
+        row = db.one("SELECT file, sha256, status, slug FROM videos WHERE id=?", (vid,))
+        require(row is not None, "Vidéo introuvable")
+        require(row["status"] not in AGENT_VIDEO_UNUSABLE and row["file"] and row["sha256"],
+                "Vidéo pas encore rendue ou en échec")
+        root = checked(Path(cfg.data_dir) / "videos", "dir")
+        try:
+            relative = Path(row["file"]).absolute().relative_to(root.absolute())
+        except ValueError:
+            raise StudioError("Vidéo hors du dossier des rendus") from None
+        require(".." not in relative.parts and bool(relative.parts), "Vidéo hors du dossier des rendus")
+        p = root
+        for part in relative.parts[:-1]:
+            p = checked(p / part, "dir")
+        p = checked(p / relative.name, "file")
+        require(p.is_file(), "Fichier vidéo introuvable")
+        name = label("agent-" + str(vid) + "-" + re.sub(r"[^A-Za-z0-9_-]+", "-", row["slug"] or "video")[:60], 120)
+        with p.open("rb") as f:
+            return import_stream(cfg, store, f, name + p.suffix.lower(), os.fstat(f.fileno()).st_size, row["sha256"])
+
+
 def import_approved(cfg, store, db, mid):
     with store.access():
         return _import_approved(cfg,store,db,mid)

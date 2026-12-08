@@ -113,6 +113,7 @@ function renderAssets() {
   }
 }
 async function listAssets() { assets=await api("assets");renderAssets(); }
+window.addEventListener("studio-assets-changed",()=>{listAssets().catch(()=>{});});
 function editLicense(a) {
   selectedLicense = a; el("license").hidden = false; el("license-name").textContent = a.filename;
   for (const k of ["status","holder","reference","notes"]) el("license-"+k).value = a.license[k];

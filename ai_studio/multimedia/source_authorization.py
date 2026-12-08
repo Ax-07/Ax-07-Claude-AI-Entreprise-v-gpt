@@ -1,4 +1,9 @@
-"""Owner-authorized, mission-bound Creative source for future native Studio import.
+"""Owner-authorized Creative source for native Studio import.
+
+Depuis le 08/12/2026, un projet de montage sans rattachement reçoit le périmètre libre FREE_SCOPE
+({"version": 3}) : un clip Creative peut y être importé sans mission ni commande. Un projet rattaché
+(mission v1, commande v2) garde son périmètre et ses refus à la clôture. Les droits, la révocation et la
+validation avant publication ne changent pas.
 
 The common KV is the sole persistent authority. No provider, agent/HTTP route,
 positive licence, destination import or independent rights ledger. The caller
@@ -35,11 +40,16 @@ def _json(value):
     return json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
+FREE_SCOPE = {"version": 3}
+
+
 def _binding_shape(binding):
     if type(binding) is not dict or type(binding.get("version")) is not int:
         return False
     if binding["version"] == 1:
         return set(binding) == {"version", "objective_id"} and _positive(binding["objective_id"])
+    if binding["version"] == 3:
+        return binding == FREE_SCOPE
     if binding["version"] == 2:
         return (set(binding) == {"version", "order_ref", "sale_id"} and _positive(binding["order_ref"])
                 and type(binding["sale_id"]) is str and 0 < len(binding["sale_id"]) <= 256)
@@ -126,7 +136,8 @@ def _scope(cfg, store, db, project_id):
                 raise ValueError()
         if store.get(project_id)["document"]["archived"]:
             raise ValueError()
-        binding = _decode(db, db.kv_get(STUDIO_PREFIX + project_id))
+        raw = db.kv_get(STUDIO_PREFIX + project_id)
+        binding = dict(FREE_SCOPE) if raw is None else _decode(db, raw)
         if not _binding_shape(binding):
             raise ValueError()
         return binding

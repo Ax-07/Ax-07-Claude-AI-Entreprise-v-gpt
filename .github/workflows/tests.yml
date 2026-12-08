@@ -88,7 +88,7 @@ jobs:
       - name: Compilation
         run: python -m compileall -q ai_studio tests
       - name: Tests socle (sans exclusion, dont scénarios de mission documentaire de bout en bout)
-        run: python -m outils.ci.ci_socle_tests --expected 817 --couverture "${{ runner.temp }}/couverture-socle.json"
+        run: python -m outils.ci.ci_socle_tests --expected 825 --couverture "${{ runner.temp }}/couverture-socle.json"
       - name: Toutes les suites des modules sur le code intégré (cliquet de quarantaine, sans Excel)
         run: python -m outils.ci.ci_modules_tests --strict --couverture "${{ runner.temp }}/couverture-modules.json"
       - name: Lint (règles Pyflakes F et syntaxe E9, ruff épinglé ; Linux, Python 3.13)
@@ -217,6 +217,8 @@ jobs:
         run: python -m outils.parcours.smoke_studio_timeline
       - name: Montage envoyé au Centre de décisions
         run: python -m outils.parcours.smoke_studio_publication
+      - name: Studio — ajouter au montage une vidéo de l'agent et une image validée (Chromium, FFmpeg)
+        run: python -m outils.parcours.smoke_studio_import
       - name: Parcours réel du lanceur local consolidé
         run: python -m outils.parcours.smoke_recette_locale
       - name: Composition Marketing G4 native sur le véritable hôte (une recette source)

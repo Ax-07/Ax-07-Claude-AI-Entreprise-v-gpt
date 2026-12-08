@@ -700,7 +700,8 @@ def verify_archived(common,manifest):
             require(_digest(doc)==ref["document_sha256"] and _digest(plan(doc,assets,profile))==ref["plan_sha256"],
                     "Plan historique du dossier divergent")
             binding=common.execute("SELECT v FROM kv WHERE k=?",("studio:mission:v1:"+pid,)).fetchone()
-            require(binding is not None and json.loads(binding[0])==ref["binding"],"Mission du dossier divergente")
+            require((binding is None) if ref["binding"]=={"version":3} else
+                    (binding is not None and json.loads(binding[0])==ref["binding"]),"Mission du dossier divergente")
             expected=[]
             for aid in sorted(doc["asset_ids"]):
                 if aid not in origins:continue

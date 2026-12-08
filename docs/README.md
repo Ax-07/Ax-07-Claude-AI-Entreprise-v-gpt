@@ -18,7 +18,7 @@ Mise à jour le 08/12/2026. Tout ce qui est listé ici est tenu à jour. Les com
 | [FEUILLE_DE_ROUTE.md](FEUILLE_DE_ROUTE.md) | Lots à venir, dans l'ordre, avec leur critère de fin |
 | [CONTINUITE.md](CONTINUITE.md) | Reprendre le développement : architecture, commandes de test, CI, journal des PR |
 | [CONTRIBUTION.md](CONTRIBUTION.md) | Branches, PR, revue, CI |
-| [DECISIONS.md](DECISIONS.md) | Registre des décisions (ADR-001 à ADR-022) |
+| [DECISIONS.md](DECISIONS.md) | Registre des décisions (ADR-001 à ADR-023) |
 | [CONCEPTION.md](CONCEPTION.md) | Vision, principes, agents, garde-fous, modèle de données |
 | [API_MONTAGE.md](API_MONTAGE.md) | Routes du montage vidéo (`/api/studio-edit`), rendu automatique, envoi au Centre de décisions |
 | [CONFORMITE.md](CONFORMITE.md) | Note de cadrage RGPD, facturation électronique et licences, à revérifier pour le lot 8 |
