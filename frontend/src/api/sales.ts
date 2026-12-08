@@ -11,7 +11,7 @@ async function read<T>(path:string,parse:(x:unknown)=>T|null,{signal,fetcher=glo
   return parsed;
 }
 export const getSales=(options?:Options)=>read('/api/sales',parseOrders,options);
-export function getOrder(id:number,options?:Options){
+export async function getOrder(id:number,options?:Options){
   if(!validId(id))throw new ApiError(400,'Numéro de commande invalide.');
   return read('/api/sales/'+id,x=>parseDossier(x,id),options);
 }
