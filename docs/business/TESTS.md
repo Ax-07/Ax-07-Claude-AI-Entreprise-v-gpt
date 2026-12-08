@@ -1,2 +1,0 @@
-# Stratégie de tests
-Base CI 46285646408 : 7/7 succès, pas de réexécution locale à l'audit. Tests unittest sur SQLite temporaire, fixtures fictives et réseau interdit, concurrence par connexions indépendantes, migration additive, historique et oppositions, puis import/export et fusion, calculs exacts, versions, idempotence commande/paiement, webhooks simulés, permissions et parcours Chromium. CI Windows/Linux Python 3.10/3.11/3.13. Pas de réduction des exigences. Les résultats des nouvelles CI restent à constater.

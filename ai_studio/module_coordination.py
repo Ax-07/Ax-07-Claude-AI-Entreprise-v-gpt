@@ -15,7 +15,7 @@ import stat
 from .module_maintenance import CoordinationError
 from .process_lock import acquire, journal_path
 
-# Contrats audités aux têtes indiquées dans docs/socle/MODULES.md.
+# Contrats audités aux têtes indiquées dans l'ancien docs/socle/MODULES.md (retiré le 08/12/2026, voir l'historique Git).
 STORES = (
     ("automation", "automation.db", 10, ("automation_runs", "automation_steps", "automation_template_versions", "automation_template_instances", "automation_connector_receipts")),
     ("studio", "studio-arrangement/projects.sqlite3", 2,

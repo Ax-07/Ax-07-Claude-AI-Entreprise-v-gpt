@@ -29,7 +29,7 @@ Le serveur n'écoute que sur ton PC (127.0.0.1) : lien de connexion à usage uni
 4. `pip install cryptography` pour la copie externe chiffrée des sauvegardes et le module Creative ; FFmpeg (`winget install ffmpeg`) pour la vidéo.
 5. Essai : `python -m ai_studio serveur`, puis `demarrer.bat` pour le fonctionnement continu.
 
-Pour essayer l'application sans rien de réel, le lanceur de démonstration isolé utilise un profil fictif : voir [RECETTE_LOCALE.md](docs/integration-v3/RECETTE_LOCALE.md).
+Pour essayer l'application sans rien de réel, le lanceur de démonstration isolé utilise un profil fictif : voir [DEMONSTRATION.md](docs/DEMONSTRATION.md).
 
 ## Utilisation
 
@@ -52,7 +52,7 @@ python -m ai_studio tache "Rédiger une FAQ" -a support -d "FAQ pour l'offre X"
 
 ## Tableau de bord
 
-`python -m ai_studio serveur` ouvre le tableau de bord Command HQ sur http://127.0.0.1:8765 (accès protégé : lien à usage unique, session 8 h ; renouveler via `python -m ai_studio lien`), fidèle à la maquette validée : carte isométrique néon (vue ville avec bâtiments au choix A/B/C, vue bureaux), fiche du pôle, indicateurs, **validations en un clic**, performance, fil d'activité, succès, escouade d'agents, file de tâches, pipeline et prochains événements. Le menu ouvre les missions, objectifs, analyses de coûts, livrables, intégrations et paramètres.
+`python -m ai_studio serveur` ouvre le tableau de bord Command HQ sur http://127.0.0.1:8765 (accès protégé : lien à usage unique, session 8 h ; renouveler via `python -m ai_studio lien`), fidèle à la maquette validée : carte isométrique néon (vue ville avec bâtiments au choix A/B/C, vue bureaux), fiche du pôle, indicateurs, **validations en un clic**, performance, fil d'activité, succès, escouade d'agents, file de tâches, pipeline et prochains événements. Le menu latéral, rangé par métier en groupes repliables avec compteurs, ouvre les missions, objectifs, ventes, clients, marketing, studio vidéo, finances, intégrations et paramètres.
 
 La carte est générée par `outils/carte/gen_carte.py` (à relancer seulement si on change le dessin). Tout est lu en direct dans la base, rafraîchi toutes les 5 secondes, et accessible uniquement depuis ton PC.
 
@@ -148,7 +148,7 @@ Les livrables des agents sont dans `data/workspace/`, la base de données dans `
 ## Tests
 
 ```
-python -m outils.ci_socle_tests --expected 781     # socle (nombre attendu : .github/workflows/tests.yml)
+python -m outils.ci_socle_tests --expected 817     # socle (nombre attendu : .github/workflows/tests.yml)
 python -m outils.ci_modules_tests --strict         # modules intégrés
 ```
 

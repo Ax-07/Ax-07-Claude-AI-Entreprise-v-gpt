@@ -1,6 +1,6 @@
 # Contribution et revue
 
-Mise à jour le 06/12/2026. Remplace les règles du chantier 08.01 (branche `integration-command-hq-v3`, PR #9), devenues sans objet depuis le passage sur `main` le 05/12/2026.
+Mise à jour le 08/12/2026. Remplace les règles du chantier 08.01 (branche `integration-command-hq-v3`, PR #9), devenues sans objet depuis le passage sur `main` le 05/12/2026.
 
 ## Branches et PR
 
@@ -22,7 +22,7 @@ La CI rejoue tout à chaque PR ; en local, on teste de façon ciblée et on ne r
 - **Description** : objectif, ce qui change pour le propriétaire, ce qui ne change pas, limites, et ce qui a été vérifié en local (commandes exactes). Ce qui n'a pas été testé est dit explicitement.
 - **Tests** : tout nouveau comportement arrive avec ses tests (faux modèle, coût nul, aucun `skip`) ; `--expected` est mis à jour dans `.github/workflows/tests.yml`.
 - **Données** : migrations additives seulement (`schema_migrations.py`, une étape par version, jamais réécrite) ; aucune donnée existante effacée sans décision.
-- **Décisions** : un choix d'architecture, une nouvelle dépendance ou un retrait de fonction donne une entrée ADR dans [socle/DECISIONS.md](socle/DECISIONS.md).
+- **Décisions** : un choix d'architecture, une nouvelle dépendance ou un retrait de fonction donne une entrée ADR dans [DECISIONS.md](DECISIONS.md).
 - **Suivi** : une entrée dans le journal de [CONTINUITE.md](CONTINUITE.md) ; [ETAT.md](ETAT.md) et la feuille de route sont mis à jour si l'état du produit change.
 
 ## Messages de commit

@@ -1,8 +1,8 @@
 # Studio vidéo — mise en route et fonctionnement
 
-_Ajouté le 28/11/2026. Première chaîne : `promo-fr` (promotion de l'entreprise, Shorts verticaux en français)._
+Mis à jour le 08/12/2026. Le menu « Studio vidéo » du tableau de bord ouvre une seule page, en trois parties : **Montage** (tes projets, la médiathèque, les modèles), **Agent Vidéo** (les Shorts produits par l'agent, leurs images, les chaînes et les réglages des voix) et **Génération** (Creative, en simulation). Première chaîne : `promo-fr` (promotion de l'entreprise, Shorts verticaux en français).
 
-## Ce que fait le Studio vidéo
+## Ce que fait l'agent Vidéo
 
 1. **Choix du sujet.** L'agent `video` lit la fiche de la chaîne (`channel_brief`). Elle contient la ligne éditoriale
    et la liste des vidéos déjà faites. Il choisit un sujet nouveau et vérifie les faits sur le web, en gardant les
@@ -15,8 +15,8 @@ _Ajouté le 28/11/2026. Première chaîne : `promo-fr` (promotion de l'entrepris
    - les sources : un chiffre sans source est refusé ;
    - la ressemblance avec les vidéos déjà faites. Sont refusés un sujet presque identique, une voix off trop proche
      ou une même structure de scènes trois fois de suite, car YouTube démonétise les contenus produits en série.
-4. **Voix off.** Elle est produite par la synthèse vocale d'OpenAI (`gpt-4o-mini-tts`, environ 1,5 centime par minute).
-   Le coût est réservé avant l'appel, avec les mêmes plafonds que le reste. Un texte déjà lu n'est jamais payé deux
+4. **Voix off.** Elle est produite par ElevenLabs, le fournisseur par défaut, ou par OpenAI (`gpt-4o-mini-tts`) si tu
+   le choisis pour la chaîne (voir « Voix off » plus bas). Le coût est réservé avant l'appel, avec les mêmes plafonds que le reste. Un texte déjà lu n'est jamais payé deux
    fois (cache).
 5. **Montage par ffmpeg, sans coût d'IA** : textes animés, chiffre clé, liste numérotée, sous-titres incrustés, barre
    de progression et son normalisé. La vidéo est rangée dans `data/videos/<n>/`, hors de portée des agents, en lecture
@@ -73,7 +73,8 @@ défaut uniquement si OpenAI est explicitement choisi. ElevenLabs est le fournis
    l'offre gratuite n'autorise pas l'usage commercial. Copie ta clé API dans `.env` : `ELEVENLABS_API_KEY=...`.
 2. Facultatif : dans **Voices > Voice Library**, filtre « French » et ajoute 2 ou 3 voix qui te plaisent à ton compte
    (« Add to my voices »).
-3. Écoute et choisis, **depuis le tableau de bord** : Studio vidéo › Réglages (ou Paramètres › « Studio vidéo : voix, chaîne et captures »).
+3. Écoute et choisis, **depuis le tableau de bord** : Studio vidéo › « Réglages des voix » (ou Intégrations › ElevenLabs ›
+   « Configurer les voix »).
    Choisis le fournisseur et la voix, clique sur « ▶ Écouter » (≈ 2 centimes, gratuit si déjà écoutée), puis sur
    « Enregistrer les réglages ». Le réglage est immédiat dans le processus partagé ; redémarre le moteur s'il tourne séparément. Le même panneau active la chaîne, règle la cadence,
    met à jour les captures de l'app et montre ce qui manque (ffmpeg, clés, connexion YouTube).
@@ -148,6 +149,28 @@ se demande plus tard (formulaire « YouTube API Services – Audit and Quota Ext
   `"cadence_per_week"` (2 vidéos par semaine par défaut). Le moteur crée une tâche à la fois et s'arrête si des
   vidéos attendent ta validation.
 
+## Montage
+
+Le montage sert à assembler tes propres vidéos à partir de tes médias, sans agent ni coût d'IA.
+
+1. **Créer un projet** : Studio vidéo › « + Nouveau projet », au format 16:9, 9:16 (Short) ou 1:1. Le format est
+   respecté de bout en bout : moniteur, vignettes et exports.
+2. **Importer des médias** dans la médiathèque (256 Mio au plus par fichier). Les originaux ne sont jamais modifiés.
+   Pour chaque média, déclare ses droits (« Modifier la licence ») : détenus, sous licence, domaine public, inconnu
+   ou restreint. Une licence inconnue n'autorise pas la publication.
+3. **Monter sur la timeline** : glisser les médias, couper avec les poignées, aimantation, raccourcis clavier,
+   annuler et rétablir. Chaque enregistrement crée une révision ; l'historique permet d'en restaurer une.
+4. **Exporter** en qualité Brouillon, Standard, Haute ou UHD. L'export est rendu automatiquement par le moteur, un à la
+   fois, dans la limite de 20 par jour (`config.json` › `studio`). Sans moteur lancé, la commande
+   `python -m ai_studio.studio --data-dir data render-next` rend le suivant.
+5. **Publier** : depuis un export rendu, « Envoyer au Centre de décisions ». Le fichier exact est relu par le
+   Juridique, puis arrive dans tes validations, comme une vidéo de l'agent. Rien n'est publié sans ton clic, et chaque
+   média du montage doit avoir des droits déclarés suffisants.
+
+Les projets se sauvegardent avec le reste (sauvegarde quotidienne). Pour un export ou un transfert ponctuel :
+`python -m ai_studio.studio --data-dir data export ID_PROJET projet.zip`, puis `import projet.zip` sur l'autre PC.
+Les routes utilisées par l'écran sont décrites dans [API_MONTAGE.md](API_MONTAGE.md).
+
 ## Réglages
 
 | Fichier | Contenu |
@@ -180,6 +203,5 @@ mois, à vérifier avec les vrais coûts dans le tableau de bord (activité « S
   vidéo. Selon une source tierce, `gpt-4o-mini-tts` serait retiré début 2027 : le modèle se change dans
   `config.json` (`video.tts_model`).
 - L'envoi sur YouTube et la connexion OAuth : testés uniquement avec un faux serveur Google.
-- Le rendu sous Windows : la CI GitHub installe désormais ffmpeg (Chocolatey sous Windows, apt sous Linux) pour tester le
-  rendu réel, mais elle n'a pas encore tourné sur ce code. Le rendu n'a été vérifié que sous Linux (ffmpeg 6.1, Python
-  3.11 et 3.13).
+- Le rendu sur ton PC : la CI rend de vraies vidéos à chaque PR sous Windows (Python 3.11) et sous Linux, avec FFmpeg
+  installé, mais la première vraie vidéo reste à regarder sur ton poste.

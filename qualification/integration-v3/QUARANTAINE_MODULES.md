@@ -35,15 +35,15 @@ Ouvrir l'API Creative complète (décision produit, fournisseur payant) remettra
 Une entrée peut être conditionnelle : `{"cause": …, "si": ["windows", "sans:tzdata"]}`. Conditions :
 `windows`, `posix`, `root`, `sans:<module>`, `avec:<module>`. Hors de ses conditions, le test doit réussir.
 
-## État au 06/12/2026
+## État au 08/12/2026
 
-415 tests exécutés (412 sans `openpyxl`), 21 hors périmètre. Il ne reste en quarantaine que 4 entrées conditionnelles :
+433 tests exécutés (430 sans `openpyxl`), 21 hors périmètre. Il ne reste en quarantaine que 4 entrées conditionnelles :
 
 | Tests | Cause | Condition |
 | --- | --- | --- |
 | 1 | PDF réel impossible en root (navigateur sans bac à sable) | `root` : machine de développement seulement |
 | 3 | `openpyxl`/`defusedxml` absents : module de test Excel non importable et deux exports xlsx | `sans:openpyxl` |
 
-En CI, les jobs tournent sans `openpyxl` (les 3 entrées Excel sont actives) ; le job Linux / Python 3.11 rejoue en plus toutes les suites dans un environnement virtuel avec `qualification/integration-v3/requirements-excel.txt` (versions et empreintes épinglées), où ces 3 tests doivent réussir.
+En CI, les jobs tournent sans `openpyxl` (les 3 entrées Excel sont actives) ; le job Linux / Python 3.13 rejoue en plus toutes les suites dans un environnement virtuel avec `qualification/integration-v3/requirements-excel.txt` (versions et empreintes épinglées), où ces 3 tests doivent réussir.
 
-Historique : 139 entrées à l'import (04/12) ; −43 avec l'adoption du registre d'opposition CRM (migration studio v4) ; −18 avec les fixtures P0 du Studio ; −1 avec le repli Europe/Paris sans base IANA (Windows) ; −18 `DemoApiTest`, déjà couverts par `recette_business_hote` (05/12) ; −14 avec l'ouverture du montage `studio-edit` sur la vraie base (05/12) ; −18 avec l'adoption du stockage Automation (05/12) ; −3 avec l'adaptation B2 et −21 classés hors périmètre (05/12) ; −1 avec le retrait de la facturation de démonstration (06/12, ADR-020).
+Historique : 139 entrées à l'import (04/12) ; −43 avec l'adoption du registre d'opposition CRM (migration studio v4) ; −18 avec les fixtures P0 du Studio ; −1 avec le repli Europe/Paris sans base IANA (Windows) ; −18 `DemoApiTest`, déjà couverts par `recette_business_hote` (05/12) ; −14 avec l'ouverture du montage `studio-edit` sur la vraie base (05/12) ; −18 avec l'adoption du stockage Automation (05/12) ; −3 avec l'adaptation B2 et −21 classés hors périmètre (05/12) ; −1 avec le retrait de la facturation de démonstration (06/12, ADR-020). Le 08/12, la recette I1 du Studio (18 tests, `adapted/tests/test_studio_socle_hote.py`) entre dans le lanceur, sans quarantaine.

@@ -164,16 +164,9 @@ Brave devient le moteur de recherche principal des agents : il coûte deux fois 
 
 Une carte bancaire est demandée à l'inscription chez Brave ; le plafond `web_searches_per_day` s'applique aux deux moteurs.
 
-### n8n : couche d'intégrations, pas cerveau des agents
+### Intégrations externes : Automation Center plutôt que n8n
 
-n8n sert à brancher les applications externes ; la planification et les décisions restent dans le moteur Python, pour garder un seul endroit où s'appliquent budget, validations et journal.
-
-- **Ce que n8n apporte** : plus de 400 connecteurs (messagerie, réseaux sociaux, tableurs, CRM), des déclencheurs (webhook Stripe, nouvel email) et une édition auto-hébergée gratuite, sans limite d'exécutions, sous licence Sustainable Use (usage interne à l'entreprise autorisé).
-- **Ce qu'il coûte** : Node.js ou Docker à installer et maintenir sur le PC, et une seconde application à surveiller.
-- **Comment les deux se parlent** :
-    1. Les agents appellent un workflow n8n via un outil `run_workflow` (webhook local). Un workflow qui agit vers l'extérieur passe par la file de validation.
-    2. n8n envoie des événements au moteur via l'API locale : paiement reçu, email entrant, formulaire rempli. Chaque événement devient une tâche pour l'agent concerné.
-- **Quand l'ajouter** : phase 4 (« Prêt à vendre »), quand les premières intégrations deviennent nécessaires (boîte mail, publication de contenus, webhooks Stripe). Avant, le moteur seul suffit.
+n8n avait été envisagé pour brancher les applications externes (connecteurs, déclencheurs). Il n'est pas retenu : l'Automation Center intégré au moteur Python décrit les workflows, pour l'instant en simulation seulement, et les intégrations réelles (Stripe, boîte mail, YouTube) passent par les outils du moteur. Budget, validations et journal restent ainsi au même endroit. Voir la section 14.
 
 ## 7. Orchestration
 
@@ -314,7 +307,7 @@ Les tests n'appellent jamais l'API : un faux modèle rejoue des réponses au for
 
 ## 13. Feuille de route
 
-Au 06/12/2026, les lots 1 à 6 sont faits et le montage vidéo attend une refonte de son interface. La feuille de route initiale en six phases a été suivie jusqu'à la boucle commerciale complète ; la suite, en lots ordonnés avec leur critère de fin, est tenue dans [FEUILLE_DE_ROUTE.md](FEUILLE_DE_ROUTE.md).
+Au 08/12/2026, les lots 1 à 7 sont faits ; le prochain lot de code est la facture électronique en émission. La feuille de route initiale en six phases a été suivie jusqu'à la boucle commerciale complète ; la suite, en lots ordonnés avec leur critère de fin, est tenue dans [FEUILLE_DE_ROUTE.md](FEUILLE_DE_ROUTE.md).
 
 | Lot | Contenu | État |
 | --- | --- | --- |
@@ -324,14 +317,14 @@ Au 06/12/2026, les lots 1 à 6 sont faits et le montage vidéo attend une refont
 | 4 | Pipeline commercial réel (opportunité gagnée = devis accepté) | Fait |
 | 5 | Support client réel (tickets depuis la boîte mail) | Fait |
 | 6 | Marketing réel (campagnes email vers le CRM) | Fait |
-| 7 | Montage vidéo : rendu automatique, tests du studio | Reporté (interface à revoir) |
+| 7 | Montage vidéo : refonte de l'interface, rendu automatique, tests du studio | Fait |
 | 8 | Facture électronique en émission | Avant le 01/09/2027 |
 | 9 | Vidéo par API avec Runway | À décider |
 | 10 | Dette technique | En continu |
 
 ## 14. Décisions et questions ouvertes
 
-**Décisions prises** (fondatrices ; les décisions suivantes, ADR-001 à ADR-020, sont dans [socle/DECISIONS.md](socle/DECISIONS.md))
+**Décisions prises** (fondatrices ; les décisions suivantes, ADR-001 à ADR-022, sont dans [DECISIONS.md](DECISIONS.md))
 
 | Décision | Raison |
 | --- | --- |
