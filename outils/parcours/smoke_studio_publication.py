@@ -1,6 +1,6 @@
 """Montage → Centre de décisions (refonte du studio, étape 3b) : bouton, formulaire, état, accueil « À valider ».
 
-Export « rendu » fictif préparé sans FFmpeg (même fixture que tests/test_studio_publication.py) ; aucun envoi réel.
+Export « rendu » fictif préparé sans FFmpeg (même fixture que tests/video/test_studio_publication.py) ; aucun envoi réel.
 """
 from pathlib import Path
 import sys
