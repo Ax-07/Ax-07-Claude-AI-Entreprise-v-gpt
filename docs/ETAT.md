@@ -51,5 +51,5 @@ Le plan d'audit du 04/12 est terminé (fiabilité, lint, couverture, routes en t
 ## Où vérifier
 
 - Tests : 817 tests du socle, 433 tests des modules et les recettes natives tournent à chaque PR sous Linux et Windows (Python 3.10, 3.11 et 3.13), plus les parcours navigateur et l'exécutable de bureau. Lint Pyflakes bloquant.
-- Couverture : 87,9 % des lignes de `ai_studio/` le 08/12, recettes natives comprises (socle 87,1 %, business 87,4 %, automation 93,4 %, multimedia 79,5 %, studio 92,7 %) ; affichée dans le résumé de chaque exécution de la CI, échec sous 78 % au total ou sous 70 % pour `studio/`.
+- Couverture : 86,9 % des lignes de `ai_studio/` le 08/12, recettes natives comprises (socle 86,0 %, business 83,3 %, automation 93,4 %, multimedia 79,5 %, studio 92,7 %) ; affichée dans le résumé de chaque exécution de la CI, échec sous 78 % au total ou sous 70 % pour `studio/`.
 - Reprendre le développement : [CONTINUITE.md](CONTINUITE.md). Conception : [CONCEPTION.md](CONCEPTION.md). Carte de toute la documentation : [README.md](README.md).
