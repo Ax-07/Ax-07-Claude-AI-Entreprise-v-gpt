@@ -24,6 +24,7 @@ import AutomationPage from '@/features/automation/AutomationPage';
 import CityPage from '@/features/city/CityPage';
 import StudioPage from '@/features/studio/StudioPage';
 import MontagePage from '@/features/studio/MontagePage';
+import VoicesPage from '@/features/studio/VoicesPage';
 
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
@@ -39,5 +40,5 @@ export function App() {
     document.title = pageInfo(page).label + ' — Command HQ';
     window.scrollTo(0, 0);
   }, [page, hash]);
-  return <AppShell page={page}>{page === 'agents' ? <AgentsPage /> : page === 'decisions' ? <DecisionsPage /> : page === 'missions' ? <MissionsPage selected={missionRefFromHash(hash)} /> : page === 'objectives' ? <ObjectivesPage /> : page === 'crm' ? <CrmPage /> : page === 'prospects' ? <ProspectsPage /> : page === 'pipeline' ? <PipelinePage /> : page === 'commercial' ? <CommercialPage /> : page === 'sales' ? <SalesPage selected={orderRefFromHash(hash)} /> : page === 'inbox' ? <InboxPage /> : page === 'support' ? <SupportPage /> : page === 'marketing' ? <MarketingPage /> : page === 'analyses' ? <FinancePage /> : page === 'files' ? <DocumentsPage /> : page === 'events' ? <JournalPage /> : page === 'integrations' ? <IntegrationsPage /> : page === 'maintenance' ? <MaintenancePage /> : page === 'settings' ? <SettingsPage /> : page === 'automation' ? <AutomationPage /> : page === 'city' ? <CityPage /> : page === 'studio' ? (studioId ? <MontagePage key={studioId} id={studioId}/> : <StudioPage />) : <DashboardPage />}</AppShell>;
+  return <AppShell page={page}>{page === 'agents' ? <AgentsPage /> : page === 'decisions' ? <DecisionsPage /> : page === 'missions' ? <MissionsPage selected={missionRefFromHash(hash)} /> : page === 'objectives' ? <ObjectivesPage /> : page === 'crm' ? <CrmPage /> : page === 'prospects' ? <ProspectsPage /> : page === 'pipeline' ? <PipelinePage /> : page === 'commercial' ? <CommercialPage /> : page === 'sales' ? <SalesPage selected={orderRefFromHash(hash)} /> : page === 'inbox' ? <InboxPage /> : page === 'support' ? <SupportPage /> : page === 'marketing' ? <MarketingPage /> : page === 'analyses' ? <FinancePage /> : page === 'files' ? <DocumentsPage /> : page === 'events' ? <JournalPage /> : page === 'integrations' ? <IntegrationsPage /> : page === 'maintenance' ? <MaintenancePage /> : page === 'settings' ? <SettingsPage /> : page === 'automation' ? <AutomationPage /> : page === 'city' ? <CityPage /> : page === 'studio' ? (hash === '#/studio/voices' ? <VoicesPage /> : studioId ? <MontagePage key={studioId} id={studioId}/> : <StudioPage />) : <DashboardPage />}</AppShell>;
 }

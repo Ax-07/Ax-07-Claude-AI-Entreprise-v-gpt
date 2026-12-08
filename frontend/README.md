@@ -189,6 +189,10 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 
 - Panneau export ouvert volontairement, quatre profils CPU natifs, résolution sans agrandissement, précontrôle E1 (10 min, 24 clips actifs, 1 Gio sources), mise en file confirmée avec CAS, lecture toutes les 2 s si travaux actifs, annulation et état autoritaire. Pas de lancement FFmpeg HTTP ni publication. Téléchargement propriétaire MP4 via nouvelle route fermée sur ID d'export terminé, SHA-256, identité descripteur, chemins contrôlés, droits/provenance natifs revérifiés avant transfert, deux slots, pièce jointe no-store. Pas de range ni de reprise de téléchargement, pas de garantie de révocation pendant transfert. Test HTTP fixture binaire, sans FFmpeg réel ; recette navigateur et validation sécurité complète restantes. CI lot 3 48187232178 verte. Aucun paquet ajouté.
 
+## Studio vidéo — lot 5
+
+- Route #/studio/voices, accessible depuis Studio, Intégrations et Paramètres. Présence de configuration, chaînes, fournisseur, voix, état actif et cadence ; modification partielle confirmée après relecture, retour effectif vérifié. Catalogue ElevenLabs sur clic uniquement, filtre francophone, liste OpenAI locale. Essai vocal natif fixe avec confirmation du coût éventuel, cache et BudgetGuard du serveur, audio sans autoplay ; aucune relance, HTTP 400 TTS considéré ambigu. Le blocage après issue inconnue dure la visite ; vérifier les finances avant une nouvelle visite. Pas de CAS atomique de configuration ni de tarif/cache exact exposé, fichier d'essai partagé. Modèles, instructions et intonation avancés restent en config locale ; pas de génération libre ni import de narration automatique. Aucun backend, CSP ou paquet modifié. CI lot 4 48188358280 verte. Tests faux fetch et HTTP TTS simulée ; recette navigateur restante.
+
 ## Suite
 
 1. Valider la CI et le tableau de bord en navigateur sous CSP ; compléter la parité des vues pilotage.

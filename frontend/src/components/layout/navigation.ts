@@ -72,6 +72,7 @@ export function studioHref(id:string):string {
 }
 export const previewPage: PreviewPage = 'home';
 export function resolvePreviewPage(hash: string): PreviewPage {
+  if (hash === '#/studio/voices') return 'studio';
   if (studioRefFromHash(hash)) return 'studio';
   if (missionRefFromHash(hash)) return 'missions';
   if (orderRefFromHash(hash)!==null) return 'sales';

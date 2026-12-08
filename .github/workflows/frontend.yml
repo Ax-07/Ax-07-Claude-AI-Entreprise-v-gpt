@@ -177,3 +177,9 @@ jobs:
           PYTHONPATH: tests
           PYTHONUTF8: '1'
         run: python -m unittest discover -s tests/modules/studio -p test_studio_render_api.py -v
+      - name: Studio (réglages et synthèse vocale simulée)
+        working-directory: .
+        env:
+          PYTHONPATH: tests
+          PYTHONUTF8: '1'
+        run: python -m unittest discover -s tests/video -p test_video_settings.py -v

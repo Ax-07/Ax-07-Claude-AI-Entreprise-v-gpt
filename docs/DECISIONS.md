@@ -108,3 +108,5 @@ Mis à jour le 08/12/2026. Une entrée par choix d'architecture, nouvelle dépen
 - ADR-050 (migration React) : inspecteur F1 et sous-titres via document v2 natif, limites serveur reproduites. Moniteur local canvas avec flux propriétaire, lecture volontaire, priorité visuelle et six pistes audio comme natif, gain navigateur borné ; approximation distincte du rendu FFmpeg. Pas de nouvelle CSP ni de flux Creative générique.
 
 - ADR-051 (migration React) : export E1 via file native et CAS, pas de démarrage HTTP. Ajout d'une route propriétaire GET exports/<id>/download en pièce jointe, sans chemin fourni, fichier validé et SHA/identité vérifiés, provenance revérifiée au début du transfert, sans Range ni publication. Transfert borné et contrôlé, aucun droit Creative implicite.
+
+- ADR-052 (migration React) : reprendre les quatre réglages de chaîne autorisés, sans secret, sans CAS atomique, avec relecture avant/après. Catalogue ElevenLabs explicite et essai natif potentiellement facturé seulement après confirmation ; erreurs TTS ambiguës sans rejeu et blocage de la visite. BudgetGuard/cache conservés ; pas de synthèse libre ni exposition d'un prix non fourni.
