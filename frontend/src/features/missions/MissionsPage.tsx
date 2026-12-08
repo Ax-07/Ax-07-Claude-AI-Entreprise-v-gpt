@@ -12,6 +12,7 @@ import {usd} from '@/features/dashboard/model';
 import {actionLabel} from '@/features/decisions/model';
 import {missionFilters,matchesMission,filterMissions,missionKey,ownerLabel,taskTree,type Mission,type MissionFilter,type MissionDetail} from './model';
 import {useMissions,useMission} from './queries';
+import {MissionActions} from './MissionActions';
 
 const legacy='/#missions';
 const date=(v:string|null)=>v?new Date(v).toLocaleString('fr-FR'):'—';
@@ -57,7 +58,6 @@ function Dossier({m}:{m:MissionDetail}){
         {section==='Dépenses'&&<GridTable headers={['Tâche','Agent','Coût API']} rows={m.tasks.map(t=>({key:t.id,cells:[t.title,t.agent,usd(t.cost_usd)]}))}/>}
         {section==='Journal'&&<><p className="mb-3 text-xs text-muted-foreground">100 derniers événements rattachés aux tâches de la mission.</p><GridTable headers={['Date','Agent / type','Événement','Tâche']} rows={m.events.map((e,i)=>({key:i,cells:[date(e.ts),e.agent+' · '+e.kind,e.message,'#'+e.task_id]}))}/></>}
       </CardContent></Card>
-    <Card><CardContent className="grid gap-2"><h2 className="font-medium">Vérification par le propriétaire</h2><p className="text-sm text-muted-foreground">Pour confirmer, renvoyer au PDG, archiver ou supprimer si autorisé, utilise le cockpit historique. Aucune action n'est déclenchée ici.</p><a href={legacy} className="text-sm text-primary underline">Ouvrir les missions historiques</a></CardContent></Card>
   </div>;
 }
 function DetailPage({selected}:{selected:MissionRef}){
@@ -66,6 +66,7 @@ function DetailPage({selected}:{selected:MissionRef}){
     <header className="flex flex-wrap items-center justify-between gap-2"><a href={pageHref('missions')} className="flex items-center gap-2 text-sm text-primary"><ArrowLeftIcon className="size-4" aria-hidden="true"/>Toutes les missions</a><Button variant="outline" type="button" disabled={q.isFetching} onClick={()=>void q.refetch()}><RefreshCwIcon className="size-4" aria-hidden="true"/>Actualiser</Button></header>
     <h1 className="text-2xl font-semibold">Dossier de mission · #{selected.id}</h1>
     {q.isError?<p role="alert" className="rounded-lg border border-destructive p-3">{q.error.message}</p>:q.isPending?<Skeleton className="h-52" aria-label="Chargement du dossier"/>:<Dossier key={missionKey(selected)} m={q.data}/>}
+    <MissionActions m={q.isSuccess?q.data:null} onRefresh={async()=>{const result=await q.refetch();return result.isSuccess;}}/>
   </main>;
 }
 function ListPage(){
@@ -76,7 +77,7 @@ function ListPage(){
   const rows=q.isError?[]:q.data??[];
   const shown=filterMissions(rows,filter,term,kind);
   return <main id="main" tabIndex={-1} className="grid min-w-0 gap-4">
-    <header className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm text-muted-foreground">Pilotage / Production</p><h1 className="text-3xl font-semibold">Missions</h1><p className="text-sm text-muted-foreground">Avancement et vérification · consultation</p></div><div className="flex items-center gap-2"><Button variant="outline" type="button" disabled={q.isFetching} onClick={()=>void q.refetch()}><RefreshCwIcon className="size-4" aria-hidden="true"/>Actualiser</Button><a href={legacy} className="text-sm text-primary underline">Gérer dans le cockpit</a></div></header>
+    <header className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm text-muted-foreground">Pilotage / Production</p><h1 className="text-3xl font-semibold">Missions</h1><p className="text-sm text-muted-foreground">Avancement, dossier et vérification</p></div><div className="flex items-center gap-2"><Button variant="outline" type="button" disabled={q.isFetching} onClick={()=>void q.refetch()}><RefreshCwIcon className="size-4" aria-hidden="true"/>Actualiser</Button><a href={legacy} className="text-sm text-primary underline">Gérer dans le cockpit</a></div></header>
     {q.isError?<p role="alert" className="rounded-lg border border-destructive p-3">{q.error.message}</p>:q.isPending?<Skeleton className="h-48" aria-label="Chargement des missions"/>:<>
     <section className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label="Indicateurs des missions">
       {(['open','todo','issues','archived'] as const).map(f=><Card size="sm" key={f}><CardHeader><div className="flex items-center justify-between"><CardDescription>{missionFilters[f]}</CardDescription>{f==='issues'?<AlertTriangleIcon className="size-4 text-primary" aria-hidden="true"/>:<FlagIcon className="size-4 text-primary" aria-hidden="true"/>}</div><CardTitle className="text-3xl tabular-nums">{rows.filter(m=>matchesMission(m,f)).length}</CardTitle></CardHeader></Card>)}

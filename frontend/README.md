@@ -96,6 +96,12 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 - TanStack Query : pas de retry, networkMode always (pas de reprise hors ligne), pas de cache optimiste ; invalidation des objectifs, missions, status, agents, tendances, activités et dossiers sur toute issue. Verrou local anti double-clic. Réponse réseau/serveur incertaine : blocage local jusqu'à relecture explicite ; vérifier le cockpit avant toute nouvelle tentative. Pas d'idempotence serveur ajoutée, donc ne pas répéter après rechargement sans vérifier.
 - Création possible seulement après chargement des activités et objectifs ; pause/réactivation avec état relu avant confirmation. Les vérifications, archivages, suppressions et approbations sensibles restent historiques. Tests exclusivement sur faux fetch, aucun objectif réel créé. CI précédente 48104793959 verte ; nouvelle CI et recette navigateur à vérifier.
 
+## Missions — vérification et archivage
+
+- Confirmation du résultat, demande de reprise motivée et archivage dans le dossier React. Confirmation humaine avec case explicite, instantané du dossier et relecture GET avant POST sur /api/missions/<kind>/<id>. Une modification détectée invalide la confirmation ; ce contrôle client n'est pas atomique avec le POST. Aucun changement de règles Python.
+- Client POST propriétaire partagé avec Objectifs, en-tête X-AI-Studio, aucun retry ni reprise hors ligne, invalidation des vues et traitement distinct des refus métier même avec ok:true. En cas d'issue incertaine, vérifier le dossier avant tout renvoi. Verrou local et mutations en cours visibles dans React ; pas d'idempotence serveur ni de protection entre onglets ajoutée.
+- Suppression définitive, sauvegarde préalable et détail complet de tâche restent historiques. Les tests emploient des fixtures et faux fetch sans action réelle. CI Objectifs précédente verte (48106192441), nouvelle CI et recette navigateur à vérifier.
+
 ## Suite
 
 1. Valider la CI et le tableau de bord en navigateur sous CSP ; compléter la parité des vues pilotage.
