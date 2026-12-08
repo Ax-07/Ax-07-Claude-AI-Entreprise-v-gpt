@@ -16,7 +16,7 @@ git switch migration/react-frontend
 cd frontend
 corepack enable pnpm
 pnpm --version
-pnpm install
+pnpm install --frozen-lockfile
 pnpm test
 pnpm run build
 cd ..
@@ -40,18 +40,27 @@ Le mode individuel à texte sélectionné et les règles de la distribution P4 r
   y compris les alias et la revalidation 304.
 - À vérifier après installation : build sans scripts inline, parcours Chromium sur profil fictif,
   clavier, mobile, session expirée, comparaison fonctionnelle avec le cockpit.
-- Les dépendances directes et pnpm sont épinglés. Générer et versionner `frontend/pnpm-lock.yaml`
-  lors de la première installation avec accès au registre ; ensuite utiliser `pnpm install --frozen-lockfile`
-  en local et en CI. Ne pas créer de `package-lock.json` ou de `yarn.lock`.
+- Le propriétaire a généré et poussé `frontend/pnpm-lock.yaml`. Utiliser `pnpm install --frozen-lockfile`
+  en local et en CI. Mettre à jour le verrou lors des changements de dépendances.
+  Ne pas créer de `package-lock.json` ou de `yarn.lock`.
 - `pnpm-workspace.yaml` impose la version de pnpm et l'enregistrement exact des nouvelles dépendances.
   Le script `preinstall` refuse les autres gestionnaires lors d'une installation normale (sans désactivation des scripts).
 - Aucun test de build ou navigateur n'est déclaré réussi dans ce lot. La CI historique n'est pas
   encore déclenchée par les push de cette branche ; prévoir une CI frontend avec lockfile avant le basculement.
 - Aucun changement des API métier, des données SQLite, de la file de validation ni des modes réels/démo.
 
+## Design system (décision du propriétaire)
+
+- shadcn/ui avec Tailwind CSS v4 comme socle commun ; privilégier les composants officiels et leurs variantes, avec une seule famille de primitives (Base UI proposée, à valider sur l'écran pilote).
+- Sources des composants versionnées dans `src/components/ui/`, tokens partagés, thème Command HQ, accessibilité clavier, états chargement/vide/erreur, responsive.
+- Installer progressivement les composants réellement utiles avec pnpm et mettre à jour le lockfile ; pas d'installation indiscriminée de tout le catalogue.
+- Sidebar, Breadcrumb, Command, Card, Badge, Button, Field, Select, Dialog, Alert Dialog, Sheet, Tabs, Table/Data Table, Chart, Calendar, Skeleton, Tooltip et notifications selon les usages métier.
+- Conserver les composants spécialisés (carte, montage vidéo, workflows) lorsque le catalogue ne couvre pas leurs besoins. Tester les composants sous la CSP existante, sans l'affaiblir pour faciliter l'intégration.
+- L'intégration effective de shadcn/ui n'est pas encore réalisée : le pilote actuel reste en CSS classique jusqu'au prochain lot.
+
 ## Suite
 
-1. Installer, verrouiller et valider le socle ; intégrer les contrôles CI.
+1. Intégrer shadcn/ui et Tailwind, migrer le pilote, mettre à jour le lockfile et valider build, navigateur et CI.
 2. Compléter la parité de l'équipe IA et le socle de navigation/états partagés.
 3. Migrer progressivement les autres modules avec des recettes de non-régression.
 4. Vérifier la distribution et les parcours métier complets avant toute bascule de l'entrée par défaut.
