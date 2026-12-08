@@ -6,10 +6,30 @@ Tous les tests utilisent un faux modèle et des données fictives : ils ne coût
 
 | Dossier | Ce qui est testé | Lanceur | Règle |
 | --- | --- | --- | --- |
-| `tests/` (fichiers `test_*.py` à la racine) | Le socle : moteur, agents, budget, validations, serveur et tableau de bord, commerce, ainsi que les fonctions réelles ajoutées depuis le 04/12 (factures, CRM réel, support, marketing, rendu automatique du montage…) | `python -m outils.ci.ci_socle_tests --expected 817` | Nombre exact de tests (valeur de `tests.yml`, à mettre à jour quand on en ajoute), aucun test sauté |
+| `tests/` hors `modules/` | Le socle : moteur, budget, validations, ventes, gestion commerciale, vidéo, sauvegardes, sécurité, tableau de bord | `python -m outils.ci.ci_socle_tests --expected 817` | Nombre exact de tests (valeur de `tests.yml`, à mettre à jour quand on en ajoute), aucun test sauté |
 | `tests/modules/` | Les briques internes des quatre modules, dont les tests ont été écrits sur leurs anciennes branches séparées | `python -m outils.ci.ci_modules_tests --strict` | Quarantaine à cliquet : voir [modules/QUARANTAINE_MODULES.md](modules/QUARANTAINE_MODULES.md) |
 
-Le lanceur du socle ne descend pas dans `tests/modules/` : les sous-dossiers sans `__init__.py` ne sont pas explorés par `unittest`.
+Les dossiers du socle ont un `__init__.py`, ce qui permet au lanceur du socle de les explorer. `tests/modules/` n'en a pas, exprès : le lanceur du socle n'y descend pas.
+
+## Les tests du socle, par sujet
+
+| Dossier | Ce qu'il teste |
+| --- | --- |
+| `moteur/` | Agents, tâches et dépendances, missions, fournisseurs IA, permissions, qualité, discussion avec le PDG, espace de fichiers |
+| `budget/` | Plafonds, réservations avant appel, réconciliation, dépenses d'IA à vérifier |
+| `validations/` | File de validation, relecture juridique, envois sortants |
+| `ventes/` | Offres, commandes et Stripe, prospection, boîte mail, suivi après livraison, rapports, SEO |
+| `gestion_commerciale/` | Devis, factures, acomptes, avoirs, envoi au client, CRM, pipeline, support, marketing, recettes et URSSAF, profil légal |
+| `video/` | Agent Vidéo, réglages des voix, montage (ligne de commande, rendu automatique, formats, publication), retrait des IA locales |
+| `sauvegardes/` | Sauvegardes complètes et chiffrées, maintenance, stores des modules, migrations, remise à zéro |
+| `securite/` | Cloisonnement, confidentialité des journaux, réseau, PDF isolé |
+| `tableau_de_bord/` | Routes GET et POST, menu, construction de la page, cycle de vie, performance des lectures |
+| `integration/` | Ports et contrats entre le socle et les modules, adoption d'Automation et du CRM, mode individuel |
+| `outillage/` | Les outils de développement eux-mêmes (couverture, prévol, compatibilité Python 3.10) |
+
+Restent à la racine les fichiers partagés, que beaucoup d'autres importent par leur nom : `test_core.py` (base `Base`, faux modèle), `test_server.py` (serveur de test `ServerBase`), `test_commerce.py`, `legal_fixtures.py` et `local_ai_fixture.py`. Ils doivent y rester. `fixtures/` contient un petit site pour les tests SEO.
+
+Un fichier de test qui en importe un autre rangé dans un dossier écrit le nom complet : `from gestion_commerciale.test_factures import …`.
 
 ## `tests/modules/`
 
@@ -23,10 +43,13 @@ Le lanceur du socle ne descend pas dans `tests/modules/` : les sous-dossiers san
 
 ## Lancer une partie seulement
 
+Depuis la racine du dépôt :
+
 ```
-python -m unittest tests.test_factures -v                  # un fichier du socle
-python -m unittest discover -s tests -p "test_studio*.py"  # un groupe du socle
-python -m outils.ci.ci_modules_tests                          # tous les modules
+python -m unittest discover -s tests -p "test_factures.py"           # un fichier, où qu'il soit rangé
+python -m unittest discover -s tests/gestion_commerciale -t tests    # un dossier entier
+python -m unittest discover -s tests -p "test_studio*.py"            # tous les fichiers d'un même préfixe
+python -m outils.ci.ci_modules_tests                                 # tous les tests des modules
 ```
 
-Les fichiers annexes `legal_fixtures.py` et `local_ai_fixture.py` sont des données de test partagées ; `fixtures/` contient un petit site pour les tests SEO.
+`-t tests` est nécessaire quand on lance un seul dossier : il garde `tests/` comme point de départ des imports.

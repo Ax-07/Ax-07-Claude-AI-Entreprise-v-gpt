@@ -13,7 +13,7 @@ from ai_studio.db import DB
 from ai_studio.server import make_server
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
-from test_studio_publication import PublicationTest  # noqa: E402
+from video.test_studio_publication import PublicationTest  # noqa: E402
 
 
 def main():

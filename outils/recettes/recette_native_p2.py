@@ -44,7 +44,7 @@ from ai_studio.video import _which
 from ai_studio.business.crm import CRM
 from ai_studio.business.commercial import Commercial
 from test_core import Base
-from test_module_authorization import AuthMixin
+from integration.test_module_authorization import AuthMixin
 
 
 def automation_document():
