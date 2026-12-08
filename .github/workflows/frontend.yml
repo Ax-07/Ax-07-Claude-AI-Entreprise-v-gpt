@@ -75,3 +75,12 @@ jobs:
           python -m unittest discover -s tests/gestion_commerciale -p test_devis_reels.py -k test_parcours_complet -v
           python -m unittest discover -s tests/gestion_commerciale -p test_factures.py -k test_numerotation -v
           python -m unittest discover -s tests/gestion_commerciale -p test_factures.py -k test_devis_accepte_requis -v
+      - name: Acomptes et avoirs (sans PDF ni transport)
+        working-directory: .
+        env:
+          PYTHONPATH: tests
+          PYTHONUTF8: '1'
+        run: |
+          python -m unittest discover -s tests/gestion_commerciale -p test_acomptes.py -k test_facture_de_solde -v
+          python -m unittest discover -s tests/gestion_commerciale -p test_factures.py -k test_avoirs_partiels -v
+          python -m unittest discover -s tests/gestion_commerciale -p test_factures.py -k test_reglement_tient_compte -v

@@ -6,7 +6,7 @@ export type Send={approval_id:number;status:string};
 export type Quote={id:number;revision:number;number:string;state:'draft'|'submitted'|'validated'|'accepted'|'refused';version:Version;sends:Send[]};
 export type Credit={id:number;number:string;amount_cents:number;refunded:boolean;data:Snapshot;sends:Send[]};
 export type Invoice={id:number;quote_id:number;revision:number;digest:string;number:string|null;state:'draft'|'issued'|'cancelled';kind:'deposit'|'final';paid:boolean;paid_on:string|null;due_cents:number;credited_cents:number;deposits_cents:number;data:Snapshot;credits:Credit[];sends:Send[]};
-export type Board={catalog:Offer[];quotes:Quote[];invoices:Invoice[];legalMissing:string[];legacy:{id:number;name:string}[]};
+export type Board={kinds:string[];agents:string[];opportunities:{id:number;revision:number;title:string;contact_id:number}[];catalog:Offer[];quotes:Quote[];invoices:Invoice[];legalMissing:string[];legacy:{id:number;name:string}[]};
 export const count=(x:unknown):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=0;
 const digest=(x:unknown):x is string=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const strings=(x:unknown):x is string[]=>Array.isArray(x)&&x.every(s=>typeof s==='string');
@@ -36,7 +36,7 @@ export function parseQuote(x:unknown):Quote|null{
   if(!v||!s||!document(v.data)||!day(v.data.valid_until)||!Array.isArray(v.data.lines)||!record(v.data.seller))return null;
   return {id:x.id,revision:x.revision,number:x.number,state:x.state as Quote['state'],version:v,sends:s};
 }
-function parseCredit(x:unknown):Credit|null{
+export function parseCredit(x:unknown):Credit|null{
   if(!record(x)||!validId(x.id)||typeof x.number!=='string'||!/^AV-\d{6,}$/.test(x.number)||!count(x.amount_cents)||typeof x.refunded!=='boolean'||!document(x.data))return null;
   const s=sends(x.sends??[]);if(!s)return null;
   return {id:x.id,number:x.number,amount_cents:x.amount_cents,refunded:x.refunded,data:x.data,sends:s};
@@ -57,7 +57,9 @@ export function parseBoard(x:unknown):Board|null{
   const catalog=rows(x.catalog,parseOffer),quotes=rows(x.quotes,parseQuote),invoices=rows(x.invoices,parseInvoice);
   const legacy=rows(x.legacy,r=>record(r)&&validId(r.id)&&typeof r.name==='string'?{id:r.id,name:r.name}:null);
   if(!catalog||!quotes||!invoices||!legacy)return null;
-  return {catalog,quotes,invoices,legacy,legalMissing:x.legal_missing};
+  const opportunities=rows(x.opportunities??[],r=>record(r)&&validId(r.id)&&validId(r.revision)&&validId(r.contact_id)&&typeof r.title==='string'?{id:r.id,revision:r.revision,contact_id:r.contact_id,title:r.title}:null);
+  if(!opportunities||!strings(x.kinds??[])||!strings(x.agents??[]))return null;
+  return {catalog,quotes,invoices,legacy,legalMissing:x.legal_missing,kinds:(x.kinds??[]) as string[],agents:(x.agents??[]) as string[],opportunities};
 }
 export const quoteLabels:Record<Quote['state'],string>={draft:'Brouillon',submitted:'Soumis',validated:'Validé',accepted:'Accepté',refused:'Refusé'};
 export const quoteTransitions={submit:['draft','submitted'],validate:['submitted','validated'],accept:['validated','accepted'],refuse:['validated','refused'],revise:['submitted','draft']} as const;

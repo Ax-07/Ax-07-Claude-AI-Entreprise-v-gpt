@@ -126,6 +126,11 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 - Décisions sur offres et devis, création du brouillon de facture finale depuis devis accepté, émission/annulation du brouillon, enregistrement d'un règlement reçu hors application. Confirmation humaine, relecture, révision/digest natifs, pas de retry ni succès optimiste ; aucune action externe. Le serveur conserve ses règles et ses séquences. Relecture client non atomique ; contrôles métier transactionnels existants.
 - Création/édition d'offres et devis, options et promotions, qualité détaillée, historiques, acomptes/avoirs/remboursements et préparation des envois restent historiques. Tests faux fetch et CI Python ciblée sans test PDF Chromium. CI précédente 48114390349 verte (43 tests). Aucun nouveau paquet ou changement backend.
 
+## Documents commerciaux — lot 2
+
+- Formulaires création/nouvelle version d'offre, création/modification des devis brouillons, variantes/options/promotions (JSON tarifaire natif pour les offres, choix de lignes pour les devis), contact CRM exact recherché avant confirmation puis relu, opportunité et révisions. Aucun tarif calculé côté client. Acomptes par montant ou pourcentage, avoirs, enregistrement de remboursements déjà effectués, et préparation d'envoi via file de décisions. Pas d'envoi direct ni de paiement. Le serveur vérifie les plafonds, l'immuabilité et les autorisations. Réponses contrôlées, aucun retry, relecture non atomique côté client ; garde-fous transactionnels natifs inchangés.
+- Restent historiques : import/duplication, qualité détaillée, historiques et PDF des versions antérieures. JSON des variantes d'offre à améliorer ergonomiquement. CI précédente 48118176885 verte (48 tests). Tests faux fetch et tests Python ciblés acomptes/avoirs sans rendu PDF ni transport réel. Recette navigateur et PDF réelle nécessaires.
+
 ## Suite
 
 1. Valider la CI et le tableau de bord en navigateur sous CSP ; compléter la parité des vues pilotage.
