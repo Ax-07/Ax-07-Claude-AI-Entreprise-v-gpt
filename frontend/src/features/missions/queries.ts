@@ -3,10 +3,10 @@ import {getMissions,getMission,getObjectives,getActivities} from '../../api/miss
 import {isSessionError} from '../../providers/query-client.ts';
 import type {MissionRef} from '../../components/layout/navigation.ts';
 const interval=(query:{state:{error:unknown}})=>isSessionError(query.state.error)?false as const:5000;
-const common={gcTime:0,refetchInterval:interval,refetchIntervalInBackground:false};
-export const missionsOptions=()=>queryOptions({...common,queryKey:['missions'] as const,queryFn:({signal})=>getMissions({signal})});
-export const missionOptions=(ref:MissionRef)=>queryOptions({...common,queryKey:['mission',ref.kind,ref.id] as const,queryFn:({signal})=>getMission(ref,{signal})});
-export const objectivesOptions=()=>queryOptions({...common,queryKey:['objectives'] as const,queryFn:({signal})=>getObjectives({signal})});
+const common={gcTime:0,refetchIntervalInBackground:false};
+export const missionsOptions=()=>queryOptions({...common,refetchInterval:query=>interval(query),queryKey:['missions'] as const,queryFn:({signal})=>getMissions({signal})});
+export const missionOptions=(ref:MissionRef)=>queryOptions({...common,refetchInterval:query=>interval(query),queryKey:['mission',ref.kind,ref.id] as const,queryFn:({signal})=>getMission(ref,{signal})});
+export const objectivesOptions=()=>queryOptions({...common,refetchInterval:query=>interval(query),queryKey:['objectives'] as const,queryFn:({signal})=>getObjectives({signal})});
 export const activitiesOptions=()=>queryOptions({...common,queryKey:['activities'] as const,queryFn:({signal})=>getActivities({signal}),staleTime:30000,refetchInterval:query=>isSessionError(query.state.error)?false:30000});
 export const useMissions=()=>useQuery(missionsOptions());
 export const useMission=(ref:MissionRef)=>useQuery(missionOptions(ref));
