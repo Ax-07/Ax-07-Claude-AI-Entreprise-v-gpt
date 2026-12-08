@@ -40,10 +40,10 @@ export type NavigationGroup = typeof navigation[number]['id'];
 export type NavigationItem = typeof navigation[number]['items'][number];
 export type PageId = NavigationItem['id'];
 // Les fragments React sont distincts des liens du cockpit historique.
-export type PreviewPage = 'home' | 'agents';
+export type PreviewPage = 'home' | 'agents' | 'decisions';
 export const previewPage: PreviewPage = 'home';
 export function resolvePreviewPage(hash: string): PreviewPage {
-  return hash === '#/agents' ? 'agents' : 'home';
+  return hash === '#/agents' ? 'agents' : hash === '#/decisions' ? 'decisions' : 'home';
 }
 export function pageInfo(page: PageId) {
   const group = navigation.find(group => groupContainsPage(group, page));
@@ -52,6 +52,7 @@ export function pageInfo(page: PageId) {
 export function pageHref(id: PageId): string {
   if (id === 'home') return '/react-preview/index.html#/home';
   if (id === 'agents') return '/react-preview/index.html#/agents';
+  if (id === 'decisions') return '/react-preview/index.html#/decisions';
   if (id === 'studio') return '/studio/index.html';
   return '/#' + id;
 }

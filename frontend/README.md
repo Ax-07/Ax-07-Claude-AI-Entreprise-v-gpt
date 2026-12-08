@@ -67,9 +67,9 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 
 ## Navigation commune
 
-- 22 liens et six groupes issus de NAV du cockpit historique ; Vue d’ensemble et Équipe IA sont migrés, Studio vidéo ouvre sa page native, les autres ouvrent les routes historiques par hash. Creative simulation reste dans le Studio.
+- 22 liens et six groupes issus de NAV du cockpit historique ; Vue d’ensemble, Équipe IA et consultation du Centre de décisions sont migrées, Studio vidéo ouvre sa page native, les autres ouvrent les routes historiques par hash. Creative simulation reste dans le Studio.
 - Sidebar shadcn adaptée : mode icon compact sur ordinateur, libellés complets en mode étendu, groupes repliables (groupe actif maintenu visible), menu mobile en flux contrôlé séparément. Icônes Lucide, title natif en mode compact et nom accessible, fil d’Ariane.
-- Pas de positionnement par styles inline, pas de cookie supplémentaire ; conservation de la CSP. Les compteurs décisions, messagerie et support utilisent le status serveur partagé. Deux routes React par fragment (#/home, #/agents), sans serveur de routage ni nouvelle dépendance. React Router reste prévu quand les sous-routes métier le nécessiteront. Vérifier clavier, défilement, écran mobile et rechargement des préférences en navigateur.
+- Pas de positionnement par styles inline, pas de cookie supplémentaire ; conservation de la CSP. Les compteurs décisions, messagerie et support utilisent le status serveur partagé. Trois routes React par fragment (#/home, #/agents, #/decisions), sans serveur de routage ni nouvelle dépendance. React Router reste prévu quand les sous-routes métier le nécessiteront. Vérifier clavier, défilement, écran mobile et rechargement des préférences en navigateur.
 
 ## Tableau de bord React — lot en lecture seule
 
@@ -77,6 +77,12 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 - Graphiques SVG statiques et progress HTML sous CSP, données quotidiennes accessibles, lacunes des taux préservées. Recharts et React Router différés pour ne pas modifier le verrou et pour qualifier leur compatibilité CSP avant adoption. Pas de courbes fictives.
 - La carte isométrique, la file détaillée, les validations et le journal complet restent dans le cockpit historique. La parité du tableau de bord n'est pas encore complète. Les liens métier restent opérationnels via les destinations existantes.
 - CI du lot navigation précédent verte (run 48099018897). CI et recette navigateur du nouveau lot restent à vérifier.
+
+## Centre de décisions React — consultation
+
+- GET /api/approvals, polling 5 s au premier plan, cache supprimé lorsque la page n'est plus observée ; pas de stockage persistant ni de POST. Classement des incidents, demandes à décider et relectures ; blocages juridiques visibles, recherche et filtres, fiche détaillée et liens vers les aperçus locaux isolés. Le port finance fictive reste séparé.
+- Les actions (réponse, refus, correction, dérogation, validation, résolution d'incident) restent intégralement dans le cockpit historique. La consultation n'est pas une parité fonctionnelle complète ; ne pas basculer le cockpit par défaut avant qualification des écritures sur des fixtures sans effet externe. Les aperçus ne rendent pas de HTML agent dans React.
+- CI du tableau de bord précédent verte (48100362328). Aucun nouveau paquet. Tests du contrat et de la navigation ajoutés ; CI et recette navigateur du lot à vérifier.
 
 ## Suite
 
