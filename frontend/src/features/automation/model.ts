@@ -37,7 +37,7 @@ export function parseBlocks(x:unknown):Block[]|null{
 export function fresh():Doc{return {schema_version:1,name:'Nouveau workflow',description:'',autonomy:3,enabled:false,nodes:[{id:'start',type:'trigger.manual',type_version:1,config:{},position:{x:30,y:50}}],edges:[],budget:{currency:'USD',max_step_microusd:0,max_run_microusd:0,max_day_microusd:0,max_month_microusd:0},limits:{max_steps:50,max_iterations:0,max_parallel_steps:1,max_duration_seconds:300,max_retries:0}};}
 const validText=(v:unknown,max:number,min=0):v is string=>text(v)&&[...v].length>=min&&[...v].length<=max&&!/[\x00-\x08\x0b-\x1f\uD800-\uDFFF]/u.test(v);
 function accepts(f:Field,v:unknown){return f.kind==='choice'?text(v)&&f.choices.includes(v):f.kind==='id'?id(v):f.kind==='integer'?int(v,0,f.maximum):validText(v,f.maximum,1);}
-export function canConnect(d:Doc,blocks:Block[],e:Edge):boolean{
+export function canConnect(d:Pick<Doc,'nodes'|'edges'>,blocks:Block[],e:Edge):boolean{
   const a=d.nodes.find(n=>n.id===e.from),b=d.nodes.find(n=>n.id===e.to),s=a&&spec(blocks,a.type),t=b&&spec(blocks,b.type);
   if(!a||!b||a.id===b.id||!s||!t||!own(s.outputs,e.output)||!own(t.inputs,e.input)||s.outputs[e.output]!==t.inputs[e.input]||d.edges.length>=100||d.edges.some(l=>l.to===e.to&&l.input===e.input))return false;
   const seen=new Set<string>(),todo=[e.to];while(todo.length){const n=todo.pop()!;if(n===e.from)return false;if(seen.has(n))continue;seen.add(n);todo.push(...d.edges.filter(l=>l.from===n).map(l=>l.to));}return true;
@@ -52,7 +52,7 @@ export function validateDoc(x:unknown,blocks:Block[]):x is Doc{
     nodes.push(n as Node);
   }
   if(nodes.filter(n=>n.type==='trigger.manual').length!==1)return false;
-  const d={...x,nodes,edges:[]} as Doc;
+  const d:{nodes:Node[];edges:Edge[]}={nodes,edges:[]};
   for(const e of x.edges){if(!record(e)||!exact(e,'from output to input')||!id(e.from)||!id(e.output)||!id(e.to)||!id(e.input)||!canConnect(d,blocks,e as Edge))return false;d.edges.push(e as Edge);}
   if(nodes.some(n=>Object.keys(spec(blocks,n.type)!.inputs).some(p=>!d.edges.some(e=>e.to===n.id&&e.input===p))))return false;
   return new TextEncoder().encode(canonical(x)).length<=100000;
