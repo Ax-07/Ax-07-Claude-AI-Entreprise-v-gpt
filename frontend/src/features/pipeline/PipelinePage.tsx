@@ -46,7 +46,8 @@ export default function PipelinePage(){
   const b=q.isSuccess?q.data:null;
   const [search,setSearch]=useState(''),[agent,setAgent]=useState(''),[selected,setSelected]=useState<number|null>(null),[create,setCreate]=useState(false),[intent,setIntent]=useState<Command|null>(null),[checked,setChecked]=useState(false),[feedback,setFeedback]=useState<{error:boolean;message:string}|null>(null),[uncertain,setUncertain]=useState(false),[checking,setChecking]=useState(false);
   const lock=useRef(false),drag=useRef<{id:number;revision:number;boardRevision:number}|null>(null);
-  const busy=mutation.isPending||useIsMutating({mutationKey:['pipeline-write']})>0||checking;
+  const writing=useIsMutating({mutationKey:['pipeline-write']})>0;
+  const busy=mutation.isPending||writing||checking;
   const disabled=busy||uncertain||!!intent||!b;
   const active=b?.opportunities.find(o=>o.id===selected);
   let valid=false;try{if(b&&intent){validateCommand(b,intent);valid=true;}}catch{/* données modifiées */}
