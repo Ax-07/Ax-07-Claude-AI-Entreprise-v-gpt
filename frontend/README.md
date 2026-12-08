@@ -7,14 +7,18 @@ permanentes et les liens vers la ville. La parité complète n'est pas encore re
 
 ## Installation et essai (profil de démonstration isolé recommandé)
 
-Node 22.12+ (branche 22) ou 24+, npm, et Python comme dans le README principal.
+Node 22.12+ (branche 22) ou 24+, **pnpm 11.29.0** (version épinglée dans `package.json`),
+Corepack à jour ou une installation autonome de pnpm, et Python comme dans le README principal.
+Utiliser exclusivement pnpm pour les dépendances et les scripts frontend.
 
 ```sh
 git switch migration/react-frontend
 cd frontend
-npm install
-npm test
-npm run build
+corepack enable pnpm
+pnpm --version
+pnpm install
+pnpm test
+pnpm run build
 cd ..
 python -m ai_studio serveur
 ```
@@ -31,13 +35,16 @@ Le mode individuel à texte sélectionné et les règles de la distribution P4 r
 
 ## Validation et limites
 
-- `npm test` : contrat GET, erreurs de session et HTTP, filtres et indicateurs.
+- `pnpm test` : contrat GET, erreurs de session et HTTP, filtres et indicateurs.
 - `python -m unittest discover -s tests -p test_server.py` : test étendu de session et CSP stricte,
   y compris les alias et la revalidation 304.
 - À vérifier après installation : build sans scripts inline, parcours Chromium sur profil fictif,
   clavier, mobile, session expirée, comparaison fonctionnelle avec le cockpit.
-- Les dépendances directes sont épinglées. Le lockfile npm reste à générer et versionner dès
-  qu'un accès au registre permet de résoudre réellement les dépendances ; ensuite utiliser `npm ci`.
+- Les dépendances directes et pnpm sont épinglés. Générer et versionner `frontend/pnpm-lock.yaml`
+  lors de la première installation avec accès au registre ; ensuite utiliser `pnpm install --frozen-lockfile`
+  en local et en CI. Ne pas créer de `package-lock.json` ou de `yarn.lock`.
+- `pnpm-workspace.yaml` impose la version de pnpm et l'enregistrement exact des nouvelles dépendances.
+  Le script `preinstall` refuse les autres gestionnaires lors d'une installation normale (sans désactivation des scripts).
 - Aucun test de build ou navigateur n'est déclaré réussi dans ce lot. La CI historique n'est pas
   encore déclenchée par les push de cette branche ; prévoir une CI frontend avec lockfile avant le basculement.
 - Aucun changement des API métier, des données SQLite, de la file de validation ni des modes réels/démo.

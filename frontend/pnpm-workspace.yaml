@@ -1,0 +1,4 @@
+# Un seul paquet frontend pour l'instant ; les futurs modules partagent ce verrou.
+packages: []
+pmOnFail: error
+saveExact: true
