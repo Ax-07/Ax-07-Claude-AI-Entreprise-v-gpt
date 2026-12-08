@@ -58,7 +58,7 @@ export default function AgentsPage() {
   const choose = (agent: Agent) => setSelected(agent.name);
 
   return (
-    <main id="main" className="grid min-w-0 content-start gap-4">
+    <main id="main" tabIndex={-1} className="grid min-w-0 content-start gap-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div><p className="text-sm text-muted-foreground">Pilotage / Équipe</p><h1 className="text-3xl font-semibold tracking-tight">Équipe IA</h1>
           <p className="text-sm text-muted-foreground">Les données de Command HQ, en lecture seule.</p></div>

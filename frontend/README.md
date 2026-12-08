@@ -1,7 +1,7 @@
 # Migration React — socle typé et design system
 
 Branche exclusive : `migration/react-frontend`. Le cockpit historique reste l'entrée par défaut.
-Le premier écran pilote est l'équipe IA : données réelles, recherche, filtres, cartes/tableau et fiche
+L'aperçu s'ouvre désormais sur le centre de commandement ; l'équipe IA est accessible dans la sidebar : données réelles, recherche, filtres, cartes/tableau et fiche
 synthétique en lecture seule. La fiche historique reste disponible pour les tâches, les consignes
 permanentes et les liens vers la ville. La parité complète n'est pas encore revendiquée.
 
@@ -67,13 +67,20 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 
 ## Navigation commune
 
-- 22 liens et six groupes issus de NAV du cockpit historique ; seul Équipe IA est migré, Studio vidéo ouvre sa page native, les autres ouvrent les routes historiques par hash. Creative simulation reste dans le Studio.
+- 22 liens et six groupes issus de NAV du cockpit historique ; Vue d’ensemble et Équipe IA sont migrés, Studio vidéo ouvre sa page native, les autres ouvrent les routes historiques par hash. Creative simulation reste dans le Studio.
 - Sidebar shadcn adaptée : mode icon compact sur ordinateur, libellés complets en mode étendu, groupes repliables (groupe actif maintenu visible), menu mobile en flux contrôlé séparément. Icônes Lucide, title natif en mode compact et nom accessible, fil d’Ariane.
-- Pas de positionnement par styles inline, pas de cookie supplémentaire ; conservation de la CSP. Le compteur de notifications et les routes React Router restent à intégrer quand les modules correspondants migrent. Vérifier clavier, défilement, écran mobile et rechargement des préférences en navigateur.
+- Pas de positionnement par styles inline, pas de cookie supplémentaire ; conservation de la CSP. Les compteurs décisions, messagerie et support utilisent le status serveur partagé. Deux routes React par fragment (#/home, #/agents), sans serveur de routage ni nouvelle dépendance. React Router reste prévu quand les sous-routes métier le nécessiteront. Vérifier clavier, défilement, écran mobile et rechargement des préférences en navigateur.
+
+## Tableau de bord React — lot en lecture seule
+
+- GET /api/status partagé entre sidebar et vue d’ensemble (polling 5 s) : six KPI, alertes, priorités, objectifs, budgets et progression. GET /api/insights?days=7|30 (30 s) : performance, activité commerciale et échéances. Les données invalides ou en erreur ne sont pas affichées ; pas de POST ni de persistance métier.
+- Graphiques SVG statiques et progress HTML sous CSP, données quotidiennes accessibles, lacunes des taux préservées. Recharts et React Router différés pour ne pas modifier le verrou et pour qualifier leur compatibilité CSP avant adoption. Pas de courbes fictives.
+- La carte isométrique, la file détaillée, les validations et le journal complet restent dans le cockpit historique. La parité du tableau de bord n'est pas encore complète. Les liens métier restent opérationnels via les destinations existantes.
+- CI du lot navigation précédent verte (run 48099018897). CI et recette navigateur du nouveau lot restent à vérifier.
 
 ## Suite
 
-1. Valider la CI frontend et le lot navigation en navigateur sous CSP.
+1. Valider la CI et le tableau de bord en navigateur sous CSP ; compléter la parité des vues pilotage.
 2. Compléter la parité de l'équipe IA et le socle de navigation/états partagés.
 3. Migrer progressivement les autres modules avec des recettes de non-régression.
 4. Vérifier la distribution et les parcours métier complets avant toute bascule de l'entrée par défaut.
