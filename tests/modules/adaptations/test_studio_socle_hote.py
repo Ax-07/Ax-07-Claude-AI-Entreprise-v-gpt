@@ -8,7 +8,7 @@ du socle et la révocation des sources soient testés à chaque PR.
 
 Non repris : NativeCandidateProbe, qui vérifiait qu'un candidat de capture native refusait une
 barrière P0 imbriquée ; la capture native adoptée (ADR, maintenance_native.py) a remplacé ce
-contrat, testé par tests/test_maintenance_native.py.
+contrat, testé par tests/sauvegardes/test_maintenance_native.py.
 """
 import sys
 from pathlib import Path

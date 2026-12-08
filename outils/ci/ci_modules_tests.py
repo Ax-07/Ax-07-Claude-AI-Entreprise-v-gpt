@@ -39,10 +39,10 @@ EXCLUDED = {
 # (décision produit) ou qu'un contrat plus récent a remplacé. Chaque identifiant doit exister.
 CREATIVE_API = ("API Creative complète (réglages, catalogue, soumission, approbation, aperçus, fournisseur "
                 "fictif « demo ») non exposée par l'hôte : Runway seul et en sommeil (décision du 05/12/2026). "
-                "Port exposé testé par tests/test_creative_port_hote.py")
+                "Port exposé testé par tests/integration/test_creative_port_hote.py")
 SUPERSEDED_R05 = ("Contrat R05 antérieur (adaptateur financier refusé, sauvegarde ordinaire du store Creative) "
                   "remplacé par l'adoption P2 : adaptations/test_cloud_backup_p2.py, "
-                  "tests/test_maintenance_native.py, tests/test_creative_port_hote.py")
+                  "tests/sauvegardes/test_maintenance_native.py, tests/integration/test_creative_port_hote.py")
 OUT_OF_SCOPE = {
     **{f"test_multimedia_creative.CreativeTests.{name}": CREATIVE_API for name in (
         "test_auth_csrf_and_live_refusal", "test_catalog_preferences_and_no_secret_leak",

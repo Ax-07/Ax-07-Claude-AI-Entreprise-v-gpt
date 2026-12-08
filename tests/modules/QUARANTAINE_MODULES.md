@@ -17,8 +17,8 @@ Fichiers exclus (liste `EXCLUDED` du lanceur, chacun avec sa raison) :
 
 Tests hors périmètre (liste `OUT_OF_SCOPE` du lanceur, non exécutés, chaque identifiant doit exister) :
 
-- 18 tests de l'API Creative complète (réglages, catalogue, soumission, approbation, aperçus, fournisseur fictif « demo ») : l'hôte n'expose que `/api/creative/jobs` (Runway seul, simulé) et `/api/creative/finance` ; décision du 05/12/2026 (Runway seul, en sommeil). Le port exposé est testé par `tests/test_creative_port_hote.py`.
-- 3 tests du contrat R05 antérieur (adaptateur financier refusé, sauvegarde ordinaire du store Creative), remplacé par l'adoption P2 : `adaptations/test_cloud_backup_p2.py`, `tests/test_maintenance_native.py`, `tests/test_creative_port_hote.py`.
+- 18 tests de l'API Creative complète (réglages, catalogue, soumission, approbation, aperçus, fournisseur fictif « demo ») : l'hôte n'expose que `/api/creative/jobs` (Runway seul, simulé) et `/api/creative/finance` ; décision du 05/12/2026 (Runway seul, en sommeil). Le port exposé est testé par `tests/integration/test_creative_port_hote.py`.
+- 3 tests du contrat R05 antérieur (adaptateur financier refusé, sauvegarde ordinaire du store Creative), remplacé par l'adoption P2 : `adaptations/test_cloud_backup_p2.py`, `tests/sauvegardes/test_maintenance_native.py`, `tests/integration/test_creative_port_hote.py`.
 
 Ouvrir l'API Creative complète (décision produit, fournisseur payant) remettrait ces 18 tests dans le périmètre.
 

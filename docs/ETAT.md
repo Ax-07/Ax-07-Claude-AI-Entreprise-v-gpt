@@ -25,7 +25,7 @@ L'application tourne sur ton PC (tableau de bord sur `http://127.0.0.1:8765`, la
 | Finances | CA du mois (Stripe + factures réglées), bilan par offre, livre des recettes en CSV, cotisations URSSAF estimées, alerte de seuil de TVA | Finances |
 | Profil légal | Identité, SIRET, régime de TVA, type de clientèle, délais, médiateur, CGV | Paramètres |
 | Vidéo YouTube | Vidéos générées (voix, images, montage FFmpeg), publication après validation | Studio vidéo |
-| Montage | Projets, médiathèque, timeline (coupe, aimantation, raccourcis), formats 16:9, 9:16 et 1:1, exports rendus automatiquement par le moteur, envoi d'un export au Centre de décisions | Studio vidéo |
+| Montage | Projets, médiathèque (fichiers du PC, et en un clic les vidéos de l'agent et les images validées), timeline (coupe, aimantation, raccourcis), formats 16:9, 9:16 et 1:1, exports rendus automatiquement par le moteur, envoi d'un export au Centre de décisions | Studio vidéo |
 | Sauvegardes | Sauvegarde quotidienne vérifiée, restauration (`restaurer`), stores des modules inclus ; copie externe chiffrée (phrase secrète `BACKUP_PASSPHRASE` dans `.env`, relue par `dechiffrer-sauvegarde`) | Ligne de commande |
 
 ## Ce qui est encore en démonstration
@@ -33,7 +33,7 @@ L'application tourne sur ton PC (tableau de bord sur `http://127.0.0.1:8765`, la
 Ces écrans affichent des données fictives (marquées « démo ») et n'agissent sur rien :
 
 - **Automation Center** : workflows simulés, aucun déclencheur réel ;
-- **Creative (vidéo par API Runway)** : branché mais en sommeil, à reprendre plus tard.
+- **Creative (vidéo par API Runway)** : branché mais en sommeil, à reprendre plus tard. Le pont vers le montage est prêt : un clip pourra aller dans n'importe quel projet (ADR-023).
 
 ## Ce qui reste à faire, dans l'ordre
 
