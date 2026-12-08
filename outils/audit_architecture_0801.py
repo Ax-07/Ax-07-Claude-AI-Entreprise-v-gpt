@@ -24,8 +24,8 @@ GENERATED = (
 )
 KEPT = (
     "docs/ETAT.md", "docs/DEMONSTRATION.md",
-    "qualification/integration-v3/requirements-crypto.txt",
-    "qualification/integration-v3/requirements-recette.txt", "ai_studio/server.py",
+    "requirements/crypto.txt",
+    "requirements/recette.txt", "ai_studio/server.py",
     "tests/test_server.py", "outils/tableau/compose_distribution_p4.py",
     "docs/p4-composition.json", "tests/fixtures/artifacts/example.json", "p4-proof.json",
     "docs/dist/example.md",

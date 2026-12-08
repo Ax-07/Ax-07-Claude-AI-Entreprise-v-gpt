@@ -1,6 +1,6 @@
 """Contrats financiers historiques de Creative, rejoués sur le socle (20 tests).
 
-Ces deux fichiers (`cloud/tests/contracts_finance_r05.py`, `contracts_finance_http.py`) ne commencent pas par
+Ces deux fichiers (`tests/modules/creative/contracts_finance_r05.py`, `contracts_finance_http.py`) ne commencent pas par
 `test_` : le lanceur des modules ne les découvre pas. Les autres suites historiques que cette recette rejouait
 jusqu'au 08/12/2026 sont toutes exécutées par `outils/ci_modules_tests.py`.
 """
@@ -15,12 +15,12 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"tests"))
 from test_server import login_test_cookie
 loader=unittest.TestLoader()
-base=ROOT/"qualification"/"integration-v3"
-cases=(("cloud","contracts_finance_r05.py",17),
-       ("cloud","contracts_finance_http.py",3))
+base=ROOT/"tests"/"modules"
+cases=(("creative","contracts_finance_r05.py",17),
+       ("creative","contracts_finance_http.py",3))
 ok=True
 for module,pattern,expected in cases:
-    folder=base/module/"tests"
+    folder=base/module
     suite=loader.discover(str(folder),pattern=pattern,top_level_dir=str(folder))
     if pattern == "contracts_finance_http.py":
         # Adaptation de transport uniquement : conserver les trois méthodes

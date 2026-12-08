@@ -9,10 +9,10 @@ PIN = "6af61d2a29a8a6649d5dba1e06d808fa3b84d5a0"
 NATIVE = ROOT / ".p4-distribution"
 CRYPTO_SOURCE = "b6f1ce19a0cf5430aeca8cfd004669819b310cca"
 CRYPTO_FILES = {
-    "distribution/packaging/notices.py": ("qualification/integration-v3/distribution-crypto/notices.py", "4c10e11430cdd0c5a6592459e10d340f08f559fb"),
-    "distribution/packaging/third_party/OpenSSL-4.0.3-LICENSE.txt": ("qualification/integration-v3/distribution-crypto/OpenSSL-4.0.3-LICENSE.txt", "49cc83d2ee29d13453188217f0e4edd70c7f842f"),
+    "distribution/packaging/notices.py": ("outils/distribution/crypto/notices.py", "4c10e11430cdd0c5a6592459e10d340f08f559fb"),
+    "distribution/packaging/third_party/OpenSSL-4.0.3-LICENSE.txt": ("outils/distribution/crypto/OpenSSL-4.0.3-LICENSE.txt", "49cc83d2ee29d13453188217f0e4edd70c7f842f"),
 }
-CRYPTO_LOCK = "qualification/integration-v3/requirements-crypto.txt"
+CRYPTO_LOCK = "requirements/crypto.txt"
 
 
 def _blob(data):

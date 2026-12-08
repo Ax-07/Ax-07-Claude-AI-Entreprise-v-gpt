@@ -95,14 +95,14 @@ jobs:
         if: runner.os == 'Linux' && matrix.python == '3.13'
         run: |
           python -m venv "$RUNNER_TEMP/lint"
-          "$RUNNER_TEMP/lint/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-lint.txt
-          "$RUNNER_TEMP/lint/bin/ruff" check ai_studio outils tests qualification
+          "$RUNNER_TEMP/lint/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r requirements/lint.txt
+          "$RUNNER_TEMP/lint/bin/ruff" check ai_studio outils tests
       - name: Suites des modules avec l'import/export Excel (Linux, Python 3.13)
         if: runner.os == 'Linux' && matrix.python == '3.13'
         # Environnement virtuel séparé : les étapes suivantes de ce job restent sans openpyxl.
         run: |
           python -m venv "$RUNNER_TEMP/excel"
-          "$RUNNER_TEMP/excel/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-excel.txt
+          "$RUNNER_TEMP/excel/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r requirements/excel.txt
           "$RUNNER_TEMP/excel/bin/python" -m outils.ci_modules_tests --strict
       - name: Recettes natives P2 obligatoires (modules intégrés)
         run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_native_p2.json" outils.recette_native_p2
@@ -122,7 +122,7 @@ jobs:
         run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b7.json" outils.recette_integration_b7
       - name: Bibliothèque cryptographique existante Distribution (recette B8)
         run: |
-          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-crypto.txt
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r requirements/crypto.txt
       - name: Sauvegardes externes chiffrées avec cryptography (ADR-018 ; le socle a vérifié le refus sans le module)
         run: python -m unittest discover -s tests -p "test_sauvegarde_chiffree.py" -v
       - name: Bundles natifs chiffrés avec cryptography (ADR-018)
@@ -144,9 +144,9 @@ jobs:
       - name: Dépendances du vrai lanceur Windows (Python 3.11)
         if: runner.os == 'Windows' && matrix.python == '3.11'
         run: |
-          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-recette.txt
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r requirements/recette.txt
           python -c "from zoneinfo import ZoneInfo; print(ZoneInfo('Europe/Paris'),ZoneInfo('America/New_York'))"
-          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: --force-reinstall -r qualification/integration-v3/requirements-browser-source.txt
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: --force-reinstall -r requirements/navigateur.txt
           python -m pip check
           python -c "from importlib.metadata import version, requires; assert version('playwright') == '1.65.3' and version('greenlet') == '3.5.6'; print('COMMANDHQ SOURCE BROWSER LOCK', version('playwright'), version('greenlet'), requires('playwright'), requires('greenlet'))"
           python -m playwright install chromium
@@ -173,7 +173,7 @@ jobs:
         run: python -m outils.audit_architecture_0801 --checkout source --inventory
       - name: Dépendance de test navigateur
         run: |
-          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: --force-reinstall -r qualification/integration-v3/requirements-browser-source.txt
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: --force-reinstall -r requirements/navigateur.txt
           python -m pip check
           python -c "from importlib.metadata import version, requires; assert version('playwright') == '1.65.3' and version('greenlet') == '3.5.6'; print('COMMANDHQ SOURCE BROWSER LOCK', version('playwright'), version('greenlet'), requires('playwright'), requires('greenlet'))"
           python -m playwright install --with-deps chromium
@@ -225,7 +225,7 @@ jobs:
         run: python -m outils.recette_marketing_hote
       - name: Vérificateur indépendant G4 source sur les octets et préimages fictifs
         if: ${{ !cancelled() && steps.marketing_g4.outcome == 'success' }}
-        run: python qualification/integration-v3/business/outils/verify_marketing_native_artifact.py artifacts/ux-smoke/marketing-native
+        run: python outils/tableau/verify_marketing_native_artifact.py artifacts/ux-smoke/marketing-native
       - name: Captures de démonstration
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node.js 24)
@@ -309,7 +309,7 @@ jobs:
           python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r distribution/packaging/${{ matrix.build-lock }}
       - name: Install same hash-locked Creative cryptography for the native package
         run: |
-          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r qualification/integration-v3/requirements-crypto.txt
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r requirements/crypto.txt
       - name: Build one-folder
         run: python -m PyInstaller --noconfirm --clean distribution/packaging/commandhq.spec
       - name: Smoke executable and inventory

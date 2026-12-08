@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"tests"))
-sys.path.insert(0,str(ROOT/"qualification/integration-v3/business/tests"))
+sys.path.insert(0,str(ROOT/"tests/modules/business"))
 from ai_studio import server
 from test_business_demo_api import DemoApiTest
 

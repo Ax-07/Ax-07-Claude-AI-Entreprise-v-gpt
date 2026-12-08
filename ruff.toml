@@ -1,10 +1,10 @@
-# Lint de la CI (job Linux / Python 3.11, ruff épinglé dans qualification/integration-v3/requirements-lint.txt).
+# Lint de la CI (job Linux / Python 3.13, ruff épinglé dans requirements/lint.txt).
 # Règles bloquantes : toutes les règles Pyflakes (F : syntaxe, noms non définis, imports et variables
 # inutilisés, redéfinitions…) et les erreurs de syntaxe (E9). Un import gardé exprès porte « # noqa: F401 »
 # avec sa raison (cible de patch des tests, réexportation).
 target-version = "py310"
 extend-exclude = [".native-p2", ".p3-baseline", ".p4-distribution", "build", "dist", "dist-installer",
-                  "qualification/integration-v3/distribution-crypto"]  # source épinglée par empreinte (P4)
+                  "outils/distribution/crypto"]  # source épinglée par empreinte (P4)
 
 [lint]
 select = ["E9", "F"]
