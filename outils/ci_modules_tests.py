@@ -28,9 +28,6 @@ BASE = ROOT / "qualification" / "integration-v3"
 FOLDERS = ("automation", "business", "cloud", "studio", "adapted")
 # Fichiers non exécutés, chacun avec sa raison (remplacés par une adaptation, ou hors périmètre).
 EXCLUDED = {
-    "test_studio_ci_guard.py": "garde CI propre à la branche Studio (outil absent de l'hôte intégré)",
-    "test_studio_archive.py": "remplacé par adapted/tests/test_studio_archive_p0.py (fixture P0, 11 cas inchangés)",
-    "test_studio_template_archives.py": "remplacé par adapted/tests/test_studio_template_archives_p0.py (fixture P0)",
     **{name: "remplacé par adapted/tests/test_studio_edit_hote.py (studio-edit ouvert, origine et session de l'hôte)"
        for name in ("test_studio_api.py", "test_studio_arrangement_api.py", "test_studio_render_api.py",
                     "test_studio_stream.py", "test_studio_templates_api.py")},

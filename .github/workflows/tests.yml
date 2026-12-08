@@ -129,7 +129,7 @@ jobs:
         run: python -m unittest discover -s tests -p "test_maintenance_native.py" -v
       - name: Recette B8 dossier technique versionné (une sans exclusion)
         run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b8.json" outils.recette_integration_b8
-      - name: Suites historiques B (107 Linux, 108 Windows, zéro skip)
+      - name: Contrats financiers historiques de Creative (20 tests, zéro skip)
         run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_historique_b.json" outils.recette_integration_historique_b
       - name: Couverture des lignes de ai_studio/ (socle, modules et recettes natives ; seuils plancher, Linux, Python 3.13)
         if: runner.os == 'Linux' && matrix.python == '3.13'

@@ -1,16 +1,16 @@
 # Suites des modules sur le code intégré — quarantaine et périmètre
 
 `python -m outils.ci_modules_tests` exécute toutes les suites conservées dans
-`qualification/integration-v3/{automation,business,cloud,studio,adapted}/tests/`, contre le code de la
-branche d'intégration. Avant ce lanceur, seule une sélection en était rejouée en CI
-(`recette_integration_historique_b` : 107 tests ; `recette_business_hote` : 18 tests), et les recettes
-`recette_native_p2` chargent le code des commits épinglés plutôt que le code intégré.
+`qualification/integration-v3/{automation,business,cloud,studio,adapted}/tests/`, contre le code de `main`.
+En plus, `recette_business_hote` joue les 18 tests de l'API de démonstration et `recette_integration_historique_b`
+les 20 tests des contrats financiers Creative (`cloud/tests/contracts_finance_r05.py` et `contracts_finance_http.py`,
+dont les noms ne commencent pas par `test_`). Le 08/12/2026, les scripts de CI des anciennes branches (`outils/` des
+dossiers de modules, sauf `business/outils/verify_marketing_native_artifact.py` et
+`studio/outils/tableau/recette_studio_socle.py`) et six tests remplacés ont été retirés ; ils restent dans
+l'historique Git.
 
 Fichiers exclus (liste `EXCLUDED` du lanceur, chacun avec sa raison) :
 
-- `studio/tests/test_studio_ci_guard.py` : outil propre à la branche Studio ;
-- `studio/tests/test_studio_archive.py` : remplacé par `adapted/tests/test_studio_archive_p0.py` (fixture P0, 11 cas inchangés) ;
-- `studio/tests/test_studio_template_archives.py` : remplacé par `adapted/tests/test_studio_template_archives_p0.py` (fixture P0, 7 cas inchangés) ;
 - `studio/tests/test_studio_{api,arrangement_api,render_api,stream,templates_api}.py` : remplacés par `adapted/tests/test_studio_edit_hote.py` (montage `studio-edit` ouvert sur la vraie base ; mêmes cas, seuls l'en-tête Origin des POST et la session du vrai bootstrap sont alignés sur l'hôte) ;
 - `automation/tests/test_automation_http.py` : remplacé par `adapted/tests/test_automation_http_hote.py` (stockage Automation adopté ; mêmes cas, session du vrai bootstrap pour les requêtes brutes) ;
 - `business/tests/test_business_b2.py` : remplacé par `adapted/tests/test_business_b2_hote.py` (vraie configuration de l'hôte au lieu de `None`/objet factice ; refus SMTP vérifiés sur le message d'opposition ; une demande en attente est refusée dès l'autorisation) ;
