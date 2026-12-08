@@ -2,7 +2,7 @@
 
 Les fichiers de `src/components/ui/` proviennent du registre Base UI de shadcn/ui,
 révision `c666d3cf934de461faf5ebfb24717cf06ab3bbd5` : https://github.com/shadcn-ui/ui/tree/c666d3cf934de461faf5ebfb24717cf06ab3bbd5/apps/v4/registry/bases/base/ui.
-Adaptations : alias local de cn, icône Lucide du select, thème et classes de style Command HQ.
+Adaptations : alias local de cn, icône Lucide du select, thème et classes de style Command HQ. Sidebar : sous-ensemble des primitives du même registre, adapté au contrôle Zustand, à la CSP et aux liens natifs ; pas de Sheet, cookie ou style inline.
 Les sources sont versionnées ; ne pas les écraser sans revue.
 
 MIT License

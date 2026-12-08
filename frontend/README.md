@@ -16,7 +16,7 @@ git switch migration/react-frontend
 cd frontend
 corepack enable pnpm
 pnpm --version
-pnpm install --no-frozen-lockfile
+pnpm install --frozen-lockfile
 pnpm test
 pnpm run build
 cd ..
@@ -40,13 +40,10 @@ Le mode individuel à texte sélectionné et les règles de la distribution P4 r
   y compris les alias et la revalidation 304.
 - À vérifier après installation : build sans scripts inline, parcours Chromium sur profil fictif,
   clavier, mobile, session expirée, comparaison fonctionnelle avec le cockpit.
-- **Lot en cours : le verrou existant précède les nouvelles dépendances.** Exécuter une fois
-  `pnpm install --no-frozen-lockfile`, puis tester et commiter le nouveau `frontend/pnpm-lock.yaml`.
-  Ensuite, revenir à `pnpm install --frozen-lockfile` en local et en CI. Ne pas créer de verrou npm/Yarn.
+- Le lockfile actualisé est versionné et correspond aux dépendances directes. Utiliser `pnpm install --frozen-lockfile` ; aucun nouveau paquet dans le lot navigation.
 - `pnpm-workspace.yaml` impose la version de pnpm et l'enregistrement exact des nouvelles dépendances.
   Le script `preinstall` refuse les autres gestionnaires lors d'une installation normale (sans désactivation des scripts).
-- Aucun test de build ou navigateur n'est déclaré réussi dans ce lot. La CI historique n'est pas
-  encore déclenchée par les push de cette branche ; prévoir une CI frontend avec lockfile avant le basculement.
+- Le propriétaire a fourni un log de build réussi du socle précédent (TypeScript et Vite, 721 ms, avertissements use client non bloquants). Le lot navigation n'a pas encore été compilé ni testé dans un navigateur.
 - Aucun changement des API métier, des données SQLite, de la file de validation ni des modes réels/démo.
 
 ## Design system (décision du propriétaire)
@@ -61,14 +58,20 @@ Le mode individuel à texte sélectionné et les règles de la distribution P4 r
 ## État client et serveur
 
 - TypeScript strict : `pnpm run typecheck` est une étape obligatoire du build. Contrat API vérifié avant affichage.
-- Zustand : `useUIStore` ne gère que l'ouverture de la navigation et la préférence cartes/tableau. Pas de persistance ni de données métier.
+- Zustand : `useUIStore` persiste uniquement le mode compact, la préférence cartes/tableau et les groupes repliés sous la clé `command-hq-react-ui-v1`. Validation au chargement ; aucune donnée métier, session ou autorisation dans le stockage.
 - TanStack Query : données de l'équipe, clé de requête stable, polling 5 s au premier plan, annulation via AbortSignal, aucun retry automatique. Arrêt du polling sur 401/403 et masquage des données périmées sur toute erreur. Pas de cache persistant ni de nouvelles actions métier.
 - Les filtres et la fiche sélectionnée restent locaux au module. Python/SQLite restent la source de vérité.
 - Les autres bibliothèques prévues (router, formulaires, tableaux avancés, graphiques et éditeurs) seront introduites à mesure que leurs modules le requièrent.
 
+## Navigation commune
+
+- 22 liens et six groupes issus de NAV du cockpit historique ; seul Équipe IA est migré, Studio vidéo ouvre sa page native, les autres ouvrent les routes historiques par hash. Creative simulation reste dans le Studio.
+- Sidebar shadcn adaptée : mode icon compact sur ordinateur, libellés complets en mode étendu, groupes repliables (groupe actif maintenu visible), menu mobile en flux contrôlé séparément. Icônes Lucide, title natif en mode compact et nom accessible, fil d’Ariane.
+- Pas de positionnement par styles inline, pas de cookie supplémentaire ; conservation de la CSP. Le compteur de notifications et les routes React Router restent à intégrer quand les modules correspondants migrent. Vérifier clavier, défilement, écran mobile et rechargement des préférences en navigateur.
+
 ## Suite
 
-1. Régénérer le lockfile, valider le socle typé, les composants sous CSP, le build et les tests navigateur ; brancher la CI frontend.
+1. Valider le lot navigation (tests, build, navigateur sous CSP) ; brancher la CI frontend.
 2. Compléter la parité de l'équipe IA et le socle de navigation/états partagés.
 3. Migrer progressivement les autres modules avec des recettes de non-régression.
 4. Vérifier la distribution et les parcours métier complets avant toute bascule de l'entrée par défaut.
