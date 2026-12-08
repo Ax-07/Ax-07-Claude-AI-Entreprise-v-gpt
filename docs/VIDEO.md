@@ -158,6 +158,8 @@ Le montage sert à assembler tes propres vidéos à partir de tes médias, sans 
 2. **Importer des médias** dans la médiathèque (256 Mio au plus par fichier) : un fichier de ton PC, ou en un clic
    une vidéo de l'agent ou une image validée (bouton « Ajouter au montage » dans « Vidéos de l'agent » et « Images
    de l'agent »). Les originaux ne sont jamais modifiés, et un média déjà présent n'est pas dupliqué.
+   Quand Creative sera activé (Runway, lot 9), un clip généré pourra aussi être importé dans n'importe quel
+   projet, avec ton accord (ADR-023).
    Pour chaque média, déclare ses droits (« Modifier la licence ») : détenus, sous licence, domaine public, inconnu
    ou restreint. Une licence inconnue n'autorise pas la publication.
 3. **Monter sur la timeline** : glisser les médias, couper avec les poignées, aimantation, raccourcis clavier,

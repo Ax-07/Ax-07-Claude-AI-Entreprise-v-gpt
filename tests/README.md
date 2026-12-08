@@ -6,7 +6,7 @@ Tous les tests utilisent un faux modèle et des données fictives : ils ne coût
 
 | Dossier | Ce qui est testé | Lanceur | Règle |
 | --- | --- | --- | --- |
-| `tests/` hors `modules/` | Le socle : moteur, budget, validations, ventes, gestion commerciale, vidéo, sauvegardes, sécurité, tableau de bord | `python -m outils.ci.ci_socle_tests --expected 821` | Nombre exact de tests (valeur de `tests.yml`, à mettre à jour quand on en ajoute), aucun test sauté |
+| `tests/` hors `modules/` | Le socle : moteur, budget, validations, ventes, gestion commerciale, vidéo, sauvegardes, sécurité, tableau de bord | `python -m outils.ci.ci_socle_tests --expected 825` | Nombre exact de tests (valeur de `tests.yml`, à mettre à jour quand on en ajoute), aucun test sauté |
 | `tests/modules/` | Les briques internes des quatre modules, dont les tests ont été écrits sur leurs anciennes branches séparées | `python -m outils.ci.ci_modules_tests --strict` | Quarantaine à cliquet : voir [modules/QUARANTAINE_MODULES.md](modules/QUARANTAINE_MODULES.md) |
 
 Les dossiers du socle ont un `__init__.py`, ce qui permet au lanceur du socle de les explorer. `tests/modules/` n'en a pas, exprès : le lanceur du socle n'y descend pas.
