@@ -16,3 +16,7 @@ __pycache__/
 /p4-composition.json
 /p4-installer-input.json
 /p4-payload.zip
+
+# Migration React : dépendances et aperçu compilé, jamais les sources.
+/frontend/node_modules/
+/ai_studio/web/react-preview/

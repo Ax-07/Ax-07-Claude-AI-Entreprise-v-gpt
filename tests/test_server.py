@@ -742,6 +742,26 @@ class AccessTest(ServerBase):
         self.assertIn("Accès protégé", body); self.assertNotIn("renderApprovals", body)
         st, body, _ = self.req("GET", "/")
         self.assertEqual(st, 200); self.assertIn("renderApprovals", body)
+        # L'aperçu React est protégé comme le cockpit, même sous un alias.
+        web = self.dir / "web-preview-test"
+        preview = web / "react-preview"
+        preview.mkdir(parents=True)
+        (preview / "index.html").write_text("<html>React preview</html>", encoding="utf-8")
+        (preview / "app.js").write_text("export {};", encoding="utf-8")
+        with unittest.mock.patch("ai_studio.server.WEB_DIR", web):
+            for path in ("/react-preview/index.html", "/react-preview/app.js",
+                         "/alias/../react-preview/index.html"):
+                self.assertEqual(self.req("GET", path, session=False)[0], 401)
+                code, _, response = self.req("GET", path)
+                self.assertEqual(code, 200)
+                csp = response.getheader("Content-Security-Policy")
+                self.assertIn("script-src 'self'", csp)
+                self.assertNotIn("'unsafe-inline'", csp)
+                self.assertNotIn("'unsafe-eval'", csp)
+                self.assertEqual(self.req("GET", path, session=False,
+                    headers={"If-None-Match": response.getheader("ETag")})[0], 401)
+                self.assertEqual(self.req("GET", path, headers={
+                    "If-None-Match": response.getheader("ETag")})[0], 304)
 
     def test_access_link_sets_cookie_and_hides_key(self):
         from ai_studio import auth

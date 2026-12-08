@@ -1,0 +1,51 @@
+# Migration React — lot initial
+
+Branche exclusive : `migration/react-frontend`. Le cockpit historique reste l'entrée par défaut.
+Le premier écran pilote est l'équipe IA : données réelles, recherche, filtres, cartes/tableau et fiche
+synthétique en lecture seule. La fiche historique reste disponible pour les tâches, les consignes
+permanentes et les liens vers la ville. La parité complète n'est pas encore revendiquée.
+
+## Installation et essai (profil de démonstration isolé recommandé)
+
+Node 22.12+ (branche 22) ou 24+, npm, et Python comme dans le README principal.
+
+```sh
+git switch migration/react-frontend
+cd frontend
+npm install
+npm test
+npm run build
+cd ..
+python -m ai_studio serveur
+```
+
+Ouvrir d'abord le lien de connexion délivré par Python, puis, dans le même navigateur et exactement
+sur la même origine, `http://127.0.0.1:8765/react-preview/index.html` (adapter si le port diffère).
+Pour revenir au cockpit historique, cliquer sur « Cockpit existant » ou ouvrir `/`.
+Le serveur ne lance pas Node : seul le build en a besoin. Pas de serveur de développement exposé,
+pas de proxy d'authentification, pas de CORS ni de stockage de token côté frontend.
+
+Le build Vite n'écrit que dans `ai_studio/web/react-preview/` (ignoré par Git).
+Les artefacts ne sont pas inclus dans le lanceur ou la distribution actuelle.
+Le mode individuel à texte sélectionné et les règles de la distribution P4 restent inchangés.
+
+## Validation et limites
+
+- `npm test` : contrat GET, erreurs de session et HTTP, filtres et indicateurs.
+- `python -m unittest discover -s tests -p test_server.py` : test étendu de session et CSP stricte,
+  y compris les alias et la revalidation 304.
+- À vérifier après installation : build sans scripts inline, parcours Chromium sur profil fictif,
+  clavier, mobile, session expirée, comparaison fonctionnelle avec le cockpit.
+- Les dépendances directes sont épinglées. Le lockfile npm reste à générer et versionner dès
+  qu'un accès au registre permet de résoudre réellement les dépendances ; ensuite utiliser `npm ci`.
+- Aucun test de build ou navigateur n'est déclaré réussi dans ce lot. La CI historique n'est pas
+  encore déclenchée par les push de cette branche ; prévoir une CI frontend avec lockfile avant le basculement.
+- Aucun changement des API métier, des données SQLite, de la file de validation ni des modes réels/démo.
+
+## Suite
+
+1. Installer, verrouiller et valider le socle ; intégrer les contrôles CI.
+2. Compléter la parité de l'équipe IA et le socle de navigation/états partagés.
+3. Migrer progressivement les autres modules avec des recettes de non-régression.
+4. Vérifier la distribution et les parcours métier complets avant toute bascule de l'entrée par défaut.
+5. Fusionner uniquement après validation explicite du propriétaire.

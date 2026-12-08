@@ -592,7 +592,9 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                 # Le runtime P4 appelle _static après SON contrôle natif.
                 # Refuser aussi les alias du fichier cockpit (segments . / ..).
                 target = (WEB_DIR / (path.lstrip("/") or "index.html")).resolve()
-                if target == WEB_DIR.resolve() / "index.html" and not session_ok:
+                preview = WEB_DIR.resolve() / "react-preview"
+                if (target == WEB_DIR.resolve() / "index.html" or target == preview
+                        or preview in target.parents) and not session_ok:
                     return self._send(401, auth.LOGIN_PAGE.encode(), "text/html; charset=utf-8")
                 return self._static(path)
             if not session_ok:                                            # audit SEC-04 : clé secrète obligatoire
@@ -767,6 +769,11 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                     csp = _dashboard_csp(data)
                 except ApiError as e:
                     return self._send(e.status, {"error": str(e)})
+            elif WEB_DIR.resolve() / "react-preview" in p.parents:
+                # Aperçu React : ressources compilées locales uniquement, aucun script inline.
+                csp = ("default-src 'none'; script-src 'self'; style-src 'self'; "
+                       "connect-src 'self'; img-src 'self'; font-src 'self'; "
+                       "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
             # Revalidation de la politique même lors d'une réponse 304.
             etag = '"%s"' % hashlib.sha1(data + (csp or "").encode("ascii")).hexdigest()[:20]
             if etag in (self.headers.get("If-None-Match") or ""):
