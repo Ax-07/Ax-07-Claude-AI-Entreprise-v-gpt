@@ -102,3 +102,12 @@ jobs:
           PYTHONPATH: tests
           PYTHONUTF8: '1'
         run: python -m unittest discover -s tests/gestion_commerciale -p test_marketing_reel.py -v
+      - name: Finances (réconciliation fictive et bilan)
+        working-directory: .
+        env:
+          PYTHONPATH: tests
+          PYTHONUTF8: '1'
+        run: |
+          python -m unittest discover -s tests/budget -p test_budget_reconciliation.py -k test_uncertain_keeps_reservation -v
+          python -m unittest discover -s tests/ventes -p test_reports.py -v
+          python -m unittest discover -s tests -p test_server.py -k test_costs -v
