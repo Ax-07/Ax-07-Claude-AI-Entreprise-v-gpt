@@ -54,3 +54,9 @@ jobs:
         run: |
           python -m unittest discover -s tests/validations -p test_approval_authorization.py -v
           python -m unittest discover -s tests -p test_server.py -k test_approve_from_dashboard -v
+      - name: CRM réel (base temporaire, sans envoi)
+        working-directory: .
+        env:
+          PYTHONPATH: tests
+          PYTHONUTF8: '1'
+        run: python -m unittest discover -s tests/gestion_commerciale -p test_crm_reel.py -k CRMReel -v

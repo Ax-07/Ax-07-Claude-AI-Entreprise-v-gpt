@@ -108,6 +108,12 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 - GET /api/approvals ajoute decision_version (empreinte de la ligne complète, y compris champs non exposés). React exige cette version et la renvoie en expected_version ; le serveur la compare dans les verrous existants avant décision/résolution. Ancien cockpit compatible sans précondition. Ce n'est ni un jeton de session, ni une protection d'idempotence, ni une preuve que les aperçus ont été lus. Les règles juridiques et d'autorisation restent inchangées.
 - Les états non finaux ou erreurs sont affichés comme tels, même si HTTP indique ok:true. En cas de doute, vérification externe avant nouvelle commande. Tests TS faux fetch et tests Python existants enrichis, CI frontend étendue aux tests ciblés d'autorisation/API ; aucune action externe réelle. CI du lot Missions précédente verte (48108128793). Recette navigateur et CI Python complète restent nécessaires avant bascule.
 
+## CRM réel — premier lot
+
+- Route #/crm, contrôle mode owner (démo refusée), pagination SQL existante par POST action page en lecture, filtres globaux, recherche, tri, contacts actifs/archivés, entreprises et accès aux contacts associés. Tables shadcn et pagination serveur, sans nouvelle dépendance. TanStack Table différé jusqu'à qualification du socle de tableaux ; pas de chargement intégral.
+- Création et modification partielle des contacts, tags, archivage, opposition STOP commune et projection historique explicite, création d'entreprise. Confirmation humaine, révisions natives, mutations sans retry ni reprise hors ligne, invalidation des vues liées. Contrats CRM hétérogènes (id/revision/count/ok) validés. Aucune donnée persistée ni envoi. Absence d'opposition ne vaut pas autorisation.
+- Rattachement des entreprises, autres champs du profil, édition/archivage entreprises, fusion, historique, import/export, preuves et droits RGPD/retention restent historiques. CRM réel uniquement ; pas de changement backend. Tests faux fetch et CI ciblée CRM existante. CI précédente 48110926005 verte ; nouvelle CI et recette navigateur à vérifier.
+
 ## Suite
 
 1. Valider la CI et le tableau de bord en navigateur sous CSP ; compléter la parité des vues pilotage.

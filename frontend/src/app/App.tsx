@@ -6,6 +6,7 @@ import DashboardPage from '@/features/dashboard/DashboardPage';
 import DecisionsPage from '@/features/decisions/DecisionsPage';
 import MissionsPage from '@/features/missions/MissionsPage';
 import ObjectivesPage from '@/features/objectives/ObjectivesPage';
+import CrmPage from '@/features/crm/CrmPage';
 
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
@@ -20,5 +21,5 @@ export function App() {
     document.title = pageInfo(page).label + ' — Command HQ';
     window.scrollTo(0, 0);
   }, [page, hash]);
-  return <AppShell page={page}>{page === 'agents' ? <AgentsPage /> : page === 'decisions' ? <DecisionsPage /> : page === 'missions' ? <MissionsPage selected={missionRefFromHash(hash)} /> : page === 'objectives' ? <ObjectivesPage /> : <DashboardPage />}</AppShell>;
+  return <AppShell page={page}>{page === 'agents' ? <AgentsPage /> : page === 'decisions' ? <DecisionsPage /> : page === 'missions' ? <MissionsPage selected={missionRefFromHash(hash)} /> : page === 'objectives' ? <ObjectivesPage /> : page === 'crm' ? <CrmPage /> : <DashboardPage />}</AppShell>;
 }
