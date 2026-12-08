@@ -155,6 +155,11 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 
 - Routes #/files et #/events, lecture seule. Livrables (300), recherche locale, pages de 25, aperçu texte natif (300 000 caractères), téléchargement via pièce jointe serveur (50 Mio), validation défensive des chemins. Bibliothèque : recherche serveur (60), contenu en texte brut sans chargement de ressources ou appel web. Journal : catalogue, filtres agent/type/importance/mission, curseurs exclusifs serveur, 50 événements/page, liens missions. Pas de cache persistant ; pas de polling du journal afin de préserver la consultation. Actualiser revient au début. Identifiants JS sûrs uniquement. Aperçus protégés et tâches unitaires restent historiques. Tests faux fetch et Python sandbox/download/library/journal. CI Finances 48158853186 verte (73 tests). Recette navigateur restante.
 
+## Intégrations et maintenance
+
+- Routes #/integrations et #/maintenance. État de configuration des services, distinction configuration/accès effectif, compteurs voix et chaînes. Diagnostic ElevenLabs par consentement explicite et clic, liste de voix seulement via API existante, sans synthèse, sans retry ni déclenchement automatique. Aucun secret saisi ni champ de clé projeté. Les détails textuels restent ceux du serveur.
+- Maintenance en consultation : dernier cycle (pas une preuve d'arrêt), erreurs Stripe/IMAP, dernier événement budget, sauvegarde quotidienne et 30 dernières sauvegardes. Manifeste présent ne signifie pas intégrité vérifiée. Aucune commande de sauvegarde/restauration/suppression depuis le navigateur. Configuration des voix reste historique. Tests faux fetch et tests Python existants sans fournisseur réel. CI précédente 48161486236 verte. Aucun changement backend/dépendance. Recette navigateur restante.
+
 ## Suite
 
 1. Valider la CI et le tableau de bord en navigateur sous CSP ; compléter la parité des vues pilotage.

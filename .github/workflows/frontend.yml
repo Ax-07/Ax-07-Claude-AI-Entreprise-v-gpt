@@ -121,3 +121,11 @@ jobs:
           python -m unittest discover -s tests -p test_server.py -k test_v2_download_attachment -v
           python -m unittest discover -s tests -p test_server.py -k test_library -v
           python -m unittest discover -s tests -p test_server.py -k test_journal_ -v
+      - name: Intégrations et maintenance (configuration fictive)
+        working-directory: .
+        env:
+          PYTHONPATH: tests
+          PYTHONUTF8: '1'
+        run: |
+          python -m unittest discover -s tests -p test_server.py -k test_integrations -v
+          python -m unittest discover -s tests -p test_server.py -k test_studio_and_maintenance_are_read_only_views -v

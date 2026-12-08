@@ -92,3 +92,5 @@ Mis à jour le 08/12/2026. Une entrée par choix d'architecture, nouvelle dépen
 - ADR-042 (migration React) : finances réelles fondées sur le port recettes (factures HT et Stripe réel EUR), distinguer les limites du bilan historique et du CA par activité, afficher simulations séparées. SVG natifs ; module financier isolé conservé. Réconciliation manuelle définitive avec saisie vérifiée explicite et confirmation, verrou backend inchangé, aucun retry.
 
 - ADR-043 (migration React) : Documents et journal en lecture seule. Aperçus texte, téléchargement natif et contrôle serveur des chemins conservés ; bibliothèque cache sans appel externe. Journal paginé par identifiant et filtré côté serveur, sans polling, retour au début à l'actualisation. Pas de persistance des contenus.
+
+- ADR-044 (migration React) : intégrations en consultation, diagnostic vocal explicite via port natif, sans synthèse ni retry. Maintenance en lecture seule ; manifeste et cycle récent ne prouvent ni intégrité ni arrêt. Aucune restauration ou commande système depuis React. Secrets hors interface.
