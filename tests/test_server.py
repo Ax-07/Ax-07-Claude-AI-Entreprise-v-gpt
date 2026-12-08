@@ -574,7 +574,7 @@ class ServerTest(ServerBase):
 
     def test_zip_and_html_preview(self):
         import zipfile
-        from test_quality import GOOD, site
+        from moteur.test_quality import GOOD, site
         d = self.cfg.workspace / "livraisons" / "commande-1" / "site"
         site(d, {"css/style.css": "body{color:red}", "app.txt": "x"})
         with zipfile.ZipFile(d.parent / "site.zip", "w") as z:

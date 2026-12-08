@@ -33,7 +33,7 @@ from ai_studio.studio.arrangement.repository import Arrangement
 from ai_studio.studio.arrangement.providers import LocalSimulation
 from test_core import Base
 from test_server import ServerBase
-from test_module_services import acquired
+from integration.test_module_services import acquired
 
 
 class FakeProvider:

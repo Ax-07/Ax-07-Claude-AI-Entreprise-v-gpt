@@ -36,7 +36,7 @@ from ai_studio.automation.workflows import NotFound
 from ai_studio.process_lock import acquire, MaintenanceBusy
 from test_core import Base
 from test_server import login_test_cookie
-from test_module_authorization import AuthMixin
+from integration.test_module_authorization import AuthMixin
 
 class ComposedTest(AuthMixin,Base):
     def setUp(self):
