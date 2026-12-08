@@ -185,6 +185,10 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 
 - Inspecteur F1 : volume, gain, fondus audio/vidéo, échelle, X/Y, rotation 0/90/180/270, opacité ; bornes et compatibilité natifs, upgrade v2 sans perte, remise aux défauts. Création et modification texte/sous-titres (160 caractères imprimables), CAS existant. Moniteur montage explicite, canvas sans style inline, horloge projet, offsets source, pause sur chargement, erreur/timeout/masquage fenêtre, libération des médias, priorité dernière piste visuelle et six pistes audio max, gain borné. Aucun rendu ni appel externe ; approximation de composition (pas de superposition complète), Creative protégé par stream natif. Recette navigateur requise, notamment audio, codecs et synchronisation. CI lot 2 48186300726 verte. Tests unitaires et effets Python existants.
 
+## Studio vidéo — lot 4
+
+- Panneau export ouvert volontairement, quatre profils CPU natifs, résolution sans agrandissement, précontrôle E1 (10 min, 24 clips actifs, 1 Gio sources), mise en file confirmée avec CAS, lecture toutes les 2 s si travaux actifs, annulation et état autoritaire. Pas de lancement FFmpeg HTTP ni publication. Téléchargement propriétaire MP4 via nouvelle route fermée sur ID d'export terminé, SHA-256, identité descripteur, chemins contrôlés, droits/provenance natifs revérifiés avant transfert, deux slots, pièce jointe no-store. Pas de range ni de reprise de téléchargement, pas de garantie de révocation pendant transfert. Test HTTP fixture binaire, sans FFmpeg réel ; recette navigateur et validation sécurité complète restantes. CI lot 3 48187232178 verte. Aucun paquet ajouté.
+
 ## Suite
 
 1. Valider la CI et le tableau de bord en navigateur sous CSP ; compléter la parité des vues pilotage.

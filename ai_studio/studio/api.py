@@ -57,6 +57,9 @@ def _handle(handler, cfg, db, method, parts, q):
             if parts and parts[0]=="templates":
                 from .templates.api import get
                 return get(handler,store,parts,q)
+            if len(parts) == 3 and parts[0] == "exports" and parts[2] == "download":
+                from .render.download import serve
+                return serve(handler, store, parts[1])
             if parts == ["exports"] or (len(parts) == 2 and parts[0] == "exports"):
                 from .render.jobs import Queue
                 queue = Queue(store)

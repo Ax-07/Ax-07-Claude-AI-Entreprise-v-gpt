@@ -171,3 +171,9 @@ jobs:
           PYTHONPATH: tests
           PYTHONUTF8: '1'
         run: python -m unittest discover -s tests/modules/studio -p test_studio_effects.py -v
+      - name: Studio (file d'export et téléchargement contrôlé)
+        working-directory: .
+        env:
+          PYTHONPATH: tests
+          PYTHONUTF8: '1'
+        run: python -m unittest discover -s tests/modules/studio -p test_studio_render_api.py -v

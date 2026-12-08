@@ -2,6 +2,8 @@ import {ApiError} from './agents.ts';
 import {UncertainWriteError} from './owner-write.ts';
 import {record} from '../features/missions/model.ts';
 import {ident,parseDoc,parseProject,parseProjects,parseHistory,parseAsset,parseAssets,projectName,presets,changedDoc,equal,uploadValid,type Command,type Project,type Doc} from '../features/studio/model.ts';
+import {parseJob,parseJobs,validProfile,cancellable,preflight,type Profile,type Job} from '../features/studio/exports.ts';
+import type {Asset} from '../features/studio/model.ts';
 type IO={signal?:AbortSignal;fetcher?:typeof fetch};
 const root='/api/studio-edit';
 function projectPath(id:string){if(!ident(id))throw new ApiError(400,'Projet invalide.');return '/projects/'+id;}
@@ -43,4 +45,14 @@ export async function upload(f:File,io:IO={}){
 export async function saveMontage(base:Project,document:Doc,io:IO={}){
  if(!parseProject(base)||base.document.archived||!parseDoc(document)||document.archived||document.name!==base.document.name||!equal(document.settings,base.document.settings)||equal(document,base.document))throw new ApiError(400,'Modification du montage invalide.');
  return request(projectPath(base.id)+'/save',x=>{const p=parseProject(x);return p&&p.id===base.id&&p.revision===base.revision+1&&equal(p.document,document)?p:null;},io,{expected_revision:base.revision,document});
+}
+
+export async function getExports(pid:string,io?:IO){if(!ident(pid))throw new ApiError(400,'Projet invalide.');return request('/exports?'+new URLSearchParams({project:pid}),x=>parseJobs(x,pid),io);}
+export async function enqueueExport(p:Project,profile:Profile,assets:Map<string,Asset>,io:IO={}){
+ if(!parseProject(p)||!validProfile(profile)||preflight(p.document,assets).errors.length)throw new ApiError(400,'Montage ou profil incompatible avec le rendu E1.');
+ return request('/exports',x=>{const j=parseJob(x);return j&&j.project_id===p.id&&j.revision===p.revision&&j.profile===profile&&j.status==='queued'?j:null;},io,{project_id:p.id,expected_revision:p.revision,profile});
+}
+export async function cancelExport(j:Job,io:IO={}){
+ if(!parseJob(j)||!cancellable(j))throw new ApiError(400,'Export non annulable.');
+ return request('/exports/'+j.id+'/cancel',x=>{const r=parseJob(x);return r&&r.id===j.id&&r.project_id===j.project_id&&r.revision===j.revision&&r.profile===j.profile&&!cancellable(r)?r:null;},io,{});
 }
