@@ -114,6 +114,12 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 - Création et modification partielle des contacts, tags, archivage, opposition STOP commune et projection historique explicite, création d'entreprise. Confirmation humaine, révisions natives, mutations sans retry ni reprise hors ligne, invalidation des vues liées. Contrats CRM hétérogènes (id/revision/count/ok) validés. Aucune donnée persistée ni envoi. Absence d'opposition ne vaut pas autorisation.
 - Rattachement des entreprises, autres champs du profil, édition/archivage entreprises, fusion, historique, import/export, preuves et droits RGPD/retention restent historiques. CRM réel uniquement ; pas de changement backend. Tests faux fetch et CI ciblée CRM existante. CI précédente 48110926005 verte ; nouvelle CI et recette navigateur à vérifier.
 
+## Prospection et pipeline commercial
+
+- Deux routes React supplémentaires. Prospection en lecture seule : compteurs globaux et recherche/filtrage local sur les 500 fiches maximum renvoyées par le serveur, détail et source publique, liens CRM/missions/décisions. Démo exclue. Pas d'envoi ni de mutation de statut.
+- Pipeline réel uniquement : Kanban des étapes serveur, filtres, montants en centimes, horizons et taux de devis calculés côté serveur. Création sur email CRM exact, édition, déplacements entre étapes ouvertes par glisser-déposer ou sélecteur, perte motivée après résolution des rappels, création et résolution des rappels. Victoire manuelle interdite. Confirmation, relecture et révisions natives, mutations sans retry ni stockage persistant. Les montants ne sont pas des encaissements.
+- Configuration des étapes, cohortes détaillées, historique, liaison des documents restent historiques ; glisser-déposer HTML natif et tableaux shadcn, dnd-kit/TanStack Table différés sans nouveau verrou. Tests faux fetch et pipeline Python réel sur base temporaire. CI précédente 48112681920 verte (38 tests frontend). Nouvelle CI et recette navigateur à vérifier.
+
 ## Suite
 
 1. Valider la CI et le tableau de bord en navigateur sous CSP ; compléter la parité des vues pilotage.
