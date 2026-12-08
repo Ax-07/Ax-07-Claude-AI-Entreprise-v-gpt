@@ -1,3 +1,4 @@
+import {validEffects,validCaption} from './effects.ts';
 import {TICKS,MAX_TIME,ident,parseDoc,type Asset,type Clip,type Doc,type Track} from './model.ts';
 export const trackLabels:Record<Track['type'],string>={video:'Vidéo',image:'Image',overlay:'Superposition',text:'Texte',subtitle:'Sous-titres',narration:'Narration',music:'Musique',audio:'Audio'};
 const allowed:Partial<Record<Track['type'],Asset['kind'][]>>={video:['video','image'],image:['image'],overlay:['video','image'],audio:['audio'],narration:['audio'],music:['audio']};
@@ -10,7 +11,7 @@ export function findClip(d:Doc,id:string|null){for(const track of d.tracks){cons
 export const points=(d:Doc)=>[...new Set([0,...d.tracks.flatMap(t=>t.clips.flatMap(c=>[c.start,c.start+c.duration]))])].sort((a,b)=>a-b);
 export function streamHref(id:string){if(!ident(id))throw Error('Média invalide.');return '/api/studio-edit/assets/'+id+'/stream';}
 export function clipLabel(c:Clip,a:Map<string,Asset>){return c.asset_id===null?c.text??'Texte':a.get(c.asset_id)?.filename??'Média indisponible';}
-type Op={kind:'track';type:Track['type'];id:string}|{kind:'toggle';id:string;field:'locked'|'muted'|'hidden'}|{kind:'insert';trackId:string;assetId:string;id:string;start:number}|{kind:'update';id:string;trackId:string;start:number;source_in:number;duration:number}|{kind:'split';id:string;newId:string;position:number}|{kind:'delete';id:string};
+type Op={kind:'track';type:Track['type'];id:string}|{kind:'toggle';id:string;field:'locked'|'muted'|'hidden'}|{kind:'insert';trackId:string;assetId:string;id:string;start:number}|{kind:'caption';id:string;trackId:string;start:number;duration:number;text:string}|{kind:'update';id:string;trackId:string;start:number;source_in:number;duration:number;text?:string;effects?:Record<string,number>}|{kind:'split';id:string;newId:string;position:number}|{kind:'delete';id:string};
 export type Edit=Op;
 function require(ok:unknown,msg:string):asserts ok {if(!ok)throw Error(msg);}
 function validateClip(t:Track,c:Clip,assets:Map<string,Asset>){
@@ -18,8 +19,7 @@ function validateClip(t:Track,c:Clip,assets:Map<string,Asset>){
  require(c.asset_id===null?['text','subtitle'].includes(t.type):a&&compatible(t,a),'Média incompatible avec la piste.');
  require([c.start,c.source_in,c.duration].every(Number.isSafeInteger)&&c.start>=0&&c.source_in>=0&&c.duration>0&&c.start+c.duration<=MAX_TIME,'Temps du clip invalide.');
  require(!a||a.kind==='image'?c.source_in===0:c.source_in+c.duration<=a.duration_ticks,'Limite du média source dépassée.');
- const e=c.effects??{};
- require((e.audio_in??0)+(e.audio_out??0)<=c.duration&&(e.video_in??0)+(e.video_out??0)<=c.duration,'Fondus plus longs que le clip.');
+ require(c.asset_id===null?validCaption(c.text)&&c.effects===undefined:c.text===undefined&&validEffects(c.effects??{},c.duration,a?.kind),'Texte ou effets incompatibles / hors limites.');
  require(!t.clips.some(o=>o.id!==c.id&&c.start<o.start+o.duration&&o.start<c.start+c.duration),'Chevauchement sur cette piste.');
 }
 export function editDoc(base:Doc,assets:Map<string,Asset>,op:Edit):{document:Doc;selected:string|null}{
@@ -37,11 +37,15 @@ export function editDoc(base:Doc,assets:Map<string,Asset>,op:Edit):{document:Doc
   fresh(op.id);const t=track(op.trackId),a=assets.get(op.assetId);unlocked(t);require(a,'Média introuvable.');
   const c:Clip={id:op.id,asset_id:a.id,start:op.start,source_in:0,duration:a.kind==='image'?5*TICKS:a.duration_ticks};
   validateClip(t,c,assets);if(!d.asset_ids.includes(a.id)){require(d.asset_ids.length<500,'Trop de médias.');d.asset_ids.push(a.id);}t.clips.push(c);selected=c.id;
+ }else if(op.kind==='caption'){
+  fresh(op.id);const t=track(op.trackId);unlocked(t);const c:Clip={id:op.id,asset_id:null,start:op.start,source_in:0,duration:op.duration,text:op.text};validateClip(t,c,assets);d.schema_version=2;t.clips.push(c);selected=c.id;
  }else{
   const found=findClip(d,op.id);require(found,'Clip introuvable.');const {track:t,clip:c}=found;unlocked(t);
   if(op.kind==='delete'){t.clips=t.clips.filter(x=>x.id!==c.id);}
   else if(op.kind==='update'){
-   const dest=track(op.trackId);unlocked(dest);const next={...c,start:op.start,source_in:op.source_in,duration:op.duration};validateClip(dest,next,assets);
+   const dest=track(op.trackId);unlocked(dest);const next={...c,start:op.start,source_in:op.source_in,duration:op.duration};if(op.text!==undefined){require(c.asset_id===null,'Clip texte requis.');next.text=op.text;}
+   if(op.effects!==undefined){require(c.asset_id!==null,'Effets interdits sur le texte.');if(Object.keys(op.effects).length){next.effects={...op.effects};d.schema_version=2;}else delete next.effects;}
+   validateClip(dest,next,assets);
    t.clips=t.clips.filter(x=>x.id!==c.id);dest.clips.push(next);selected=c.id;
   }else if(op.kind==='split'){
    fresh(op.newId);const delta=op.position-c.start;require(delta>0&&delta<c.duration,'Place la tête à l’intérieur du clip.');

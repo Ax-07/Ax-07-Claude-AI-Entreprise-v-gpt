@@ -1,3 +1,4 @@
+import {validCaption,validEffects} from './effects.ts';
 import {record} from '../missions/model.ts';
 export const TICKS=240000,MAX_TIME=6*3600*TICKS,MAX_UPLOAD=256*1024*1024;
 export const presets=['16:9','9:16','1:1'] as const;
@@ -26,8 +27,8 @@ export function parseDoc(x:unknown):Doc|null{
   for(const c of t.clips){
    if(!record(c)||!ident(c.id)||seen.has(c.id)||!integer(c.start,0,MAX_TIME)||!integer(c.source_in,0,MAX_TIME)||!integer(c.duration,1,MAX_TIME)||c.start+c.duration>MAX_TIME)return null;
    const base='id asset_id start source_in duration';
-   if(caption){if(x.schema_version!==2||!exact(c,base+' text')||c.asset_id!==null||c.source_in!==0||!label(c.text,160))return null;}
-   else {if(!ident(c.asset_id)||!ids.has(c.asset_id)||(!exact(c,base)&&!(x.schema_version===2&&exact(c,base+' effects')&&record(c.effects)&&Object.entries(c.effects).every(([k,v])=>['volume','gain_db','audio_in','audio_out','scale','x','y','rotation','opacity','video_in','video_out'].includes(k)&&integer(v,-100,MAX_TIME)))))return null;}
+   if(caption){if(x.schema_version!==2||!exact(c,base+' text')||c.asset_id!==null||c.source_in!==0||!validCaption(c.text))return null;}
+   else {if(!ident(c.asset_id)||!ids.has(c.asset_id)||(!exact(c,base)&&!(x.schema_version===2&&exact(c,base+' effects')&&validEffects(c.effects,c.duration))))return null;}
    seen.add(c.id);
   }
  }

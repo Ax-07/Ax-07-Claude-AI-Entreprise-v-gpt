@@ -104,3 +104,5 @@ Mis à jour le 08/12/2026. Une entrée par choix d'architecture, nouvelle dépen
 - ADR-048 (migration React) : Studio lot 1 sur stockage natif, document v1/v2 intégral et révision CAS, import local borné sans URL, licence consultative. Pas de rendu/publication ni de lecture automatique ; édition multimédia et Creative protégés restent natifs en attendant qualification CSP et timeline.
 
 - ADR-049 (migration React) : timeline SVG à largeur bornée et commandes pures TypeScript ; confirmation et CAS natif pour chaque mutation. Aperçu individuel volontaire via stream propriétaire ; ajout media-src 'self' à la CSP React, aucun assouplissement script/style ni Creative. Pas encore de composition synchronisée.
+
+- ADR-050 (migration React) : inspecteur F1 et sous-titres via document v2 natif, limites serveur reproduites. Moniteur local canvas avec flux propriétaire, lecture volontaire, priorité visuelle et six pistes audio comme natif, gain navigateur borné ; approximation distincte du rendu FFmpeg. Pas de nouvelle CSP ni de flux Creative générique.

@@ -181,6 +181,10 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 
 - Route #/studio/<id> : panneaux médias/moniteur source/inspecteur, timeline SVG multipiste, tête de lecture et zoom relatif, ajout pistes et clips, déplacement souris ou champs, rognage numérique, scission, retrait, verrou/muet/masqué, undo/redo. Chaque mutation confirmée, document complet et CAS natif ; blocage sur conflit/issue inconnue, relecture obligatoire. Aucun autosave ni rendu. Moniteur source sur clic uniquement via stream propriétaire ; CSP aperçu React media-src 'self', ni blob, ni URL externe, ni changement Creative. Lecture synchronisée, poignées de trim, effets éditables, textes et export restent natifs. Tests faux fetch et HTTP ; fixtures anciennes Studio corrigées pour Origin exact et cookie propriétaire. Recette navigateur requise.
 
+## Studio vidéo — lot 3
+
+- Inspecteur F1 : volume, gain, fondus audio/vidéo, échelle, X/Y, rotation 0/90/180/270, opacité ; bornes et compatibilité natifs, upgrade v2 sans perte, remise aux défauts. Création et modification texte/sous-titres (160 caractères imprimables), CAS existant. Moniteur montage explicite, canvas sans style inline, horloge projet, offsets source, pause sur chargement, erreur/timeout/masquage fenêtre, libération des médias, priorité dernière piste visuelle et six pistes audio max, gain borné. Aucun rendu ni appel externe ; approximation de composition (pas de superposition complète), Creative protégé par stream natif. Recette navigateur requise, notamment audio, codecs et synchronisation. CI lot 2 48186300726 verte. Tests unitaires et effets Python existants.
+
 ## Suite
 
 1. Valider la CI et le tableau de bord en navigateur sous CSP ; compléter la parité des vues pilotage.

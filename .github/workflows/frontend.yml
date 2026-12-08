@@ -165,3 +165,9 @@ jobs:
         run: |
           python -m unittest discover -s tests/modules/studio -p test_studio_stream.py -v
           python -m unittest discover -s tests -p test_server.py -k test_dashboard_page_requires_session -v
+      - name: Studio (effets F1 natifs)
+        working-directory: .
+        env:
+          PYTHONPATH: tests
+          PYTHONUTF8: '1'
+        run: python -m unittest discover -s tests/modules/studio -p test_studio_effects.py -v
