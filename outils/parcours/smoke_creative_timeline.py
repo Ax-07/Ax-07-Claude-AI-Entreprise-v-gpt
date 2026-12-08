@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import threading
 from playwright.sync_api import sync_playwright,expect
-from ..recette_integration_b import NativeB
+from ..recettes.recette_integration_b import NativeB
 from ai_studio import auth
 from ai_studio.server import make_server
 

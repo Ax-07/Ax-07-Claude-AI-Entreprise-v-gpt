@@ -3,8 +3,8 @@ import json
 from pathlib import Path
 import threading
 from playwright.sync_api import sync_playwright,expect
-from ..recette_integration_b import NativeB
-from ..recette_integration_b4 import LONG_WAV
+from ..recettes.recette_integration_b import NativeB
+from ..recettes.recette_integration_b4 import LONG_WAV
 from ai_studio import auth
 from ai_studio.server import make_server
 

@@ -4,9 +4,9 @@ from pathlib import Path
 import threading
 import time
 from playwright.sync_api import sync_playwright,expect
-from ..recette_integration_b import NativeB
-from ..recette_integration_b4 import LONG_WAV
-from ..recette_integration_b2 import draft_body
+from ..recettes.recette_integration_b import NativeB
+from ..recettes.recette_integration_b4 import LONG_WAV
+from ..recettes.recette_integration_b2 import draft_body
 from ai_studio import auth
 from ai_studio.server import make_server
 from ai_studio.studio.repository import uid
