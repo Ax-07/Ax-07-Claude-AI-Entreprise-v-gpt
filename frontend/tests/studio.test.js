@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {parseProject,parseDoc,parseAsset,changedDoc,uploadValid,montageHref,MAX_UPLOAD} from '../src/features/studio/model.ts';
+import {execute,upload,getProjects} from '../src/api/studio.ts';
+import {ApiError} from '../src/api/agents.ts';
+import {UncertainWriteError} from '../src/api/owner-write.ts';
+const id='a'.repeat(32),aid='b'.repeat(32),stamp='2026-12-08T10:00:00Z';
+const d={schema_version:2,name:'Fixture',archived:false,settings:{width:1920,height:1080,fps_num:30,fps_den:1},asset_ids:[aid],tracks:[{id:'c'.repeat(32),type:'video',name:'Vidéo',locked:false,muted:false,hidden:false,clips:[{id:'d'.repeat(32),asset_id:aid,start:0,source_in:0,duration:240000,effects:{scale:110}}]}]};
+const p={id,revision:4,document:d,can_undo:true,can_redo:false,updated:stamp};
+const a={id:aid,sha256:'f'.repeat(64),filename:'fixture.wav',size:1,kind:'audio',duration_ticks:240000,width:null,height:null,codec:'pcm_s16le',created:stamp,license:{status:'unknown',holder:'',reference:'',notes:''}};
+const res=(v,status=200)=>new Response(JSON.stringify(v),{status});
+test('projet v2 : préserver la totalité des pistes et effets lors du renommage',()=>{
+ assert.ok(parseProject(p));assert.equal(parseDoc({...d,settings:{...d.settings,width:1919}}),null);
+ assert.equal(parseDoc({...d,tracks:[{...d.tracks[0],clips:[{...d.tracks[0].clips[0],asset_id:id}]}]}),null);
+ const n=changedDoc({kind:'rename',base:p,name:' Nouveau '});assert.deepEqual(n,{...d,name:'Nouveau'});assert.equal(d.name,'Fixture');
+ assert.equal(montageHref(id),'/studio/montage.html?project='+id);assert.throws(()=>montageHref('../'));
+});
+test('projet : sauvegarde CAS et document exact, conflit non rejoué',async()=>{
+ const c={kind:'archive',base:p};let calls=0;
+ const next=await execute(c,{fetcher:async(url,o)=>{calls++;assert.equal(url,'/api/studio-edit/projects/'+id+'/save');assert.equal(o.headers['X-AI-Studio'],'1');assert.equal(o.credentials,'same-origin');assert.deepEqual(JSON.parse(o.body),{expected_revision:4,document:{...d,archived:true}});return res({...p,revision:5,document:{...d,archived:true}});}});assert.equal(next.revision,5);assert.equal(calls,1);
+ calls=0;await assert.rejects(execute(c,{fetcher:async()=>{calls++;return res({},409);}}),ApiError);assert.equal(calls,1);
+ await assert.rejects(execute(c,{fetcher:async()=>res({...p,revision:5})}),UncertainWriteError);
+});
+test('création : format natif, duplication et contrôle historique',async()=>{
+ const newDoc={schema_version:1,name:'Short',archived:false,settings:{width:1080,height:1920,fps_num:30,fps_den:1},asset_ids:[],tracks:[]};
+ const r=await execute({kind:'create',name:'Short',preset:'9:16'},{fetcher:async(url,o)=>{assert.equal(url,'/api/studio-edit/projects');assert.deepEqual(JSON.parse(o.body),{name:'Short',preset:'9:16'});return res({...p,revision:1,document:newDoc},201);}});assert.equal(r.document.name,'Short');
+ const copy=await execute({kind:'duplicate',base:p,name:'Copie'},{fetcher:async()=>res({...p,id:aid,revision:1,document:{...d,name:'Copie'}})});assert.equal(copy.id,aid);
+ await assert.rejects(execute({kind:'redo',base:p},{fetcher:async()=>{throw Error('interdit');}}),ApiError);
+ await assert.rejects(execute({kind:'restore',base:p,revision:5},{fetcher:async()=>{throw Error('interdit');}}),ApiError);
+});
+test('médiathèque : import binaire borné, aucune licence implicite',async()=>{
+ assert.ok(parseAsset(a));assert.equal(parseAsset({...a,license:{...a.license,status:'approved'}}),null);
+ for(const f of [{name:'../x.wav',size:1},{name:'x.exe',size:1},{name:'x.wav',size:MAX_UPLOAD+1}])assert.equal(uploadValid(f),false);
+ const f=new File(['x'],'fixture.wav');let calls=0;
+ assert.equal((await upload(f,{fetcher:async(url,o)=>{calls++;assert.equal(url,'/api/studio-edit/assets/upload?name=fixture.wav');assert.equal(o.body,f);assert.equal(o.headers['Content-Type'],'application/octet-stream');assert.equal(o.headers['X-AI-Studio'],'1');return res(a);}})).license.status,'unknown');assert.equal(calls,1);
+ await assert.rejects(upload(f,{fetcher:async()=>res({},408)}),UncertainWriteError);
+ await assert.rejects(getProjects({fetcher:async()=>res({},401)}),ApiError);
+});

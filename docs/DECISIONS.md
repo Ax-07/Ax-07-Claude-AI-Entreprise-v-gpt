@@ -100,3 +100,5 @@ Mis à jour le 08/12/2026. Une entrée par choix d'architecture, nouvelle dépen
 - ADR-046 (migration React) : Automation reste exclusivement désactivée et simulée. Éditeur SVG React pour éviter une modification CSP ou du verrou pnpm ; React Flow à qualifier ultérieurement. Contrats natifs de version et événement conservés, aucune exécution réelle ni retry automatique. Espaces avancés historiques jusqu'à migration spécifique.
 
 - ADR-047 (migration React) : conserver les illustrations originales de la ville, reconstruire uniquement le SVG statique via balises et attributs autorisés, références locales et sans styles inline. États réels des agents et préférences natives, modes de supervision, pas de lancement d'action. Chat historique conservé.
+
+- ADR-048 (migration React) : Studio lot 1 sur stockage natif, document v1/v2 intégral et révision CAS, import local borné sans URL, licence consultative. Pas de rendu/publication ni de lecture automatique ; édition multimédia et Creative protégés restent natifs en attendant qualification CSP et timeline.

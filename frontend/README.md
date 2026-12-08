@@ -173,6 +173,10 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 - Route #/city : carte SVG statique historique reconstruite via liste fermée de balises/attributs, sans HTML ni style inline, références SVG locales seules. Quartiers et variantes issus de carte.json, modes carte/activité/supervision, sélection souris et liste accessible, vues ville/bureaux et variantes persistées par API native. États et compteurs agents (5 s), tâches récentes (15 s, 4 par agent puis 4 par pôle), distinction pôles prévus. Aucun appel IA. Pas de garantie atomique sur les préférences carte concurrentes. Animations historiques et chat PDG restent natifs ; recette réelle du SVG, CSP et navigateur à effectuer. Aucun paquet ajouté.
 - CI Automation 48166255920 : frontend vert, HTTP strict échoué car test raw utilisait la clé bootstrap et non le cookie propriétaire ; correction du fixture via owner_cookie(), sans modifier l'authentification.
 
+## Studio vidéo — lot 1
+
+- Route #/studio : catalogue projets et médias, création trois formats, renommage, duplication, archivage/désarchivage, historique, undo/redo/restauration, association et import binaire local (256 Mio). Documents v1/v2 préservés intégralement lors des changements, CAS expected_revision et garde provenance natives, confirmation explicite, aucun retry. Métadonnées de licence en consultation, aucun droit implicite. Montage, preview, agent vidéo, réglages, exports, templates, Creative et licences en édition restent natifs ; CSP inchangée (pas de media-src React). Aucun paquet ajouté. CI Ville 48168025620 verte. Tests faux fetch et HTTP Studio isolé. Recette navigateur et média réel restante.
+
 ## Suite
 
 1. Valider la CI et le tableau de bord en navigateur sous CSP ; compléter la parité des vues pilotage.
