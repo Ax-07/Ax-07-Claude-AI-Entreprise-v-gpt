@@ -5,7 +5,7 @@ import sqlite3
 
 from .models import StudioError, fields, require
 from .repository import Store
-from .media import import_stream, import_approved, MAX_BYTES
+from .media import import_stream, import_approved, import_agent_video, MAX_BYTES
 
 
 def content_length(handler, limit):
@@ -96,6 +96,9 @@ def _handle(handler, cfg, db, method, parts, q):
             if parts == ["assets", "legacy"]:
                 fields(data, ("id",))
                 return handler._send(200, import_approved(cfg, store, db, data["id"]))
+            if parts == ["assets", "agent-video"]:
+                fields(data, ("id",))
+                return handler._send(200, import_agent_video(cfg, store, db, data["id"]))
             if len(parts) == 3 and parts[0] == "assets" and parts[2] == "license":
                 fields(data, ("document", "expected"))
                 return handler._send(200, store.set_license(parts[1], data["document"], data["expected"]))

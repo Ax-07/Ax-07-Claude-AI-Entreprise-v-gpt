@@ -11,7 +11,8 @@ POST projects/{id}/duplicate : expected_revision, name.
 POST projects/{id}/undo et redo : expected_revision.
 POST projects/{id}/restore : expected_revision, revision.
 POST assets/upload?name=... : octets bruts.
-POST assets/legacy : id numérique d'une capture approuvée.
+POST assets/legacy : id numérique d'une image validée (table medias, statut approved).
+POST assets/agent-video : id numérique d'une vidéo de l'agent Vidéo (table videos ; refusée si en rendu ou en échec). Fichier relu sous data/videos et comparé à l'empreinte du rendu ; licence « inconnue » à l'import ; pas de doublon (même empreinte = même média). Ajouté le 08/12/2026.
 
 201 création ; 200 succès ; 400 validation ; 401 session ; 403 origine ; 404 absent ; 409 révision obsolète ; 413 taille ; 503 stockage occupé. Les réponses n'exposent pas les chemins physiques. Aucun DELETE ni publication. Le format des projets est défini et validé dans models.py. Archivage par document.archived, renommage par document.name. La liste des médias ne confère aucun droit agent.
 

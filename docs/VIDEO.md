@@ -155,7 +155,9 @@ Le montage sert à assembler tes propres vidéos à partir de tes médias, sans 
 
 1. **Créer un projet** : Studio vidéo › « + Nouveau projet », au format 16:9, 9:16 (Short) ou 1:1. Le format est
    respecté de bout en bout : moniteur, vignettes et exports.
-2. **Importer des médias** dans la médiathèque (256 Mio au plus par fichier). Les originaux ne sont jamais modifiés.
+2. **Importer des médias** dans la médiathèque (256 Mio au plus par fichier) : un fichier de ton PC, ou en un clic
+   une vidéo de l'agent ou une image validée (bouton « Ajouter au montage » dans « Vidéos de l'agent » et « Images
+   de l'agent »). Les originaux ne sont jamais modifiés, et un média déjà présent n'est pas dupliqué.
    Pour chaque média, déclare ses droits (« Modifier la licence ») : détenus, sous licence, domaine public, inconnu
    ou restreint. Une licence inconnue n'autorise pas la publication.
 3. **Monter sur la timeline** : glisser les médias, couper avec les poignées, aimantation, raccourcis clavier,

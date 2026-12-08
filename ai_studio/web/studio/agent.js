@@ -21,6 +21,20 @@ async function call(method,path,data){
 }
 const empty=text=>node("li",{class:"empty",text});
 
+/* Ajouter au montage (08/12/2026) : la vidéo ou l'image entre dans la médiathèque du montage, sans droit
+   accordé (licence « inconnue » jusqu'à ta déclaration). Un média déjà présent n'est pas dupliqué. */
+function addToMontage(path,id,label){
+  const out=node("span",{class:"meta",role:"status"});
+  const button=node("button",{type:"button",text:"Ajouter au montage","aria-label":"Ajouter au montage : "+label,onclick:async()=>{
+    button.disabled=true;out.textContent="Ajout en cours…";
+    try{const a=await call("POST","/api/studio-edit/assets/"+path,{id});
+      out.textContent="Dans la médiathèque : "+a.filename+(a.license&&a.license.status==="unknown"?" (droits à déclarer)":"");
+      window.dispatchEvent(new CustomEvent("studio-assets-changed"));}
+    catch(e){out.textContent=e.message;}
+    finally{button.disabled=false;}}});
+  return [button,out];
+}
+
 let data=null;
 function renderVideos(){
   const list=$("agent-videos"),filter=$("agent-video-filter").value;list.replaceChildren();
@@ -29,6 +43,7 @@ function renderVideos(){
     const actions=node("div",{class:"actions"});
     if(v.status==="proposed")actions.append(node("a",{class:"button primary",href:"/#decisions",text:"Décider"}));
     if(v.youtube_id)actions.append(node("a",{class:"button",href:"https://youtu.be/"+encodeURIComponent(v.youtube_id),target:"_blank",rel:"noopener noreferrer",text:"Voir sur YouTube"}));
+    if(!["rendering","failed"].includes(v.status))actions.append(...addToMontage("agent-video",v.id,v.title||"vidéo n°"+v.id));
     list.append(node("li",{class:"review-card","data-video":String(v.id)},
       node("div",{class:"thumb "+(v.format==="short"?"f9x16":"f16x9"),text:v.duration?Math.round(v.duration)+" s":"Vidéo"}),
       node("strong",{text:v.title||"Vidéo n°"+v.id}),
@@ -50,8 +65,9 @@ function renderChannels(){
 }
 function renderMedias(){
   const list=$("agent-medias");list.replaceChildren();
-  for(const m of data.medias)list.append(node("li",{class:"media-row"},node("strong",{text:m.title||"Image n°"+m.id}),
-    node("span",{class:"meta",text:(STATUS[m.status]||m.status)+" · "+m.source+" · "+(m.width||"—")+" × "+(m.height||"—")}),m.description?node("p",{class:"hint",text:m.description}):null));
+  for(const m of data.medias)list.append(node("li",{class:"media-row","data-media":String(m.id)},node("strong",{text:m.title||"Image n°"+m.id}),
+    node("span",{class:"meta",text:(STATUS[m.status]||m.status)+" · "+m.source+" · "+(m.width||"—")+" × "+(m.height||"—")}),m.description?node("p",{class:"hint",text:m.description}):null,
+    m.status==="approved"?node("div",{class:"actions"},...addToMontage("legacy",m.id,m.title||"image n°"+m.id)):null));
   if(!data.medias.length)list.append(empty("Aucune image pour l’agent. Les captures de l’app se créent dans Réglages des voix."));
 }
 

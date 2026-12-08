@@ -299,7 +299,7 @@ L'installation prend une dizaine de minutes sur Windows et ne demande que Python
 
 ## 12. Tests et qualité
 
-Les tests n'appellent jamais l'API : un faux modèle rejoue des réponses au format exact de l'API. Au 08/12/2026 : 817 tests du socle, 432 tests des modules et les recettes natives, exécutés à chaque PR sous Windows (Python 3.11, celle du PC du propriétaire) et Linux (Python 3.10 et 3.13), avec le lint Pyflakes, deux parcours navigateur réels et la recette de l'exécutable de bureau. La couverture des lignes de `ai_studio/`, recettes natives comprises, est mesurée en CI (seuils : 78 % au total, 70 % pour `studio/`). Commandes et procédures : [CONTINUITE.md](CONTINUITE.md).
+Les tests n'appellent jamais l'API : un faux modèle rejoue des réponses au format exact de l'API. Au 08/12/2026 : 821 tests du socle, 432 tests des modules et les recettes natives, exécutés à chaque PR sous Windows (Python 3.11, celle du PC du propriétaire) et Linux (Python 3.10 et 3.13), avec le lint Pyflakes, deux parcours navigateur réels et la recette de l'exécutable de bureau. La couverture des lignes de `ai_studio/`, recettes natives comprises, est mesurée en CI (seuils : 78 % au total, 70 % pour `studio/`). Commandes et procédures : [CONTINUITE.md](CONTINUITE.md).
 
 **Règles qualité** : tout nouvel outil ou agent arrive avec son test ; les tests passent avant chaque livraison ; le premier lancement réel de chaque version est fait avec `run --once` et un objectif simple.
 
