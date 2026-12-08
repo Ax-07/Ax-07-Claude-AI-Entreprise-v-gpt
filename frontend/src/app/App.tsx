@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { AppShell } from '@/components/layout/AppShell';
-import { pageInfo, resolvePreviewPage, missionRefFromHash } from '@/components/layout/navigation';
+import { pageInfo, resolvePreviewPage, missionRefFromHash, orderRefFromHash } from '@/components/layout/navigation';
 import AgentsPage from '@/features/agents/AgentsPage';
 import DashboardPage from '@/features/dashboard/DashboardPage';
 import DecisionsPage from '@/features/decisions/DecisionsPage';
@@ -10,6 +10,7 @@ import CrmPage from '@/features/crm/CrmPage';
 import ProspectsPage from '@/features/prospects/ProspectsPage';
 import PipelinePage from '@/features/pipeline/PipelinePage';
 import CommercialPage from '@/features/commercial/CommercialPage';
+import SalesPage from '@/features/sales/SalesPage';
 
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
@@ -24,5 +25,5 @@ export function App() {
     document.title = pageInfo(page).label + ' — Command HQ';
     window.scrollTo(0, 0);
   }, [page, hash]);
-  return <AppShell page={page}>{page === 'agents' ? <AgentsPage /> : page === 'decisions' ? <DecisionsPage /> : page === 'missions' ? <MissionsPage selected={missionRefFromHash(hash)} /> : page === 'objectives' ? <ObjectivesPage /> : page === 'crm' ? <CrmPage /> : page === 'prospects' ? <ProspectsPage /> : page === 'pipeline' ? <PipelinePage /> : page === 'commercial' ? <CommercialPage /> : <DashboardPage />}</AppShell>;
+  return <AppShell page={page}>{page === 'agents' ? <AgentsPage /> : page === 'decisions' ? <DecisionsPage /> : page === 'missions' ? <MissionsPage selected={missionRefFromHash(hash)} /> : page === 'objectives' ? <ObjectivesPage /> : page === 'crm' ? <CrmPage /> : page === 'prospects' ? <ProspectsPage /> : page === 'pipeline' ? <PipelinePage /> : page === 'commercial' ? <CommercialPage /> : page === 'sales' ? <SalesPage selected={orderRefFromHash(hash)} /> : <DashboardPage />}</AppShell>;
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { navigation, pageHref, groupContainsPage, previewPage, resolvePreviewPage, pageInfo, missionHref, missionRefFromHash } from '../src/components/layout/navigation.ts';
+import { navigation, pageHref, groupContainsPage, previewPage, resolvePreviewPage, pageInfo, missionHref, missionRefFromHash, orderHref, orderRefFromHash } from '../src/components/layout/navigation.ts';
 
 test('la navigation reprend les identifiants réels du cockpit sans Creative simulé', () => {
   const html = readFileSync(new URL('../../outils/tableau/index_source.html', import.meta.url), 'utf8');
@@ -23,8 +23,9 @@ test('la navigation reprend les identifiants réels du cockpit sans Creative sim
   assert.equal(resolvePreviewPage('#/pipeline'), 'pipeline');
   assert.equal(pageHref('commercial'), '/react-preview/index.html#/commercial');
   assert.equal(resolvePreviewPage('#/commercial'), 'commercial');
+  assert.equal(pageHref('sales'), '/react-preview/index.html#/sales');
   assert.equal(pageHref('studio'), '/studio/index.html');
-  for (const id of ids.filter(id => id !== 'agents' && id !== 'studio' && id !== 'home' && id !== 'decisions' && id !== 'missions' && id !== 'objectives' && id !== 'crm' && id !== 'prospects' && id !== 'pipeline' && id !== 'commercial')) assert.equal(pageHref(id), '/#' + id);
+  for (const id of ids.filter(id => id !== 'agents' && id !== 'studio' && id !== 'home' && id !== 'decisions' && id !== 'missions' && id !== 'objectives' && id !== 'crm' && id !== 'prospects' && id !== 'pipeline' && id !== 'commercial' && id !== 'sales')) assert.equal(pageHref(id), '/#' + id);
   assert.deepEqual(navigation.filter(group => groupContainsPage(group, previewPage)).map(group => group.id), ['pilotage']);
 });
 
@@ -44,4 +45,12 @@ test('sous-route dossier : identifiants composés et fragments stricts',()=>{
   assert.equal(missionHref({kind:'commande',id:1}),'/react-preview/index.html#/missions/commande/1');
   for(const hash of ['#/missions/evil/1','#/missions/objectif/0','#/missions/objectif/9007199254740992','#/missions/objectif/1/extra'])assert.equal(missionRefFromHash(hash),null);
   assert.throws(()=>missionHref({kind:'../',id:1}));
+});
+
+test('dossiers Stripe : route positive et sûre',()=>{
+  assert.equal(resolvePreviewPage('#/sales/42'),'sales');
+  assert.equal(orderRefFromHash('#/sales/42'),42);
+  assert.equal(orderHref(42),'/react-preview/index.html#/sales/42');
+  for(const hash of ['#/sales/0','#/sales/-2','#/sales/01','#/sales/9007199254740992','#/sales/1/extra'])assert.equal(orderRefFromHash(hash),null);
+  assert.throws(()=>orderHref(0));
 });

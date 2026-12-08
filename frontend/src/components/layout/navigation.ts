@@ -40,7 +40,7 @@ export type NavigationGroup = typeof navigation[number]['id'];
 export type NavigationItem = typeof navigation[number]['items'][number];
 export type PageId = NavigationItem['id'];
 // Les fragments React sont distincts des liens du cockpit historique.
-export const previewPages = ['home', 'agents', 'decisions', 'missions', 'objectives', 'crm', 'prospects', 'pipeline', 'commercial'] as const;
+export const previewPages = ['home', 'agents', 'decisions', 'missions', 'objectives', 'crm', 'prospects', 'pipeline', 'commercial', 'sales'] as const;
 export type PreviewPage = typeof previewPages[number];
 export type MissionRef = { kind: 'objectif' | 'commande'; id: number };
 export function missionRefFromHash(hash: string): MissionRef | null {
@@ -53,9 +53,20 @@ export function missionHref(ref: MissionRef): string {
   if (!['objectif','commande'].includes(ref.kind) || !Number.isSafeInteger(ref.id) || ref.id <= 0) throw new Error('Référence de mission invalide');
   return '/react-preview/index.html#/missions/' + ref.kind + '/' + ref.id;
 }
+export function orderRefFromHash(hash:string):number|null{
+  const match=/^#\/sales\/([1-9]\d*)$/.exec(hash);
+  if(!match)return null;
+  const id=Number(match[1]);
+  return Number.isSafeInteger(id)?id:null;
+}
+export function orderHref(id:number):string{
+  if(!Number.isSafeInteger(id)||id<=0)throw new Error('Numéro de commande invalide.');
+  return '/react-preview/index.html#/sales/'+id;
+}
 export const previewPage: PreviewPage = 'home';
 export function resolvePreviewPage(hash: string): PreviewPage {
   if (missionRefFromHash(hash)) return 'missions';
+  if (orderRefFromHash(hash)!==null) return 'sales';
   return previewPages.find(page => hash === '#/' + page) ?? 'home';
 }
 export function pageInfo(page: PageId) {

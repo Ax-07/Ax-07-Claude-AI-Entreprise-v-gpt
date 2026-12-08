@@ -84,3 +84,9 @@ jobs:
           python -m unittest discover -s tests/gestion_commerciale -p test_acomptes.py -k test_facture_de_solde -v
           python -m unittest discover -s tests/gestion_commerciale -p test_factures.py -k test_avoirs_partiels -v
           python -m unittest discover -s tests/gestion_commerciale -p test_factures.py -k test_reglement_tient_compte -v
+      - name: Commandes Stripe (dossier local et isolation des modes)
+        working-directory: .
+        env:
+          PYTHONPATH: tests
+          PYTHONUTF8: '1'
+        run: python -m unittest discover -s tests -p test_server.py -k test_v2_order_dossier_and_mission_history -v
