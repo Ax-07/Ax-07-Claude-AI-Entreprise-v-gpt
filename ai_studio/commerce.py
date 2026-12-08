@@ -715,11 +715,6 @@ def _store_message(db, uid: int, raw, user: str) -> int:
     return 1 if row else 0
 
 
-def process_inbox(cfg, db) -> dict:
-    with _sync_gate(cfg, db):
-        return _process_inbox(cfg, db)
-
-
 def _process_inbox(cfg, db) -> dict:
     """Traite les messages enregistrés mais pas encore pris en charge (reçus, ou en attente du plafond du jour)."""
     counts = {"queued": 0, "ignored": 0, "waiting": 0}

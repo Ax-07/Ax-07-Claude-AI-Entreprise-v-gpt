@@ -162,11 +162,6 @@ def revalidate_reference(repository, ref):
     return current
 
 
-def verify_native_bundle_reference(cfg, name, expected_digest, ref):
-    """Inspect one reference using the same closed, native batch contract."""
-    return verify_native_bundle_references(cfg, name, expected_digest, [ref])[0]
-
-
 def verify_native_bundle_references(cfg, name, expected_digest, refs):
     """Inspect one group of source references in the same real P2 bundle.
 

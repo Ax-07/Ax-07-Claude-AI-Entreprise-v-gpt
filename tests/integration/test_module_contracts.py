@@ -9,7 +9,7 @@ from unittest.mock import patch
 from ai_studio.config import ConfigVersionError, load_config, prepare_config
 from ai_studio.llm import AnthropicClient, OpenAIClient, make_llm, models_for, resolve_provider
 from ai_studio.module_contracts import ModuleContractError, ModuleManifest, ModuleRegistry
-from ai_studio.modules import demo
+from integration import module_demo as demo
 from ai_studio.provider_registry import PROVIDERS, provider_catalog, provider_ids
 from ai_studio.tools import REGISTRY, ToolContext
 from ai_studio import tts

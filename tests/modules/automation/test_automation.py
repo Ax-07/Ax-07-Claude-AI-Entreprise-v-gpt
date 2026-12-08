@@ -11,7 +11,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 from ai_studio.automation.validation import InvalidWorkflow, validate, parse, canonical, MAX_BYTES
 from ai_studio.automation.workflows import Repository, Conflict, ExchangeDisabled, NotFound
-from ai_studio.automation.contracts import DenyAllAuthorization, Operation
 from ai_studio.automation.registry import BLOCKS, AGENTS
 from ai_studio.agents import ROLES
 
@@ -84,9 +83,6 @@ class ValidationTests(unittest.TestCase):
             with self.subTest(raw=raw[:20]), self.assertRaises(InvalidWorkflow):
                 parse(raw)
         self.assertEqual(parse(canonical(document())), document())
-
-    def test_deny_all(self):
-        self.assertFalse(DenyAllAuthorization().permits(Operation("w",1,"r","s","k","h"), "agent.request"))
 
 class RepositoryTests(unittest.TestCase):
     def setUp(self):

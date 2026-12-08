@@ -36,7 +36,7 @@ Une entrée peut être conditionnelle : `{"cause": …, "si": ["windows", "sans:
 
 ## État au 08/12/2026
 
-433 tests exécutés (430 sans `openpyxl`), 21 hors périmètre. Il ne reste en quarantaine que 4 entrées conditionnelles :
+432 tests exécutés (429 sans `openpyxl`), 21 hors périmètre. Il ne reste en quarantaine que 4 entrées conditionnelles :
 
 | Tests | Cause | Condition |
 | --- | --- | --- |
