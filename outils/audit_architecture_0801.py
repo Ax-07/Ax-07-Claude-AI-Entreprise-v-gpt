@@ -23,7 +23,7 @@ GENERATED = (
     "p4-installer-input.json", "p4-payload.zip",
 )
 KEPT = (
-    "docs/integration-v3/STABILISATION_08_00.md", "docs/integration-v3/PREUVES_B8_CI.md",
+    "docs/ETAT.md", "docs/DEMONSTRATION.md",
     "qualification/integration-v3/requirements-crypto.txt",
     "qualification/integration-v3/requirements-recette.txt", "ai_studio/server.py",
     "tests/test_server.py", "outils/tableau/compose_distribution_p4.py",
