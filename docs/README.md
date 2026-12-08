@@ -23,7 +23,7 @@ Mise à jour le 08/12/2026. Tout ce qui est listé ici est tenu à jour. Les com
 | [API_MONTAGE.md](API_MONTAGE.md) | Routes du montage vidéo (`/api/studio-edit`), rendu automatique, envoi au Centre de décisions |
 | [CONFORMITE.md](CONFORMITE.md) | Note de cadrage RGPD, facturation électronique et licences, à revérifier pour le lot 8 |
 | [../CLAUDE.md](../CLAUDE.md) | Consignes de travail pour Claude |
-| [../qualification/integration-v3/QUARANTAINE_MODULES.md](../qualification/integration-v3/QUARANTAINE_MODULES.md) | Tests des modules en quarantaine (cliquet) |
+| [../tests/modules/QUARANTAINE_MODULES.md](../tests/modules/QUARANTAINE_MODULES.md) | Tests des modules en quarantaine (cliquet) |
 
 ## Historique
 

@@ -44,7 +44,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Vérifier la référence exacte du checkout de test
-        run: python -m outils.audit_architecture_0801 --checkout source
+        run: python -m outils.ci.audit_architecture_0801 --checkout source
       - name: Vérifier tôt l'empreinte CSP du cockpit (sans serveur ni réseau)
         run: python -c "from ai_studio.server import WEB_DIR, _dashboard_csp; _dashboard_csp((WEB_DIR / 'index.html').read_bytes())"
       - name: Vérifier tôt la concordance source et cockpit généré (recette existante)
@@ -88,74 +88,74 @@ jobs:
       - name: Compilation
         run: python -m compileall -q ai_studio tests
       - name: Tests socle (sans exclusion, dont scénarios de mission documentaire de bout en bout)
-        run: python -m outils.ci_socle_tests --expected 817 --couverture "${{ runner.temp }}/couverture-socle.json"
+        run: python -m outils.ci.ci_socle_tests --expected 817 --couverture "${{ runner.temp }}/couverture-socle.json"
       - name: Toutes les suites des modules sur le code intégré (cliquet de quarantaine, sans Excel)
-        run: python -m outils.ci_modules_tests --strict --couverture "${{ runner.temp }}/couverture-modules.json"
+        run: python -m outils.ci.ci_modules_tests --strict --couverture "${{ runner.temp }}/couverture-modules.json"
       - name: Lint (règles Pyflakes F et syntaxe E9, ruff épinglé ; Linux, Python 3.13)
         if: runner.os == 'Linux' && matrix.python == '3.13'
         run: |
           python -m venv "$RUNNER_TEMP/lint"
-          "$RUNNER_TEMP/lint/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-lint.txt
-          "$RUNNER_TEMP/lint/bin/ruff" check ai_studio outils tests qualification
+          "$RUNNER_TEMP/lint/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r requirements/lint.txt
+          "$RUNNER_TEMP/lint/bin/ruff" check ai_studio outils tests
       - name: Suites des modules avec l'import/export Excel (Linux, Python 3.13)
         if: runner.os == 'Linux' && matrix.python == '3.13'
         # Environnement virtuel séparé : les étapes suivantes de ce job restent sans openpyxl.
         run: |
           python -m venv "$RUNNER_TEMP/excel"
-          "$RUNNER_TEMP/excel/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-excel.txt
-          "$RUNNER_TEMP/excel/bin/python" -m outils.ci_modules_tests --strict
+          "$RUNNER_TEMP/excel/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r requirements/excel.txt
+          "$RUNNER_TEMP/excel/bin/python" -m outils.ci.ci_modules_tests --strict
       - name: Recettes natives P2 obligatoires (modules intégrés)
-        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_native_p2.json" outils.recette_native_p2
+        run: python -m outils.ci.couverture_recette "${{ runner.temp }}/couverture-recette_native_p2.json" outils.recettes.recette_native_p2
       - name: Recettes B1 natives sur les sources adoptées (six sans exclusion)
-        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b.json" outils.recette_integration_b
+        run: python -m outils.ci.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b.json" outils.recettes.recette_integration_b
       - name: Recettes B2 natives (six sans exclusion)
-        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b2.json" outils.recette_integration_b2
+        run: python -m outils.ci.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b2.json" outils.recettes.recette_integration_b2
       - name: Recettes B3 natives (six sans exclusion)
-        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b3.json" outils.recette_integration_b3
+        run: python -m outils.ci.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b3.json" outils.recettes.recette_integration_b3
       - name: Recettes B4 plages natives (trois sans exclusion)
-        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b4.json" outils.recette_integration_b4
+        run: python -m outils.ci.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b4.json" outils.recettes.recette_integration_b4
       - name: Recettes B5 consentement historique (deux sans exclusion)
-        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b5.json" outils.recette_integration_b5
+        run: python -m outils.ci.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b5.json" outils.recettes.recette_integration_b5
       - name: Recettes B6 historique et dossier distinct (trois sans exclusion)
-        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b6.json" outils.recette_integration_b6
+        run: python -m outils.ci.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b6.json" outils.recettes.recette_integration_b6
       - name: Recette B7 contexte propriétaire natif (une sans exclusion)
-        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b7.json" outils.recette_integration_b7
+        run: python -m outils.ci.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b7.json" outils.recettes.recette_integration_b7
       - name: Bibliothèque cryptographique existante Distribution (recette B8)
         run: |
-          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-crypto.txt
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r requirements/crypto.txt
       - name: Sauvegardes externes chiffrées avec cryptography (ADR-018 ; le socle a vérifié le refus sans le module)
         run: python -m unittest discover -s tests -p "test_sauvegarde_chiffree.py" -v
       - name: Bundles natifs chiffrés avec cryptography (ADR-018)
         run: python -m unittest discover -s tests -p "test_maintenance_native.py" -v
       - name: Recette B8 dossier technique versionné (une sans exclusion)
-        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b8.json" outils.recette_integration_b8
+        run: python -m outils.ci.couverture_recette "${{ runner.temp }}/couverture-recette_integration_b8.json" outils.recettes.recette_integration_b8
       - name: Contrats financiers historiques de Creative (20 tests, zéro skip)
-        run: python -m outils.couverture_recette "${{ runner.temp }}/couverture-recette_integration_historique_b.json" outils.recette_integration_historique_b
+        run: python -m outils.ci.couverture_recette "${{ runner.temp }}/couverture-recette_integration_historique_b.json" outils.recettes.recette_integration_historique_b
       - name: Couverture des lignes de ai_studio/ (socle, modules et recettes natives ; seuils plancher, Linux, Python 3.13)
         if: runner.os == 'Linux' && matrix.python == '3.13'
         run: >-
-          python -m outils.couverture "${{ runner.temp }}/couverture-socle.json" "${{ runner.temp }}/couverture-modules.json"
+          python -m outils.ci.couverture "${{ runner.temp }}/couverture-socle.json" "${{ runner.temp }}/couverture-modules.json"
           "${{ runner.temp }}/couverture-recette_native_p2.json" "${{ runner.temp }}/couverture-recette_integration_b.json" "${{ runner.temp }}/couverture-recette_integration_b2.json" "${{ runner.temp }}/couverture-recette_integration_b3.json" "${{ runner.temp }}/couverture-recette_integration_b4.json" "${{ runner.temp }}/couverture-recette_integration_b5.json" "${{ runner.temp }}/couverture-recette_integration_b6.json" "${{ runner.temp }}/couverture-recette_integration_b7.json" "${{ runner.temp }}/couverture-recette_integration_b8.json" "${{ runner.temp }}/couverture-recette_integration_historique_b.json"
           --minimum 78 --minimum-zone studio/=70
       - name: Automation native adoptée (10 recettes source composées)
-        run: python -m outils.recette_automation_hote
+        run: python -m outils.recettes.recette_automation_hote
       - name: CRM et commerce démo adoptés (15 recettes HTTP source)
-        run: python -m outils.recette_business_hote
+        run: python -m outils.recettes.recette_business_hote
       - name: Dépendances du vrai lanceur Windows (Python 3.11)
         if: runner.os == 'Windows' && matrix.python == '3.11'
         run: |
-          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-recette.txt
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r requirements/recette.txt
           python -c "from zoneinfo import ZoneInfo; print(ZoneInfo('Europe/Paris'),ZoneInfo('America/New_York'))"
-          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: --force-reinstall -r qualification/integration-v3/requirements-browser-source.txt
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: --force-reinstall -r requirements/navigateur.txt
           python -m pip check
           python -c "from importlib.metadata import version, requires; assert version('playwright') == '1.65.3' and version('greenlet') == '3.5.6'; print('COMMANDHQ SOURCE BROWSER LOCK', version('playwright'), version('greenlet'), requires('playwright'), requires('greenlet'))"
           python -m playwright install chromium
       - name: Véritable recette locale Windows (DACL, CRM, Studio et Creative)
         if: runner.os == 'Windows' && matrix.python == '3.11'
-        run: python -m outils.tableau.smoke_recette_locale
+        run: python -m outils.parcours.smoke_recette_locale
       - name: Véritable lanceur individuel Windows (profil neuf, fournisseur fictif)
         if: runner.os == 'Windows' && matrix.python == '3.11'
-        run: python -m outils.tableau.smoke_recette_individuelle
+        run: python -m outils.parcours.smoke_recette_individuelle
 
   browser:
     name: UX · Chromium (données fictives)
@@ -170,10 +170,10 @@ jobs:
         with:
           python-version: "3.11"
       - name: Vérifier le checkout et inventorier l'architecture (sans exécution du moteur)
-        run: python -m outils.audit_architecture_0801 --checkout source --inventory
+        run: python -m outils.ci.audit_architecture_0801 --checkout source --inventory
       - name: Dépendance de test navigateur
         run: |
-          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: --force-reinstall -r qualification/integration-v3/requirements-browser-source.txt
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: --force-reinstall -r requirements/navigateur.txt
           python -m pip check
           python -c "from importlib.metadata import version, requires; assert version('playwright') == '1.65.3' and version('greenlet') == '3.5.6'; print('COMMANDHQ SOURCE BROWSER LOCK', version('playwright'), version('greenlet'), requires('playwright'), requires('greenlet'))"
           python -m playwright install --with-deps chromium
@@ -184,48 +184,48 @@ jobs:
           path: .p3-baseline
           persist-credentials: false
       - name: Mesures P3, référence et candidat sur mêmes fixtures
-        run: python -m outils.tableau.perf_socle
+        run: python -m outils.ci.perf_socle
       - name: Bac à sable Chromium pour les PDF (Ubuntu 24.04, comme les jobs socle)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Parcours UX
-        run: python -m outils.tableau.smoke_browser
+        run: python -m outils.parcours.smoke_browser
       - name: Parcours individuel propriétaire (Chromium, fournisseur scripté)
-        run: python -m outils.tableau.smoke_selected_text
+        run: python -m outils.parcours.smoke_selected_text
       - name: Véritable lanceur individuel Linux (profil neuf, fournisseur fictif)
-        run: python -m outils.tableau.smoke_recette_individuelle
+        run: python -m outils.parcours.smoke_recette_individuelle
       - name: FFmpeg et FFprobe réels pour Chromium B2
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
           ffmpeg -version
           ffprobe -version
       - name: Parcours propriétaire Creative B2
-        run: python -m outils.tableau.smoke_creative_draft
+        run: python -m outils.parcours.smoke_creative_draft
       - name: Parcours propriétaire Creative B3
-        run: python -m outils.tableau.smoke_creative_owner
+        run: python -m outils.parcours.smoke_creative_owner
       - name: Placement natif d'un clip Creative B4
-        run: python -m outils.tableau.smoke_creative_timeline
+        run: python -m outils.parcours.smoke_creative_timeline
       - name: Montage plages et récupération de consentement B5
-        run: python -m outils.tableau.smoke_creative_edit_recovery
+        run: python -m outils.parcours.smoke_creative_edit_recovery
       - name: Historique natif propriétaire B6
-        run: python -m outils.tableau.smoke_creative_history
+        run: python -m outils.parcours.smoke_creative_history
       - name: Véritable éditeur Studio scoped B7
-        run: python -m outils.tableau.smoke_creative_native_editor
+        run: python -m outils.parcours.smoke_creative_native_editor
       - name: Moniteur natif Creative B8
         id: b8_browser
-        run: python -m outils.tableau.smoke_creative_monitor
+        run: python -m outils.parcours.smoke_creative_monitor
       - name: Timeline du montage (coupe, aimantation, raccourcis)
-        run: python -m outils.tableau.smoke_studio_timeline
+        run: python -m outils.parcours.smoke_studio_timeline
       - name: Montage envoyé au Centre de décisions
-        run: python -m outils.tableau.smoke_studio_publication
+        run: python -m outils.parcours.smoke_studio_publication
       - name: Parcours réel du lanceur local consolidé
-        run: python -m outils.tableau.smoke_recette_locale
+        run: python -m outils.parcours.smoke_recette_locale
       - name: Composition Marketing G4 native sur le véritable hôte (une recette source)
         id: marketing_g4
         if: ${{ !cancelled() && steps.b8_browser.outcome == 'success' }}
-        run: python -m outils.recette_marketing_hote
+        run: python -m outils.recettes.recette_marketing_hote
       - name: Vérificateur indépendant G4 source sur les octets et préimages fictifs
         if: ${{ !cancelled() && steps.marketing_g4.outcome == 'success' }}
-        run: python qualification/integration-v3/business/outils/verify_marketing_native_artifact.py artifacts/ux-smoke/marketing-native
+        run: python outils/parcours/verify_marketing_native_artifact.py artifacts/ux-smoke/marketing-native
       - name: Captures de démonstration
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (Node.js 24)
@@ -272,9 +272,9 @@ jobs:
           python-version: ${{ matrix.python }}
           architecture: x64
       - name: Vérifier la référence exacte de l'hôte P4
-        run: python -m outils.audit_architecture_0801 --checkout p4
+        run: python -m outils.ci.audit_architecture_0801 --checkout p4
       - name: Compose pinned native distribution
-        run: python -m outils.tableau.compose_distribution_p4
+        run: python -m outils.distribution.compose_distribution_p4
       - name: Prepare Linux FFmpeg test dependency (not bundled)
         if: runner.os == 'Linux'
         run: |
@@ -301,15 +301,15 @@ jobs:
           & (Join-Path $candidate.DirectoryName 'ffprobe.exe') -version
           if ($LASTEXITCODE -ne 0) { throw "FFprobe executable failed" }
       - name: Cross-contract tests (two mandatory)
-        run: python -m outils.tableau.recette_distribution_p4
+        run: python -m outils.distribution.recette_distribution_p4
       - name: Distribution tests (native applicable cases only)
-        run: python -m outils.tableau.ci_distribution_p4
+        run: python -m outils.distribution.ci_distribution_p4
       - name: Install hash-locked build wheels
         run: |
           python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r distribution/packaging/${{ matrix.build-lock }}
       - name: Install same hash-locked Creative cryptography for the native package
         run: |
-          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r qualification/integration-v3/requirements-crypto.txt
+          python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --force-reinstall --only-binary=:all: -r requirements/crypto.txt
       - name: Build one-folder
         run: python -m PyInstaller --noconfirm --clean distribution/packaging/commandhq.spec
       - name: Smoke executable and inventory
@@ -348,7 +348,7 @@ jobs:
 
       - name: Stage verified fresh host payload for pinned native installer
         if: runner.os == 'Windows'
-        run: python -m outils.tableau.stage_installer_p4
+        run: python -m outils.distribution.stage_installer_p4
       - name: Build native development installer from verified composed payload
         if: runner.os == 'Windows'
         working-directory: .p4-distribution

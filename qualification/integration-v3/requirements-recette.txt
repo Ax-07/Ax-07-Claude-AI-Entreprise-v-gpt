@@ -1,5 +1,0 @@
-# Recette source locale seulement. Ne modifie pas le verrou crypto de P4.
--r requirements-crypto.txt
-# Version épinglée par le chantier Automation, wheel PyPI officiel (PEP 615).
-# https://pypi.org/project/tzdata/2025.2/#files
-tzdata==2025.2 --hash=sha256:1a403fada01ff9221ca8044d701868fa132215d84beb92242d9acd2147f667a8

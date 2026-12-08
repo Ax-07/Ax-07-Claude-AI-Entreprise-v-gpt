@@ -1,4 +1,4 @@
-"""Mesure de couverture de la CI (outils/couverture.py), sans dépendance."""
+"""Mesure de couverture de la CI (outils/ci/couverture.py), sans dépendance."""
 import json
 import os
 import sys
@@ -8,7 +8,7 @@ import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from outils import couverture  # noqa: E402
+from outils.ci import couverture  # noqa: E402
 
 
 class Couverture(unittest.TestCase):
@@ -78,10 +78,10 @@ class Couverture(unittest.TestCase):
 
 
 class CouvertureRecette(unittest.TestCase):
-    """outils/couverture_recette.py : la recette garde son code de sortie, la mesure est toujours écrite."""
+    """outils/ci/couverture_recette.py : la recette garde son code de sortie, la mesure est toujours écrite."""
 
     def setUp(self):
-        from outils import couverture_recette
+        from outils.ci import couverture_recette
         self.wrapper = couverture_recette
         self.dir = Path(tempfile.mkdtemp())
 
@@ -93,15 +93,15 @@ class CouvertureRecette(unittest.TestCase):
                 unittest.mock.patch.object(couverture, "save", side_effect=lambda m, p: saved.append((m, p))), \
                 unittest.mock.patch.object(sys, "argv", list(sys.argv)), \
                 unittest.mock.patch("sys.stderr"):
-            code = self.wrapper.main([str(path), "outils.recette_fictive", "--option"])
+            code = self.wrapper.main([str(path), "outils.recettes.recette_fictive", "--option"])
             argv = list(sys.argv)
         self.assertEqual(saved, [("mesure", str(path))])
-        run.assert_called_once_with("outils.recette_fictive", run_name="__main__", alter_sys=True)
+        run.assert_called_once_with("outils.recettes.recette_fictive", run_name="__main__", alter_sys=True)
         return code, argv
 
     def test_codes_de_sortie_conserves(self):
         code, argv = self.run_wrapper(lambda *a, **k: None)
-        self.assertEqual((code, argv), (0, ["outils.recette_fictive", "--option"]))
+        self.assertEqual((code, argv), (0, ["outils.recettes.recette_fictive", "--option"]))
         self.assertEqual(self.run_wrapper(SystemExit(0))[0], 0)
         self.assertEqual(self.run_wrapper(SystemExit(None))[0], 0)
         self.assertEqual(self.run_wrapper(SystemExit(79))[0], 79)

@@ -8,7 +8,7 @@ Dans PowerShell, à la racine du dépôt :
 
 ```powershell
 py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r qualification/integration-v3/requirements-recette.txt
+.\.venv\Scripts\python.exe -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r requirements/recette.txt
 ffmpeg -version
 ffprobe -version
 ```
@@ -18,7 +18,7 @@ Le fichier de dépendances épinglées apporte `cryptography` et `tzdata`. FFmpe
 ## Lancer
 
 ```powershell
-.\.venv\Scripts\python.exe -m outils.demo_locale
+.\.venv\Scripts\python.exe -m outils.local.demo_locale
 ```
 
 Dans VS Code : Terminal › Exécuter la tâche › « Command HQ V3 — recette locale fictive ».
@@ -43,4 +43,4 @@ Ne lance pas `demarrer.bat`, `run` ni une commande de restauration pendant l'ess
 | Automation Center | Workflow de démonstration : édition, enregistrement, simulation pas à pas | Simulation seulement, aucun déclencheur réel |
 | Gestion commerciale | CRM, pipeline, support et marketing sur un magasin fictif temporaire | Écrans de démonstration ; dans l'application réelle, ces modules travaillent sur ta vraie base |
 
-Les parcours automatisés `python -m outils.tableau.smoke_recette_locale` et `python -m outils.tableau.smoke_recette_individuelle` rejouent ces essais à chaque PR.
+Les parcours automatisés `python -m outils.parcours.smoke_recette_locale` et `python -m outils.parcours.smoke_recette_individuelle` rejouent ces essais à chaque PR.
