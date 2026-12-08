@@ -45,12 +45,11 @@ class ArrangementApiTest(ServerBase):
         self.assertEqual(self.req("GET",url+"/audit",session=False)[0],401)
         self.assertEqual(self.req("GET",url+"/audit")[1][0]["status"],"applied")
         self.assertEqual(self.post(url,{**data,"mode":"network"})[0],400)
-        from ai_studio.auth import COOKIE, get_key
         connection=http.client.HTTPConnection("127.0.0.1",self.port,timeout=10)
         try:
             connection.request("POST",path+"/approve",
                                body='{"expected_revision":1,"expected_revision":2,"digest":"'+proposal["digest"]+'"}',
-                               headers={"Cookie":f"{COOKIE}={get_key(self.cfg)}","X-AI-Studio":"1","Content-Type":"application/json"})
+                               headers={"Cookie":self.owner_cookie(),"Origin":f"http://127.0.0.1:{self.port}","X-AI-Studio":"1","Content-Type":"application/json"})
             response=connection.getresponse()
             self.assertEqual(response.status,400)
             response.read()
