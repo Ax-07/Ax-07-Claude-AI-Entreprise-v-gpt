@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getAgents, ApiError } from '../src/api/agents.js';
-import { agentCounts, filterAgents, stateLabel, costLabel } from '../src/features/agents/model.js';
+import { getAgents, ApiError } from '../src/api/agents.ts';
+import { agentCounts, filterAgents, stateLabel, costLabel } from '../src/features/agents/model.ts';
 
 const sample = [
   { name: 'recherche', title: 'Recherche', division: 'Production', pole: 'Études', state: 'running' },
@@ -46,4 +46,14 @@ test('indicateurs et distinction entre zéro et absence de valeur', () => {
   assert.equal(stateLabel('future'), 'État inconnu');
   assert.equal(costLabel(undefined), '—');
   assert.match(costLabel(0), /^0,00/);
+});
+
+test('rejette un contrat JSON invalide avant affichage', async () => {
+  for (const bad of [[{ name: 'x', title: 'X', current: { title: 12 } }],
+    [{ name: 'x', title: 'X', granted_tools: {} }], [sample[0], sample[0]]]) {
+    await assert.rejects(getAgents({ fetcher: async () => new Response(JSON.stringify(bad)) }),
+      error => error instanceof ApiError && error.status === 502);
+  }
+  await assert.rejects(getAgents({ fetcher: async () => new Response('pas du JSON') }),
+    error => error instanceof ApiError && error.status === 502);
 });

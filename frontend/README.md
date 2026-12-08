@@ -1,4 +1,4 @@
-# Migration React — lot initial
+# Migration React — socle typé et design system
 
 Branche exclusive : `migration/react-frontend`. Le cockpit historique reste l'entrée par défaut.
 Le premier écran pilote est l'équipe IA : données réelles, recherche, filtres, cartes/tableau et fiche
@@ -16,7 +16,7 @@ git switch migration/react-frontend
 cd frontend
 corepack enable pnpm
 pnpm --version
-pnpm install --frozen-lockfile
+pnpm install --no-frozen-lockfile
 pnpm test
 pnpm run build
 cd ..
@@ -40,9 +40,9 @@ Le mode individuel à texte sélectionné et les règles de la distribution P4 r
   y compris les alias et la revalidation 304.
 - À vérifier après installation : build sans scripts inline, parcours Chromium sur profil fictif,
   clavier, mobile, session expirée, comparaison fonctionnelle avec le cockpit.
-- Le propriétaire a généré et poussé `frontend/pnpm-lock.yaml`. Utiliser `pnpm install --frozen-lockfile`
-  en local et en CI. Mettre à jour le verrou lors des changements de dépendances.
-  Ne pas créer de `package-lock.json` ou de `yarn.lock`.
+- **Lot en cours : le verrou existant précède les nouvelles dépendances.** Exécuter une fois
+  `pnpm install --no-frozen-lockfile`, puis tester et commiter le nouveau `frontend/pnpm-lock.yaml`.
+  Ensuite, revenir à `pnpm install --frozen-lockfile` en local et en CI. Ne pas créer de verrou npm/Yarn.
 - `pnpm-workspace.yaml` impose la version de pnpm et l'enregistrement exact des nouvelles dépendances.
   Le script `preinstall` refuse les autres gestionnaires lors d'une installation normale (sans désactivation des scripts).
 - Aucun test de build ou navigateur n'est déclaré réussi dans ce lot. La CI historique n'est pas
@@ -51,16 +51,24 @@ Le mode individuel à texte sélectionné et les règles de la distribution P4 r
 
 ## Design system (décision du propriétaire)
 
-- shadcn/ui avec Tailwind CSS v4 comme socle commun ; privilégier les composants officiels et leurs variantes, avec une seule famille de primitives (Base UI proposée, à valider sur l'écran pilote).
+- shadcn/ui avec Tailwind CSS v4 comme socle commun ; privilégier les composants officiels et leurs variantes, avec une seule famille de primitives (Base UI, à valider sur l'écran pilote).
 - Sources des composants versionnées dans `src/components/ui/`, tokens partagés, thème Command HQ, accessibilité clavier, états chargement/vide/erreur, responsive.
 - Installer progressivement les composants réellement utiles avec pnpm et mettre à jour le lockfile ; pas d'installation indiscriminée de tout le catalogue.
 - Sidebar, Breadcrumb, Command, Card, Badge, Button, Field, Select, Dialog, Alert Dialog, Sheet, Tabs, Table/Data Table, Chart, Calendar, Skeleton, Tooltip et notifications selon les usages métier.
 - Conserver les composants spécialisés (carte, montage vidéo, workflows) lorsque le catalogue ne couvre pas leurs besoins. Tester les composants sous la CSP existante, sans l'affaiblir pour faciliter l'intégration.
-- L'intégration effective de shadcn/ui n'est pas encore réalisée : le pilote actuel reste en CSS classique jusqu'au prochain lot.
+- Sept composants du registre officiel Base UI sont intégrés (Button, Card, Badge, Input, Skeleton, Native Select et Table), avec attribution MIT et styles Command HQ. Import manuel des sources car le CLI shadcn et le registre npm ne sont pas exécutables dans cet environnement. `components.json` et les alias sont prêts pour les futurs ajouts via le CLI ; valider sur le vrai build.
+
+## État client et serveur
+
+- TypeScript strict : `pnpm run typecheck` est une étape obligatoire du build. Contrat API vérifié avant affichage.
+- Zustand : `useUIStore` ne gère que l'ouverture de la navigation et la préférence cartes/tableau. Pas de persistance ni de données métier.
+- TanStack Query : données de l'équipe, clé de requête stable, polling 5 s au premier plan, annulation via AbortSignal, aucun retry automatique. Arrêt du polling sur 401/403 et masquage des données périmées sur toute erreur. Pas de cache persistant ni de nouvelles actions métier.
+- Les filtres et la fiche sélectionnée restent locaux au module. Python/SQLite restent la source de vérité.
+- Les autres bibliothèques prévues (router, formulaires, tableaux avancés, graphiques et éditeurs) seront introduites à mesure que leurs modules le requièrent.
 
 ## Suite
 
-1. Intégrer shadcn/ui et Tailwind, migrer le pilote, mettre à jour le lockfile et valider build, navigateur et CI.
+1. Régénérer le lockfile, valider le socle typé, les composants sous CSP, le build et les tests navigateur ; brancher la CI frontend.
 2. Compléter la parité de l'équipe IA et le socle de navigation/états partagés.
 3. Migrer progressivement les autres modules avec des recettes de non-régression.
 4. Vérifier la distribution et les parcours métier complets avant toute bascule de l'entrée par défaut.
