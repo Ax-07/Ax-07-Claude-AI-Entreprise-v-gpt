@@ -20,9 +20,9 @@ export function validEffects(x:unknown,duration:number,kind?:Asset['kind']):x is
 }
 export function validCaption(x:unknown):x is string{return typeof x==='string'&&x.trim().length>0&&[...x].length<=160&&!/[\p{C}\p{Zl}\p{Zp}]/u.test(x)&&![...x].some(c=>c!==' '&&/\p{Zs}/u.test(c));}
 export function envelope(c:Clip,t:number,prefix:'audio'|'video'){
- const e={...defaults,...c.effects},local=t-c.start;
- const a=e[prefix+'_in'],b=e[prefix+'_out'];
+ const e:Record<EffectKey,number>={...defaults,...c.effects},local=t-c.start;
+ const a=e[prefix==='audio'?'audio_in':'video_in'],b=e[prefix==='audio'?'audio_out':'video_out'];
  return Math.max(0,Math.min(1,a?local/a:1,b?(c.duration-local)/b:1));
 }
-export function previewVolume(c:Clip,t:number){const e={...defaults,...c.effects};return Math.max(0,Math.min(1,e.volume/100*Math.pow(10,e.gain_db/20)*envelope(c,t,'audio')));}
+export function previewVolume(c:Clip,t:number){const e:Record<EffectKey,number>={...defaults,...c.effects};return Math.max(0,Math.min(1,e.volume/100*Math.pow(10,e.gain_db/20)*envelope(c,t,'audio')));}
 export function previewOpacity(c:Clip,t:number){return (c.effects?.opacity??100)/100*envelope(c,t,'video');}

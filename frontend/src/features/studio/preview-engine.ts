@@ -1,6 +1,6 @@
 import {duration,TICKS,type Doc,type Asset} from './model.ts';
 import {activeMedia,sourceTime,type Media} from './preview-model.ts';
-import {defaults,previewOpacity,previewVolume} from './effects.ts';
+import {defaults,previewOpacity,previewVolume,type EffectKey} from './effects.ts';
 import {streamHref} from './timeline.ts';
 type Node={el:HTMLImageElement|HTMLMediaElement;item:Media;pending:boolean};
 export class MontagePreview{
@@ -49,7 +49,7 @@ export class MontagePreview{
   if(active.visual){
    const item=active.visual,n=this.nodes.get('v:'+item.clip.id),el=n?.el;
    if(el instanceof HTMLImageElement&&el.complete&&el.naturalWidth||el instanceof HTMLVideoElement&&el.readyState>=2&&el.videoWidth){
-    const sw=el instanceof HTMLImageElement?el.naturalWidth:el.videoWidth,sh=el instanceof HTMLImageElement?el.naturalHeight:el.videoHeight,e={...defaults,...item.clip.effects};
+    const sw=el instanceof HTMLImageElement?el.naturalWidth:el.videoWidth,sh=el instanceof HTMLImageElement?el.naturalHeight:el.videoHeight,e:Record<EffectKey,number>={...defaults,...item.clip.effects};
     const rotated=e.rotation===90||e.rotation===270,k=Math.min(c.width/(rotated?sh:sw),c.height/(rotated?sw:sh))*e.scale/100;
     ctx.save();ctx.globalAlpha=previewOpacity(item.clip,this.t);ctx.translate(c.width*(.5+e.x/100),c.height*(.5+e.y/100));ctx.rotate(e.rotation*Math.PI/180);ctx.drawImage(el,-sw*k/2,-sh*k/2,sw*k,sh*k);ctx.restore();
    }
