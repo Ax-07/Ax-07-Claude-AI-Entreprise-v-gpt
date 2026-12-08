@@ -137,6 +137,10 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 - Dossier : historique même adresse et même mode de paiement fourni par serveur, échanges reçus non attribués avec certitude (50, texte limité à 20 000 caractères), tâches liées (100), satisfaction/notes et accès à mission/décisions/CRM. Identifiants de session Stripe, liens et champs internes écartés. Pas de cache persistant ; gcTime 0, lecture toutes les 15 s uniquement au premier plan, arrêt sur refus de session. Détail individuel des tâches reste historique.
 - Tests faux fetch et test Python existant de dossier/isolement ; CI commerciale précédente 48119588953 verte (53 tests frontend). Pas de nouveau paquet, pas de changement backend. Recette navigateur et CI à vérifier.
 
+## Relation client — messagerie et support
+
+- Messagerie réelle en lecture seule : 100 derniers emails, liste/détail, recherche sur expéditeur/objet, états et compteurs locaux. Contenu texte brut, pas de ressources distantes, pas de réponse directe. Contrôle owner via port CRM. Support réel : indicateurs globaux 30 jours, tickets ouverts/fermés/tous (100 par état), conversation et réponses préparées, historique, lien commande/CRM/décisions, aperçu 4 000 caractères natif. Fermeture motivée et réouverture avec confirmation, relecture exacte et révision serveur. Fermeture bloquée côté React pour réponses actives/incertaines ; ne constitue pas un verrou transactionnel sur les messages/approbations ni une annulation d'envoi. Aucun agent lancé par ces actions. Démo et détail individuel des tâches restent historiques. Données éphémères, rafraîchissement 15 s, arrêt refus de session, sans retry. CI Stripe précédente 48122436220 verte. Tests faux fetch et tests Python support avec faux SMTP/IMAP. Recette navigateur restante.
+
 ## Suite
 
 1. Valider la CI et le tableau de bord en navigateur sous CSP ; compléter la parité des vues pilotage.

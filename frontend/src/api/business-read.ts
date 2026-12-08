@@ -4,7 +4,7 @@ import {record} from '../features/missions/model.ts';
 export type BusinessIO={fetcher?:typeof fetch;signal?:AbortSignal};
 export async function businessRequest(path:string,body:object|undefined,io:BusinessIO={},write=false):Promise<unknown>{
   const {fetcher=globalThis.fetch,signal}=io;
-  if(!['/api/prospects','/api/business/crm','/api/business/pipeline','/api/business/commercial'].includes(path))throw new ApiError(400,'Route commerciale inconnue.');
+  if(!['/api/prospects','/api/business/crm','/api/business/pipeline','/api/business/commercial','/api/business/support','/api/inbox'].includes(path))throw new ApiError(400,'Route commerciale inconnue.');
   let r:Response;
   try{r=await fetcher(path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',redirect:'error',signal:write?undefined:signal,
     headers:body?{Accept:'application/json','Content-Type':'application/json','X-AI-Studio':'1'}:{Accept:'application/json'},

@@ -90,3 +90,9 @@ jobs:
           PYTHONPATH: tests
           PYTHONUTF8: '1'
         run: python -m unittest discover -s tests -p test_server.py -k test_v2_order_dossier_and_mission_history -v
+      - name: Support réel (SMTP et IMAP fictifs, isolation)
+        working-directory: .
+        env:
+          PYTHONPATH: tests
+          PYTHONUTF8: '1'
+        run: python -m unittest discover -s tests/gestion_commerciale -p test_support_reel.py -v
