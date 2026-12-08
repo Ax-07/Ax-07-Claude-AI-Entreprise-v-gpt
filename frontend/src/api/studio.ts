@@ -1,7 +1,7 @@
 import {ApiError} from './agents.ts';
 import {UncertainWriteError} from './owner-write.ts';
 import {record} from '../features/missions/model.ts';
-import {ident,parseProject,parseProjects,parseHistory,parseAsset,parseAssets,projectName,presets,changedDoc,equal,uploadValid,type Command,type Project} from '../features/studio/model.ts';
+import {ident,parseDoc,parseProject,parseProjects,parseHistory,parseAsset,parseAssets,projectName,presets,changedDoc,equal,uploadValid,type Command,type Project,type Doc} from '../features/studio/model.ts';
 type IO={signal?:AbortSignal;fetcher?:typeof fetch};
 const root='/api/studio-edit';
 function projectPath(id:string){if(!ident(id))throw new ApiError(400,'Projet invalide.');return '/projects/'+id;}
@@ -38,4 +38,9 @@ export async function execute(c:Command,io:IO={}):Promise<Project>{
 export async function upload(f:File,io:IO={}){
  if(!uploadValid(f))throw new ApiError(400,'Format ou taille du fichier non autorisé (256 Mio maximum).');
  return request('/assets/upload?'+new URLSearchParams({name:f.name}),x=>{const a=parseAsset(x);return a&&a.size===f.size?a:null;},io,f,true);
+}
+
+export async function saveMontage(base:Project,document:Doc,io:IO={}){
+ if(!parseProject(base)||base.document.archived||!parseDoc(document)||document.archived||document.name!==base.document.name||!equal(document.settings,base.document.settings)||equal(document,base.document))throw new ApiError(400,'Modification du montage invalide.');
+ return request(projectPath(base.id)+'/save',x=>{const p=parseProject(x);return p&&p.id===base.id&&p.revision===base.revision+1&&equal(p.document,document)?p:null;},io,{expected_revision:base.revision,document});
 }

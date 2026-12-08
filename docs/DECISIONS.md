@@ -102,3 +102,5 @@ Mis à jour le 08/12/2026. Une entrée par choix d'architecture, nouvelle dépen
 - ADR-047 (migration React) : conserver les illustrations originales de la ville, reconstruire uniquement le SVG statique via balises et attributs autorisés, références locales et sans styles inline. États réels des agents et préférences natives, modes de supervision, pas de lancement d'action. Chat historique conservé.
 
 - ADR-048 (migration React) : Studio lot 1 sur stockage natif, document v1/v2 intégral et révision CAS, import local borné sans URL, licence consultative. Pas de rendu/publication ni de lecture automatique ; édition multimédia et Creative protégés restent natifs en attendant qualification CSP et timeline.
+
+- ADR-049 (migration React) : timeline SVG à largeur bornée et commandes pures TypeScript ; confirmation et CAS natif pour chaque mutation. Aperçu individuel volontaire via stream propriétaire ; ajout media-src 'self' à la CSP React, aucun assouplissement script/style ni Creative. Pas encore de composition synchronisée.

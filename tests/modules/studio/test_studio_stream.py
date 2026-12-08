@@ -6,7 +6,6 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from ai_studio.auth import COOKIE, get_key
 from ai_studio.studio import media
 from ai_studio.studio.repository import Store
 from ai_studio.studio.stream import SLOTS
@@ -25,7 +24,7 @@ class StreamTest(ServerBase):
         self.path = "/api/studio-edit/assets/"+self.asset["id"]+"/stream"
 
     def get(self,headers=None,session=True,path=None):
-        h = {"Cookie":f"{COOKIE}={get_key(self.cfg)}"} if session else {}
+        h = {"Cookie":self.owner_cookie()} if session else {}
         h.update(headers or {})
         with_connection = http.client.HTTPConnection("127.0.0.1",self.port,timeout=10)
         try:

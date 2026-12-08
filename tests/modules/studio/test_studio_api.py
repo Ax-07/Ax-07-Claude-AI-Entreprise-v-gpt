@@ -2,10 +2,14 @@ from test_server import ServerBase
 
 
 class StudioApiTest(ServerBase):
+    def post(self, path, body):
+        return self.req("POST", path, body, {"X-AI-Studio": "1", "Origin": f"http://127.0.0.1:{self.port}"})
+
     def test_owner_only_and_conflict(self):
         path = "/api/studio-edit/projects"
         self.assertEqual(self.req("GET", path, session=False)[0], 401)
         self.assertEqual(self.req("POST", path, {"name":"A","preset":"16:9"})[0], 403)
+        self.assertEqual(self.req("POST", path, {"name":"A","preset":"16:9"}, {"X-AI-Studio":"1"})[0],403)
         self.assertEqual(self.req("POST", path, {"name":"A","preset":"16:9"},
                                   {"X-AI-Studio":"1","Origin":"https://other.invalid"})[0],403)
         code, p, _ = self.post(path, {"name":"A","preset":"16:9"})

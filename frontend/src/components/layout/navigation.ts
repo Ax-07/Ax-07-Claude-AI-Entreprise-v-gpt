@@ -63,8 +63,16 @@ export function orderHref(id:number):string{
   if(!Number.isSafeInteger(id)||id<=0)throw new Error('Numéro de commande invalide.');
   return '/react-preview/index.html#/sales/'+id;
 }
+export function studioRefFromHash(hash:string):string|null {
+  return /^#\/studio\/([a-f0-9]{32})$/.exec(hash)?.[1]??null;
+}
+export function studioHref(id:string):string {
+  if(!/^[a-f0-9]{32}$/.test(id))throw Error('Projet invalide.');
+  return '/react-preview/index.html#/studio/'+id;
+}
 export const previewPage: PreviewPage = 'home';
 export function resolvePreviewPage(hash: string): PreviewPage {
+  if (studioRefFromHash(hash)) return 'studio';
   if (missionRefFromHash(hash)) return 'missions';
   if (orderRefFromHash(hash)!==null) return 'sales';
   return previewPages.find(page => hash === '#/' + page) ?? 'home';

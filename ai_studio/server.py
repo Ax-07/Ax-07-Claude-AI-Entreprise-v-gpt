@@ -772,7 +772,7 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
             elif WEB_DIR.resolve() / "react-preview" in p.parents:
                 # Aperçu React : ressources compilées locales uniquement, aucun script inline.
                 csp = ("default-src 'none'; script-src 'self'; style-src 'self'; "
-                       "connect-src 'self'; img-src 'self'; font-src 'self'; "
+                       "connect-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; "
                        "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
             # Revalidation de la politique même lors d'une réponse 304.
             etag = '"%s"' % hashlib.sha1(data + (csp or "").encode("ascii")).hexdigest()[:20]

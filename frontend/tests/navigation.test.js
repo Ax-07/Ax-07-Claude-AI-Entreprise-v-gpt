@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { navigation, pageHref, groupContainsPage, previewPage, resolvePreviewPage, pageInfo, missionHref, missionRefFromHash, orderHref, orderRefFromHash } from '../src/components/layout/navigation.ts';
+import { navigation, pageHref, groupContainsPage, previewPage, resolvePreviewPage, pageInfo, missionHref, missionRefFromHash, orderHref, orderRefFromHash, studioRefFromHash, studioHref } from '../src/components/layout/navigation.ts';
 
 test('la navigation reprend les identifiants réels du cockpit sans Creative simulé', () => {
   const html = readFileSync(new URL('../../outils/tableau/index_source.html', import.meta.url), 'utf8');
@@ -74,3 +74,5 @@ test('dossiers Stripe : route positive et sûre',()=>{
   for(const hash of ['#/sales/0','#/sales/-2','#/sales/01','#/sales/9007199254740992','#/sales/1/extra'])assert.equal(orderRefFromHash(hash),null);
   assert.throws(()=>orderHref(0));
 });
+
+test('route montage React limitée aux identifiants Studio',()=>{const id='a'.repeat(32);assert.equal(studioRefFromHash('#/studio/'+id),id);assert.equal(resolvePreviewPage('#/studio/'+id),'studio');assert.equal(studioHref(id),'/react-preview/index.html#/studio/'+id);assert.equal(studioRefFromHash('#/studio/../'),null);assert.throws(()=>studioHref('bad'));});

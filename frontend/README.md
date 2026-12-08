@@ -177,6 +177,10 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 
 - Route #/studio : catalogue projets et médias, création trois formats, renommage, duplication, archivage/désarchivage, historique, undo/redo/restauration, association et import binaire local (256 Mio). Documents v1/v2 préservés intégralement lors des changements, CAS expected_revision et garde provenance natives, confirmation explicite, aucun retry. Métadonnées de licence en consultation, aucun droit implicite. Montage, preview, agent vidéo, réglages, exports, templates, Creative et licences en édition restent natifs ; CSP inchangée (pas de media-src React). Aucun paquet ajouté. CI Ville 48168025620 verte. Tests faux fetch et HTTP Studio isolé. Recette navigateur et média réel restante.
 
+## Studio vidéo — lot 2
+
+- Route #/studio/<id> : panneaux médias/moniteur source/inspecteur, timeline SVG multipiste, tête de lecture et zoom relatif, ajout pistes et clips, déplacement souris ou champs, rognage numérique, scission, retrait, verrou/muet/masqué, undo/redo. Chaque mutation confirmée, document complet et CAS natif ; blocage sur conflit/issue inconnue, relecture obligatoire. Aucun autosave ni rendu. Moniteur source sur clic uniquement via stream propriétaire ; CSP aperçu React media-src 'self', ni blob, ni URL externe, ni changement Creative. Lecture synchronisée, poignées de trim, effets éditables, textes et export restent natifs. Tests faux fetch et HTTP ; fixtures anciennes Studio corrigées pour Origin exact et cookie propriétaire. Recette navigateur requise.
+
 ## Suite
 
 1. Valider la CI et le tableau de bord en navigateur sous CSP ; compléter la parité des vues pilotage.

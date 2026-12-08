@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { AppShell } from '@/components/layout/AppShell';
-import { pageInfo, resolvePreviewPage, missionRefFromHash, orderRefFromHash } from '@/components/layout/navigation';
+import { pageInfo, resolvePreviewPage, missionRefFromHash, orderRefFromHash, studioRefFromHash } from '@/components/layout/navigation';
 import AgentsPage from '@/features/agents/AgentsPage';
 import DashboardPage from '@/features/dashboard/DashboardPage';
 import DecisionsPage from '@/features/decisions/DecisionsPage';
@@ -23,6 +23,7 @@ import SettingsPage from '@/features/settings/SettingsPage';
 import AutomationPage from '@/features/automation/AutomationPage';
 import CityPage from '@/features/city/CityPage';
 import StudioPage from '@/features/studio/StudioPage';
+import MontagePage from '@/features/studio/MontagePage';
 
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
@@ -33,9 +34,10 @@ function getHash() { return window.location.hash; }
 export function App() {
   const hash = useSyncExternalStore(subscribe, getHash);
   const page = resolvePreviewPage(hash);
+  const studioId = studioRefFromHash(hash);
   useEffect(() => {
     document.title = pageInfo(page).label + ' — Command HQ';
     window.scrollTo(0, 0);
   }, [page, hash]);
-  return <AppShell page={page}>{page === 'agents' ? <AgentsPage /> : page === 'decisions' ? <DecisionsPage /> : page === 'missions' ? <MissionsPage selected={missionRefFromHash(hash)} /> : page === 'objectives' ? <ObjectivesPage /> : page === 'crm' ? <CrmPage /> : page === 'prospects' ? <ProspectsPage /> : page === 'pipeline' ? <PipelinePage /> : page === 'commercial' ? <CommercialPage /> : page === 'sales' ? <SalesPage selected={orderRefFromHash(hash)} /> : page === 'inbox' ? <InboxPage /> : page === 'support' ? <SupportPage /> : page === 'marketing' ? <MarketingPage /> : page === 'analyses' ? <FinancePage /> : page === 'files' ? <DocumentsPage /> : page === 'events' ? <JournalPage /> : page === 'integrations' ? <IntegrationsPage /> : page === 'maintenance' ? <MaintenancePage /> : page === 'settings' ? <SettingsPage /> : page === 'automation' ? <AutomationPage /> : page === 'city' ? <CityPage /> : page === 'studio' ? <StudioPage /> : <DashboardPage />}</AppShell>;
+  return <AppShell page={page}>{page === 'agents' ? <AgentsPage /> : page === 'decisions' ? <DecisionsPage /> : page === 'missions' ? <MissionsPage selected={missionRefFromHash(hash)} /> : page === 'objectives' ? <ObjectivesPage /> : page === 'crm' ? <CrmPage /> : page === 'prospects' ? <ProspectsPage /> : page === 'pipeline' ? <PipelinePage /> : page === 'commercial' ? <CommercialPage /> : page === 'sales' ? <SalesPage selected={orderRefFromHash(hash)} /> : page === 'inbox' ? <InboxPage /> : page === 'support' ? <SupportPage /> : page === 'marketing' ? <MarketingPage /> : page === 'analyses' ? <FinancePage /> : page === 'files' ? <DocumentsPage /> : page === 'events' ? <JournalPage /> : page === 'integrations' ? <IntegrationsPage /> : page === 'maintenance' ? <MaintenancePage /> : page === 'settings' ? <SettingsPage /> : page === 'automation' ? <AutomationPage /> : page === 'city' ? <CityPage /> : page === 'studio' ? (studioId ? <MontagePage key={studioId} id={studioId}/> : <StudioPage />) : <DashboardPage />}</AppShell>;
 }

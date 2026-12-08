@@ -767,6 +767,7 @@ class AccessTest(ServerBase):
                 self.assertEqual(code, 200)
                 csp = response.getheader("Content-Security-Policy")
                 self.assertIn("script-src 'self'", csp)
+                self.assertIn("media-src 'self'", csp)
                 self.assertNotIn("'unsafe-inline'", csp)
                 self.assertNotIn("'unsafe-eval'", csp)
                 self.assertEqual(self.req("GET", path, session=False,
