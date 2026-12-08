@@ -1,6 +1,6 @@
 # Feuille de route du développement
 
-Mise à jour le 06/12/2026. L'ordre ci-dessous est celui dans lequel les lots sont développés. Chaque lot fait l'objet d'une PR vers `main`, fusionnée après CI verte, avec son entrée dans [CONTINUITE.md](CONTINUITE.md). Un lot marqué « décision » attend l'accord du propriétaire avant de commencer.
+Mise à jour le 08/12/2026. L'ordre ci-dessous est celui dans lequel les lots sont développés. Chaque lot fait l'objet d'une PR vers `main`, fusionnée après CI verte, avec son entrée dans [CONTINUITE.md](CONTINUITE.md). Un lot marqué « décision » attend l'accord du propriétaire avant de commencer.
 
 Ce qui est déjà fait est résumé dans [ETAT.md](ETAT.md). Le plan d'audit du 04/12 (fiabilité, lint, couverture, routes en table, sauvegardes chiffrées) est terminé, et les modes parallèle et isolé ont été retirés (ADR-019).
 
@@ -60,17 +60,17 @@ L'ancien module de facturation fictive (`business/billing*.py`, sa partie de `de
 
 **Fin du lot** : une campagne réelle peut être préparée, validée et suivie, sans jamais écrire à un contact opposé.
 
-## Lot 7 — Montage vidéo (repris le 07/12/2026 avec la refonte de l'interface)
+## Lot 7 — Montage vidéo (fait les 07 et 08/12/2026)
 
 Refonte en trois étapes, d'après la maquette validée par le propriétaire (artefact « Studio vidéo · refonte ») :
 1. ~~Accueil unique du studio et disposition de l'éditeur en quatre zones~~ (fait le 07/12/2026).
 2. ~~Timeline : glisser-déposer amélioré, poignées de coupe, raccourcis clavier~~ (fait le 07/12/2026).
 3. ~~Export automatique, envoi au Centre de décisions depuis l'export, 9:16 de bout en bout~~ (faits le 07/12/2026).
 
-Reste du lot : couverture de `studio/` au-dessus de 70 %.
+~~Couverture de `studio/` au-dessus de 70 %~~ (fait le 08/12/2026 : 92,7 %, seuil de 70 % bloquant en CI).
 
 - ~~Rendu automatique des exports du montage~~ (fait le 07/12/2026 : fil `exports-montage` du moteur). Ancien texte : rendu des exports (`studio-edit`), aujourd'hui lancé à la main (`python -m ai_studio.studio render-next`), dans la fenêtre du moteur et sous les plafonds.
-- Tests du module `studio/` (couverture 53,7 %, la plus basse du projet).
+- ~~Tests du module `studio/`~~ (fait le 08/12/2026). Les 53,7 % venaient surtout de la mesure : les recettes B1 à B8, qui testent la partie Creative du studio à chaque PR, tournaient hors mesure ; elles sont désormais comptées (`outils/couverture_recette.py`). Ajouts : ligne de commande du montage, arrêt des processus FFmpeg, recette I1 reprise (relecture propriétaire, missions et commandes, transfert d'images, révocation). Restent hors mesure les branches propres à Windows (`render/process.py`, `file_identity.py`), exécutées par le job Windows.
 
 **Fin du lot** : un export demandé dans l'écran de montage est rendu sans commande manuelle ; couverture de `studio/` au-dessus de 70 %.
 
