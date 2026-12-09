@@ -163,3 +163,58 @@ class TimelineTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.model.move([self.cid, self.a2["clips"][0]["id"]], 0, dest)
         self.assertEqual(self.model.document, before)
+
+
+    def test_overwrite_splits_and_preserves_source_and_history(self):
+        cid = self.cid
+        base = self.base["clips"][0]
+        self.model.move([cid], 0, self.base["id"], magnet=False, overwrite=True)
+        doc = self.model.document
+        left, inserted, right = doc["tracks"][1]["clips"]
+        self.assertEqual((left["id"], left["start"], left["duration"]), (base["id"], 0, 2*poc.TICKS))
+        self.assertEqual(inserted["id"], cid)
+        self.assertEqual((right["start"], right["source_in"], right["duration"]),
+                         (4*poc.TICKS, 4*poc.TICKS, 2*poc.TICKS))
+        self.assertNotEqual(right["id"], base["id"])
+        self.assertEqual(doc["tracks"][0]["clips"], [])
+        self.assertEqual(doc["tracks"][2:], self.doc["tracks"][2:])
+        self.assertEqual(self.model.revision, 1)
+        self.model.undo()
+        self.assertEqual(self.model.document, self.doc)
+        self.model.redo()
+        self.assertEqual(self.model.document, doc)
+
+    def test_overwrite_interval_all_boundary_cases(self):
+        c = {"id": "a"*32, "asset_id": "b"*32, "start": 10, "source_in": 20, "duration": 10}
+        cut = self.model.overwrite_interval
+        self.assertEqual(cut([c], 0, 10), [c])
+        self.assertEqual(cut([c], 20, 30), [c])
+        self.assertEqual(cut([c], 10, 20), [])
+        self.assertEqual(cut([c], 5, 15), [{**c, "start": 15, "source_in": 25, "duration": 5}])
+        self.assertEqual(cut([c], 15, 25), [{**c, "duration": 5}])
+        self.assertEqual(cut([c], 5, 25), [])
+        self.assertEqual(c["duration"], 10)
+
+    def test_overwrite_multiple_targets_and_same_track(self):
+        self.model.split(self.base["clips"][0]["id"], 3*poc.TICKS)
+        self.model.move([self.cid], 0, self.base["id"], magnet=False, overwrite=True)
+        clips = self.model.document["tracks"][1]["clips"]
+        self.assertEqual([(c["start"], c["duration"]) for c in clips],
+                         [(0, 2*poc.TICKS), (2*poc.TICKS, 2*poc.TICKS), (4*poc.TICKS, 2*poc.TICKS)])
+        self.model.move([self.cid], poc.TICKS, magnet=False, overwrite=True)
+        clips = self.model.document["tracks"][1]["clips"]
+        self.assertEqual([(c["start"], c["duration"]) for c in clips],
+                         [(0, 2*poc.TICKS), (3*poc.TICKS, 2*poc.TICKS), (5*poc.TICKS, poc.TICKS)])
+        self.assertEqual(clips[-1]["source_in"], 5*poc.TICKS)
+
+    def test_overwrite_safety_and_group_rejection(self):
+        self.model.toggle_track(self.base["id"], "locked")
+        before = self.model.document
+        rev = self.model.revision
+        for ids, target in (([self.cid], self.base["id"]),
+                            ([self.cid], self.a1["id"]),
+                            ([self.cid, self.a2["clips"][0]["id"]], None)):
+            with self.assertRaises(ValueError):
+                self.model.move(ids, 0, target, magnet=False, overwrite=True)
+            self.assertEqual(self.model.document, before)
+            self.assertEqual(self.model.revision, rev)

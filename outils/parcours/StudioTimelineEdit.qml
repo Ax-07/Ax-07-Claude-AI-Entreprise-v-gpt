@@ -27,6 +27,8 @@ ApplicationWindow {
     property int gestureLane: -1
     property string gestureDestination: ""
     property string gestureError: ""
+    property bool gestureOverwrite: false
+    property int gestureOverlapCount: 0
     property var gestureRows: []
     property int gestureAnchor: 0
     property int gestureRaw: 0
@@ -150,6 +152,8 @@ ApplicationWindow {
         gestureLane = clips[0].lane
         gestureDestination = ""
         gestureError = ""
+        gestureOverlapCount = 0
+        gestureOverwrite = kind === "move" && clips.length === 1 && overwriteBox.checked
         gestureAnchor = kind === "move" ? clips.reduce((n, c) => Math.min(n, c.start), clips[0].start)
                         : clips[0].start + (kind === "right" ? clips[0].duration : 0)
         gestureRaw = kind === "move" ? 0 : gestureAnchor
@@ -175,6 +179,7 @@ ApplicationWindow {
         gestureRaw = gestureKind === "move" ? delta : gestureAnchor+delta
         gestureShift = gestureKind === "move" && delta === 0 ? 0 : snap(gestureAnchor+delta)-gestureAnchor
         gestureError = ""
+        gestureOverlapCount = 0
         if (gestureKind === "move") {
             let single = gestureClips.length === 1
             let target = Math.floor((y-36)/laneHeight)
@@ -201,9 +206,13 @@ ApplicationWindow {
                     gestureError = "Montage hors limites"
                     return
                 }
-                if (row.clips.some(o => ids.indexOf(o.id) < 0 && start < o.start+o.duration && o.start < end)) {
-                    gestureError = "Chevauchement sur cette piste"
-                    return
+                let overlaps = row.clips.filter(o => ids.indexOf(o.id) < 0 && start < o.start+o.duration && o.start < end)
+                if (overlaps.length) {
+                    if (!gestureOverwrite) {
+                        gestureError = "Chevauchement sur cette piste"
+                        return
+                    }
+                    gestureOverlapCount += overlaps.length
                 }
             }
         }
@@ -214,22 +223,34 @@ ApplicationWindow {
         gestureRows = []
         gestureDestination = ""
         gestureError = ""
+        gestureOverlapCount = 0
+        gestureOverwrite = false
         gestureMoved = false
     }
     function finishGesture(x, y, additive) {
         if (!gestureKind) return
         updateGesture(x, y)
         let kind = gestureKind, cid = gestureId, raw = gestureRaw, moved = gestureMoved
-        let destination = gestureDestination, error = gestureError
+        let destination = gestureDestination, error = gestureError, overwrite = gestureOverwrite
         let events = gestureEvents, elapsed = Date.now()-gestureStartTime, gap = gestureMaxGap
         cancelGesture()
         if (moved) {
             editor.reportDrag(events, elapsed, gap)
             if (kind === "move") {
                 if (error) editor.rejectDrop(error)
-                else editor.dropClip(cid, raw, destination)
+                else editor.dropClip(cid, raw, destination, overwrite)
             } else editor.trimClip(cid, kind, raw)
         } else if (kind === "move") editor.select(cid, additive)
+    }
+    function coveredInterval(clip, lane) {
+        if (!gestureMoved || !gestureOverwrite || gestureError || gestureLane !== lane ||
+            gestureClips.length !== 1 || gestureClips[0].id === clip.id)
+            return [0, 0]
+        let incoming = gestureClips[0]
+        let start = incoming.start+gestureShift
+        let a = Math.max(clip.start, start)
+        let b = Math.min(clip.start+clip.duration, start+incoming.duration)
+        return b > a ? [a-clip.start, b-a] : [0, 0]
     }
     function ghostLane(c) {
         return gestureKind === "move" && gestureClips.length === 1 ? gestureLane : c.lane
@@ -350,6 +371,7 @@ ApplicationWindow {
         RowLayout {
             Tool { text: "+ Vidéo"; enabled: root.idleGesture && root.trackCount < 8; onClicked: editor.addTrack("video") }
             Tool { text: "+ Audio"; enabled: root.idleGesture && root.trackCount < 8; onClicked: editor.addTrack("audio") }
+            CheckBox { id: overwriteBox; text: "Écrasement"; checked: true; enabled: root.idleGesture }
             Label { text: root.trackCount + "/8 pistes · clic sur le nom pour renommer"; color: "#a9b9cf" }
             Item { Layout.fillWidth: true }
             Label { text: "L : verrou · V/M : visibilité / sourdine"; color: "#a9b9cf" }
@@ -492,9 +514,9 @@ ApplicationWindow {
                         width: scroll.contentWidth; height: root.laneHeight
                         property bool dropTarget: root.gestureMoved && root.gestureKind === "move" &&
                                                   root.gestureClips.length === 1 && root.gestureLane === index
-                        color: dropTarget ? (root.gestureError ? "#492d38" : "#283f49") :
+                        color: dropTarget ? (root.gestureError ? "#492d38" : root.gestureOverlapCount ? "#4b3b25" : "#283f49") :
                                index % 2 ? "#202938" : "#19212e"
-                        border.color: dropTarget ? (root.gestureError ? "#ff808e" : "#74d5a5") : "#303d50"
+                        border.color: dropTarget ? (root.gestureError ? "#ff808e" : root.gestureOverlapCount ? "#f8c46b" : "#74d5a5") : "#303d50"
                         MouseArea {
                             anchors.fill: parent
                             onPressed: function(mouse) { root.beginHead(mapToItem(scroll, mouse.x, 0).x, false) }
@@ -514,6 +536,16 @@ ApplicationWindow {
                                        lane.modelData.hidden || lane.modelData.muted ? "#394858" :
                                        lane.modelData.type === "video" ? "#365f9a" : "#28634f"
                                 property bool selected: !!editor && editor.selectedIds.indexOf(modelData.id) >= 0
+                                property var covered: root.coveredInterval(modelData, lane.index)
+                                Rectangle {
+                                    x: clipBox.covered[0]/root.ticks*root.scalePx
+                                    width: clipBox.covered[1]/root.ticks*root.scalePx
+                                    height: parent.height
+                                    visible: width > 0
+                                    color: "#b86b36"
+                                    border.color: "#f8c46b"
+                                    opacity: 0.8
+                                }
                                 opacity: root.gestureMoved && root.gestureClips.some(c => c.id === modelData.id) ? 0.3 : 1
                                 border.width: selected ? 2 : 1
                                 border.color: selected ? "#f8c46b" : "#65849f"
@@ -673,6 +705,12 @@ ApplicationWindow {
                 }
             }
         }
-        Label { text: root.gestureError || (editor ? editor.status : ""); color: root.gestureError ? "#ff808e" : "#e5eaf2"; Layout.fillWidth: true; wrapMode: Text.Wrap }
+        Label {
+            text: root.gestureError || (root.gestureOverlapCount > 0 ?
+                  "Écrasement : " + root.gestureOverlapCount + " clip(s) rogné(s) ou remplacé(s), sans décalage" :
+                  (editor ? editor.status : ""))
+            color: root.gestureError ? "#ff808e" : root.gestureOverlapCount > 0 ? "#f8c46b" : "#e5eaf2"
+            Layout.fillWidth: true; wrapMode: Text.Wrap
+        }
     }
 }

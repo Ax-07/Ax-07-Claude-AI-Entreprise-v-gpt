@@ -83,3 +83,11 @@ class EditorPlanTest(unittest.TestCase):
         self.model.reorder_track(top, 1)
         self.assertEqual(poc.plan(self.model.document)["video"],
                          [[("overlay-proxy.mp4", 60, 0, 60)], [("base-proxy.mp4", 0, 0, 180)]])
+
+
+    def test_overwrite_plan_preserves_residual_source_offsets(self):
+        top, base = self.doc["tracks"][:2]
+        self.model.move([top["clips"][0]["id"]], 0, base["id"], magnet=False, overwrite=True)
+        self.assertEqual(poc.plan(self.model.document)["video"],
+                         [[("base-proxy.mp4", 0, 0, 60), ("overlay-proxy.mp4", 60, 0, 60),
+                           ("base-proxy.mp4", 120, 120, 60)], []])

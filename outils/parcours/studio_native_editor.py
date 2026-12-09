@@ -248,6 +248,35 @@ def check(mlt, folder):
         return observed
 
     initial = test([(90, True, True), (150, False, False), (240, False, False)])
+    overwritten = editor["Timeline"](doc, assets)
+    overwritten.move([vid], 0, base["id"], magnet=False, overwrite=True)
+    overwrite_graph = Graph(mlt, folder, overwritten.document)
+    original = mlt.Producer(overwrite_graph.profile, (folder/"base-proxy.mp4").as_posix())
+    if not original.is_valid():
+        raise RuntimeError("Référence écrasement indisponible")
+    for pos in (59, 60, 119, 120, 179):
+        raw = overwrite_graph.frame(pos)
+        k = (440*WIDTH+100)*3
+        r,g,b = raw[k:k+3]
+        if 60 <= pos < 120:
+            if not (b > 170 and r < 65 and g < 65):
+                raise RuntimeError(f"Écrasement vidéo absent à {pos}")
+        else:
+            original.seek(pos)
+            frame = original.get_frame()
+            ref = bytes(frame.get_image(mlt.mlt_image_rgb, WIDTH, HEIGHT))
+            for x,y in ((100,440), (720,140)):
+                i = (y*WIDTH+x)*3
+                if max(abs(a-b) for a,b in zip(raw[i:i+3],ref[i:i+3])) > 20:
+                    raise RuntimeError(f"Source résiduelle incorrecte après écrasement à {pos}")
+    del original, overwrite_graph
+    overwritten.move([aud], 0, a1["id"], magnet=False, overwrite=True)
+    overwrite_audio = Graph(mlt, folder, overwritten.document)
+    pcm = overwrite_audio.pcm()
+    for pos, hz, absent in ((30,440,880), (90,880,440), (150,440,880)):
+        if multi["tone"](pcm, hz, pos, frames=5) <= .025 or multi["tone"](pcm, absent, pos, frames=5) >= .005:
+            raise RuntimeError(f"Écrasement audio incorrect à {pos}")
+    del overwrite_audio
     timeline.move([vid, aud], 2*TICKS, magnet=False)
     moved = test([(90, False, False), (150, True, True)])
     timeline.trim(vid, "left", 5*TICKS, magnet=False)
@@ -294,7 +323,8 @@ def check(mlt, folder):
     return {"status": "ok", "initial": initial, "moved": moved, "trim_split": edited,
             "deleted": deleted, "undo": restored, "hidden_muted": hidden_muted,
             "expanded_tracks": expanded, "removed_empty_tracks": reduced,
-            "reordered_video": True, "empty_timeline": True, "revision": timeline.revision,
+            "reordered_video": True, "empty_timeline": True,
+            "overwrite_video": True, "overwrite_audio": True, "revision": timeline.revision,
             "scope": "synthetic MLT content and offline PCM, not physical AV sync"}
 
 

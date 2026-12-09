@@ -193,12 +193,13 @@ class Timeline:
         nearest = min(points, key=lambda x: (abs(x-target), x))
         return nearest if abs(nearest-target) <= SNAP_DISTANCE else target
 
-    def move(self, ids, delta, destination=None, *, magnet=True, playhead=None):
+    def move(self, ids, delta, destination=None, *, magnet=True, playhead=None, overwrite=False):
         require(ids and len(ids) == len(set(ids)), "Sélection invalide")
         require(type(delta) is int, "Déplacement entier requis")
         doc = self.document
         found = [self._locate(doc, cid) for cid in ids]
         require(destination is None or len(found) == 1, "Changement de piste : un clip à la fois")
+        require(not overwrite or len(found) == 1, "Écrasement : un clip à la fois")
         anchor = min(c["start"] for _, c in found)
         shift = self.snap(anchor+delta, ids, playhead, magnet)-anchor
         if shift == 0 and (destination is None or all(t["id"] == destination for t, _ in found)):
@@ -209,8 +210,34 @@ class Timeline:
         for t, c in found:
             c["start"] += shift
             dest = t if destination is None else self._track(doc, destination)
+            if overwrite:
+                require(t["type"] == dest["type"], "Piste incompatible")
+                start, end = c["start"], c["start"]+c["duration"]
+                require(0 <= start < end <= HORIZON, "Montage hors limites")
+                dest["clips"] = self.overwrite_interval(dest["clips"], start, end)
             dest["clips"].append(c)
+            if overwrite:
+                dest["clips"].sort(key=lambda clip: clip["start"])
         return self._commit(doc)
+
+    @staticmethod
+    def overwrite_interval(clips, start, end):
+        """Soustraire [start,end) aux clips existants, sans ripple ni perte de source."""
+        result = []
+        for clip in clips:
+            a = clip["start"]
+            b = a+clip["duration"]
+            if b <= start or a >= end:
+                result.append(clip)
+                continue
+            left = a < start
+            if left:
+                result.append({**clip, "duration": start-a})
+            if b > end:
+                result.append({**clip, "id": uuid.uuid4().hex if left else clip["id"],
+                               "start": end, "source_in": clip["source_in"]+end-a,
+                               "duration": b-end})
+        return result
 
     def trim(self, cid, edge, position, *, magnet=True, playhead=None):
         doc = self.document
@@ -415,12 +442,15 @@ def gui(smoke=False, av_factory=None):
             ids = self.selection if cid in self.selection else [cid]
             self.apply(lambda: self.model.move(ids, delta, magnet=self.magnet, playhead=self.head))
 
-        @Slot(str, int, str)
-        def dropClip(self, cid, delta, destination):
+        @Slot(str, int, str, bool)
+        def dropClip(self, cid, delta, destination, overwrite):
             ids = self.selection if cid in self.selection else [cid]
-            self.apply(lambda: self.model.move(ids, delta, destination or None,
-                                               magnet=self.magnet and delta != 0,
-                                               playhead=self.head))
+            def action():
+                self.model.move(ids, delta, destination or None,
+                                magnet=self.magnet and delta != 0,
+                                playhead=self.head, overwrite=overwrite)
+                self.selection = list(ids)
+            self.apply(action)
 
         @Slot(str)
         def rejectDrop(self, message):
