@@ -6,7 +6,8 @@ ApplicationWindow {
     id: root
     width: 1200
     height: av ? 890 : 650
-    minimumWidth: 850
+    minimumWidth: 950
+    property bool inspectorOpen: true
     minimumHeight: av ? 780 : 470
     visible: true
     color: "#10141c"
@@ -15,7 +16,7 @@ ApplicationWindow {
     readonly property int trackCount: editor ? editor.rows.length : 0
     readonly property int laneHeight: 72
     readonly property int timelineHeight: 36 + laneHeight*trackCount
-    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !renameDialog.visible && !transformDialog.visible && !monitorCanvas.dragging && !clipMenu.visible
+    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !renameDialog.visible && !monitorCanvas.dragging && !clipMenu.visible
     readonly property real ticks: 240000
     readonly property int frameTicks: 8000
     property string gestureKind: ""
@@ -52,6 +53,7 @@ ApplicationWindow {
     }
     function beginHead(viewportX, preserveOffset) {
         if (!editor || !idleGesture) return
+        root.contentItem.forceActiveFocus()
         headGrabOffset = preserveOffset ? viewportX+scroll.contentX-headX : 0
         headPointerX = viewportX
         headHasMoved = false
@@ -125,6 +127,7 @@ ApplicationWindow {
     }
     function beginGesture(kind, cid, x, y, copy) {
         if (!idleGesture) return
+        root.contentItem.forceActiveFocus()
         editor.pausePreview()
         let rows = editor.rows
         let ids = kind === "move" && editor.selectedIds.indexOf(cid) >= 0 ? editor.selectedIds : [cid]
@@ -271,11 +274,14 @@ ApplicationWindow {
     function ghostDuration(c) {
         return c.duration + (gestureKind === "left" ? -gestureShift : gestureKind === "right" ? gestureShift : 0)
     }
+    palette.window: "#1a2230"
     palette.windowText: "#e5eaf2"
     palette.text: "#e5eaf2"
     palette.buttonText: "#e5eaf2"
     palette.button: "#253044"
     palette.base: "#202938"
+    palette.highlight: "#36547a"
+    palette.highlightedText: "#ffffff"
     component Tool: Button {
         id: control
         contentItem: Text {
@@ -290,14 +296,14 @@ ApplicationWindow {
             border.color: "#50627e"
         }
     }
-    Shortcut { enabled: root.idleGesture; sequence: "Ctrl+Z"; onActivated: if (editor) editor.undo() }
-    Shortcut { enabled: root.idleGesture; sequence: "Ctrl+Y"; onActivated: if (editor) editor.redo() }
-    Shortcut { enabled: root.idleGesture; sequence: "Delete"; onActivated: if (editor) editor.remove() }
-    Shortcut { enabled: root.idleGesture && !!editor && editor.selectionCount > 0; sequence: "Ctrl+C"; onActivated: editor.copySelection() }
-    Shortcut { enabled: root.idleGesture && !!editor && editor.selectionCount > 0; sequence: "Ctrl+X"; onActivated: editor.cutSelection() }
-    Shortcut { enabled: root.idleGesture && !!editor && editor.canPaste; sequence: "Ctrl+V"; onActivated: editor.pasteSelection("", overwriteBox.checked) }
-    Shortcut { enabled: root.idleGesture && !!editor && editor.selectionCount > 0; sequence: "Ctrl+D"; onActivated: editor.duplicateSelection(overwriteBox.checked) }
-    Shortcut { enabled: root.idleGesture && !!editor && editor.canPasteProperties && editor.selectionCount > 0; sequence: "Ctrl+Shift+V"; onActivated: editor.pasteProperties() }
+    Shortcut { enabled: root.idleGesture && !inspectorPanel.editingText; sequence: "Ctrl+Z"; onActivated: if (editor) editor.undo() }
+    Shortcut { enabled: root.idleGesture && !inspectorPanel.editingText; sequence: "Ctrl+Y"; onActivated: if (editor) editor.redo() }
+    Shortcut { enabled: root.idleGesture && !inspectorPanel.editingText; sequence: "Delete"; onActivated: if (editor) editor.remove() }
+    Shortcut { enabled: root.idleGesture && !inspectorPanel.editingText && !!editor && editor.selectionCount > 0; sequence: "Ctrl+C"; onActivated: editor.copySelection() }
+    Shortcut { enabled: root.idleGesture && !inspectorPanel.editingText && !!editor && editor.selectionCount > 0; sequence: "Ctrl+X"; onActivated: editor.cutSelection() }
+    Shortcut { enabled: root.idleGesture && !inspectorPanel.editingText && !!editor && editor.canPaste; sequence: "Ctrl+V"; onActivated: editor.pasteSelection("", overwriteBox.checked) }
+    Shortcut { enabled: root.idleGesture && !inspectorPanel.editingText && !!editor && editor.selectionCount > 0; sequence: "Ctrl+D"; onActivated: editor.duplicateSelection(overwriteBox.checked) }
+    Shortcut { enabled: root.idleGesture && !inspectorPanel.editingText && !!editor && editor.canPasteProperties && editor.selectionCount > 0; sequence: "Ctrl+Shift+V"; onActivated: editor.pasteProperties() }
     component DarkMenuItem: MenuItem {
         id: menuControl
         property string keyHint: ""
@@ -375,8 +381,8 @@ ApplicationWindow {
         DarkMenuItem { text: "Scinder"; enabled: !!editor && editor.selectionCount === 1; onTriggered: editor.split() }
         DarkMenuItem { text: "Supprimer"; enabled: !!editor && editor.selectionCount > 0; onTriggered: editor.remove() }
     }
-    Shortcut { enabled: root.idleGesture && !zoomSlider.activeFocus; sequence: "Left"; onActivated: root.stepHead(-root.frameTicks) }
-    Shortcut { enabled: root.idleGesture && !zoomSlider.activeFocus; sequence: "Right"; onActivated: root.stepHead(root.frameTicks) }
+    Shortcut { enabled: root.idleGesture && !inspectorPanel.editingText && !zoomSlider.activeFocus; sequence: "Left"; onActivated: root.stepHead(-root.frameTicks) }
+    Shortcut { enabled: root.idleGesture && !inspectorPanel.editingText && !zoomSlider.activeFocus; sequence: "Right"; onActivated: root.stepHead(root.frameTicks) }
     Shortcut { enabled: root.rulerPreview >= 0; sequence: "Escape"; onActivated: root.cancelHead() }
     Shortcut { enabled: root.gestureKind !== ""; sequence: "Escape"; onActivated: root.cancelGesture() }
     Shortcut { enabled: monitorCanvas.dragging; sequence: "Escape"; onActivated: monitorCanvas.cancel() }
@@ -384,6 +390,9 @@ ApplicationWindow {
         id: renameDialog
         property string trackId: ""
         title: "Renommer la piste"
+        popupType: Popup.Item
+        background: Rectangle { radius: 7; color: "#202938"; border.color: "#50627e" }
+        header: Label { text: renameDialog.title; color: "#e5eaf2"; padding: 12; font.bold: true }
         modal: true
         standardButtons: Dialog.Ok | Dialog.Cancel
         anchors.centerIn: parent
@@ -397,90 +406,21 @@ ApplicationWindow {
         onOpened: { trackName.forceActiveFocus(); trackName.selectAll() }
         onAccepted: if (editor) editor.renameTrack(trackId, trackName.text)
     }
-    Dialog {
-        id: transformDialog
-        property string clipId: ""
-        title: "Inspecteur · Transformation vidéo"
-        modal: true
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        anchors.centerIn: parent
-        function openForClip() {
-            let item = editor.inspector
-            if (!item.id || item.locked) return
-            clipId = item.id
-            scaleField.value = item.scale
-            xField.value = item.x
-            yField.value = item.y
-            opacityField.value = item.opacity
-            rotationField.currentIndex = [0,90,180,270].indexOf(item.rotation)
-            open()
-        }
-        onAccepted: editor.setVisualTransform(clipId, scaleField.value, xField.value, yField.value,
-                                              opacityField.value, [0,90,180,270][rotationField.currentIndex])
-        ColumnLayout {
-            Label { text: "Position en % du cadre, origine au centre."; color: "#a9b9cf" }
-            GridLayout {
-                columns: 2
-                Label { text: "Échelle (%)" }
-                SpinBox { id: scaleField; from: 25; to: 200; editable: true }
-                Label { text: "Position X (%)" }
-                SpinBox { id: xField; from: -100; to: 100; editable: true }
-                Label { text: "Position Y (%)" }
-                SpinBox { id: yField; from: -100; to: 100; editable: true }
-                Label { text: "Opacité (%)" }
-                SpinBox { id: opacityField; from: 0; to: 100; editable: true }
-                Label { text: "Rotation" }
-                ComboBox {
-                    id: rotationField
-                    model: ["0°", "90°", "180°", "270°"]
-                    Layout.fillWidth: true
-                    palette.base: "#202938"
-                    palette.window: "#202938"
-                    palette.button: "#253044"
-                    palette.text: "#e5eaf2"
-                    palette.buttonText: "#e5eaf2"
-                    contentItem: Text {
-                        leftPadding: 8
-                        rightPadding: (rotationField.indicator ? rotationField.indicator.width : 0)+8
-                        text: rotationField.displayText
-                        color: "#e5eaf2"
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    background: Rectangle { radius: 4; color: "#253044"; border.color: "#50627e" }
-                    delegate: ItemDelegate {
-                        id: rotationOption
-                        required property string modelData
-                        required property int index
-                        width: rotationField.width
-                        highlighted: rotationField.highlightedIndex === index
-                        contentItem: Text { text: modelData; color: "#e5eaf2"; verticalAlignment: Text.AlignVCenter }
-                        background: Rectangle { color: rotationOption.highlighted ? "#36547a" : "#202938" }
-                    }
-                    popup.background: Rectangle { color: "#202938"; border.color: "#50627e"; radius: 4 }
-                }
-            }
-            Tool {
-                text: "Valeurs par défaut"
-                onClicked: {
-                    scaleField.value = 100
-                    xField.value = 0
-                    yField.value = 0
-                    opacityField.value = 100
-                    rotationField.currentIndex = 0
-                }
-            }
-        }
-    }
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 16
         spacing: 10
         Label { text: "Studio natif · Timeline interactive"; font.pixelSize: 24; color: "#e5eaf2" }
         Label { text: av ? "Fixtures locales · modèle Command HQ v2 · aperçu MLT révisionné" : "Fixtures locales · modèle Command HQ v2 · montage sans moniteur vidéo (04A)"; color: "#a9b9cf" }
+        RowLayout {
+            visible: !!av || root.inspectorOpen
+            Layout.fillWidth: true
+            Layout.preferredHeight: av || root.inspectorOpen ? 286 : 0
+            spacing: 8
         Rectangle {
             visible: !!av
             Layout.fillWidth: true
-            Layout.preferredHeight: av ? 270 : 0
+            Layout.fillHeight: true
             color: "#1a2230"
             radius: 8
             ColumnLayout {
@@ -489,7 +429,7 @@ ApplicationWindow {
                 RowLayout {
                     Label { text: "MONITEUR PROGRAMME"; color: "#a9b9cf"; font.bold: true }
                     Item { Layout.fillWidth: true }
-                    Label { text: av ? av.status : ""; color: "#e5eaf2"; elide: Text.ElideRight; Layout.maximumWidth: 650 }
+                    Label { text: av ? av.status : ""; color: "#e5eaf2"; elide: Text.ElideRight; Layout.fillWidth: true; Layout.maximumWidth: 650 }
                 }
                 Rectangle {
                     Layout.fillWidth: true
@@ -537,6 +477,7 @@ ApplicationWindow {
                         function begin(point, resize) {
                             if (!eligible || !root.idleGesture || !width || !height) return
                             if (!editor.beginMonitorTransform(selected.id)) return
+                            root.contentItem.forceActiveFocus()
                             activeId = selected.id
                             startScale = draftScale = selected.scale
                             startX = draftX = selected.x
@@ -634,11 +575,151 @@ ApplicationWindow {
                 RowLayout {
                     Layout.alignment: Qt.AlignHCenter
                     Tool { text: av && av.playingOrPreparing ? "Pause" : "Lecture"; enabled: root.idleGesture && !!av && (av.ready || av.playingOrPreparing); onClicked: av.toggle() }
-                    Label { text: monitorCanvas.eligible || monitorCanvas.dragging ? "Glisser le cadre · Coins : échelle" : "Sélectionner un clip à la tête de lecture"; color: "#a9b9cf" }
+                    Label { text: monitorCanvas.eligible || monitorCanvas.dragging ? "Glisser le cadre · Coins : échelle" : "Sélectionner un clip à la tête de lecture"; color: "#a9b9cf"; elide: Text.ElideRight; Layout.fillWidth: true }
                     Label { text: "Crête PCM"; color: "#a9b9cf" }
                     Rectangle {
                         width: 140; height: 10; radius: 3; color: "#10141c"
                         Rectangle { width: parent.width*(av ? av.peak : 0); height: parent.height; radius: 3; color: "#48b987" }
+                    }
+                }
+            }
+        }
+            Rectangle {
+                id: inspectorPanel
+                objectName: "inspectorPanel"
+                visible: root.inspectorOpen
+                Layout.preferredWidth: av ? 300 : 360
+                Layout.fillHeight: true
+                Layout.fillWidth: !av
+                radius: 8
+                color: "#1a2230"
+                border.color: "#303d50"
+                property var selected: editor ? editor.inspector : ({})
+                property string clipId: ""
+                readonly property bool editableClip: !!selected.id && !selected.locked
+                readonly property bool dirty: !!clipId && clipId === selected.id &&
+                    (scaleField.value !== selected.scale || xField.value !== selected.x ||
+                     yField.value !== selected.y || opacityField.value !== selected.opacity ||
+                     [0,90,180,270][rotationField.currentIndex] !== selected.rotation)
+                readonly property bool editingText: visible && (scaleField.activeFocus || xField.activeFocus ||
+                    yField.activeFocus || opacityField.activeFocus || rotationField.activeFocus ||
+                    rotationField.popup.visible)
+                function reload() {
+                    let item = editor ? editor.inspector : ({})
+                    clipId = item.id || ""
+                    scaleField.value = item.id ? item.scale : 100
+                    xField.value = item.id ? item.x : 0
+                    yField.value = item.id ? item.y : 0
+                    opacityField.value = item.id ? item.opacity : 100
+                    rotationField.currentIndex = item.id ? [0,90,180,270].indexOf(item.rotation) : 0
+                }
+                function applyDraft() {
+                    if (!editableClip || !dirty || !root.idleGesture || clipId !== selected.id) return
+                    editor.setVisualTransform(clipId, scaleField.value, xField.value, yField.value,
+                                              opacityField.value, [0,90,180,270][rotationField.currentIndex])
+                }
+                Component.onCompleted: reload()
+                Connections {
+                    target: editor
+                    function onInspectorChanged() { inspectorPanel.reload() }
+                }
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 9
+                    spacing: 4
+                    RowLayout {
+                        Label { text: "INSPECTEUR"; color: "#a9b9cf"; font.bold: true }
+                        Item { Layout.fillWidth: true }
+                        Tool { text: "×"; Layout.preferredWidth: 27; Layout.preferredHeight: 24; onClicked: root.inspectorOpen = false }
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: inspectorPanel.selected.id ? inspectorPanel.selected.name +
+                              (inspectorPanel.selected.locked ? " · Verrouillé" : "") : "Sélectionner un clip vidéo"
+                        color: "#e5eaf2"
+                        font.bold: true
+                        elide: Text.ElideRight
+                    }
+                    GridLayout {
+                        visible: !!inspectorPanel.selected.id
+                        enabled: inspectorPanel.editableClip && root.idleGesture
+                        columns: 2
+                        Layout.fillWidth: true
+                        rowSpacing: 4
+                        columnSpacing: 8
+                        Label { text: "Échelle (%)"; color: "#e5eaf2" }
+                        SpinBox { id: scaleField; objectName: "inspectorScale"; from: 25; to: 200; editable: true; Layout.fillWidth: true; Layout.preferredHeight: 28 }
+                        Label { text: "Position X (%)"; color: "#e5eaf2" }
+                        SpinBox { id: xField; objectName: "inspectorX"; from: -100; to: 100; editable: true; Layout.fillWidth: true; Layout.preferredHeight: 28 }
+                        Label { text: "Position Y (%)"; color: "#e5eaf2" }
+                        SpinBox { id: yField; from: -100; to: 100; editable: true; Layout.fillWidth: true; Layout.preferredHeight: 28 }
+                        Label { text: "Opacité (%)"; color: "#e5eaf2" }
+                        SpinBox { id: opacityField; from: 0; to: 100; editable: true; Layout.fillWidth: true; Layout.preferredHeight: 28 }
+                        Label { text: "Rotation"; color: "#e5eaf2" }
+                ComboBox {
+                    id: rotationField
+                    objectName: "inspectorRotation"
+                    model: ["0°", "90°", "180°", "270°"]
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 28
+                    popup.popupType: Popup.Item
+                    palette.base: "#202938"
+                    palette.window: "#202938"
+                    palette.button: "#253044"
+                    palette.text: "#e5eaf2"
+                    palette.buttonText: "#e5eaf2"
+                    contentItem: Text {
+                        leftPadding: 8
+                        rightPadding: (rotationField.indicator ? rotationField.indicator.width : 0)+8
+                        text: rotationField.displayText
+                        color: "#e5eaf2"
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle { radius: 4; color: "#253044"; border.color: "#50627e" }
+                    delegate: ItemDelegate {
+                        id: rotationOption
+                        required property string modelData
+                        required property int index
+                        width: rotationField.width
+                        highlighted: rotationField.highlightedIndex === index
+                        contentItem: Text { text: modelData; color: "#e5eaf2"; verticalAlignment: Text.AlignVCenter }
+                        background: Rectangle { color: rotationOption.highlighted ? "#36547a" : "#202938" }
+                    }
+                    popup.background: Rectangle { color: "#202938"; border.color: "#50627e"; radius: 4 }
+                }
+                    }
+                    Item { Layout.fillHeight: true }
+                    Label {
+                        Layout.fillWidth: true
+                        text: !inspectorPanel.selected.id ? "Les propriétés apparaissent ici." :
+                              inspectorPanel.dirty ? "Modifications à appliquer" : "Position en % du cadre · centre = 0"
+                        color: inspectorPanel.dirty ? "#f8c46b" : "#a9b9cf"
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
+                    }
+                    RowLayout {
+                        visible: !!inspectorPanel.selected.id
+                        Tool {
+                            text: "Réinitialiser"
+                            enabled: inspectorPanel.editableClip && root.idleGesture
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 28
+                            onClicked: {
+                                scaleField.value = 100
+                                xField.value = 0
+                                yField.value = 0
+                                opacityField.value = 100
+                                rotationField.currentIndex = 0
+                            }
+                        }
+                        Tool {
+                            text: "Appliquer"
+                            objectName: "inspectorApply"
+                            enabled: inspectorPanel.editableClip && inspectorPanel.dirty && root.idleGesture
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 28
+                            onClicked: inspectorPanel.applyDraft()
+                        }
                     }
                 }
             }
@@ -663,9 +744,9 @@ ApplicationWindow {
             Tool { text: "+ Audio"; enabled: root.idleGesture && root.trackCount < 8; onClicked: editor.addTrack("audio") }
             CheckBox { id: overwriteBox; text: "Écrasement"; checked: true; enabled: root.idleGesture }
             Tool {
-                text: "Inspecteur"
-                enabled: root.idleGesture && !!editor && !!editor.inspector.id && !editor.inspector.locked
-                onClicked: transformDialog.openForClip()
+                text: root.inspectorOpen ? "Inspecteur ✓" : "Inspecteur"
+                enabled: root.idleGesture
+                onClicked: root.inspectorOpen = !root.inspectorOpen
             }
             Label { text: root.trackCount + "/8 pistes · clic sur le nom pour renommer"; color: "#a9b9cf" }
             Item { Layout.fillWidth: true }

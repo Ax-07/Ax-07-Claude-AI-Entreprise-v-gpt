@@ -872,6 +872,31 @@ def gui(smoke=False, av_factory=None):
                         phase = "clipboard_restored"
                     elif phase == "clipboard_restored" and av.ready and av.active_revision == bridge.revision:
                         av_checks["clipboard_preview_restored"] = av.shown == 105
+                        bridge.select(cid, False)
+                        panel = window.findChild(QQuickItem, "inspectorPanel")
+                        field = window.findChild(QQuickItem, "inspectorScale")
+                        rotation = window.findChild(QQuickItem, "inspectorRotation")
+                        apply_button = window.findChild(QQuickItem, "inspectorApply")
+                        if any(item is None for item in (panel, field, rotation, apply_button)):
+                            av_checks["error"] = "Inspecteur latéral introuvable"
+                            passed = False
+                            app.exit(1)
+                            return
+                        av_checks["inspector_initial"] = (panel.isVisible() and
+                            field.property("value") == bridge.inspector["scale"] and
+                            rotation.property("currentIndex") == bridge.inspector["rotation"]//90)
+                        baseline = bridge.model.document
+                        copy_revision = bridge.revision
+                        field.setProperty("value", 55)
+                        av_checks["inspector_draft"] = bridge.model.document == baseline
+                        pos = apply_button.mapToScene(QPointF(apply_button.width()/2, apply_button.height()/2)).toPoint()
+                        QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos)
+                        av_checks["inspector_apply"] = bridge.revision == copy_revision+1 and bridge.inspector["scale"] == 55
+                        bridge.undo()
+                        av_checks["inspector_undo"] = bridge.model.document == baseline
+                        phase = "inspector_restored"
+                    elif phase == "inspector_restored" and av.ready and av.active_revision == bridge.revision:
+                        av_checks["inspector_preview_restored"] = av.shown == 105
                         passed = all(av_checks.values())
                         app.exit(0 if passed else 1)
                         return
