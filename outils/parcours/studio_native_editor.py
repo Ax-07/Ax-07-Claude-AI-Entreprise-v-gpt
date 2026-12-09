@@ -57,7 +57,7 @@ def visual_entries(doc):
         for c in sorted(track["clips"], key=lambda item: item["start"]):
             layers.append((c["id"], (FILES[c["asset_id"]], c["start"]//FRAME,
                             c["source_in"]//FRAME, c["duration"]//FRAME),
-                           {**editor["TRANSFORM_DEFAULTS"], **c.get("effects", {})}))
+                           {**editor["VISUAL_DEFAULTS"], **c.get("effects", {})}))
     if len(layers) > 24:
         raise ValueError("POC : 24 clips vidéo visibles maximum")
     return layers
@@ -72,12 +72,50 @@ def transient_matches(active, request):
     return active is not None and active == request
 
 
-def rect_for(effects):
-    """Même convention centrée que render/composition.py, unités en % du cadre."""
+ROTATION_FILTERS = {90: "transpose=clock", 180: "hflip,vflip", 270: "transpose=cclock"}
+
+
+def fitted_rect(effects):
+    """Cadre canonique ; média portrait centré et ajusté après rotation."""
     w, h = max(2, WIDTH*effects["scale"]//200*2), max(2, HEIGHT*effects["scale"]//200*2)
     x = (WIDTH-w)//2 + round(WIDTH*effects["x"]/100)
     y = (HEIGHT-h)//2 + round(HEIGHT*effects["y"]/100)
+    if effects.get("rotation", 0) in (90, 270):
+        # Portrait 9:16 issu des proxies 16:9 ; mêmes bornes que le pad transparent de l'export.
+        fitted_w = max(2, min(w, h*HEIGHT//(2*WIDTH)*2))
+        x += (w-fitted_w)//2
+        w = fitted_w
+    return x, y, w, h
+
+
+def rect_for(effects):
+    x, y, w, h = fitted_rect(effects)
     return f"{x} {y} {w} {h} {effects['opacity']/100:.6f}"
+
+
+def rotation_proxy(folder, name, rotation):
+    """Sources fermées, proxies all-intra temporaires ; aucune mutation du média."""
+    if rotation == 0:
+        return name
+    if name not in ("base-proxy.mp4", "overlay-proxy.mp4") or rotation not in ROTATION_FILTERS:
+        raise ValueError("Rotation proxy invalide")
+    target = folder / f"{Path(name).stem}-r{rotation}.mp4"
+    if target.is_file():
+        return target.name
+    tmp = target.with_suffix(".tmp.mp4")
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("FFmpeg absent")
+    try:
+        subprocess.run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                        "-i", str(folder/name), "-vf", ROTATION_FILTERS[rotation],
+                        "-an", "-c:v", "libx264", "-preset", "ultrafast", "-g", "1",
+                        "-crf", "18", "-pix_fmt", "yuv420p", "-threads", "2", str(tmp)],
+                       check=True, timeout=90, stdin=subprocess.DEVNULL)
+        tmp.replace(target)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return target.name
 
 
 def cache_key(revision, position):
@@ -138,7 +176,8 @@ class Graph:
         self.attach(self.audio, self.playlist([(SILENCE, 0, 0, TOTAL)]), 0, 1)
         self.transforms = {}
         for index, (cid, segment, effects) in enumerate(visual_entries(doc), 1):
-            self.attach(self.video, self.playlist([segment]), index, 2)
+            rotated = rotation_proxy(folder, segment[0], effects["rotation"])
+            self.attach(self.video, self.playlist([(rotated, *segment[1:])]), index, 2)
             effect = self.transition("affine")
             effect.set("rect", rect_for(effects))
             effect.set_in_and_out(segment[1], segment[1]+segment[3]-1)
@@ -147,7 +186,7 @@ class Graph:
             effect.set("halign", "left")
             effect.set("valign", "top")
             self.video.plant_transition(effect, 0, index)
-            self.transforms[cid] = (effect, rect_for(effects), segment[1], segment[1]+segment[3])
+            self.transforms[cid] = (effect, rect_for(effects), segment[1], segment[1]+segment[3], effects["rotation"])
         for index, segments in enumerate(layout["audio"], 1):
             self.attach(self.audio, self.playlist(segments), index, 1)
             mix = self.transition("mix")
@@ -207,11 +246,11 @@ class Graph:
         return raw
 
     def transient_frame(self, cid, pos, effects):
-        effect, original, start, end = self.transforms[cid]
+        effect, original, start, end, rotation = self.transforms[cid]
         if not start <= pos < end:
             raise ValueError("Clip hors de la tête de lecture")
         try:
-            effect.set("rect", rect_for(effects))
+            effect.set("rect", rect_for({**effects, "rotation": rotation}))
             return self.frame(pos)
         finally:
             effect.set("rect", original)
@@ -394,6 +433,38 @@ def check(mlt, folder):
     if max(abs(a-b) for a,b in zip(raw[center:center+3],expected[center:center+3])) > 20:
         raise RuntimeError("Opacité nulle non appliquée")
     del expected_frame, reference, transparent
+    # Comparaison de l'aperçu natif à un rendu FFmpeg indépendant de la composition MLT.
+    rotation_errors = {}
+    ffmpeg = shutil.which("ffmpeg")
+    for rotation in (90, 180, 270):
+        rotated = editor["Timeline"](doc, assets)
+        rotated.transform(base["clips"][0]["id"], dict(scale=100, x=0, y=0, opacity=100,
+                                                       rotation=rotation))
+        rotated_graph = Graph(mlt, folder, rotated.document)
+        actual = rotated_graph.frame(30)
+        reference_filter = (ROTATION_FILTERS[rotation]+
+                            ",scale=960:540:force_original_aspect_ratio=decrease:force_divisible_by=2"
+                            ",pad=960:540:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=rgb24")
+        ref = subprocess.run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
+                              "-ss", "1", "-i", str(folder/"base-proxy.mp4"), "-vf", reference_filter,
+                              "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-threads", "1", "-"],
+                             check=True, stdout=subprocess.PIPE, timeout=30, stdin=subprocess.DEVNULL).stdout
+        if len(ref) != len(actual):
+            raise RuntimeError("Référence rotation FFmpeg invalide")
+        errors = [abs(actual[k+c]-ref[k+c]) for y in range(8, HEIGHT-8, 8)
+                  for x in range(8, WIDTH-8, 8) for k in ((y*WIDTH+x)*3,) for c in range(3)]
+        mae = sum(errors)/len(errors)
+        if mae > 15:
+            raise RuntimeError(f"Rotation {rotation}° différente de la référence : MAE {mae:.2f}")
+        rotation_errors[str(rotation)] = round(mae, 3)
+        if rotation in (90, 270) and max(actual[(270*WIDTH+60)*3:(270*WIDTH+60)*3+3]) > 20:
+            raise RuntimeError("Rotation portrait : fond latéral non noir")
+        # Une manipulation directe ne doit pas perdre la rotation du clip.
+        changed_rect = rotated_graph.transient_frame(base["clips"][0]["id"], 30,
+                                                      dict(scale=50, x=0, y=0, opacity=100))
+        if changed_rect == actual or rotated_graph.frame(30) != actual:
+            raise RuntimeError("Transformation temporaire du clip tourné incorrecte")
+        del rotated_graph
     empty = editor["Timeline"](doc, assets)
     for track in doc["tracks"]:
         empty.delete([c["id"] for c in track["clips"]])
@@ -407,7 +478,8 @@ def check(mlt, folder):
             "expanded_tracks": expanded, "removed_empty_tracks": reduced,
             "reordered_video": True, "empty_timeline": True,
             "overwrite_video": True, "overwrite_audio": True,
-            "clip_transform": True, "opacity_zero": True, "transient_transform": True, "revision": timeline.revision,
+            "clip_transform": True, "opacity_zero": True, "transient_transform": True,
+            "rotation_reference_mae": rotation_errors, "revision": timeline.revision,
             "scope": "synthetic MLT content and offline PCM, not physical AV sync"}
 
 

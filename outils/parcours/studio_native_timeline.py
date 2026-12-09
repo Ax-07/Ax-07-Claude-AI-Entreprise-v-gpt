@@ -18,6 +18,7 @@ from ai_studio.studio.effects import DEFAULTS, validate_effects
 
 TRANSFORM = ('scale', 'x', 'y', 'opacity')
 TRANSFORM_DEFAULTS = {k: DEFAULTS[k] for k in TRANSFORM}
+VISUAL_DEFAULTS = {**TRANSFORM_DEFAULTS, 'rotation': DEFAULTS['rotation']}
 
 HISTORY_LIMIT = 40
 MAX_TRACKS = 8
@@ -101,7 +102,7 @@ class Timeline:
         for t in doc["tracks"]:
             end = 0
             for c in sorted(t["clips"], key=lambda c: c["start"]):
-                require(set(c.get("effects", {})) <= (set(TRANSFORM) if t["type"] == "video" else set()),
+                require(set(c.get("effects", {})) <= (set(VISUAL_DEFAULTS) if t["type"] == "video" else set()),
                         "POC : seules les transformations statiques vidéo sont prises en charge")
                 require(c["start"] >= end, "Chevauchement sur cette piste")
                 require(all(c[k] % FRAME == 0 for k in ("start", "source_in", "duration")),
@@ -321,11 +322,12 @@ class Timeline:
         doc = self.document
         track, clip = self._locate(doc, cid)
         require(track["type"] == "video", "Sélectionner un clip vidéo")
-        require(isinstance(effects, dict) and set(effects) == set(TRANSFORM),
+        require(isinstance(effects, dict) and set(effects) in (set(TRANSFORM), set(VISUAL_DEFAULTS)),
                 "Propriétés de transformation invalides")
+        effects = {"rotation": clip.get("effects", {}).get("rotation", 0), **effects}
         validate_effects(effects, clip["duration"], "video")
         doc["schema_version"] = 2
-        clip["effects"] = {k: v for k, v in effects.items() if v != TRANSFORM_DEFAULTS[k]}
+        clip["effects"] = {k: v for k, v in effects.items() if v != VISUAL_DEFAULTS[k]}
         if not clip["effects"]:
             del clip["effects"]
         return self._commit(doc)
@@ -626,7 +628,7 @@ def gui(smoke=False, av_factory=None):
                     if clip["id"] == self.selection[0] and track["type"] == "video":
                         return {"id": clip["id"], "name": clip["label"], "locked": track["locked"],
                                 "hidden": track["hidden"], "start": clip["start"], "duration": clip["duration"],
-                                **TRANSFORM_DEFAULTS, **clip.get("effects", {})}
+                                **VISUAL_DEFAULTS, **clip.get("effects", {})}
             return {}
 
         @Slot(str, result=bool)
@@ -653,9 +655,16 @@ def gui(smoke=False, av_factory=None):
                 self.av.end_transform()
             self.apply(lambda: self.model.transform(cid, dict(scale=scale, x=x, y=y, opacity=opacity)))
 
+        @Slot(str, int, int, int, int, int)
+        def setVisualTransform(self, cid, scale, x, y, opacity, rotation):
+            if self.av is not None:
+                self.av.end_transform()
+            self.apply(lambda: self.model.transform(cid, dict(scale=scale, x=x, y=y,
+                                                              opacity=opacity, rotation=rotation)))
+
         @Slot(str)
         def resetTransform(self, cid):
-            self.apply(lambda: self.model.transform(cid, TRANSFORM_DEFAULTS))
+            self.apply(lambda: self.model.transform(cid, VISUAL_DEFAULTS))
 
         @Slot(str)
         def addTrack(self, kind):

@@ -412,9 +412,11 @@ ApplicationWindow {
             xField.value = item.x
             yField.value = item.y
             opacityField.value = item.opacity
+            rotationField.currentIndex = [0,90,180,270].indexOf(item.rotation)
             open()
         }
-        onAccepted: editor.setTransform(clipId, scaleField.value, xField.value, yField.value, opacityField.value)
+        onAccepted: editor.setVisualTransform(clipId, scaleField.value, xField.value, yField.value,
+                                              opacityField.value, [0,90,180,270][rotationField.currentIndex])
         ColumnLayout {
             Label { text: "Position en % du cadre, origine au centre."; color: "#a9b9cf" }
             GridLayout {
@@ -427,6 +429,35 @@ ApplicationWindow {
                 SpinBox { id: yField; from: -100; to: 100; editable: true }
                 Label { text: "Opacité (%)" }
                 SpinBox { id: opacityField; from: 0; to: 100; editable: true }
+                Label { text: "Rotation" }
+                ComboBox {
+                    id: rotationField
+                    model: ["0°", "90°", "180°", "270°"]
+                    Layout.fillWidth: true
+                    palette.base: "#202938"
+                    palette.window: "#202938"
+                    palette.button: "#253044"
+                    palette.text: "#e5eaf2"
+                    palette.buttonText: "#e5eaf2"
+                    contentItem: Text {
+                        leftPadding: 8
+                        rightPadding: (rotationField.indicator ? rotationField.indicator.width : 0)+8
+                        text: rotationField.displayText
+                        color: "#e5eaf2"
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle { radius: 4; color: "#253044"; border.color: "#50627e" }
+                    delegate: ItemDelegate {
+                        id: rotationOption
+                        required property string modelData
+                        required property int index
+                        width: rotationField.width
+                        highlighted: rotationField.highlightedIndex === index
+                        contentItem: Text { text: modelData; color: "#e5eaf2"; verticalAlignment: Text.AlignVCenter }
+                        background: Rectangle { color: rotationOption.highlighted ? "#36547a" : "#202938" }
+                    }
+                    popup.background: Rectangle { color: "#202938"; border.color: "#50627e"; radius: 4 }
+                }
             }
             Tool {
                 text: "Valeurs par défaut"
@@ -435,6 +466,7 @@ ApplicationWindow {
                     xField.value = 0
                     yField.value = 0
                     opacityField.value = 100
+                    rotationField.currentIndex = 0
                 }
             }
         }
@@ -549,11 +581,14 @@ ApplicationWindow {
                             property int s: monitorCanvas.dragging ? monitorCanvas.draftScale : (monitorCanvas.selected.scale || 100)
                             property int tx: monitorCanvas.dragging ? monitorCanvas.draftX : (monitorCanvas.selected.x || 0)
                             property int ty: monitorCanvas.dragging ? monitorCanvas.draftY : (monitorCanvas.selected.y || 0)
-                            property int pixelW: Math.max(2, Math.floor(960*s/200)*2)
+                            property int rotationValue: monitorCanvas.selected.rotation || 0
+                            property int boxW: Math.max(2, Math.floor(960*s/200)*2)
                             property int pixelH: Math.max(2, Math.floor(540*s/200)*2)
+                            property int pixelW: rotationValue === 90 || rotationValue === 270 ?
+                                                Math.max(2, Math.min(boxW,Math.floor(pixelH*540/(2*960))*2)) : boxW
                             width: pixelW/960*monitorCanvas.width
                             height: pixelH/540*monitorCanvas.height
-                            x: (Math.floor((960-pixelW)/2)+Math.round(960*tx/100))/960*monitorCanvas.width
+                            x: (Math.floor((960-boxW)/2)+Math.round(960*tx/100)+Math.floor((boxW-pixelW)/2))/960*monitorCanvas.width
                             y: (Math.floor((540-pixelH)/2)+Math.round(540*ty/100))/540*monitorCanvas.height
                             color: "transparent"
                             border.color: "#f8c46b"

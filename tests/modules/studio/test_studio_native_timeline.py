@@ -325,3 +325,18 @@ class TimelineTest(unittest.TestCase):
         result = self.model.paste_clips(copied, 6*poc.TICKS)
         clips = {c["id"]: c for track in self.model.document["tracks"] for c in track["clips"]}
         self.assertEqual([clips[cid]["start"] for cid in result], [6*poc.TICKS, 7*poc.TICKS])
+
+
+    def test_rotation_validation_and_clip_copies(self):
+        fx = dict(scale=50, x=0, y=0, opacity=100, rotation=90)
+        self.model.transform(self.cid, fx)
+        before = self.model.document
+        with self.assertRaises(ValueError):
+            self.model.transform(self.cid, {**fx, "rotation": 45})
+        self.assertEqual(self.model.document, before)
+        new = self.model.duplicate_clips([self.cid])[0]
+        self.assertEqual(next(c for c in self.model.document["tracks"][0]["clips"] if c["id"] == new)["effects"]["rotation"], 90)
+        self.model.transform(new, dict(scale=60, x=10, y=0, opacity=100))
+        self.assertEqual(next(c for c in self.model.document["tracks"][0]["clips"] if c["id"] == new)["effects"]["rotation"], 90)
+        self.model.transform(new, poc.VISUAL_DEFAULTS)
+        self.assertNotIn("effects", next(c for c in self.model.document["tracks"][0]["clips"] if c["id"] == new))

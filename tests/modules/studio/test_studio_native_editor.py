@@ -124,3 +124,19 @@ class EditorPlanTest(unittest.TestCase):
         self.assertEqual(poc.visual_entries(self.doc)[1][0], cid)
         new = self.model.split(cid, 3*poc.TICKS)
         self.assertEqual([entry[0] for entry in poc.visual_entries(self.model.document)][1:], [cid, new])
+
+
+    def test_rotation_geometry_fits_portrait_without_stretch(self):
+        for rotation in (90, 270):
+            self.assertEqual(poc.fitted_rect(dict(scale=100, x=0, y=0, opacity=100, rotation=rotation)),
+                             (329, 0, 302, 540))
+        self.assertEqual(poc.fitted_rect(dict(scale=100, x=0, y=0, opacity=100, rotation=180)),
+                         (0, 0, 960, 540))
+        self.assertEqual(poc.fitted_rect(dict(scale=50, x=10, y=-10, opacity=100, rotation=90)),
+                         (501, 81, 150, 270))
+
+    def test_rotated_layer_keeps_angle_after_direct_transform(self):
+        cid = self.doc["tracks"][0]["clips"][0]["id"]
+        self.model.transform(cid, dict(scale=50,x=0,y=0,opacity=100,rotation=90))
+        self.model.transform(cid, dict(scale=60,x=10,y=0,opacity=100))
+        self.assertEqual(poc.visual_entries(self.model.document)[1][2]["rotation"], 90)
