@@ -185,3 +185,12 @@ class EditorPlanTest(unittest.TestCase):
         self.assertEqual(list(poc.sample_values(curve,5,100)),[0,0,50,100,100])
         self.assertEqual(list(poc.sample_values({**curve,"interpolation":"hold"},5,100)),[0,0,0,100,100])
         self.assertEqual(list(poc.sample_values(None,2,-6)),[-6,-6])
+
+
+    def test_bezier_pcm_matches_contract(self):
+        fx={"interpolation":"bezier","points":[
+            {"offset":0,"value":0,"in_value":0,"out_value":0},
+            {"offset":20,"value":100000,"in_value":100000,"out_value":100000}]}
+        samples=list(poc.sample_values(fx,6,0))
+        for i,v in enumerate(samples):
+            self.assertAlmostEqual(v,float(poc.ac.evaluate(fx,i*5)/poc.ac.UNIT))

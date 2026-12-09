@@ -153,3 +153,27 @@ class AutomationTest(unittest.TestCase):
         c.update(asset_id=None,source_in=0,text="Titre",automation={"opacity":self.fade})
         with self.assertRaises(StudioError):
             ac.validate_preview_document(bad,self.assets)
+
+
+    def test_bezier_exact_evaluation_and_validation(self):
+        points=[{"offset":0,"value":0,"in_value":0,"out_value":0},
+                {"offset":4*TICKS,"value":100000,"in_value":100000,"out_value":100000}]
+        fx={"interpolation":"bezier","points":points}
+        doc=ac.replace_envelope(self.doc,self.assets,self.cid,"opacity",fx)
+        self.assertEqual(ac.effective_value(self.clip(doc),"opacity",TICKS),Fraction(125,8))
+        self.assertEqual(ac.evaluate(fx,2*TICKS),50000)
+        for key,value in (("out_value",100001),("in_value",True)):
+            bad=deepcopy(fx)
+            bad["points"][0][key]=value
+            with self.assertRaises(StudioError):
+                ac.replace_envelope(self.doc,self.assets,self.cid,"opacity",bad)
+
+    def test_bezier_subdivision_and_extension(self):
+        fx={"interpolation":"bezier","points":[
+            {"offset":0,"value":10000,"in_value":10000,"out_value":90000},
+            {"offset":4*TICKS,"value":80000,"in_value":20000,"out_value":80000}]}
+        for start,duration in ((TICKS,2*TICKS),(-TICKS,6*TICKS),(0,TICKS),(3*TICKS,2*TICKS)):
+            sliced=ac.slice_envelopes({"opacity":fx},4*TICKS,start,duration)["opacity"]
+            for t in range(0,duration+1,TICKS//20):
+                self.assertLessEqual(abs(ac.evaluate(sliced,t)-ac.evaluate(fx,t+start)),1)
+        self.assertEqual(fx["points"][0]["out_value"],90000)

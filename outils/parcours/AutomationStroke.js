@@ -57,3 +57,32 @@ function mergeStroke(original,stroke,mode,staticValue,duration,frame) {
     result.sort(function(a,b){return a.offset-b.offset})
     return result
 }
+
+
+// Les poignées ont un temps fixé à 1/3 et 2/3, seule leur valeur varie.
+function convertPoints(points,mode,oldMode) {
+    return points.map(function(p,i) {
+        var next={offset:p.offset,value:p.value}
+        if (mode==="bezier") {
+            next.in_value=oldMode==="bezier" ? p.in_value : p.value
+            next.out_value=oldMode==="bezier" ? p.out_value : p.value
+        }
+        return next
+    })
+}
+function movePoint(old,point,mode,lo,hi) {
+    if (mode!=="bezier") return point
+    var delta=point.value-old.value
+    var clamp=function(v){return Math.max(lo,Math.min(hi,v))}
+    return {offset:point.offset,value:point.value,
+            in_value:clamp(old.in_value+delta),out_value:clamp(old.out_value+delta)}
+}
+function controlHandles(points) {
+    var result=[]
+    for(var i=1;i<points.length;i++){
+        var a=points[i-1],b=points[i],span=b.offset-a.offset
+        result.push({index:i-1,key:"out_value",offset:a.offset+span/3,value:a.out_value})
+        result.push({index:i,key:"in_value",offset:b.offset-span/3,value:b.in_value})
+    }
+    return result
+}

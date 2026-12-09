@@ -120,9 +120,13 @@ def sample_values(curve, count, default):
             i += 1
         left = points[i]
         value = left["value"]
-        if i+1 < len(points) and tick > left["offset"] and curve["interpolation"] == "linear":
+        if i+1 < len(points) and tick > left["offset"] and curve["interpolation"] != "hold":
             right = points[i+1]
-            value += (right["value"]-value)*(tick-left["offset"])/(right["offset"]-left["offset"])
+            ratio = (tick-left["offset"])/(right["offset"]-left["offset"])
+            if curve["interpolation"] == "bezier":
+                value = ac.cubic(left,right,ratio)
+            else:
+                value += (right["value"]-value)*ratio
         yield value/ac.UNIT
 
 
@@ -637,7 +641,30 @@ def check(mlt, folder):
         if abs(tone-expected)>.012:
             raise RuntimeError(f"Automation volume/gain incorrecte à {pos}")
         automation_measurements.append({"frame":pos,"alpha":round(alpha,4),"tone_880":round(tone,5)})
-    del graph_auto,full,background
+    del graph_auto
+    bezier = {"interpolation":"bezier","points":[
+        {"offset":0,"value":0,"in_value":0,"out_value":0},
+        {"offset":2*TICKS,"value":100000,"in_value":100000,"out_value":100000}]}
+    automated.set_envelope(vid,"opacity",bezier)
+    automated.set_envelope(aud,"volume",bezier)
+    curved = Graph(mlt,folder,automated.document)
+    curved_pcm = curved.pcm()
+    bezier_measurements = []
+    for pos in (60,75,90,105,119,75,60):
+        t = (pos-60)/60
+        alpha = t*t*(3-2*t)
+        raw, fg, bg = curved.frame(pos), full.frame(pos), background.frame(pos)
+        for x,y in ((700,120),(720,140),(740,160)):
+            k=(y*WIDTH+x)*3
+            if max(abs(raw[k+c]-(fg[k+c]*alpha+bg[k+c]*(1-alpha))) for c in range(3))>24:
+                raise RuntimeError(f"Bézier vidéo incorrecte à {pos}")
+        tone=multi["tone"](curved_pcm,880,pos,frames=1)
+        mid=(pos-60+.5)/60
+        expected=multi["tone"](full_pcm,880,pos,frames=1)*mid*mid*(3-2*mid)*10**(-6/20)
+        if abs(tone-expected)>.012:
+            raise RuntimeError(f"Bézier audio incorrecte à {pos}")
+        bezier_measurements.append({"frame":pos,"alpha":round(alpha,4),"tone_880":round(tone,5)})
+    del curved,full,background
     automated.set_envelope(vid,"opacity",None)
     automated.set_envelope(vid,"scale",curve((0,25000),(2*TICKS,75000)))
     automated.set_envelope(vid,"x",curve((0,28000),(TICKS,0),(2*TICKS,-28000)))
@@ -669,6 +696,7 @@ def check(mlt, folder):
             "clip_transform": True, "opacity_zero": True, "transient_transform": True,
             "rotation_reference_mae": rotation_errors, "fade_measurements": fade_measurements,
             "automation_measurements": automation_measurements, "automation_geometry": True,
+            "bezier_measurements": bezier_measurements,
             "revision": timeline.revision,
             "scope": "synthetic MLT content and offline PCM, not physical AV sync"}
 

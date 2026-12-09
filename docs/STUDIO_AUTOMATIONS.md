@@ -159,3 +159,28 @@ inchangés. Tests JS purs sur la grille, le dessin aller-retour et les
 raccords, smoke QtTest du crayon en mode isolé. Test natif Windows requis.
 
 Le smoke isolé exerce également le clic droit et la sélection de Par paliers, puis vérifie la révision unique et Undo. L'interface et ce smoke restent à exécuter sous Windows.
+
+
+## Lot 07E.2 — Bézier cubiques
+
+Interpolation supplémentaire du candidat v3 : chaque point Bézier porte
+in_value et out_value, entiers en millièmes dans les mêmes bornes que value.
+Les abscisses des contrôles sont fixées à 1/3 et 2/3 de chaque segment.
+Le temps est donc le paramètre de la cubique. Les contrôles libres en temps
+et les interpolations mixtes par segment restent à faire. La conversion
+depuis linéaire/paliers initialise les contrôles à la valeur de leur point
+(courbe en S) ; revenir à linéaire/paliers retire les contrôles.
+
+Clic droit sur une enveloppe ayant au moins deux points : Bézier. Les
+poignées turquoise apparaissent ; glisser verticalement modifie la valeur
+du contrôle, avec aperçu vidéo temporaire et commit unique. Déplacer un
+point entraîne ses contrôles en valeur, dans les bornes. Le crayon est
+refusé sur les enveloppes Bézier (repasser en linéaire ou paliers).
+Le rendu vidéo évalue la cubique exacte, le PCM la même formule en float.
+Trim/split/overwrite utilisent la restriction de chaque cubique par
+valeurs/dérivées aux frontières (équivalente à De Casteljau). Arrondi des
+valeurs et contrôles au millième, extension constante, limite 64 points
+inchangée. Tests de validation, subdivision, PCM et conversion JS.
+Export v3 toujours bloqué en production. Recette Windows nécessaire.
+
+--check vérifie aussi la courbe en S (alpha = t²(3−2t)) sur le composite MLT et le signal PCM, y compris les seeks inverses. Le smoke isolé ajoute le menu Bézier, le déplacement vertical de la première poignée, l'absence de mutation pendant le geste et les deux Undo. Les tests natifs restent à exécuter sur Windows.

@@ -25,7 +25,7 @@ ApplicationWindow {
                                       (upperVisible ? minimumMonitorHeight : 0)))
     visible: true
     color: "#10141c"
-    title: av ? "Command HQ | Studio natif — Lot 07E.1" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
+    title: av ? "Command HQ | Studio natif — Lot 07E.2" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
     readonly property real horizonTicks: editor ? editor.horizonTicks : 12*240000
     readonly property real horizonSeconds: horizonTicks/ticks
     readonly property int horizonFrames: Math.round(horizonTicks/frameTicks)
@@ -378,6 +378,8 @@ ApplicationWindow {
             root.parameterDefaults[parameter] : clipData.effects[parameter])*1000)
         property var draft: null
         property int activePoint: -1
+        property string activeControl: ""
+        readonly property var handles: interpolation==="bezier" ? Stroke.controlHandles(points) : []
         property int expectedRevision: -1
         property bool livePreview: false
         property bool drawing: false
@@ -390,10 +392,7 @@ ApplicationWindow {
         readonly property var points: draft !== null ? draft : (saved ? saved.points : [])
         readonly property string interpolation: saved ? saved.interpolation : "linear"
         function clonePoints() {
-            let result = []
-            for (let i=0; i<points.length; ++i)
-                result.push({offset:points[i].offset,value:points[i].value})
-            return result
+            return Stroke.convertPoints(points,interpolation,interpolation)
         }
         function px(offset) { return 5+Math.max(1,plot.width-10)*offset/clipData.duration }
         function py(value) {
@@ -412,6 +411,14 @@ ApplicationWindow {
                 let dx = x-px(points[i].offset), dy = y-py(points[i].value)
                 let n = dx*dx+dy*dy
                 if (n <= distance) { distance=n; best=i }
+            }
+            return best
+        }
+        function nearestControl(x,y) {
+            let best=null, distance=7*7
+            for(let i=0;i<handles.length;i++){
+                let h=handles[i],dx=x-px(h.offset),dy=y-py(h.value),n=dx*dx+dy*dy
+                if(n<=distance){distance=n;best=h}
             }
             return best
         }
@@ -435,6 +442,7 @@ ApplicationWindow {
         function cancel() {
             if (activePoint < 0 && !drawing) return
             activePoint = -1
+            activeControl = ""
             drawing = false
             stroke = []
             lastSample = null
@@ -456,7 +464,7 @@ ApplicationWindow {
         Label {
             x: 5; y: 2; width: Math.max(0,parent.width-10)
             text: env.clipData.label+" · "+root.parameterNames[env.parameter]+(env.saved ? " ●" : "")+
-                  (env.interpolation === "hold" ? " · Paliers" : "")
+                  (env.interpolation === "hold" ? " · Paliers" : env.interpolation === "bezier" ? " · Bézier" : "")
             color: "#e5eaf2"; font.pixelSize: 11; elide: Text.ElideRight
         }
         Canvas {
@@ -490,12 +498,28 @@ ApplicationWindow {
                     ctx.moveTo(0,env.py(pts[0].value))
                     for (let i=0; i<pts.length; ++i) {
                         let x=env.px(pts[i].offset), y=env.py(pts[i].value)
-                        if (i && env.interpolation === "hold") ctx.lineTo(x,env.py(pts[i-1].value))
-                        ctx.lineTo(x,y)
+                        if (i && env.interpolation === "bezier") {
+                            let a=pts[i-1], b=pts[i], span=b.offset-a.offset
+                            ctx.bezierCurveTo(env.px(a.offset+span/3),env.py(a.out_value),
+                                env.px(b.offset-span/3),env.py(b.in_value),x,y)
+                        } else {
+                            if (i && env.interpolation === "hold") ctx.lineTo(x,env.py(pts[i-1].value))
+                            ctx.lineTo(x,y)
+                        }
                     }
                     ctx.lineTo(width,env.py(pts[pts.length-1].value))
                 }
                 ctx.stroke()
+                if(env.interpolation==="bezier") {
+                    for(let i=0;i<env.handles.length;i++){
+                        let h=env.handles[i], p=pts[h.index]
+                        let x=env.px(h.offset),y=env.py(h.value)
+                        ctx.strokeStyle="#59e5ca";ctx.lineWidth=1
+                        ctx.beginPath();ctx.moveTo(env.px(p.offset),env.py(p.value));ctx.lineTo(x,y);ctx.stroke()
+                        ctx.fillStyle=env.activePoint===h.index&&env.activeControl===h.key?"#ffffff":"#59e5ca"
+                        ctx.fillRect(x-3,y-3,6,6)
+                    }
+                }
                 for (let i=0; i<pts.length; ++i) {
                     ctx.fillStyle = i===env.activePoint ? "#ffffff" : "#ffb05e"
                     ctx.beginPath(); ctx.arc(env.px(pts[i].offset),env.py(pts[i].value),4,0,Math.PI*2); ctx.fill()
@@ -511,6 +535,7 @@ ApplicationWindow {
         onBoundsChanged: if (plot) plot.requestPaint()
         onInterpolationChanged: if (plot) plot.requestPaint()
         onActivePointChanged: if (plot) plot.requestPaint()
+        onActiveControlChanged: if (plot) plot.requestPaint()
         MouseArea {
             id: automationArea
             objectName: "automationArea_"+env.clipData.id
@@ -524,6 +549,10 @@ ApplicationWindow {
                 editor.select(env.clipData.id,false)
                 if (env.locked || mouse.button !== Qt.LeftButton) return
                 if (root.pencilMode) {
+                    if(env.interpolation==="bezier") {
+                        editor.rejectDrop("Bézier : utiliser les poignées ou choisir Linéaire avant le crayon")
+                        return
+                    }
                     editor.pausePreview()
                     env.expectedRevision = editor.revision
                     env.livePreview = editor.beginEnvelopePreview(env.clipData.id,env.parameter)
@@ -535,9 +564,11 @@ ApplicationWindow {
                     return
                 }
                 let index = env.nearest(mouse.x,mouse.y)
-                if (index < 0) return
+                let handle = index<0 ? env.nearestControl(mouse.x,mouse.y) : null
+                if (index < 0 && !handle) return
                 env.draft = env.clonePoints()
-                env.activePoint = index
+                env.activeControl = handle ? handle.key : ""
+                env.activePoint = handle ? handle.index : index
                 env.expectedRevision = editor.revision
                 editor.pausePreview()
                 env.livePreview = editor.beginEnvelopePreview(env.clipData.id,env.parameter)
@@ -555,7 +586,9 @@ ApplicationWindow {
                 let lo=i ? values[i-1].offset+root.frameTicks : 0
                 let hi=i+1<values.length ? values[i+1].offset-root.frameTicks : env.clipData.duration
                 point.offset=Math.max(lo,Math.min(hi,point.offset))
-                values[i]=point
+                if(env.activeControl) values[i][env.activeControl]=point.value
+                else values[i]=Stroke.movePoint(values[i],point,env.interpolation,
+                                                env.bounds[0]*1000,env.bounds[1]*1000)
                 env.draft=values
                 env.previewDraft()
             }
@@ -580,8 +613,10 @@ ApplicationWindow {
                 if (!root.idleGesture) return
                 let point=env.at(mouse.x,mouse.y), values=env.clonePoints()
                 let index=values.findIndex(p=>p.offset===point.offset)
-                if (index>=0) values[index]=point
-                else if (values.length<64) values.push(point)
+                if (index>=0) values[index]=Stroke.movePoint(values[index],point,env.interpolation,
+                                                              env.bounds[0]*1000,env.bounds[1]*1000)
+                else if (values.length<64) values.push(env.interpolation==="bezier" ?
+                    {offset:point.offset,value:point.value,in_value:point.value,out_value:point.value} : point)
                 else { editor.rejectDrop("64 points maximum par enveloppe"); return }
                 values.sort((a,b)=>a.offset-b.offset)
                 env.commit(values,env.interpolation,editor.revision)
@@ -597,7 +632,7 @@ ApplicationWindow {
             x: 5; y: 19
             text: env.drawing ? (env.points.length>64 ? "Limite : 64 points" :
                   "Crayon · "+env.points.length+" points") : env.activePoint>=0 ? (env.points[env.activePoint].offset/root.ticks).toFixed(3)+" s · "+
-                  (env.points[env.activePoint].value/1000).toFixed(1) : ""
+                  (env.points[env.activePoint][env.activeControl || "value"]/1000).toFixed(1) : ""
             color: "#ffffff"; font.pixelSize: 11
         }
     }
@@ -652,7 +687,7 @@ ApplicationWindow {
         }
         function apply(values, interpolation) {
             editor.setEnvelope(cid,parameter,JSON.stringify(values.length ?
-                {interpolation:interpolation,points:values} : null),revision)
+                {interpolation:interpolation,points:Stroke.convertPoints(values,interpolation,mode)} : null),revision)
         }
         DarkMenuItem { text: (envelopeMenu.mode==="linear" ? "✓  " : "")+"Linéaire"
             enabled: envelopeMenu.points.length>0 && envelopeMenu.mode!=="linear"
@@ -660,6 +695,10 @@ ApplicationWindow {
         DarkMenuItem { objectName: "envelopeHold"; text: (envelopeMenu.mode==="hold" ? "✓  " : "")+"Par paliers"
             enabled: envelopeMenu.points.length>0 && envelopeMenu.mode!=="hold"
             onTriggered: envelopeMenu.apply(envelopeMenu.points,"hold") }
+        DarkMenuItem { text: (envelopeMenu.mode==="bezier" ? "✓  " : "")+"Bézier"
+            objectName: "envelopeBezier"
+            enabled: envelopeMenu.points.length>1 && envelopeMenu.mode!=="bezier"
+            onTriggered: envelopeMenu.apply(envelopeMenu.points,"bezier") }
         DarkMenuItem { text: "Supprimer le point"; enabled: envelopeMenu.hit>=0
             onTriggered: {
                 let values=envelopeMenu.points.slice()
@@ -1324,7 +1363,7 @@ ApplicationWindow {
             }
             Label {
                 text: root.automationMode ? (root.pencilMode ? "Dessiner · Clic droit : courbe" :
-                    "Double-clic : point · Glisser : modifier · Clic droit : courbe") :
+                    "Double-clic : point · Glisser : point/poignée · Clic droit : courbe") :
                     "Ctrl + clic : sélection multiple · Alt + glisser : copie · Clic droit : édition · Ctrl+C / X / V / D"
                 color: "#a9b9cf"; wrapMode: Text.Wrap; Layout.fillWidth: true
             }

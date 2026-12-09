@@ -39,3 +39,17 @@ test('crayon sur valeur statique et interpolation par paliers',()=>{
     assert.equal(ctx.valueAt(merged,'hold',29,0),500);
     assert.equal(ctx.valueAt(merged,'hold',30,0),1000);
 });
+
+
+test('conversion et poignées Bézier bornées',()=>{
+    const source=[{offset:0,value:0},{offset:30,value:1000}];
+    const b=ctx.convertPoints(source,'bezier','linear');
+    assert.deepEqual(plain(ctx.controlHandles(b)),[
+        {index:0,key:'out_value',offset:10,value:0},
+        {index:1,key:'in_value',offset:20,value:1000}]);
+    b[0].out_value=900;
+    const moved=ctx.movePoint(b[0],{offset:0,value:500},'bezier',0,1000);
+    assert.deepEqual(plain(moved),{offset:0,value:500,in_value:500,out_value:1000});
+    assert.deepEqual(plain(ctx.convertPoints(b,'hold','bezier')),source);
+    assert.equal(b[0].out_value,900);
+});

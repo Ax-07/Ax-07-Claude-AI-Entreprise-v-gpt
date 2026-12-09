@@ -39,16 +39,20 @@ def validate_envelopes(envelopes, duration, allowed):
     count = 0
     for param, curve in envelopes.items():
         fields(curve, ("interpolation", "points"))
-        require(curve["interpolation"] in ("linear", "hold"), "Interpolation inconnue")
+        require(curve["interpolation"] in ("linear", "hold", "bezier"), "Interpolation inconnue")
         points = curve["points"]
         require(isinstance(points, list) and 1 <= len(points) <= MAX_POINTS,
                 "Nombre de points invalide")
         lo, hi = BOUNDS[param]
         previous = -1
         for point in points:
-            fields(point, ("offset", "value"))
+            bezier = curve["interpolation"] == "bezier"
+            fields(point, ("offset", "value", "in_value", "out_value") if bezier else ("offset", "value"))
             offset = integer(point["offset"], 0, duration)
             integer(point["value"], lo*UNIT, hi*UNIT)
+            if bezier:
+                for key in ("in_value", "out_value"):
+                    integer(point[key], lo*UNIT, hi*UNIT)
             require(offset > previous, "Points non ordonnés ou en double")
             previous = offset
         count += len(points)
@@ -84,6 +88,22 @@ def validate_preview_document(doc, assets):
     return raw
 
 
+def cubic(left, right, t):
+    """Bézier cubique ; abscisses des contrôles à 1/3 et 2/3 du segment.
+    t est donc directement le temps normalisé (Fraction ou float).
+    """
+    s = 1-t
+    return (s**3*left["value"] + 3*s*s*t*left["out_value"] +
+            3*s*t*t*right["in_value"] + t**3*right["value"])
+
+
+def cubic_slope(left, right, t):
+    """Dérivée par rapport au temps normalisé."""
+    s = 1-t
+    a,b,c,d = left["value"],left["out_value"],right["in_value"],right["value"]
+    return 3*(s*s*(b-a)+2*s*t*(c-b)+t*t*(d-c))
+
+
 def evaluate(curve, offset):
     """Retour exact en millièmes. Avant/après les points : maintien de la valeur."""
     points = curve["points"]
@@ -93,6 +113,8 @@ def evaluate(curve, offset):
         if offset < right["offset"]:
             if curve["interpolation"] == "hold":
                 return Fraction(left["value"])
+            if curve["interpolation"] == "bezier":
+                return cubic(left,right,Fraction(offset-left["offset"],right["offset"]-left["offset"]))
             return Fraction(left["value"]) + Fraction(
                 (right["value"]-left["value"])*(offset-left["offset"]),
                 right["offset"]-left["offset"])
@@ -109,6 +131,28 @@ def effective_value(clip, param, offset):
     return evaluate(curve, offset)/UNIT
 
 
+def slice_bezier(curve, start, end):
+    """Restreindre chaque cubique par ses valeurs et dérivées aux limites.
+    Équivalent à une subdivision de De Casteljau, avec arrondi final entier.
+    """
+    original = curve["points"]
+    offsets = sorted({start,end} | {p["offset"] for p in original if start < p["offset"] < end})
+    points = []
+    for offset in offsets:
+        v = round(evaluate(curve,offset))
+        points.append({"offset":offset-start,"value":v,"in_value":v,"out_value":v})
+    for i,(a,b) in enumerate(zip(offsets,offsets[1:])):
+        for left,right in zip(original,original[1:]):
+            if left["offset"] <= a < b <= right["offset"]:
+                span = right["offset"]-left["offset"]
+                ta,tb = Fraction(a-left["offset"],span),Fraction(b-left["offset"],span)
+                delta = (tb-ta)/3
+                points[i]["out_value"] = round(cubic(left,right,ta)+delta*cubic_slope(left,right,ta))
+                points[i+1]["in_value"] = round(cubic(left,right,tb)-delta*cubic_slope(left,right,tb))
+                break
+    return {"interpolation":"bezier","points":points}
+
+
 def slice_envelopes(envelopes, old_duration, start, duration):
     """Rebase un intervalle local. Extension : prolongement de la valeur du bord.
 
@@ -123,6 +167,9 @@ def slice_envelopes(envelopes, old_duration, start, duration):
     result = {}
     end = start+duration
     for param, curve in envelopes.items():
+        if curve["interpolation"] == "bezier":
+            result[param] = slice_bezier(curve,start,end)
+            continue
         offsets = {start, end}
         offsets.update(p["offset"] for p in curve["points"] if start < p["offset"] < end)
         points = [{"offset": offset-start, "value": round(evaluate(curve, offset))}
