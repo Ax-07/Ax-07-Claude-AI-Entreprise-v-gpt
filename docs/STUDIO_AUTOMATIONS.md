@@ -215,3 +215,30 @@ conversion locale. Pas d'activation de v3 pour l'export.
 ### Lot 07E.3.1 — Menu de segment compact
 
 Retour capture Windows : une grande zone vide apparaissait au-dessus des commandes globales lorsqu'un clic droit visait une portion constante après le dernier point ou avant le premier. Les entrées masquées conservaient de la place dans le menu. Remplacement par un Instantiator (insertion/retrait réel des trois commandes de segment, selon la documentation Qt Quick Controls), en-tête explicite invitant à cliquer entre deux points quand aucun segment n'est visé. Menu élargi à 320 px. Aucun changement de modèle, d'interpolation ou de rendu. Smoke isolé étendu : menu à sept éléments hors segment et dix sur segment, ouvertures successives sans mutation. Vérification graphique Windows requise.
+
+
+## Lot 07E.4 — Poignées Bézier libres en temps et valeur
+
+Chaque point Bézier/mixed peut porter in_time et/ou out_time, entiers
+entre 0 et 3 000 000 000, représentant la distance relative à son extrémité
+du segment. Absence = 1/3, exactement compatible avec les anciennes
+courbes. Les deux distances d'un segment ne peuvent dépasser 100 % au
+total : abscisses ordonnées, pas de retour dans le temps. Le déplacement
+horizontal des poignées ne quantifie pas le temps à l'image ; les points
+principaux restent sur la grille. Maj conserve le temps de la poignée.
+Le déplacement d'un point conserve ses distances relatives. Les opérations
+d'insertion/suppression bornent les poignées nouvellement voisines en cas
+de conflit. La conversion locale vers Bézier réinitialise ses contrôles.
+
+Le rendu inverse numériquement l'abscisse cubique par Newton borné et
+bissection de secours ; la même fonction est utilisée en vidéo et PCM.
+Les anciennes courbes conservent leur chemin d'évaluation exact. Les
+découpes recalculent les ordonnées et les distances temporelles par les
+dérivées de la sous-cubique. Arrondis des valeurs au millième et du temps
+relatif à 1/3 000 000 000 ; conservation approchée, pas de garantie
+d'identité bit à bit. Tests de validation, inversion, restriction,
+échantillonnage et commandes JS. Le coût des courbes libres en PCM et
+la fluidité native restent à mesurer sous Windows. Export v3 toujours
+bloqué en production.
+
+Le --check ajoute une courbe libre dont l'abscisse vaut t², avec référence analytique indépendante, mesures MLT/PCM, seeks inverses et free_bezier_rebuild_ms (construction du graphe et mix PCM, pas une mesure de FPS). Le smoke isolé vérifie désormais un geste diagonal sur la poignée, point principal intact et Undo. Les tests natifs ne sont pas exécutés à distance.

@@ -71,3 +71,21 @@ test('conversion locale sans changement des autres segments',()=>{
     assert.equal(ctx.movePoint(curved[1],{offset:31,value:600},'mixed',0,1000).segment,'hold');
     assert.equal(mixed[2].segment,'linear');
 });
+
+
+test('poignées libres, limite du voisin et conservation des temps',()=>{
+    const b=ctx.convertPoints([{offset:0,value:0},{offset:30,value:1000}],'bezier','linear');
+    ctx.moveControl(b,0,'out_value',15,250,false);
+    assert.equal(b[0].out_time,1500000000);
+    assert.equal(ctx.controlHandles(b)[0].offset,15);
+    ctx.moveControl(b,1,'in_value',2,800,false);
+    assert.equal(b[1].in_time,1500000000);
+    ctx.moveControl(b,0,'out_value',0,400,true);
+    assert.equal(b[0].out_time,1500000000);
+    assert.equal(b[0].out_value,400);
+    assert.equal(ctx.movePoint(b[0],{offset:1,value:20},'bezier',0,1000).out_time,1500000000);
+    assert.equal(ctx.convertPoints(b,'mixed','bezier')[0].out_time,1500000000);
+    const rejoined=[{...b[0],out_time:2500000000},b[1]];
+    ctx.constrainHandles(rejoined,'bezier');
+    assert.equal(rejoined[1].in_time,500000000);
+});

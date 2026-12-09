@@ -59,7 +59,17 @@ function mergeStroke(original,stroke,mode,staticValue,duration,frame) {
 }
 
 
-// Les poignées ont un temps fixé à 1/3 et 2/3, seule leur valeur varie.
+// Distances temporelles relatives à l'extrémité du segment (1/3 par défaut).
+var HANDLE_UNIT = 3000000000
+var DEFAULT_HANDLE = HANDLE_UNIT/3
+function handleTime(point,key) {
+    return point[key]===undefined ? DEFAULT_HANDLE : point[key]
+}
+function copyTimes(from,to) {
+    if(from.in_time!==undefined) to.in_time=from.in_time
+    if(from.out_time!==undefined) to.out_time=from.out_time
+    return to
+}
 function segmentMode(points,mode,index) {
     return mode==="mixed" ? points[index].segment : mode
 }
@@ -70,6 +80,7 @@ function convertPoints(points,mode,oldMode) {
             var controls=oldMode==="bezier"||oldMode==="mixed"
             next.in_value=controls ? p.in_value : p.value
             next.out_value=controls ? p.out_value : p.value
+            if(controls) copyTimes(p,next)
         }
         if(mode==="mixed") next.segment=segmentMode(points,oldMode,i)
         return next
@@ -89,6 +100,8 @@ function changeSegment(points,mode,index,target) {
     if(target==="bezier") {
         next[index].out_value=next[index].value
         next[index+1].in_value=next[index+1].value
+        delete next[index].out_time
+        delete next[index+1].in_time
     }
     return next
 }
@@ -108,7 +121,7 @@ function movePoint(old,point,mode,lo,hi) {
     var next={offset:point.offset,value:point.value,
               in_value:clamp(old.in_value+delta),out_value:clamp(old.out_value+delta)}
     if(mode==="mixed") next.segment=old.segment
-    return next
+    return copyTimes(old,next)
 }
 function controlHandles(points,mode) {
     mode=mode||"bezier"
@@ -116,8 +129,35 @@ function controlHandles(points,mode) {
     for(var i=1;i<points.length;i++){
         if(segmentMode(points,mode,i-1)!=="bezier") continue
         var a=points[i-1],b=points[i],span=b.offset-a.offset
-        result.push({index:i-1,key:"out_value",offset:a.offset+span/3,value:a.out_value})
-        result.push({index:i,key:"in_value",offset:b.offset-span/3,value:b.in_value})
+        result.push({index:i-1,key:"out_value",offset:a.offset+span*handleTime(a,"out_time")/HANDLE_UNIT,value:a.out_value})
+        result.push({index:i,key:"in_value",offset:b.offset-span*handleTime(b,"in_time")/HANDLE_UNIT,value:b.in_value})
     }
     return result
+}
+
+
+function moveControl(points,index,key,offset,value,verticalOnly) {
+    var p=points[index]
+    var outgoing=key==="out_value"
+    var other=points[index+(outgoing?1:-1)]
+    if(!other) return
+    p[key]=value
+    if(verticalOnly) return
+    var distance=outgoing ? offset-p.offset : p.offset-offset
+    var span=Math.abs(other.offset-p.offset)
+    var limit=HANDLE_UNIT-handleTime(other,outgoing?"in_time":"out_time")
+    var time=Math.max(0,Math.min(limit,Math.round(distance/span*HANDLE_UNIT)))
+    var timeKey=outgoing?"out_time":"in_time"
+    if(time===DEFAULT_HANDLE) delete p[timeKey]
+    else p[timeKey]=time
+}
+// Une insertion/suppression peut associer deux poignées qui n'étaient pas voisines.
+function constrainHandles(points,mode) {
+    for(var i=1;i<points.length;i++){
+        if(segmentMode(points,mode,i-1)!=="bezier") continue
+        var a=points[i-1],b=points[i]
+        var limit=HANDLE_UNIT-handleTime(a,"out_time")
+        if(handleTime(b,"in_time")>limit) b.in_time=limit
+    }
+    return points
 }

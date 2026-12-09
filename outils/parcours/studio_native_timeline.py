@@ -967,7 +967,7 @@ def gui(smoke=False, av_factory=None, automation_edit=False):
                         automation_checks["bezier_commit"] = bridge.revision == rev+1 and curve["interpolation"] == "bezier"
                         area = window.findChild(QQuickItem,"automationArea_"+cid)
                         start = area.mapToScene(QPointF(5+(area.width()-10)/3,area.height()-5)).toPoint()
-                        finish = start+QPoint(0,-18)
+                        finish = start+QPoint(round((area.width()-10)/6),-18)
                         rev = bridge.revision
                         QTest.mousePress(window,Qt.MouseButton.LeftButton,Qt.KeyboardModifier.NoModifier,start)
                         QTest.mouseMove(window,finish)
@@ -977,8 +977,8 @@ def gui(smoke=False, av_factory=None, automation_edit=False):
                         QTest.qWait(50)
                         new = bridge.model.document["tracks"][0]["clips"][0]["automation"]["opacity"]["points"]
                         automation_checks["bezier_handle_commit"] = (bridge.revision == rev+1 and
-                            new[0]["out_value"]>0 and new[0]["offset"]==0 and new[0]["value"]==0 and
-                            new[1]==curve["points"][1])
+                            new[0]["out_value"]>0 and new[0].get("out_time",ac.DEFAULT_HANDLE)>ac.DEFAULT_HANDLE
+                            and new[0]["offset"]==0 and new[0]["value"]==0 and new[1]==curve["points"][1])
                         bridge.undo()
                         automation_checks["bezier_handle_undo"] = bridge.model.document["tracks"][0]["clips"][0] == clip
                         bridge.undo()

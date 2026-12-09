@@ -125,7 +125,7 @@ def sample_values(curve, count, default):
             right = points[i+1]
             ratio = (tick-left["offset"])/(right["offset"]-left["offset"])
             if mode == "bezier":
-                value = ac.cubic(left,right,ratio)
+                value = ac.bezier_at(left,right,ratio)
             else:
                 value += (right["value"]-value)*ratio
         yield value/ac.UNIT
@@ -666,6 +666,33 @@ def check(mlt, folder):
             raise RuntimeError(f"Bézier audio incorrecte à {pos}")
         bezier_measurements.append({"frame":pos,"alpha":round(alpha,4),"tone_880":round(tone,5)})
     del curved
+    # x(t)=t² pour les contrôles x1=0 et x2=1/3. Référence indépendante.
+    free_bezier = {"interpolation":"bezier","points":[
+        {"offset":0,"value":0,"in_value":0,"out_value":0,"out_time":0},
+        {"offset":2*TICKS,"value":100000,"in_value":100000,"out_value":100000,
+         "in_time":2*ac.DEFAULT_HANDLE}]}
+    automated.set_envelope(vid,"opacity",free_bezier)
+    automated.set_envelope(aud,"volume",free_bezier)
+    free_started=time.perf_counter()
+    free_graph=Graph(mlt,folder,automated.document)
+    free_pcm=free_graph.pcm()
+    free_rebuild_ms=round((time.perf_counter()-free_started)*1000,3)
+    free_measurements=[]
+    for pos in (60,67,75,90,105,119,75,60):
+        t=((pos-60)/60)**.5
+        alpha=t*t*(3-2*t)
+        raw,fg,bg=free_graph.frame(pos),full.frame(pos),background.frame(pos)
+        for x,y in ((700,120),(720,140),(740,160)):
+            k=(y*WIDTH+x)*3
+            if max(abs(raw[k+c]-(fg[k+c]*alpha+bg[k+c]*(1-alpha))) for c in range(3))>24:
+                raise RuntimeError(f"Bézier libre vidéo incorrecte à {pos}")
+        tone=multi["tone"](free_pcm,880,pos,frames=1)
+        mid=((pos-60+.5)/60)**.5
+        expected=multi["tone"](full_pcm,880,pos,frames=1)*mid*mid*(3-2*mid)*10**(-6/20)
+        if abs(tone-expected)>.012:
+            raise RuntimeError(f"Bézier libre audio incorrecte à {pos}")
+        free_measurements.append({"frame":pos,"alpha":round(alpha,4),"tone_880":round(tone,5)})
+    del free_graph
     mixed = {"interpolation":"mixed","points":[
         {"offset":i*TICKS//2,"value":v,"in_value":v,"out_value":v,"segment":mode}
         for i,(v,mode) in enumerate(((0,"linear"),(60000,"hold"),(20000,"bezier"),(100000,"linear"),(100000,"linear")))]}
@@ -728,6 +755,7 @@ def check(mlt, folder):
             "rotation_reference_mae": rotation_errors, "fade_measurements": fade_measurements,
             "automation_measurements": automation_measurements, "automation_geometry": True,
             "bezier_measurements": bezier_measurements, "mixed_measurements": mixed_measurements,
+            "free_bezier_measurements": free_measurements, "free_bezier_rebuild_ms":free_rebuild_ms,
             "revision": timeline.revision,
             "scope": "synthetic MLT content and offline PCM, not physical AV sync"}
 

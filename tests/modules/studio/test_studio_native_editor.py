@@ -202,3 +202,14 @@ class EditorPlanTest(unittest.TestCase):
             for i,(v,mode) in enumerate(((0,"linear"),(60000,"hold"),(20000,"bezier"),(100000,"linear")))]}
         for i,v in enumerate(poc.sample_values(fx,15,0)):
             self.assertAlmostEqual(v,float(poc.ac.evaluate(fx,i*5)/poc.ac.UNIT))
+
+
+    def test_free_bezier_pcm_matches_contract(self):
+        fx={"interpolation":"bezier","points":[
+            {"offset":0,"value":0,"in_value":0,"out_value":0,"out_time":0},
+            {"offset":80,"value":100000,"in_value":100000,"out_value":100000,
+             "in_time":poc.ac.HANDLE_UNIT//2}]}
+        samples=list(poc.sample_values(fx,17,0))
+        self.assertAlmostEqual(samples[5],50)
+        for i,v in enumerate(samples):
+            self.assertAlmostEqual(v,float(poc.ac.evaluate(fx,i*5)/poc.ac.UNIT))

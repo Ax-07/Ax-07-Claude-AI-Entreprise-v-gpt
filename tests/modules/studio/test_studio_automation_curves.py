@@ -202,3 +202,39 @@ class AutomationTest(unittest.TestCase):
         del bad["points"][1]["out_value"]
         with self.assertRaises(StudioError):
             ac.replace_envelope(self.doc,self.assets,self.cid,"opacity",bad)
+
+
+    def test_free_bezier_inverts_time_and_rejects_crossing(self):
+        # x1=0, x2=0.5 ; t=0.5 -> x=0.3125, y=0.5.
+        fx={"interpolation":"bezier","points":[
+            {"offset":0,"value":0,"in_value":0,"out_value":0,"out_time":0},
+            {"offset":4*TICKS,"value":100000,"in_value":100000,"out_value":100000,
+             "in_time":ac.HANDLE_UNIT//2}]}
+        ac.replace_envelope(self.doc,self.assets,self.cid,"opacity",fx)
+        self.assertAlmostEqual(ac.evaluate(fx,5*TICKS//4),50000,places=7)
+        self.assertNotAlmostEqual(ac.evaluate(fx,2*TICKS),50000)
+        for value in (ac.HANDLE_UNIT,-1,True):
+            bad=deepcopy(fx)
+            bad["points"][0]["out_time"]=value
+            with self.assertRaises(StudioError):
+                ac.replace_envelope(self.doc,self.assets,self.cid,"opacity",bad)
+
+    def test_free_bezier_subdivision_and_extension(self):
+        fx={"interpolation":"bezier","points":[
+            {"offset":0,"value":10000,"in_value":10000,"out_value":90000,"out_time":0},
+            {"offset":4*TICKS,"value":80000,"in_value":20000,"out_value":80000,
+             "in_time":ac.HANDLE_UNIT//2}]}
+        for start,duration in ((TICKS,2*TICKS),(-TICKS,6*TICKS),(0,TICKS),(3*TICKS,2*TICKS)):
+            sliced=ac.slice_envelopes({"opacity":fx},4*TICKS,start,duration)["opacity"]
+            for t in range(0,duration+1,TICKS//40):
+                self.assertLessEqual(abs(ac.evaluate(sliced,t)-ac.evaluate(fx,t+start)),1.1)
+
+    def test_free_bezier_mixed_slice(self):
+        points=[{"offset":i*TICKS,"value":v,"in_value":v,"out_value":v,"segment":mode}
+                for i,(v,mode) in enumerate(((0,"linear"),(60000,"hold"),(20000,"bezier"),(100000,"linear")))]
+        points[2]["out_time"]=0
+        points[3]["in_time"]=ac.HANDLE_UNIT//2
+        fx={"interpolation":"mixed","points":points}
+        sliced=ac.slice_envelopes({"opacity":fx},4*TICKS,TICKS//2,2*TICKS+TICKS//4)["opacity"]
+        for offset in range(0,2*TICKS+TICKS//4+1,TICKS//40):
+            self.assertLessEqual(abs(ac.evaluate(sliced,offset)-ac.evaluate(fx,offset+TICKS//2)),1.1)

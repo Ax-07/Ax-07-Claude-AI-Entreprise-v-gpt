@@ -11,6 +11,8 @@ from .effects import DEFAULTS
 
 # Valeurs en millièmes de l'unité canonique (% ou dB), sans flottants JSON.
 UNIT = 1000
+HANDLE_UNIT = 3_000_000_000
+DEFAULT_HANDLE = HANDLE_UNIT//3
 MAX_POINTS = 64
 MAX_DOCUMENT_POINTS = 512
 BOUNDS = {
@@ -49,7 +51,10 @@ def validate_envelopes(envelopes, duration, allowed):
             mode = curve["interpolation"]
             bezier = mode in ("bezier", "mixed")
             keys = ("offset", "value", "in_value", "out_value") if bezier else ("offset", "value")
-            fields(point, keys + ("segment",) if mode == "mixed" else keys)
+            optional = tuple(k for k in ("in_time","out_time") if bezier and isinstance(point,dict) and k in point)
+            fields(point, keys + (("segment",) if mode == "mixed" else ()) + optional)
+            for key in optional:
+                integer(point[key],0,HANDLE_UNIT)
             if mode == "mixed":
                 require(point["segment"] in ("linear", "hold", "bezier"), "Interpolation de segment inconnue")
             offset = integer(point["offset"], 0, duration)
@@ -59,6 +64,10 @@ def validate_envelopes(envelopes, duration, allowed):
                     integer(point[key], lo*UNIT, hi*UNIT)
             require(offset > previous, "Points non ordonnés ou en double")
             previous = offset
+        for left,right in zip(points,points[1:]):
+            if segment_mode(curve,left) == "bezier":
+                require(left.get("out_time",DEFAULT_HANDLE)+right.get("in_time",DEFAULT_HANDLE)<=HANDLE_UNIT,
+                        "Les poignées temporelles ne doivent pas se croiser")
         count += len(points)
     return count
 
@@ -93,9 +102,7 @@ def validate_preview_document(doc, assets):
 
 
 def cubic(left, right, t):
-    """Bézier cubique ; abscisses des contrôles à 1/3 et 2/3 du segment.
-    t est donc directement le temps normalisé (Fraction ou float).
-    """
+    """Ordonnée de la cubique au paramètre t (Fraction ou float)."""
     s = 1-t
     return (s**3*left["value"] + 3*s*s*t*left["out_value"] +
             3*s*t*t*right["in_value"] + t**3*right["value"])
@@ -108,13 +115,46 @@ def cubic_slope(left, right, t):
     return 3*(s*s*(b-a)+2*s*t*(c-b)+t*t*(d-c))
 
 
+def handle_times(left,right):
+    return left.get("out_time",DEFAULT_HANDLE),right.get("in_time",DEFAULT_HANDLE)
+
+
+def time_parameter(left,right,ratio):
+    """Inverse x(t), monotone ; chemin exact pour les anciennes poignées."""
+    a,b = handle_times(left,right)
+    if a == b == DEFAULT_HANDLE or ratio <= 0 or ratio >= 1:
+        return ratio
+    x1,x2 = a/HANDLE_UNIT,1-b/HANDLE_UNIT
+    target = float(ratio)
+    lo,hi = 0.0,1.0
+    t = target
+    for _ in range(52):
+        s = 1-t
+        x = 3*s*s*t*x1+3*s*t*t*x2+t*t*t
+        error = x-target
+        if error == 0 or hi-lo <= 1e-14:
+            return t
+        if error < 0:
+            lo=t
+        else:
+            hi=t
+        slope=3*(s*s*x1+2*s*t*(x2-x1)+t*t*(1-x2))
+        candidate=t-error/slope if slope>1e-14 else (lo+hi)/2
+        t=candidate if lo<candidate<hi else (lo+hi)/2
+    return (lo+hi)/2
+
+
+def bezier_at(left,right,ratio):
+    return cubic(left,right,time_parameter(left,right,ratio))
+
+
 def segment_mode(curve, left):
     """Le point gauche porte le mode du segment sortant en mode mixte."""
     return left["segment"] if curve["interpolation"] == "mixed" else curve["interpolation"]
 
 
 def evaluate(curve, offset):
-    """Retour exact en millièmes. Avant/après les points : maintien de la valeur."""
+    """Retour en millièmes, exact pour les anciennes courbes ; inversion numérique pour Bézier libres."""
     points = curve["points"]
     if offset <= points[0]["offset"]:
         return Fraction(points[0]["value"])
@@ -124,7 +164,7 @@ def evaluate(curve, offset):
             if mode == "hold":
                 return Fraction(left["value"])
             if mode == "bezier":
-                return cubic(left,right,Fraction(offset-left["offset"],right["offset"]-left["offset"]))
+                return bezier_at(left,right,Fraction(offset-left["offset"],right["offset"]-left["offset"]))
             return Fraction(left["value"]) + Fraction(
                 (right["value"]-left["value"])*(offset-left["offset"]),
                 right["offset"]-left["offset"])
@@ -164,10 +204,24 @@ def slice_bezier(curve, start, end):
                 if mode != "bezier":
                     break
                 span = right["offset"]-left["offset"]
-                ta,tb = Fraction(a-left["offset"],span),Fraction(b-left["offset"],span)
+                ra,rb = Fraction(a-left["offset"],span),Fraction(b-left["offset"],span)
+                ta,tb = time_parameter(left,right,ra),time_parameter(left,right,rb)
                 delta = (tb-ta)/3
                 points[i]["out_value"] = round(cubic(left,right,ta)+delta*cubic_slope(left,right,ta))
                 points[i+1]["in_value"] = round(cubic(left,right,tb)-delta*cubic_slope(left,right,tb))
+                x1,x2 = handle_times(left,right)
+                if (x1,x2) != (DEFAULT_HANDLE,DEFAULT_HANDLE):
+                    # Dérivées de l'abscisse de la sous-cubique, normalisées
+                    # par la durée restante. Le contrôle entrant est une distance au bord droit.
+                    axis_left={"value":0,"out_value":x1}
+                    axis_right={"value":HANDLE_UNIT,"in_value":HANDLE_UNIT-x2}
+                    span_ratio=float(rb-ra)
+                    outgoing=round(delta*cubic_slope(axis_left,axis_right,ta)/span_ratio)
+                    incoming=round(delta*cubic_slope(axis_left,axis_right,tb)/span_ratio)
+                    outgoing=max(0,min(HANDLE_UNIT,outgoing))
+                    incoming=max(0,min(HANDLE_UNIT-outgoing,incoming))
+                    points[i]["out_time"]=outgoing
+                    points[i+1]["in_time"]=incoming
                 break
     return {"interpolation":curve["interpolation"],"points":points}
 

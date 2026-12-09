@@ -26,7 +26,7 @@ ApplicationWindow {
                                       (upperVisible ? minimumMonitorHeight : 0)))
     visible: true
     color: "#10141c"
-    title: av ? "Command HQ | Studio natif — Lot 07E.3.1" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
+    title: av ? "Command HQ | Studio natif — Lot 07E.4" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
     readonly property real horizonTicks: editor ? editor.horizonTicks : 12*240000
     readonly property real horizonSeconds: horizonTicks/ticks
     readonly property int horizonFrames: Math.round(horizonTicks/frameTicks)
@@ -502,8 +502,8 @@ ApplicationWindow {
                         let mode=i ? Stroke.segmentMode(pts,env.interpolation,i-1) : "linear"
                         if (i && mode === "bezier") {
                             let a=pts[i-1], b=pts[i], span=b.offset-a.offset
-                            ctx.bezierCurveTo(env.px(a.offset+span/3),env.py(a.out_value),
-                                env.px(b.offset-span/3),env.py(b.in_value),x,y)
+                            ctx.bezierCurveTo(env.px(a.offset+span*Stroke.handleTime(a,"out_time")/Stroke.HANDLE_UNIT),env.py(a.out_value),
+                                env.px(b.offset-span*Stroke.handleTime(b,"in_time")/Stroke.HANDLE_UNIT),env.py(b.in_value),x,y)
                         } else {
                             if (i && mode === "hold") ctx.lineTo(x,env.py(pts[i-1].value))
                             ctx.lineTo(x,y)
@@ -588,7 +588,11 @@ ApplicationWindow {
                 let lo=i ? values[i-1].offset+root.frameTicks : 0
                 let hi=i+1<values.length ? values[i+1].offset-root.frameTicks : env.clipData.duration
                 point.offset=Math.max(lo,Math.min(hi,point.offset))
-                if(env.activeControl) values[i][env.activeControl]=point.value
+                if(env.activeControl) {
+                    let offset=(mouse.x-5)/Math.max(1,plot.width-10)*env.clipData.duration
+                    Stroke.moveControl(values,i,env.activeControl,offset,point.value,
+                                       (mouse.modifiers & Qt.ShiftModifier)!==0)
+                }
                 else values[i]=Stroke.movePoint(values[i],point,env.interpolation,
                                                 env.bounds[0]*1000,env.bounds[1]*1000)
                 env.draft=values
@@ -620,7 +624,7 @@ ApplicationWindow {
                 else if (values.length<64) values.push(Stroke.newPoint(values,env.interpolation,point))
                 else { editor.rejectDrop("64 points maximum par enveloppe"); return }
                 values.sort((a,b)=>a.offset-b.offset)
-                env.commit(values,env.interpolation,editor.revision)
+                env.commit(Stroke.constrainHandles(values,env.interpolation),env.interpolation,editor.revision)
             }
             onClicked: function(mouse) {
                 if (env.locked || mouse.button!==Qt.RightButton || !root.idleGesture) return
@@ -693,7 +697,7 @@ ApplicationWindow {
         }
         function apply(values, interpolation) {
             editor.setEnvelope(cid,parameter,JSON.stringify(values.length ?
-                {interpolation:interpolation,points:Stroke.convertPoints(values,interpolation,mode)} : null),revision)
+                {interpolation:interpolation,points:Stroke.constrainHandles(Stroke.convertPoints(values,interpolation,mode),interpolation)} : null),revision)
         }
         function applySegment(target) {
             let values=Stroke.changeSegment(points,mode,segmentIndex,target)
@@ -1397,7 +1401,7 @@ ApplicationWindow {
             }
             Label {
                 text: root.automationMode ? (root.pencilMode ? "Dessiner · Clic droit : courbe" :
-                    "Double-clic : point · Glisser : point/poignée · Clic droit : courbe") :
+                    "Glisser : point/poignée · Maj : poignée verticale · Double-clic : point") :
                     "Ctrl + clic : sélection multiple · Alt + glisser : copie · Clic droit : édition · Ctrl+C / X / V / D"
                 color: "#a9b9cf"; wrapMode: Text.Wrap; Layout.fillWidth: true
             }
