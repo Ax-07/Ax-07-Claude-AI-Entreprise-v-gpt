@@ -23,6 +23,11 @@ ApplicationWindow {
     property var gestureClips: []
     property var snapPoints: []
     property real gestureStartX: 0
+    property real gestureStartY: 0
+    property int gestureLane: -1
+    property string gestureDestination: ""
+    property string gestureError: ""
+    property var gestureRows: []
     property int gestureAnchor: 0
     property int gestureRaw: 0
     property int gestureShift: 0
@@ -115,7 +120,8 @@ ApplicationWindow {
         }
         return distance <= 3*frameTicks ? nearest : target
     }
-    function beginGesture(kind, cid, x) {
+    function beginGesture(kind, cid, x, y) {
+        if (!idleGesture) return
         editor.pausePreview()
         let rows = editor.rows
         let ids = kind === "move" && editor.selectedIds.indexOf(cid) >= 0 ? editor.selectedIds : [cid]
@@ -139,6 +145,11 @@ ApplicationWindow {
         gestureClips = clips
         snapPoints = points
         gestureStartX = x
+        gestureStartY = y
+        gestureRows = rows
+        gestureLane = clips[0].lane
+        gestureDestination = ""
+        gestureError = ""
         gestureAnchor = kind === "move" ? clips.reduce((n, c) => Math.min(n, c.start), clips[0].start)
                         : clips[0].start + (kind === "right" ? clips[0].duration : 0)
         gestureRaw = kind === "move" ? 0 : gestureAnchor
@@ -150,10 +161,11 @@ ApplicationWindow {
         gestureEvents = 0
         gestureMaxGap = 0
     }
-    function updateGesture(x) {
+    function updateGesture(x, y) {
         if (!gestureKind) return
         let dx = x-gestureStartX
-        if (!gestureMoved && Math.abs(dx) < 3) return
+        let dy = y-gestureStartY
+        if (!gestureMoved && Math.abs(dx) < 3 && (gestureKind !== "move" || Math.abs(dy) < 3)) return
         gestureMoved = true
         let now = Date.now()
         if (gestureEvents > 0) gestureMaxGap = Math.max(gestureMaxGap, now-gestureLastTime)
@@ -161,24 +173,66 @@ ApplicationWindow {
         gestureEvents++
         let delta = Math.round(dx/scalePx*ticks)
         gestureRaw = gestureKind === "move" ? delta : gestureAnchor+delta
-        gestureShift = snap(gestureAnchor+delta)-gestureAnchor
+        gestureShift = gestureKind === "move" && delta === 0 ? 0 : snap(gestureAnchor+delta)-gestureAnchor
+        gestureError = ""
+        if (gestureKind === "move") {
+            let single = gestureClips.length === 1
+            let target = Math.floor((y-36)/laneHeight)
+            gestureLane = single ? Math.max(0, Math.min(gestureRows.length-1, target)) : gestureClips[0].lane
+            gestureDestination = ""
+            if (single) {
+                if (target < 0 || target >= gestureRows.length) {
+                    gestureError = "Déposer sur une piste"
+                    return
+                }
+                let row = gestureRows[target]
+                let clip = gestureClips[0]
+                if (target !== clip.lane) gestureDestination = row.id
+                if (row.locked) gestureError = "Piste verrouillée"
+                else if (row.type !== clip.type) gestureError = "Piste incompatible"
+            }
+            if (gestureError) return
+            let ids = gestureClips.map(c => c.id)
+            for (let c of gestureClips) {
+                let row = gestureRows[single ? gestureLane : c.lane]
+                let start = c.start+gestureShift
+                let end = start+c.duration
+                if (start < 0 || end > 12*ticks) {
+                    gestureError = "Montage hors limites"
+                    return
+                }
+                if (row.clips.some(o => ids.indexOf(o.id) < 0 && start < o.start+o.duration && o.start < end)) {
+                    gestureError = "Chevauchement sur cette piste"
+                    return
+                }
+            }
+        }
     }
     function cancelGesture() {
         gestureKind = ""
         gestureClips = []
+        gestureRows = []
+        gestureDestination = ""
+        gestureError = ""
         gestureMoved = false
     }
-    function finishGesture(x, additive) {
+    function finishGesture(x, y, additive) {
         if (!gestureKind) return
-        updateGesture(x)
+        updateGesture(x, y)
         let kind = gestureKind, cid = gestureId, raw = gestureRaw, moved = gestureMoved
+        let destination = gestureDestination, error = gestureError
         let events = gestureEvents, elapsed = Date.now()-gestureStartTime, gap = gestureMaxGap
         cancelGesture()
         if (moved) {
             editor.reportDrag(events, elapsed, gap)
-            if (kind === "move") editor.moveClip(cid, raw)
-            else editor.trimClip(cid, kind, raw)
+            if (kind === "move") {
+                if (error) editor.rejectDrop(error)
+                else editor.dropClip(cid, raw, destination)
+            } else editor.trimClip(cid, kind, raw)
         } else if (kind === "move") editor.select(cid, additive)
+    }
+    function ghostLane(c) {
+        return gestureKind === "move" && gestureClips.length === 1 ? gestureLane : c.lane
     }
     function ghostStart(c) {
         return c.start + (gestureKind === "right" ? 0 : gestureShift)
@@ -211,6 +265,7 @@ ApplicationWindow {
     Shortcut { enabled: root.idleGesture && !zoomSlider.activeFocus; sequence: "Left"; onActivated: root.stepHead(-root.frameTicks) }
     Shortcut { enabled: root.idleGesture && !zoomSlider.activeFocus; sequence: "Right"; onActivated: root.stepHead(root.frameTicks) }
     Shortcut { enabled: root.rulerPreview >= 0; sequence: "Escape"; onActivated: root.cancelHead() }
+    Shortcut { enabled: root.gestureKind !== ""; sequence: "Escape"; onActivated: root.cancelGesture() }
     Dialog {
         id: renameDialog
         property string trackId: ""
@@ -299,7 +354,7 @@ ApplicationWindow {
             Item { Layout.fillWidth: true }
             Label { text: "L : verrou · V/M : visibilité / sourdine"; color: "#a9b9cf" }
         }
-        Label { text: "Ctrl + clic : sélection multiple · Glisser : déplacement · Bords : trim · Flèche piste : transfert"; color: "#a9b9cf" }
+        Label { text: "Ctrl + clic : sélection multiple · Glisser : déplacement horizontal / vertical · Bords : trim"; color: "#a9b9cf" }
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -435,8 +490,11 @@ ApplicationWindow {
                         required property int index
                         y: 36 + index * root.laneHeight
                         width: scroll.contentWidth; height: root.laneHeight
-                        color: index % 2 ? "#202938" : "#19212e"
-                        border.color: "#303d50"
+                        property bool dropTarget: root.gestureMoved && root.gestureKind === "move" &&
+                                                  root.gestureClips.length === 1 && root.gestureLane === index
+                        color: dropTarget ? (root.gestureError ? "#492d38" : "#283f49") :
+                               index % 2 ? "#202938" : "#19212e"
+                        border.color: dropTarget ? (root.gestureError ? "#ff808e" : "#74d5a5") : "#303d50"
                         MouseArea {
                             anchors.fill: parent
                             onPressed: function(mouse) { root.beginHead(mapToItem(scroll, mouse.x, 0).x, false) }
@@ -470,6 +528,7 @@ ApplicationWindow {
                                 }
                                 MouseArea {
                                     id: body
+                                    objectName: "clipBody_" + clipBox.modelData.id
                                     enabled: !lane.modelData.locked
                                     anchors.fill: parent
                                     anchors.leftMargin: Math.min(7, parent.width/3)
@@ -477,13 +536,18 @@ ApplicationWindow {
                                     property bool multi
                                     onPressed: function(mouse) {
                                         multi = (mouse.modifiers & Qt.ControlModifier) !== 0
-                                        root.beginGesture("move", clipBox.modelData.id, mapToItem(scroll.contentItem, mouse.x, 0).x)
+                                        let pos = mapToItem(scroll.contentItem, mouse.x, mouse.y)
+                                        root.beginGesture("move", clipBox.modelData.id, pos.x, pos.y)
                                     }
                                     onPositionChanged: function(mouse) {
-                                        if (pressed) root.updateGesture(mapToItem(scroll.contentItem, mouse.x, 0).x)
+                                        if (pressed) {
+                                            let pos = mapToItem(scroll.contentItem, mouse.x, mouse.y)
+                                            root.updateGesture(pos.x, pos.y)
+                                        }
                                     }
                                     onReleased: function(mouse) {
-                                        root.finishGesture(mapToItem(scroll.contentItem, mouse.x, 0).x, multi)
+                                        let pos = mapToItem(scroll.contentItem, mouse.x, mouse.y)
+                                        root.finishGesture(pos.x, pos.y, multi)
                                     }
                                     onCanceled: root.cancelGesture()
                                     cursorShape: Qt.SizeAllCursor
@@ -503,13 +567,18 @@ ApplicationWindow {
                                             enabled: !lane.modelData.locked
                                             cursorShape: Qt.SizeHorCursor
                                             onPressed: function(mouse) {
-                                                root.beginGesture(grip.modelData, clipBox.modelData.id, mapToItem(scroll.contentItem, mouse.x, 0).x)
+                                                let pos = mapToItem(scroll.contentItem, mouse.x, mouse.y)
+                                                root.beginGesture(grip.modelData, clipBox.modelData.id, pos.x, pos.y)
                                             }
                                             onPositionChanged: function(mouse) {
-                                                if (pressed) root.updateGesture(mapToItem(scroll.contentItem, mouse.x, 0).x)
+                                                if (pressed) {
+                                                    let pos = mapToItem(scroll.contentItem, mouse.x, mouse.y)
+                                                    root.updateGesture(pos.x, pos.y)
+                                                }
                                             }
                                             onReleased: function(mouse) {
-                                                root.finishGesture(mapToItem(scroll.contentItem, mouse.x, 0).x, false)
+                                                let pos = mapToItem(scroll.contentItem, mouse.x, mouse.y)
+                                                root.finishGesture(pos.x, pos.y, false)
                                             }
                                             onCanceled: root.cancelGesture()
                                         }
@@ -525,14 +594,14 @@ ApplicationWindow {
                         required property var modelData
                         visible: root.gestureMoved
                         x: root.ghostStart(modelData)/root.ticks*root.scalePx
-                        y: 44 + modelData.lane*root.laneHeight
+                        y: 44 + root.ghostLane(modelData)*root.laneHeight
                         width: Math.max(2, root.ghostDuration(modelData)/root.ticks*root.scalePx)
                         height: 56
                         radius: 4
                         z: 4
                         color: modelData.type === "video" ? "#4879b4" : "#347f65"
                         border.width: 2
-                        border.color: root.ghostDuration(modelData) < root.frameTicks ? "#ff808e" : "#f8c46b"
+                        border.color: root.gestureError || root.ghostDuration(modelData) < root.frameTicks ? "#ff808e" : "#f8c46b"
                         opacity: 0.90
                         clip: true
                         Label {
@@ -604,6 +673,6 @@ ApplicationWindow {
                 }
             }
         }
-        Label { text: editor ? editor.status : ""; color: "#e5eaf2"; Layout.fillWidth: true; wrapMode: Text.Wrap }
+        Label { text: root.gestureError || (editor ? editor.status : ""); color: root.gestureError ? "#ff808e" : "#e5eaf2"; Layout.fillWidth: true; wrapMode: Text.Wrap }
     }
 }

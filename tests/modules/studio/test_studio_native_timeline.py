@@ -134,3 +134,32 @@ class TimelineTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.model.reorder_track(self.base["id"], 1)
         self.assertEqual(self.model.document, before)
+
+
+    def test_move_vertical_and_horizontal_is_one_revision(self):
+        cid = self.cid
+        dest = self.base["id"]
+        self.model.move([cid], 5*poc.TICKS, dest, magnet=False)
+        doc = self.model.document
+        self.assertEqual(self.model.revision, 1)
+        self.assertEqual(doc["tracks"][0]["clips"], [])
+        clip = next(c for c in doc["tracks"][1]["clips"] if c["id"] == cid)
+        self.assertEqual((clip["start"], clip["source_in"], clip["duration"]),
+                         (7*poc.TICKS, 0, 2*poc.TICKS))
+        self.model.undo()
+        self.assertEqual(self.model.document, self.doc)
+
+    def test_drop_locked_destination_rejected(self):
+        dest = self.model.add_track("video")
+        self.model.toggle_track(dest, "locked")
+        before = self.model.document
+        with self.assertRaises(ValueError):
+            self.model.move([self.cid], 0, dest, magnet=False)
+        self.assertEqual(self.model.document, before)
+
+    def test_group_vertical_rejected_atomically(self):
+        dest = self.model.add_track("video")
+        before = self.model.document
+        with self.assertRaises(ValueError):
+            self.model.move([self.cid, self.a2["clips"][0]["id"]], 0, dest)
+        self.assertEqual(self.model.document, before)

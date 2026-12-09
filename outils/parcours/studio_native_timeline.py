@@ -201,6 +201,9 @@ class Timeline:
         require(destination is None or len(found) == 1, "Changement de piste : un clip à la fois")
         anchor = min(c["start"] for _, c in found)
         shift = self.snap(anchor+delta, ids, playhead, magnet)-anchor
+        if shift == 0 and (destination is None or all(t["id"] == destination for t, _ in found)):
+            require(not doc["archived"], "Projet archivé")
+            return False
         for t, c in found:
             t["clips"].remove(c)
         for t, c in found:
@@ -411,6 +414,18 @@ def gui(smoke=False, av_factory=None):
         def moveClip(self, cid, delta):
             ids = self.selection if cid in self.selection else [cid]
             self.apply(lambda: self.model.move(ids, delta, magnet=self.magnet, playhead=self.head))
+
+        @Slot(str, int, str)
+        def dropClip(self, cid, delta, destination):
+            ids = self.selection if cid in self.selection else [cid]
+            self.apply(lambda: self.model.move(ids, delta, destination or None,
+                                               magnet=self.magnet and delta != 0,
+                                               playhead=self.head))
+
+        @Slot(str)
+        def rejectDrop(self, message):
+            self.message = message
+            self.changed.emit()
 
         @Slot(str, str, int)
         def trimClip(self, cid, edge, pos):
