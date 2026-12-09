@@ -5,6 +5,10 @@ L'aperçu s'ouvre désormais sur le centre de commandement ; l'équipe IA est ac
 synthétique en lecture seule. La fiche historique reste disponible pour les tâches, les consignes
 permanentes et les liens vers la ville. La parité complète n'est pas encore revendiquée.
 
+## État actuel (09/12/2026)
+
+Les 22 destinations principales disposent d'une route React ; la parité fonctionnelle reste incomplète. Les sections ci-dessous constituent un journal chronologique, et les limitations des anciens lots peuvent avoir été levées par les suivants. Voir [l'audit de parité et le plan de qualification](../docs/MIGRATION_REACT_PARITE.md) pour l'état de référence et les critères de bascule.
+
 ## Installation et essai (profil de démonstration isolé recommandé)
 
 Node 22.12+ (branche 22) ou 24+, **pnpm 11.29.0** (version épinglée dans `package.json`),
@@ -196,6 +200,10 @@ La CI dédiée `Frontend React` est configurée pour les push sur la branche de 
 ## Studio vidéo — lot 6
 
 - Modèles G1 : catalogue, filtres, capture, versions CAS, duplication, paramètres typés, création indépendante, droits déclaratifs et contrôles natifs. Montage assisté H1 local : proposition append, comparaison textuelle avant/après, approbation puis application avec empreinte et révision, rejet, historique. H2 consultable et rejetable, ajustement/application natifs. Creative protégé et simulation accessibles par liens natifs, aucun jeton ni média réservé transféré au cockpit. Archives portables et aperçus comparatifs audiovisuels différés. Pas de nouvelle dépendance ni backend. CI voix 48189524567 verte ; tests faux fetch et API natives isolées, recette navigateur restante.
+
+## Studio vidéo — lot 7
+
+- Demande de publication depuis l'export React, métadonnées et visibilité privée par défaut, confirmation et suivi. API native /api/studio/publication, contrôle du fichier figé, droits, doublons, relecture juridique et décision propriétaire inchangés. Aucun envoi direct, aucun nouveau paquet. CI du commit f3e81ed entièrement verte (48192819036), y compris correction du fixture HTTP H1 et contrôles d'origine/session de publication. Recette navigateur restante.
 
 ## Suite
 
