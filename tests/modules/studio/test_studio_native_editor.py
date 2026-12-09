@@ -45,3 +45,12 @@ class EditorPlanTest(unittest.TestCase):
         self.assertTrue(poc.accept_result(2, 2))
         self.assertEqual(poc.clock_frame(30, 100000), 33)
         self.assertEqual(poc.clock_frame(350, 1000000), 359)
+
+
+    def test_scrub_candidate_tracks_latest_position_in_both_directions(self):
+        self.assertEqual(poc.scrub_candidate(90, 2, [10, 85, 92]), 92)
+        self.assertEqual(poc.scrub_candidate(30, 92, [10, 30, 85]), 30)
+        self.assertIsNone(poc.scrub_candidate(30, 30, [25, 32]))
+        self.assertIsNone(poc.scrub_candidate(30, 29, [32, 90]))
+        self.assertEqual(poc.scrub_candidate(30, None, [90]), 90)
+        self.assertIsNone(poc.scrub_candidate(30, None, []))

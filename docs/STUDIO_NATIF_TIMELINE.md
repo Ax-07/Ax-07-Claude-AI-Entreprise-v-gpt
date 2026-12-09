@@ -41,3 +41,10 @@ Le worker est propriétaire du graphe, une demande en vol, changements coalescé
     python -I outils/parcours/studio_native_editor.py
 
 Recette manuelle : positionner la tête à 3 s, déplacer V2 vers 4 s, vérifier la disparition du rectangle à 3 s et sa présence à 5 s ; déplacer A2, vérifier la tonalité à la nouvelle position ; scinder, rogner, supprimer, undo/redo ; lecture après changement et gestes rapides. Le mode 04A reste utile pour isoler les problèmes d'interface.
+
+
+## Lot 04B.1 — Scrubbing vidéo en direct
+
+Retour propriétaire : le moniteur ne suivait la tête qu'au relâchement. Le drag transmet désormais les nouvelles positions alignées sur une image au contrôleur, sans commit du modèle ni reconstruction de la timeline. Une seule demande de décodage reste en vol ; la prochaine vise la position la plus récente, sans accumuler les événements souris. La prélecture est suspendue pendant le geste, le cache RGB existant est réutilisé dans les deux sens, et une image intermédiaire disponible peut être présentée si elle rapproche le moniteur de la cible. La dernière image de la révision courante reste visible pendant les recherches ; jamais d'image d'une ancienne révision. Au relâchement la position exacte est prioritaire, Escape restaure la position initiale. Audio interrompu durant le geste, pas de scrubbing sonore. Le mode 04A sans moteur reste inchangé.
+
+Le smoke intégré vérifie désormais des images cibles atteintes AVANT relâchement de la souris (avant puis arrière), la position exacte au relâchement, l'absence de mutation du document et la reprise de lecture. En fermeture normale : scrub_requests, scrub_images_delivered, scrub_release_to_exact_p95_ms (délai logiciel au provider, pas FPS écran). Il est normal de sauter des images intermédiaires lors d'un geste rapide ; la latence et la fluidité sur Windows restent à qualifier. Recette : --smoke puis lancement normal de studio_native_editor.py, déplacement lent/rapide dans les deux sens, traversée des limites de clip, Escape, relâchement précis. Aucun changement de dépendance ni backend.

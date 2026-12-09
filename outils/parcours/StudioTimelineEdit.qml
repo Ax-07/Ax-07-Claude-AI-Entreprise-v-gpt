@@ -40,17 +40,21 @@ ApplicationWindow {
     }
     function beginHead(viewportX, preserveOffset) {
         if (!editor || gestureKind !== "" || rulerPreview >= 0) return
-        editor.pausePreview()
         headGrabOffset = preserveOffset ? viewportX+scroll.contentX-headX : 0
         headPointerX = viewportX
         headHasMoved = false
         rulerPreview = headAt(viewportX)
+        editor.beginScrub(rulerPreview)
     }
     function updateHead(viewportX) {
         if (rulerPreview < 0) return
         if (Math.abs(viewportX-headPointerX) > 0.1) headHasMoved = true
         headPointerX = viewportX
-        rulerPreview = headAt(viewportX)
+        let next = headAt(viewportX)
+        if (next !== rulerPreview) {
+            rulerPreview = next
+            editor.previewScrub(next)
+        }
     }
     function endHead(viewportX) {
         if (rulerPreview < 0) return
@@ -60,6 +64,7 @@ ApplicationWindow {
         rulerPreview = -1
     }
     function cancelHead() {
+        if (rulerPreview >= 0 && editor) editor.cancelScrub()
         rulerPreview = -1
     }
     function stepHead(delta) {
@@ -226,13 +231,13 @@ ApplicationWindow {
                     Image {
                         anchors.fill: parent
                         fillMode: Image.PreserveAspectFit
-                        source: av && av.imageSerial > 0 && av.validImage ? "image://editpreview/" + av.imageSerial : ""
+                        source: av && av.imageSerial > 0 && av.visibleImage ? "image://editpreview/" + av.imageSerial : ""
                         cache: false
                         asynchronous: false
                     }
                     Label {
                         anchors.centerIn: parent
-                        visible: !!av && !av.validImage
+                        visible: !!av && !av.visibleImage
                         text: "Préparation de l’aperçu…"
                         color: "#a9b9cf"
                     }

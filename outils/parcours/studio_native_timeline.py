@@ -326,6 +326,21 @@ def gui(smoke=False, av_factory=None):
                 self.head = pos
                 self.headChanged.emit()
 
+        @Slot(int)
+        def beginScrub(self, pos):
+            if self.av is not None:
+                self.av.begin_scrub(min(HORIZON, quantize(pos)))
+
+        @Slot(int)
+        def previewScrub(self, pos):
+            if self.av is not None:
+                self.av.update_scrub(min(HORIZON, quantize(pos)))
+
+        @Slot()
+        def cancelScrub(self):
+            if self.av is not None:
+                self.av.seek(self.head)
+
         @Slot()
         def pausePreview(self):
             if self.av is not None:
@@ -434,21 +449,42 @@ def gui(smoke=False, av_factory=None):
                     return
                 # Attendre la dernière révision, puis exercer le transport.
                 deadline = time.monotonic() + 45
-                started = False
+                phase = "ready"
+                held = False
+                points = [ruler.mapToScene(QPointF(x, 15)).toPoint() for x in (90, 270, 90, 180)]
                 def check_av():
-                    nonlocal started, passed
+                    nonlocal phase, passed, held
                     av = bridge.av
                     if av.failure or time.monotonic() > deadline:
-                        av_checks["error"] = av.failure or "Délai aperçu"
+                        if held:
+                            QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, points[3])
+                        av_checks["error"] = av.failure or "Délai aperçu : " + phase
                         passed = False
                         app.exit(1)
                         return
-                    if not started and av.ready:
+                    if phase == "ready" and av.ready:
                         av_checks["revision"] = av.active_revision == bridge.revision
                         av_checks["image"] = av.shown == bridge.head // FRAME
+                        QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, points[0])
+                        held = True
+                        QTest.mouseMove(window, points[1])
+                        phase = "forward"
+                    elif phase == "forward" and av.scrubbing and av.shown == 90:
+                        av_checks["scrub_forward_held"] = bridge.head == 2*FRAME
+                        QTest.mouseMove(window, points[2])
+                        phase = "backward"
+                    elif phase == "backward" and av.scrubbing and av.shown == 30:
+                        av_checks["scrub_backward_held"] = bridge.head == 2*FRAME
+                        QTest.mouseMove(window, points[3])
+                        QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, points[3])
+                        held = False
+                        phase = "released"
+                    elif phase == "released" and av.ready and av.shown == 60:
+                        av_checks["scrub_exact_release"] = bridge.head == 2*TICKS and not av.scrubbing
+                        av_checks["scrub_no_edit"] = bridge.revision == 3 and bridge.row_updates == 3
                         av.toggle()
-                        started = True
-                    elif started and av.playing and av.elapsed_us >= 200000 and av.shown > 2:
+                        phase = "playing"
+                    elif phase == "playing" and av.playing and av.elapsed_us >= 200000 and av.shown > 60:
                         av_checks["playback"] = True
                         passed = all(av_checks.values())
                         app.exit(0 if passed else 1)

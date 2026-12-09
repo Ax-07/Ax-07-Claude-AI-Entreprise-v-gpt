@@ -57,6 +57,14 @@ def accept_result(wanted_revision, result_revision):
     return wanted_revision == result_revision
 
 
+def scrub_candidate(desired, shown, positions):
+    """Image disponible la plus proche ; ne jamais dégrader la précision."""
+    candidate = min(positions, key=lambda pos: (abs(pos-desired), pos), default=None)
+    if candidate is None or (shown is not None and abs(candidate-desired) >= abs(shown-desired)):
+        return None
+    return candidate
+
+
 def clock_frame(origin, us):
     return min(TOTAL-1, origin + max(0, us)*FPS//1_000_000)
 
@@ -322,6 +330,10 @@ def make_controller(bridge, engine, smoke, mlt, folder):
             self.shown_revision = -1
             self.failure = ""
             self.playing = self.preparing = False
+            self.scrubbing = False
+            self.scrub_requests = self.scrub_delivered = 0
+            self.scrub_final_ms = []
+            self.scrub_final_started = None
             self.elapsed_us = 0
             self.origin = 0
             self.peaks = []
@@ -348,8 +360,13 @@ def make_controller(bridge, engine, smoke, mlt, folder):
             self.timer.start()
 
         @Property(bool, notify=changed)
+        def visibleImage(self):
+            # Conserver la dernière image de cette révision pendant un seek.
+            return self.serial > 0 and self.active_revision == self.wanted_revision and self.shown_revision == self.wanted_revision
+
+        @Property(bool, notify=changed)
         def validImage(self):
-            return self.serial > 0 and self.active_revision == self.wanted_revision and self.shown_revision == self.wanted_revision and (self.playing or self.shown == self.desired)
+            return self.visibleImage and self.shown == self.desired
 
         @Property(int, notify=changed)
         def imageSerial(self):
@@ -357,7 +374,7 @@ def make_controller(bridge, engine, smoke, mlt, folder):
 
         @Property(bool, notify=changed)
         def ready(self):
-            return self.validImage and not self.failure and self.sink is not None
+            return self.validImage and not self.scrubbing and not self.failure and self.sink is not None
 
         @Property(bool, notify=changed)
         def playingOrPreparing(self):
@@ -365,7 +382,7 @@ def make_controller(bridge, engine, smoke, mlt, folder):
 
         @Property(float, notify=changed)
         def peak(self):
-            return self.peaks[self.shown] if self.validImage and self.peaks else 0.0
+            return self.peaks[self.shown] if self.visibleImage and self.peaks else 0.0
 
         @Property(str, notify=changed)
         def status(self):
@@ -373,14 +390,19 @@ def make_controller(bridge, engine, smoke, mlt, folder):
                 return self.failure
             if self.active_revision != self.wanted_revision:
                 return "Reconstruction MLT · révision "+str(self.wanted_revision)
+            if self.scrubbing:
+                return f"Scrubbing · image {self.shown if self.visibleImage else '—'} / cible {self.desired}"
             if self.preparing:
                 return "Prélecture…"
+            if not self.validImage:
+                return f"Recherche · image {self.desired}"
             if self.sink is None:
                 return "Audio PCM non compatible"
             return f"Révision {self.active_revision} · cache {len(self.cache)}/24 · sauts {self.skipped}"
 
         def pause(self):
-            self.playing = self.preparing = False
+            self.playing = self.preparing = self.scrubbing = False
+            self.scrub_final_started = None
             if self.sink is not None:
                 self.sink.reset()
             self.changed.emit()
@@ -396,9 +418,32 @@ def make_controller(bridge, engine, smoke, mlt, folder):
             self.changed.emit()
 
         def seek(self, ticks):
+            was_scrubbing = self.scrubbing
             self.pause()
-            self.desired = min(TOTAL-1, ticks//FRAME)
+            self.desired = min(TOTAL-1, max(0, ticks//FRAME))
+            if was_scrubbing:
+                if self.validImage:
+                    self.scrub_final_ms.append(0.0)
+                else:
+                    self.scrub_final_started = time.perf_counter()
             self.changed.emit()
+
+        def begin_scrub(self, ticks):
+            self.pause()
+            self.scrubbing = True
+            self.desired = min(TOTAL-1, max(0, ticks//FRAME))
+            self.scrub_requests += 1
+            self.changed.emit()
+
+        def update_scrub(self, ticks):
+            if not self.scrubbing:
+                return
+            pos = min(TOTAL-1, max(0, ticks//FRAME))
+            if pos != self.desired:
+                # Remplacer la cible, pas de file d'attente par événement souris.
+                self.desired = pos
+                self.scrub_requests += 1
+                self.changed.emit()
 
         @Slot()
         def toggle(self):
@@ -436,6 +481,11 @@ def make_controller(bridge, engine, smoke, mlt, folder):
             if self.playing:
                 self.skipped += max(0, pos-self.shown-1)
                 self.drifts.append(abs((self.origin-pos)*1000/FPS + self.elapsed_us/1000))
+            if self.scrubbing:
+                self.scrub_delivered += 1
+            if not self.scrubbing and self.scrub_final_started is not None and pos == self.desired:
+                self.scrub_final_ms.append((time.perf_counter()-self.scrub_final_started)*1000)
+                self.scrub_final_started = None
             self.shown = pos
             self.shown_revision = self.wanted_revision
             provider.image = image
@@ -492,6 +542,9 @@ def make_controller(bridge, engine, smoke, mlt, folder):
             pos = self.desired
             if self.playing:
                 pos = max((i for rev,i in self.cache if rev == self.wanted_revision and self.shown < i <= self.desired), default=None)
+            elif self.scrubbing:
+                pos = scrub_candidate(self.desired, self.shown if self.visibleImage else None,
+                                      (i for rev,i in self.cache if rev == self.wanted_revision))
             if pos is not None and (self.shown_revision != self.wanted_revision or self.shown != pos):
                 raw = self.get(pos)
                 if raw is not None:
@@ -508,7 +561,8 @@ def make_controller(bridge, engine, smoke, mlt, folder):
                 self.playing, self.preparing = True, False
                 self.changed.emit()
             if self.pending is None:
-                target = self.missing(12 if self.playing or self.preparing else 8)
+                # En scrub, seule la position la plus récente compte ; suspendre la prélecture.
+                target = self.missing(1 if self.scrubbing else 12 if self.playing or self.preparing else 8)
                 if target is not None:
                     self.pending = ("frame", self.wanted_revision, target,
                                     self.worker.pool.submit(self.worker.graph.frame, target), time.perf_counter())
@@ -524,7 +578,10 @@ def make_controller(bridge, engine, smoke, mlt, folder):
                     "rebuilds": self.rebuilds, "discarded_results": self.discarded,
                     "rebuild_ms": [round(x, 2) for x in self.rebuild_ms],
                     "images_delivered": self.delivered, "clock_skips": self.skipped,
-                    "audio_position_delta_p95_ms": multi["p95"](self.drifts), "error": self.failure or None}
+                    "audio_position_delta_p95_ms": multi["p95"](self.drifts),
+                    "scrub_requests": self.scrub_requests, "scrub_images_delivered": self.scrub_delivered,
+                    "scrub_release_to_exact_p95_ms": multi["p95"](self.scrub_final_ms),
+                    "error": self.failure or None}
 
     return Controller()
 
