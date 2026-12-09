@@ -154,3 +154,62 @@ class AutomationProposalTest(unittest.TestCase):
         self.assertEqual(model.document,self.doc)
         with self.assertRaises(StudioError):
             model.apply_automation_proposal(self.selected,p,approved=True)
+
+
+    def test_review_session_refuse_and_apply(self):
+        model=poc["Timeline"](self.doc,self.assets,automation_enabled=True)
+        session=poc["AutomationReview"]()
+        self.assertTrue(session.prepare(model,self.selected,self.assets))
+        view=session.view
+        self.assertEqual(view["state"],"ready")
+        self.assertEqual(len(view["rows"]),2)
+        self.assertEqual({row["parameter"] for row in view["rows"]},{"scale","volume"})
+        self.assertEqual(model.document,self.doc)
+        self.assertTrue(session.reject())
+        self.assertFalse(session.reject())
+        self.assertEqual(model.revision,0)
+        self.assertTrue(session.prepare(model,self.selected,self.assets))
+        self.assertTrue(session.accept(model,self.selected))
+        self.assertEqual(model.revision,1)
+        self.assertEqual(session.view["state"],"accepted")
+        with self.assertRaises(StudioError):
+            session.accept(model,self.selected)
+        model.undo()
+        self.assertEqual(model.document,self.doc)
+
+    def test_review_session_stale_and_empty(self):
+        model=poc["Timeline"](self.doc,self.assets,automation_enabled=True)
+        session=poc["AutomationReview"]()
+        self.assertTrue(session.prepare(model,self.selected,self.assets))
+        self.assertTrue(session.invalidate(model,[self.cid]))
+        self.assertEqual(session.view["state"],"stale")
+        self.assertFalse(session.invalidate(model,[self.cid]))
+        self.assertTrue(session.prepare(model,self.selected,self.assets))
+        model.transform(self.cid,dict(scale=50,x=0,y=0,opacity=100))
+        with self.assertRaises(StudioError):
+            session.accept(model,self.selected)
+        self.assertEqual(session.view["state"],"error")
+        self.assertTrue(session.prepare(model,self.selected,self.assets))
+        session.accept(model,self.selected)
+        before=model.document
+        rev=model.revision
+        self.assertFalse(session.prepare(model,self.selected,self.assets))
+        self.assertEqual(session.view["state"],"empty")
+        self.assertEqual(model.document,before)
+        self.assertEqual(model.revision,rev)
+
+    def test_review_session_projection_isolated_and_partial_selection(self):
+        model=poc["Timeline"](self.doc,self.assets,automation_enabled=True)
+        model.set_envelope(self.cid,"scale",{"interpolation":"linear","points":[{"offset":0,"value":35000}]})
+        session=poc["AutomationReview"]()
+        self.assertTrue(session.prepare(model,self.selected,self.assets))
+        view=session.view
+        self.assertEqual(view["skipped"],1)
+        self.assertEqual(view["rows"][0]["parameter"],"volume")
+        self.assertEqual(view["rows"][0]["before"],100)
+        self.assertEqual(view["rows"][0]["points"][-1]["value"],70000)
+        view["rows"].clear()
+        self.assertEqual(len(session.view["rows"]),1)
+        self.assertFalse(session.prepare(model,[],self.assets))
+        self.assertEqual(session.view["state"],"error")
+        self.assertIsNone(session.pending)

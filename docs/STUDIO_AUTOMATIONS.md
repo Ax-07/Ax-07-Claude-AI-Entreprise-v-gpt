@@ -379,3 +379,32 @@ de piste, remplacement explicite et historique. Étape suivante 07G.2 :
 interface locale de revue et acceptation/rejet avec ce simulateur, puis
 adaptateur fournisseur réel via le circuit Creative après intégration
 au backend et qualification v3. Aucun bouton IA dans ce sous-lot.
+
+
+## Lot 07G.2 — Revue locale des propositions
+
+Bouton « Proposer IA (démo) » dans l'en-tête du Studio, actif si des
+clips sont sélectionnés (Ctrl+clic pour sélection multiple). Le dialogue
+modal annonce explicitement la simulation sans agent réel ni réseau.
+La revue affiche le nom local du clip, sa piste, le paramètre, les valeurs
+avant/après, deux points et les courbes comparées à la même échelle.
+Le générateur actuel ne propose que des rampes linéaires nouvelles :
+échelle +10 points ou volume -30 points. Les courbes existantes sont
+conservées, les clips ignorés comptés. Cas sans proposition ou sélection
+invalide : message explicite, bouton Appliquer désactivé.
+La projection d'affichage est séparée du candidat immuable.
+
+Préparation : pause du moniteur, aucune mutation du montage.
+Refuser, fermer ou Escape consomme la proposition sans modification.
+Appliquer : revalidation par le contrat 07G.1, unique commit, chargement
+MLT par le circuit existant et ouverture du mode Automation (Échelle et
+Volume). Les autres courbes sont conservées. Undo/Redo en une étape.
+Changement de révision/sélection : invalidation ; pas de réutilisation
+d'une proposition acceptée/refusée. Les raccourcis de montage sont
+désactivés pendant le dialogue. Tests purs du cycle de vie, des cas vides,
+obsolètes et de l'isolation de la projection. Le mode isolé 07C utilise
+également ce dialogue. Pas de rendu avant acceptation : aperçu graphique
+des courbes seulement. Aucun fournisseur réel, appel réseau, stockage
+de proposition en production ou activation v3 dans l'API.
+
+Smoke graphique isolé : clics réels sur le bouton de proposition, refus puis acceptation de deux clips et Undo. Smoke intégré : application par les slots, rendu de la révision résultante, Undo et restauration du moniteur. Ces tests Qt/MLT sont à exécuter sous Windows ; la CI Linux exécute les tests purs.

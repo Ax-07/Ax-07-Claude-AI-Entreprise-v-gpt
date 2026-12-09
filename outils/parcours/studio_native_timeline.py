@@ -545,6 +545,82 @@ class Timeline:
         return True
 
 
+class AutomationReview:
+    """Cycle de vie local, volontairement limité au simulateur 07G.1."""
+    def __init__(self):
+        self.pending = None
+        self._view = {"state":"idle","message":"","revision":-1,"rows":[],"skipped":0}
+
+    @property
+    def view(self):
+        return deepcopy(self._view)
+
+    def reset(self,state,message):
+        self.pending = None
+        self._view = {"state":state,"message":message,"revision":-1,"rows":[],"skipped":0}
+
+    def prepare(self,model,selection,assets):
+        self.reset("idle","")
+        try:
+            context = model.automation_proposal_context(selection)
+            plan = ap.simulate_plan(context)
+            if not plan["operations"]:
+                self.reset("empty","Aucune nouvelle courbe possible sur cette sélection : courbe existante, limite ou clip trop court.")
+                return False
+            proposal = model.prepare_automation_proposal(selection,plan)
+            doc = model.document
+            index = {c["id"]:(track,c) for track in doc["tracks"] for c in track["clips"]}
+            rows = []
+            for change in ap.review(proposal):
+                track,clip = index[change["clip_id"]]
+                param = change["parameter"]
+                curve = change["after"]
+                # La vue 07G.2 décrit exclusivement les rampes du simulateur.
+                require(change["before"] is None and curve["interpolation"] == "linear"
+                        and len(curve["points"]) == 2, "Type de revue non pris en charge")
+                lo,hi = ac.BOUNDS[param]
+                rows.append({"clip_id":clip["id"],"clip_name":assets[clip["asset_id"]]["filename"],
+                             "track_name":track["name"],"parameter":param,
+                             "duration":clip["duration"],"min":lo,"max":hi,
+                             "before":float(ac.effective_value(clip,param,0)),
+                             "points":deepcopy(curve["points"])})
+            self.pending = proposal
+            self._view = {"state":"ready","message":"Vérifie les nouvelles courbes avant de les appliquer.",
+                          "revision":proposal.revision,"rows":rows,
+                          "skipped":len(selection)-len({row["clip_id"] for row in rows})}
+            return True
+        except ValueError as exc:
+            self.reset("error",str(exc))
+            return False
+
+    def invalidate(self,model,selection):
+        if self.pending is not None and (model.revision != self.pending.revision
+                or tuple(sorted(selection)) != self.pending.selection):
+            self.reset("stale","Montage ou sélection modifié : génère une nouvelle proposition.")
+            return True
+        return False
+
+    def reject(self):
+        if self.pending is None:
+            return False
+        self.reset("rejected","Proposition refusée · montage inchangé.")
+        return True
+
+    def accept(self,model,selection):
+        require(self.pending is not None,"Aucune proposition à accepter")
+        proposal = self.pending
+        # Une décision consomme la proposition, même si sa validation échoue.
+        self.reset("idle","")
+        try:
+            changed = model.apply_automation_proposal(selection,proposal,approved=True)
+            require(changed,"Proposition sans modification")
+        except ValueError as exc:
+            self.reset("error",str(exc))
+            raise
+        self.reset("accepted","Automations appliquées · Ctrl+Z pour annuler.")
+        return True
+
+
 def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None):
     # v3 réservé aux fixtures ; le lanceur audiovisuel 07D sait rendre les enveloppes.
     from PySide6.QtCore import QObject, Property, Signal, Slot, QUrl, QTimer, QPoint, QPointF, Qt
@@ -563,6 +639,7 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
         inspectorChanged = Signal()
         monitorChanged = Signal()
         clipboardChanged = Signal()
+        proposalChanged = Signal()
         def __init__(self):
             super().__init__()
             doc, self.assets = fixture()
@@ -578,6 +655,9 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
             self.drag_reports = []
             self.av = None
             self.monitor_gesture = None
+            self.automation_review = AutomationReview()
+            self.changed.connect(self.invalidate_proposal)
+            self.selectionChanged.connect(self.invalidate_proposal)
             self.inspectorChanged.connect(self.monitorChanged.emit)
             self.headChanged.connect(self.monitorChanged.emit)
 
@@ -591,6 +671,42 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
         @Property(bool, constant=True)
         def automationAvailable(self):
             return automation_edit
+
+        @Property("QVariantMap", notify=proposalChanged)
+        def proposalReview(self):
+            return self.automation_review.view
+
+        def invalidate_proposal(self):
+            if self.automation_review.invalidate(self.model,self.selection):
+                self.proposalChanged.emit()
+
+        @Slot()
+        def prepareAutomationProposal(self):
+            if self.av is not None:
+                self.av.pause()
+            self.automation_review.prepare(self.model,self.selection,self.assets)
+            self.proposalChanged.emit()
+
+        @Slot(result=bool)
+        def acceptAutomationProposal(self):
+            if self.automation_review.pending is None:
+                return False
+            def action():
+                self.automation_review.accept(self.model,self.selection)
+            self.apply(action)
+            self.proposalChanged.emit()
+            if self.automation_review.view["state"] == "accepted":
+                self.message = self.automation_review.view["message"]
+                self.changed.emit()
+                return True
+            return False
+
+        @Slot()
+        def rejectAutomationProposal(self):
+            if self.automation_review.reject():
+                self.message = self.automation_review.view["message"]
+                self.proposalChanged.emit()
+                self.changed.emit()
 
         @Slot(str, str, str, int)
         def setEnvelope(self, cid, parameter, payload, expected_revision):
@@ -1139,6 +1255,38 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
                         QTest.keyClick(window,Qt.Key.Key_Escape)
                         QTest.qWait(100)
                         automation_checks["menu_no_edit"] = bridge.revision == rev
+                        # Revue réelle par clics : refus puis acceptation de la même sélection.
+                        bridge.select(cid,False)
+                        audio_id=bridge.model.document["tracks"][2]["clips"][0]["id"]
+                        bridge.select(audio_id,True)
+                        baseline=bridge.model.document
+                        rev=bridge.revision
+                        button=window.findChild(QQuickItem,"automationProposalButton")
+                        dialog=window.findChild(QObject,"automationProposalDialog")
+                        require(button is not None and dialog is not None,"Revue d'automation introuvable")
+                        def click_item(item):
+                            require(item is not None and item.isVisible(),"Commande de revue invisible")
+                            pos=item.mapToScene(QPointF(item.width()/2,item.height()/2)).toPoint()
+                            QTest.mouseClick(window,Qt.MouseButton.LeftButton,Qt.KeyboardModifier.NoModifier,pos)
+                            QTest.qWait(100)
+                        click_item(button)
+                        automation_checks["proposal_review_no_edit"] = (
+                            dialog.property("visible") and bridge.proposalReview["state"]=="ready"
+                            and len(bridge.proposalReview["rows"])==2 and bridge.revision==rev
+                            and bridge.model.document==baseline)
+                        click_item(window.findChild(QQuickItem,"rejectAutomationProposal"))
+                        automation_checks["proposal_rejected"] = (
+                            not dialog.property("visible") and bridge.proposalReview["state"]=="rejected"
+                            and bridge.revision==rev and bridge.model.document==baseline)
+                        click_item(button)
+                        click_item(window.findChild(QQuickItem,"acceptAutomationProposal"))
+                        automation_checks["proposal_accepted"] = (
+                            not dialog.property("visible") and bridge.revision==rev+1
+                            and bridge.proposalReview["state"]=="accepted"
+                            and "scale" in bridge.model.document["tracks"][0]["clips"][0]["automation"]
+                            and "volume" in bridge.model.document["tracks"][2]["clips"][0]["automation"])
+                        bridge.undo()
+                        automation_checks["proposal_undo"] = bridge.model.document==baseline
                         passed = all(automation_checks.values())
                     except Exception as exc:
                         automation_checks["error"] = str(exc)
@@ -1237,6 +1385,7 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
                     app.exit(0 if passed else 1)
                     return
                 # Attendre la dernière révision, puis exercer le transport.
+                proposal_state = {}
                 deadline = time.monotonic() + 180
                 draft_revision = -1
                 previous_preview_count = 0
@@ -1514,6 +1663,27 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
                     elif phase == "export_cancelled" and not exporter.busy:
                         export_checks["cancelled_without_file"] = (exporter.phase=="Export annulé"
                             and not (Path(smoke_export_dir.name)/"cancelled.mp4").exists())
+                        bridge.select(cid,False)
+                        bridge.select(bridge.model.document["tracks"][2]["clips"][0]["id"],True)
+                        proposal_baseline=bridge.model.document
+                        proposal_revision=bridge.revision
+                        bridge.prepareAutomationProposal()
+                        av_checks["proposal_review_no_edit"] = (
+                            bridge.proposalReview["state"]=="ready" and len(bridge.proposalReview["rows"])==2
+                            and bridge.model.document==proposal_baseline and bridge.revision==proposal_revision)
+                        av_checks["proposal_applied"] = bridge.acceptAutomationProposal() and bridge.revision==proposal_revision+1
+                        # Conserver le snapshot dans la fermeture de check_av.
+                        proposal_state["baseline"]=proposal_baseline
+                        phase="proposal_rendered"
+                    elif phase == "proposal_rendered" and av.ready and av.active_revision==bridge.revision:
+                        av_checks["proposal_rendered"] = (av.shown==105 and
+                            "scale" in bridge.model.document["tracks"][0]["clips"][0]["automation"] and
+                            "volume" in bridge.model.document["tracks"][2]["clips"][0]["automation"])
+                        bridge.undo()
+                        av_checks["proposal_undo"] = bridge.model.document==proposal_state["baseline"]
+                        phase="proposal_restored"
+                    elif phase == "proposal_restored" and av.ready and av.active_revision==bridge.revision:
+                        av_checks["proposal_restored"] = av.shown==105
                         passed = all(av_checks.values()) and all(export_checks.values())
                         app.exit(0 if passed else 1)
                         return

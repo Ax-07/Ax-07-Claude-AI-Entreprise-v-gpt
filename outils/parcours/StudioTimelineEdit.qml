@@ -27,7 +27,7 @@ ApplicationWindow {
                                       (upperVisible ? minimumMonitorHeight : 0)))
     visible: true
     color: "#10141c"
-    title: av ? "Command HQ | Studio natif — Lot 07F.3" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
+    title: av ? "Command HQ | Studio natif — Lot 07G.2" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
     readonly property real horizonTicks: editor ? editor.horizonTicks : 12*240000
     readonly property real horizonSeconds: horizonTicks/ticks
     readonly property int horizonFrames: Math.round(horizonTicks/frameTicks)
@@ -81,7 +81,7 @@ ApplicationWindow {
                                              y:[-100,100],volume:[0,100],gain_db:[-24,12]})
     readonly property var parameterDefaults: ({opacity:100,scale:100,x:0,y:0,volume:100,gain_db:0})
     readonly property int timelineHeight: 36 + laneHeight*trackCount
-    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !exportDialog.visible && !renameDialog.visible && !monitorCanvas.dragging && !clipMenu.visible && !envelopeMenu.visible && !automationBusy
+    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !exportDialog.visible && !proposalDialog.visible && !renameDialog.visible && !monitorCanvas.dragging && !clipMenu.visible && !envelopeMenu.visible && !automationBusy
     readonly property real ticks: 240000
     readonly property int frameTicks: 8000
     property string gestureKind: ""
@@ -805,6 +805,161 @@ ApplicationWindow {
     Shortcut { enabled: root.automationMode && root.idleGesture && !inspectorPanel.editingText &&
                         !videoParam.activeFocus && !audioParam.activeFocus;
                sequence: "B"; onActivated: root.pencilMode = !root.pencilMode }
+    Dialog {
+        id: proposalDialog
+        objectName: "automationProposalDialog"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(root.width-48,680)
+        height: Math.min(root.height-48,560)
+        padding: 16
+        modal: true
+        popupType: Popup.Item
+        closePolicy: Popup.CloseOnEscape
+        readonly property var review: editor ? editor.proposalReview : ({state:"idle",rows:[]})
+        background: Rectangle { radius: 8; color: "#202938"; border.color: "#50627e" }
+        header: Label {
+            text: "Proposition d'automations"
+            color: "#e5eaf2"; font.pixelSize: 18; font.bold: true; padding: 16
+        }
+        contentItem: ColumnLayout {
+            spacing: 10
+            Label {
+                Layout.fillWidth: true
+                text: "SIMULATION LOCALE · Aucun agent IA connecté"
+                color: "#f8c46b"; font.bold: true; wrapMode: Text.Wrap
+            }
+            Label {
+                Layout.fillWidth: true
+                text: proposalDialog.review.message || ""
+                color: proposalDialog.review.state === "error" || proposalDialog.review.state === "stale" ? "#ff808e" : "#e5eaf2"
+                wrapMode: Text.Wrap
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: proposalDialog.review.state === "ready"
+                text: "Révision "+proposalDialog.review.revision+" · "+proposalDialog.review.rows.length+
+                      " nouvelle(s) courbe(s)"+
+                      (proposalDialog.review.skipped ? " · "+proposalDialog.review.skipped+" clip(s) inchangé(s)" : "")
+                color: "#a9b9cf"; wrapMode: Text.Wrap
+            }
+            RowLayout {
+                visible: proposalDialog.review.state === "ready"
+                Rectangle { width: 18; height: 2; color: "#a9b9cf" }
+                Label { text: "Avant"; color: "#a9b9cf" }
+                Rectangle { width: 18; height: 2; color: "#ffb05e" }
+                Label { text: "Après"; color: "#ffb05e" }
+                Item { Layout.fillWidth: true }
+                Label { text: "Temps relatif au clip"; color: "#a9b9cf" }
+            }
+            ListView {
+                id: proposalList
+                objectName: "automationProposalList"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 8
+                model: proposalDialog.review.rows || []
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Rectangle {
+                    id: reviewCard
+                    required property var modelData
+                    width: Math.max(0,proposalList.width-12)
+                    height: 138
+                    radius: 5
+                    color: "#182230"
+                    border.color: "#394a61"
+                    readonly property var dataRow: modelData
+                    readonly property string unit: dataRow.parameter === "gain_db" ? " dB" : " %"
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        spacing: 4
+                        Label {
+                            Layout.fillWidth: true
+                            color: "#e5eaf2"; font.bold: true; elide: Text.ElideRight
+                            text: reviewCard.dataRow.track_name+" · "+reviewCard.dataRow.clip_name+
+                                  " · "+root.parameterNames[reviewCard.dataRow.parameter]
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            color: "#a9b9cf"; elide: Text.ElideRight
+                            text: "Avant : "+reviewCard.dataRow.before.toFixed(1)+reviewCard.unit+
+                                  "  |  Après : "+(reviewCard.dataRow.points[0].value/1000).toFixed(1)+" → "+
+                                  (reviewCard.dataRow.points[1].value/1000).toFixed(1)+reviewCard.unit+
+                                  " · 2 points linéaires"
+                        }
+                        Canvas {
+                            id: reviewPlot
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            property var rowData: reviewCard.dataRow
+                            onRowDataChanged: requestPaint()
+                            onWidthChanged: requestPaint()
+                            onHeightChanged: requestPaint()
+                            onPaint: {
+                                let ctx=getContext("2d")
+                                ctx.clearRect(0,0,width,height)
+                                if (!rowData || width<20 || height<12) return
+                                let y=v=>4+(height-8)*(1-(v-rowData.min)/(rowData.max-rowData.min))
+                                let x=t=>6+(width-12)*t/rowData.duration
+                                ctx.strokeStyle="#394a61"; ctx.lineWidth=1
+                                for(let i=0;i<5;i++){
+                                    let yy=4+(height-8)*i/4
+                                    ctx.beginPath();ctx.moveTo(6,yy);ctx.lineTo(width-6,yy);ctx.stroke()
+                                }
+                                ctx.strokeStyle="#a9b9cf";ctx.lineWidth=1.5
+                                ctx.beginPath();ctx.moveTo(6,y(rowData.before));ctx.lineTo(width-6,y(rowData.before));ctx.stroke()
+                                let pts=rowData.points
+                                ctx.strokeStyle="#ffb05e";ctx.lineWidth=2
+                                ctx.beginPath();ctx.moveTo(6,y(pts[0].value/1000))
+                                for(let i=0;i<pts.length;i++) ctx.lineTo(x(pts[i].offset),y(pts[i].value/1000))
+                                ctx.lineTo(width-6,y(pts[pts.length-1].value/1000));ctx.stroke()
+                                ctx.fillStyle="#ffb05e"
+                                for(let i=0;i<pts.length;i++){
+                                    ctx.beginPath();ctx.arc(x(pts[i].offset),y(pts[i].value/1000),3,0,Math.PI*2);ctx.fill()
+                                }
+                            }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label { text: "0 s"; color: "#a9b9cf"; font.pixelSize: 10 }
+                            Item { Layout.fillWidth: true }
+                            Label { text: (reviewCard.dataRow.duration/root.ticks).toFixed(2)+" s"; color: "#a9b9cf"; font.pixelSize: 10 }
+                        }
+                    }
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                text: "Aucune modification avant acceptation. Les courbes existantes sont conservées."
+                color: "#a9b9cf"; wrapMode: Text.Wrap
+            }
+        }
+        footer: RowLayout {
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            Tool {
+                objectName: "rejectAutomationProposal"
+                text: proposalDialog.review.state === "ready" ? "Refuser" : "Fermer"
+                onClicked: proposalDialog.close()
+            }
+            Tool {
+                objectName: "acceptAutomationProposal"
+                text: "Appliquer les courbes"
+                enabled: proposalDialog.review.state === "ready"
+                onClicked: {
+                    if(editor.acceptAutomationProposal()){
+                        proposalDialog.close()
+                        root.automationMode=true
+                        videoParam.currentIndex=1
+                        audioParam.currentIndex=0
+                    }
+                }
+            }
+        }
+        onClosed: if (editor) editor.rejectAutomationProposal()
+    }
     FileDialog {
         id: exportDialog
         title: "Exporter le montage de démonstration (MP4 960×540, 30 i/s)"
@@ -841,8 +996,20 @@ ApplicationWindow {
         RowLayout {
             id: studioTitle
             Layout.fillWidth: true
-            Label { text: "Studio natif · Timeline interactive"; font.pixelSize: 24; color: "#e5eaf2" }
-            Item { Layout.fillWidth: true }
+            Label { text: "Studio natif · Timeline interactive"; font.pixelSize: 24; color: "#e5eaf2"
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+            Tool {
+                objectName: "automationProposalButton"
+                visible: !!editor && editor.automationAvailable
+                enabled: root.idleGesture && !!editor && editor.selectionCount>0
+                text: "Proposer IA (démo)"
+                onClicked: {
+                    editor.prepareAutomationProposal()
+                    proposalDialog.open()
+                }
+                ToolTip.visible: hovered
+                ToolTip.text: "Sélectionne les clips concernés · générateur simulé, sans appel réseau"
+            }
             Label {
                 visible: !!exporter && exporter.busy
                 text: exporter ? exporter.phase+" · r"+exporter.revision : ""
