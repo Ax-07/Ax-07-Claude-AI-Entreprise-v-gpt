@@ -468,7 +468,7 @@ class Timeline:
 
 
 def gui(smoke=False, av_factory=None, automation_edit=False):
-    require(not automation_edit or av_factory is None, "Lot 07C : édition sans rendu audiovisuel")
+    # v3 réservé aux fixtures ; le lanceur audiovisuel 07D sait rendre les enveloppes.
     from PySide6.QtCore import QObject, Property, Signal, Slot, QUrl, QTimer, QPoint, QPointF, Qt
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtQml import QQmlApplicationEngine
@@ -517,6 +517,44 @@ def gui(smoke=False, av_factory=None, automation_edit=False):
                 require(len(payload) <= 12000, "Courbe trop volumineuse")
                 self.model.set_envelope(cid, parameter, json.loads(payload))
             self.apply(action)
+
+        @Slot(str, str, result=bool)
+        def beginEnvelopePreview(self, cid, parameter):
+            if self.av is None or parameter not in ac.VISUAL:
+                return False
+            self.av.pause()
+            for track in self._rows:
+                for clip in track["clips"]:
+                    if clip["id"] == cid and track["type"] == "video" and not track["hidden"] and not track["locked"]:
+                        offset = self.head-clip["start"]
+                        if 0 <= offset < clip["duration"]:
+                            values = [float(ac.effective_value(clip,k,offset)) for k in TRANSFORM]
+                            return self.av.begin_transform(cid,*values)
+            return False
+
+        @Slot(str, str, str)
+        def previewEnvelope(self,cid,parameter,payload):
+            if self.av is None or self.av.transform_target is None or self.av.transform_target[2] != cid:
+                return
+            try:
+                require(parameter in ac.VISUAL and len(payload)<=12000,"Courbe invalide")
+                curve = json.loads(payload)
+                for track in self._rows:
+                    for clip in track["clips"]:
+                        if clip["id"] == cid:
+                            offset=self.head-clip["start"]
+                            ac.validate_envelopes({parameter:curve},clip["duration"],ac.VISUAL)
+                            values={k:float(ac.effective_value(clip,k,offset)) for k in TRANSFORM}
+                            values[parameter]=float(ac.evaluate(curve,offset)/ac.UNIT)
+                            self.av.update_transform(*(values[k] for k in TRANSFORM))
+                            return
+            except ValueError:
+                self.av.end_transform()
+
+        @Slot()
+        def endEnvelopePreview(self):
+            if self.av is not None:
+                self.av.end_transform()
 
         @Property("QVariantList", notify=rowsChanged)
         def rows(self):
@@ -731,13 +769,14 @@ def gui(smoke=False, av_factory=None, automation_edit=False):
                         return {"id": clip["id"], "name": clip["label"], "locked": track["locked"],
                                 "kind": kind, "hidden": track["hidden"], "start": clip["start"], "duration": clip["duration"],
                                 "fadeInFrames": fx.get(a,0)//FRAME, "fadeOutFrames": fx.get(b,0)//FRAME,
+                                "hasAutomation": bool(clip.get("automation")),
                                 **VISUAL_DEFAULTS, **fx}
             return {}
 
         @Slot(str, result=bool)
         def beginMonitorTransform(self, cid):
             item = self.inspector
-            if (self.av is None or item.get("id") != cid or item.get("kind") != "video" or item["locked"] or item["hidden"]
+            if (self.av is None or item.get("id") != cid or item.get("kind") != "video" or item["locked"] or item["hidden"] or item["hasAutomation"]
                     or not item["start"] <= self.head < item["start"]+item["duration"]):
                 return False
             return self.av.begin_transform(cid, *(item[k] for k in TRANSFORM))
@@ -840,7 +879,7 @@ def gui(smoke=False, av_factory=None, automation_edit=False):
                 bridge.select(cid, False)
                 bridge.seek(2*TICKS)
                 window = engine.rootObjects()[0]
-                if automation_edit:
+                if automation_edit and bridge.av is None:
                     try:
                         window.setProperty("automationMode", True)
                         bridge.seek(0)
@@ -973,7 +1012,9 @@ def gui(smoke=False, av_factory=None, automation_edit=False):
                     app.exit(0 if passed else 1)
                     return
                 # Attendre la dernière révision, puis exercer le transport.
-                deadline = time.monotonic() + 60
+                deadline = time.monotonic() + 90
+                draft_revision = -1
+                previous_preview_count = 0
                 phase = "ready"
                 held = False
                 monitor_end = None
@@ -982,6 +1023,7 @@ def gui(smoke=False, av_factory=None, automation_edit=False):
                 points = [ruler.mapToScene(QPointF(x*pixels_per_second, 15)).toPoint() for x in (1, 3, 1, 2)]
                 def check_av():
                     nonlocal phase, passed, held, monitor_end, baseline, expected_x
+                    nonlocal draft_revision, previous_preview_count
                     av = bridge.av
                     if av.failure or time.monotonic() > deadline:
                         if held:
@@ -1132,6 +1174,42 @@ def gui(smoke=False, av_factory=None, automation_edit=False):
                         phase = "snap_restored"
                     elif phase == "snap_restored" and av.ready and av.active_revision == bridge.revision:
                         av_checks["snap_preview_restored"] = av.shown == 105
+                        baseline = bridge.model.document
+                        copy_revision = bridge.revision
+                        window.setProperty("automationMode",True)
+                        QTest.qWait(50)
+                        area = window.findChild(QQuickItem,"automationArea_"+cid)
+                        av_checks["automation_and_monitor"] = (area is not None and area.isVisible() and
+                                                               av.validImage)
+                        if not av_checks["automation_and_monitor"]:
+                            app.exit(1)
+                            return
+                        bridge.setEnvelope(cid,"opacity",json.dumps({"interpolation":"linear",
+                            "points":[{"offset":0,"value":25000}]}),bridge.revision)
+                        av_checks["automation_commit"] = (bridge.revision == copy_revision+1 and
+                                                          bridge.model.document["schema_version"] == 3)
+                        phase = "automation_ready"
+                    elif phase == "automation_ready" and av.ready and av.active_revision == bridge.revision:
+                        av_checks["automation_preview"] = av.shown == 105
+                        require_curve = bridge.beginEnvelopePreview(cid,"opacity")
+                        av_checks["automation_draft_started"] = require_curve
+                        if not require_curve:
+                            app.exit(1)
+                            return
+                        draft_revision = bridge.revision
+                        previous_preview_count = av.transform_delivered
+                        bridge.previewEnvelope(cid,"opacity",json.dumps({"interpolation":"linear",
+                            "points":[{"offset":0,"value":90000}]}))
+                        phase = "automation_draft"
+                    elif phase == "automation_draft" and av.transform_delivered > previous_preview_count:
+                        av_checks["automation_draft_no_edit"] = bridge.revision == draft_revision
+                        bridge.endEnvelopePreview()
+                        bridge.undo()
+                        av_checks["automation_undo"] = bridge.model.document == baseline
+                        window.setProperty("automationMode",False)
+                        phase = "automation_restored"
+                    elif phase == "automation_restored" and av.ready and av.active_revision == bridge.revision:
+                        av_checks["automation_restored"] = av.shown == 105
                         passed = all(av_checks.values())
                         app.exit(0 if passed else 1)
                         return

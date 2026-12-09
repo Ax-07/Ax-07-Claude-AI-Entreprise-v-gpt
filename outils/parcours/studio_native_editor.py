@@ -21,6 +21,7 @@ HERE = Path(__file__).resolve().parent
 editor = runpy.run_path(str(HERE / "studio_native_timeline.py"))
 multi = runpy.run_path(str(HERE / "studio_native_multipiste.py"))
 FRAME, TICKS = editor["FRAME"], editor["TICKS"]
+ac = editor["ac"]
 TOTAL = editor["HORIZON"] // FRAME
 WIDTH, HEIGHT, FPS, RATE = (multi[k] for k in ("WIDTH", "HEIGHT", "FPS", "RATE"))
 SAMPLES = RATE // FPS
@@ -32,7 +33,7 @@ BLACK, SILENCE = "black.mp4", "silence.wav"
 def plan(doc):
     """Adaptation fermée : validation canonique, ordre du bas vers le haut."""
     _, assets = editor["fixture"]()
-    model = editor["Timeline"](doc, assets)
+    model = editor["Timeline"](doc, assets, automation_enabled=True)
     doc = model.document
     if doc["archived"]:
         raise ValueError("POC : projet archivé")
@@ -79,7 +80,7 @@ ROTATION_FILTERS = {90: "transpose=clock", 180: "hflip,vflip", 270: "transpose=c
 
 def fitted_rect(effects):
     """Cadre canonique ; média portrait centré et ajusté après rotation."""
-    w, h = max(2, WIDTH*effects["scale"]//200*2), max(2, HEIGHT*effects["scale"]//200*2)
+    w, h = max(2, int(WIDTH*effects["scale"]//200)*2), max(2, int(HEIGHT*effects["scale"]//200)*2)
     x = (WIDTH-w)//2 + round(WIDTH*effects["x"]/100)
     y = (HEIGHT-h)//2 + round(HEIGHT*effects["y"]/100)
     if effects.get("rotation", 0) in (90, 270):
@@ -101,11 +102,46 @@ def rect_for(effects, alpha=1.0):
     return f"{x} {y} {w} {h} {effects['opacity']/100*alpha:.6f}"
 
 
-def faded_audio_segment(folder, segment, effects):
+def sample_values(curve, count, default):
+    """Échantillonnage monotone en temps local, sans Fraction par sample."""
+    if curve is None:
+        for _ in range(count):
+            yield default
+        return
+    points = curve["points"]
+    # À 48 kHz, un échantillon correspond exactement à cinq ticks.
+    if TICKS % RATE:
+        raise RuntimeError("Fréquence PCM non alignée")
+    step = TICKS//RATE
+    i = 0
+    for sample in range(count):
+        tick = sample*step
+        while i+1 < len(points) and tick >= points[i+1]["offset"]:
+            i += 1
+        left = points[i]
+        value = left["value"]
+        if i+1 < len(points) and tick > left["offset"] and curve["interpolation"] == "linear":
+            right = points[i+1]
+            value += (right["value"]-value)*(tick-left["offset"])/(right["offset"]-left["offset"])
+        yield value/ac.UNIT
+
+
+def visual_at(clip, pos):
+    effects = {**editor["VISUAL_DEFAULTS"], **clip.get("effects", {})}
+    offset = pos*FRAME-clip["start"]
+    for param in clip.get("automation", {}):
+        if param in ac.VISUAL:
+            effects[param] = float(ac.effective_value(clip,param,offset))
+    return effects
+
+
+def faded_audio_segment(folder, segment, effects, automation=None):
     name, start, source_in, duration = segment
     incoming = effects.get("audio_in",0)//FRAME*SAMPLES
     outgoing = effects.get("audio_out",0)//FRAME*SAMPLES
-    if not incoming and not outgoing:
+    automation = automation or {}
+    volume, gain = effects.get("volume",100), effects.get("gain_db",0)
+    if not incoming and not outgoing and not automation and volume == 100 and gain == 0:
         return segment
     if name not in ("a.wav","b.wav"):
         raise ValueError("Source audio invalide")
@@ -119,11 +155,22 @@ def faded_audio_segment(folder, segment, effects):
         raise RuntimeError("Source audio trop courte")
     if sys.byteorder != "little":
         pcm.byteswap()
-    # Appliquer seulement les échantillons des deux rampes.
-    for i in chain(range(incoming), range(count-outgoing,count)):
-        alpha = fade_factor(i,count,incoming,outgoing)
-        pcm[2*i] = round(pcm[2*i]*alpha)
-        pcm[2*i+1] = round(pcm[2*i+1]*alpha)
+    # Les enveloppes audio sont évaluées à la cadence des échantillons,
+    # les fondus multiplient le volume et le gain en dB.
+    if automation or volume != 100 or gain != 0:
+        values = zip(sample_values(automation.get("volume"),count,volume),
+                     sample_values(automation.get("gain_db"),count,gain))
+        for i,(v,g) in enumerate(values):
+            alpha = fade_factor(i,count,incoming,outgoing)*v/100*10**(g/20)
+            left,right = round(pcm[2*i]*alpha),round(pcm[2*i+1]*alpha)
+            if max(abs(left),abs(right)) >= 32767:
+                raise RuntimeError("Automation audio : niveau écrêté")
+            pcm[2*i],pcm[2*i+1] = left,right
+    else:
+        for i in chain(range(incoming), range(count-outgoing,count)):
+            alpha = fade_factor(i,count,incoming,outgoing)
+            pcm[2*i] = round(pcm[2*i]*alpha)
+            pcm[2*i+1] = round(pcm[2*i+1]*alpha)
     if sys.byteorder != "little":
         pcm.byteswap()
     target = folder/f"fade-{uuid.uuid4().hex}.wav"
@@ -144,7 +191,7 @@ def audio_layers(doc, folder):
         if not track["muted"]:
             for c in sorted(track["clips"],key=lambda c:c["start"]):
                 segment = (FILES[c["asset_id"]], c["start"]//FRAME, c["source_in"]//FRAME, c["duration"]//FRAME)
-                segments.append(faded_audio_segment(folder,segment,c.get("effects",{})))
+                segments.append(faded_audio_segment(folder,segment,c.get("effects",{}),c.get("automation",{})))
         result.append(segments)
     return result
 
@@ -232,6 +279,7 @@ class Graph:
         self.attach(self.audio, self.playlist([(SILENCE, 0, 0, TOTAL)]), 0, 1)
         self.transforms = {}
         self.fading = {}
+        self.clips = {c["id"]:c for track in doc["tracks"] for c in track["clips"]}
         for index, (cid, segment, effects) in enumerate(visual_entries(doc), 1):
             rotated = rotation_proxy(folder, segment[0], effects["rotation"])
             self.attach(self.video, self.playlist([(rotated, *segment[1:])]), index, 2)
@@ -244,7 +292,7 @@ class Graph:
             effect.set("valign", "top")
             self.video.plant_transition(effect, 0, index)
             self.transforms[cid] = (effect, dict(effects), segment[1], segment[1]+segment[3])
-            if effects.get("video_in",0) or effects.get("video_out",0):
+            if effects.get("video_in",0) or effects.get("video_out",0) or self.clips[cid].get("automation"):
                 self.fading[cid] = self.transforms[cid]
         for index, segments in enumerate(audio_layers(doc, folder), 1):
             self.attach(self.audio, self.playlist(segments), index, 1)
@@ -302,7 +350,7 @@ class Graph:
             raise ValueError("Image hors timeline")
         for cid,(effect, fx, start,end) in self.fading.items():
             if start <= pos < end and (override is None or cid != override[0]):
-                effect.set("rect",rect_for(fx,self.alpha_at(pos,fx,start,end)))
+                effect.set("rect",rect_for(visual_at(self.clips[cid],pos),self.alpha_at(pos,fx,start,end)))
         self.video.seek(pos)
         frame = self.video.get_frame()
         if not frame or not frame.is_valid():
@@ -318,10 +366,10 @@ class Graph:
             raise ValueError("Clip hors de la tête de lecture")
         alpha = self.alpha_at(pos,original,start,end)
         try:
-            effect.set("rect", rect_for({**original, **effects},alpha))
+            effect.set("rect", rect_for({**visual_at(self.clips[cid],pos), **effects},alpha))
             return self.frame(pos, override=(cid,))
         finally:
-            effect.set("rect", rect_for(original,alpha))
+            effect.set("rect", rect_for(visual_at(self.clips[cid],pos),alpha))
 
     def pcm(self):
         path = self.folder/"edit-mix.wav"
@@ -563,6 +611,48 @@ def check(mlt, folder):
         if changed_rect == actual or rotated_graph.frame(30) != actual:
             raise RuntimeError("Transformation temporaire du clip tourné incorrecte")
         del rotated_graph
+    automated = editor["Timeline"](doc, assets, automation_enabled=True)
+    def curve(*points, interpolation="linear"):
+        return {"interpolation":interpolation,"points":[{"offset":t,"value":v} for t,v in points]}
+    automated.set_envelope(vid,"opacity",curve((0,0),(TICKS,100000),(2*TICKS,0)))
+    automated.set_envelope(aud,"volume",curve((0,0),(TICKS,100000),(2*TICKS,0)))
+    automated.set_envelope(aud,"gain_db",curve((0,-6000)))
+    graph_auto = Graph(mlt,folder,automated.document)
+    auto_pcm = graph_auto.pcm()
+    full = Graph(mlt,folder,doc)
+    full_pcm = full.pcm()
+    hidden = editor["Timeline"](doc,assets)
+    hidden.toggle_track(top["id"],"hidden")
+    background = Graph(mlt,folder,hidden.document)
+    automation_measurements = []
+    for pos in (60,75,90,105,119,75,60):
+        alpha = fade_factor(pos-60,60,30,30)
+        raw, fg, bg = graph_auto.frame(pos), full.frame(pos), background.frame(pos)
+        for x,y in ((700,120),(720,140),(740,160)):
+            k=(y*WIDTH+x)*3
+            if max(abs(raw[k+c]-(fg[k+c]*alpha+bg[k+c]*(1-alpha))) for c in range(3)) > 24:
+                raise RuntimeError(f"Automation opacité incorrecte à {pos}")
+        tone=multi["tone"](auto_pcm,880,pos,frames=1)
+        expected=multi["tone"](full_pcm,880,pos,frames=1)*fade_factor(pos-60+.5,60,30,30)*10**(-6/20)
+        if abs(tone-expected)>.012:
+            raise RuntimeError(f"Automation volume/gain incorrecte à {pos}")
+        automation_measurements.append({"frame":pos,"alpha":round(alpha,4),"tone_880":round(tone,5)})
+    del graph_auto,full,background
+    automated.set_envelope(vid,"opacity",None)
+    automated.set_envelope(vid,"scale",curve((0,25000),(2*TICKS,75000)))
+    automated.set_envelope(vid,"x",curve((0,28000),(TICKS,0),(2*TICKS,-28000)))
+    automated.set_envelope(vid,"y",curve((0,-22000),(TICKS,0),(2*TICKS,22000)))
+    geometry = Graph(mlt,folder,automated.document)
+    raw = geometry.frame(90)
+    k=(270*WIDTH+480)*3
+    r,g,b=raw[k:k+3]
+    if not (b>170 and r<65 and g<65):
+        raise RuntimeError("Automation géométrique centrée absente")
+    before=geometry.frame(75)
+    geometry.transient_frame(vid,75,dict(scale=50,x=0,y=0,opacity=100))
+    if geometry.frame(75)!=before:
+        raise RuntimeError("Aperçu temporaire : automation non restaurée")
+    del geometry
     empty = editor["Timeline"](doc, assets)
     for track in doc["tracks"]:
         empty.delete([c["id"] for c in track["clips"]])
@@ -577,7 +667,9 @@ def check(mlt, folder):
             "reordered_video": True, "empty_timeline": True,
             "overwrite_video": True, "overwrite_audio": True,
             "clip_transform": True, "opacity_zero": True, "transient_transform": True,
-            "rotation_reference_mae": rotation_errors, "fade_measurements": fade_measurements, "revision": timeline.revision,
+            "rotation_reference_mae": rotation_errors, "fade_measurements": fade_measurements,
+            "automation_measurements": automation_measurements, "automation_geometry": True,
+            "revision": timeline.revision,
             "scope": "synthetic MLT content and offline PCM, not physical AV sync"}
 
 
@@ -981,7 +1073,8 @@ def main():
         if args.check:
             print(json.dumps(check(mlt, folder), ensure_ascii=False, indent=2))
             return 0
-        return editor["gui"](args.smoke, lambda b,e,s: make_controller(b,e,s,mlt,folder))
+        return editor["gui"](args.smoke, lambda b,e,s: make_controller(b,e,s,mlt,folder),
+                             automation_edit=True)
 
 
 if __name__ == "__main__":

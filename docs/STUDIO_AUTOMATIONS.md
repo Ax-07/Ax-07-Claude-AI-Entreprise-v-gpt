@@ -106,3 +106,33 @@ natif réalisé dans l'environnement de développement distant. Le rendu
 MLT/PCM et export FFmpeg sont toujours à faire (07D/07F).
 
 Le mode dédié ouvre directement l'affichage Automation ; A permet de revenir à l'édition de montage puis aux courbes. Les sélecteurs de paramètres sont communs par famille de pistes pour ce premier lot.
+
+
+## Lot 07D — Prévisualisation intégrée
+
+Le lanceur normal studio_native_editor.py ouvre le moniteur et le mode A
+dans la même fenêtre. Le mode isolé 07C reste disponible. Graph accepte
+uniquement les fixtures validées v1/v2 ou candidat v3. Les paramètres
+visuels sont évalués à chaque image par le contrat des enveloppes,
+puis multipliés par les fondus pour l'opacité. Les rects MLT sont mis
+à jour sur le worker, cache toujours identifié par révision/image.
+Le volume et le gain dB sont évalués au sample PCM 48 kHz et multipliés
+par les fondus, avant le mix MLT ; rejet explicite de l'écrêtage.
+Le mix est recalculé après chaque commit, pas pendant le drag.
+
+Lors du déplacement d'un point vidéo, si le clip est visible et actif à
+la tête de lecture et que l'image exacte est prête, réutilisation de
+l'aperçu temporaire avec une requête en vol et cible coalescée. Annulation
+et relâchement restaurent l'image de référence avant le rebuild normal.
+Sinon l'image est actualisée après validation. Pas d'écoute audio pendant
+le drag. L'inspecteur affiche les valeurs statiques, priorité des courbes ;
+manipulation directe du cadre neutralisée pour les clips automatisés
+jusqu'à une politique d'édition des points depuis le moniteur.
+Le mode A n'enlève pas le moniteur. Aucune activation v3 en production.
+
+--check compare des composites d'opacité animée, les tonalités automatisées
+volume/gain, seeks inverses, géométrie centrée, restauration après aperçu
+temporaire. Tests purs d'évaluation et PCM. La cadence, les gestes live
+et la synchronisation physique restent à qualifier sous Windows.
+
+Smoke audiovisuel étendu : coexistence moniteur/courbe, commit v3, image exacte de la nouvelle révision, aperçu temporaire sans mutation, annulation et restauration. Le test utilise les slots pour la partie audiovisuelle ; les gestes réels restent à qualifier.

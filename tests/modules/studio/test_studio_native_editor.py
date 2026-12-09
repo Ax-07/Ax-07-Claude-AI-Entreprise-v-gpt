@@ -168,3 +168,20 @@ class EditorPlanTest(unittest.TestCase):
             self.assertEqual(data[:2],array("h",[0,0]))
             self.assertEqual(data[poc.SAMPLES:poc.SAMPLES+2],array("h",[1000,-1000]))
             self.assertEqual(data[2*poc.SAMPLES:2*poc.SAMPLES+2],array("h",[2000,-2000]))
+
+
+    def test_v3_plan_and_visual_evaluation(self):
+        model = poc.editor["Timeline"](self.doc,self.assets,automation_enabled=True)
+        cid=self.doc["tracks"][0]["clips"][0]["id"]
+        model.set_envelope(cid,"opacity",{"interpolation":"linear","points":[
+            {"offset":0,"value":0},{"offset":2*poc.TICKS,"value":100000}]})
+        self.assertEqual(poc.plan(model.document),poc.plan(self.doc))
+        clip=model.document["tracks"][0]["clips"][0]
+        self.assertEqual(poc.visual_at(clip,90)["opacity"],50)
+        self.assertEqual(poc.visual_at(clip,90)["scale"],35)
+
+    def test_sample_values_linear_and_hold(self):
+        curve={"interpolation":"linear","points":[{"offset":5,"value":0},{"offset":15,"value":100000}]}
+        self.assertEqual(list(poc.sample_values(curve,5,100)),[0,0,50,100,100])
+        self.assertEqual(list(poc.sample_values({**curve,"interpolation":"hold"},5,100)),[0,0,0,100,100])
+        self.assertEqual(list(poc.sample_values(None,2,-6)),[-6,-6])

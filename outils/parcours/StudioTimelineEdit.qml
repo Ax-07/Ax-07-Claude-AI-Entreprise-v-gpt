@@ -24,7 +24,7 @@ ApplicationWindow {
                                       (upperVisible ? minimumMonitorHeight : 0)))
     visible: true
     color: "#10141c"
-    title: av ? "Command HQ | Studio natif — Lot 04B" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
+    title: av ? "Command HQ | Studio natif — Lot 07D" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
     readonly property real horizonTicks: editor ? editor.horizonTicks : 12*240000
     readonly property real horizonSeconds: horizonTicks/ticks
     readonly property int horizonFrames: Math.round(horizonTicks/frameTicks)
@@ -65,7 +65,7 @@ ApplicationWindow {
                                               time*scalePx-anchor))
     }
     readonly property int trackCount: editor ? editor.rows.length : 0
-    property bool automationMode: !!editor && editor.automationAvailable
+    property bool automationMode: !av && !!editor && editor.automationAvailable
     property bool automationBusy: false
     signal cancelAutomation()
     readonly property int laneHeight: automationMode ? 108 : 72
@@ -377,6 +377,7 @@ ApplicationWindow {
         property var draft: null
         property int activePoint: -1
         property int expectedRevision: -1
+        property bool livePreview: false
         property bool moved: false
         property real pressX: 0
         property real pressY: 0
@@ -416,13 +417,20 @@ ApplicationWindow {
             if (activePoint < 0) return
             activePoint = -1
             draft = null
+            if (livePreview) editor.endEnvelopePreview()
+            livePreview = false
             root.automationBusy = false
         }
         Connections {
             target: root
             function onCancelAutomation() { env.cancel() }
         }
-        Component.onDestruction: if (activePoint >= 0) root.automationBusy = false
+        Component.onDestruction: {
+            if (activePoint >= 0) {
+                if (livePreview && editor) editor.endEnvelopePreview()
+                root.automationBusy = false
+            }
+        }
         Label {
             x: 5; y: 2; width: Math.max(0,parent.width-10)
             text: env.clipData.label+" · "+root.parameterNames[env.parameter]+(env.saved ? " ●" : "")
@@ -486,6 +494,8 @@ ApplicationWindow {
                 env.draft = env.clonePoints()
                 env.activePoint = index
                 env.expectedRevision = editor.revision
+                editor.pausePreview()
+                env.livePreview = editor.beginEnvelopePreview(env.clipData.id,env.parameter)
                 env.moved = false
                 env.pressX = mouse.x; env.pressY = mouse.y
                 root.automationBusy = true
@@ -500,6 +510,8 @@ ApplicationWindow {
                 point.offset=Math.max(lo,Math.min(hi,point.offset))
                 values[i]=point
                 env.draft=values
+                if (env.livePreview) editor.previewEnvelope(env.clipData.id,env.parameter,
+                    JSON.stringify({interpolation:env.interpolation,points:values}))
             }
             onReleased: function(mouse) {
                 if (env.activePoint<0) return
@@ -650,7 +662,7 @@ ApplicationWindow {
         anchors.margins: 16
         spacing: 10
         Label { id: studioTitle; text: "Studio natif · Timeline interactive"; font.pixelSize: 24; color: "#e5eaf2" }
-        Label { id: studioSubtitle; text: av ? "Fixtures locales · modèle Command HQ v2 · aperçu MLT révisionné" :
+        Label { id: studioSubtitle; text: av ? "Fixtures locales · modèle v2/v3 candidat · aperçu MLT · export v3 non disponible" :
                  editor && editor.automationAvailable ? "Lot 07C · édition des enveloppes v3 · sans rendu audiovisuel" :
                  "Fixtures locales · modèle Command HQ v2 · montage sans moniteur vidéo (04A)"; color: "#a9b9cf" }
         RowLayout {
@@ -716,7 +728,7 @@ ApplicationWindow {
                         property int startY: 0
                         property real vectorX: 0
                         property real vectorY: 0
-                        readonly property bool eligible: !!av && !!selected.id && selected.kind === "video" && !selected.locked &&
+                        readonly property bool eligible: !!av && !!selected.id && selected.kind === "video" && !selected.hasAutomation && !selected.locked &&
                             !selected.hidden && root.displayedHead >= selected.start &&
                             root.displayedHead < selected.start+selected.duration &&
                             root.rulerPreview < 0 && !root.gestureKind &&
@@ -1056,7 +1068,8 @@ ApplicationWindow {
                     Label {
                         Layout.fillWidth: true
                         text: !inspectorPanel.selected.id ? "Les propriétés apparaissent ici." :
-                              inspectorPanel.dirty ? "Modifications à appliquer" : inspectorPanel.showFades ? "Fondus linéaires" : "Position en % du cadre · centre = 0"
+                              inspectorPanel.dirty ? "Modifications à appliquer" : inspectorPanel.showFades ? "Fondus linéaires" :
+                              inspectorPanel.selected.hasAutomation ? "Valeurs statiques · courbes prioritaires" : "Position en % du cadre · centre = 0"
                         color: inspectorPanel.dirty ? "#f8c46b" : "#a9b9cf"
                         font.pixelSize: 11
                         elide: Text.ElideRight
