@@ -924,7 +924,7 @@ ApplicationWindow {
                         width: programImage.paintedWidth
                         height: programImage.paintedHeight
                         clip: true
-                        property var selected: editor ? editor.inspector : ({})
+                        property var selected: editor ? editor.monitorState : ({})
                         property bool dragging: false
                         property bool resizing: false
                         property bool moved: false
@@ -933,18 +933,18 @@ ApplicationWindow {
                         property int guideX: -1
                         property int guideY: -1
                         property string activeId: ""
-                        property int draftScale: 100
-                        property int draftX: 0
-                        property int draftY: 0
-                        property int draftOpacity: 100
+                        property real draftScale: 100
+                        property real draftX: 0
+                        property real draftY: 0
+                        property real draftOpacity: 100
                         property real startMouseX: 0
                         property real startMouseY: 0
-                        property int startScale: 100
-                        property int startX: 0
-                        property int startY: 0
+                        property real startScale: 100
+                        property real startX: 0
+                        property real startY: 0
                         property real vectorX: 0
                         property real vectorY: 0
-                        readonly property bool eligible: !!av && !!selected.id && selected.kind === "video" && !selected.hasAutomation && !selected.locked &&
+                        readonly property bool eligible: !!av && !!selected.id && selected.kind === "video" && !selected.locked &&
                             !selected.hidden && root.displayedHead >= selected.start &&
                             root.displayedHead < selected.start+selected.duration &&
                             root.rulerPreview < 0 && !root.gestureKind &&
@@ -1011,8 +1011,8 @@ ApplicationWindow {
                                                   selectionFrame.boxW,960,width,bypass)
                                 let sy = snapAxis(startY+dy*100/height,selectionFrame.pixelH,
                                                   selectionFrame.pixelH,540,height,bypass)
-                                draftX = sx.value
-                                draftY = sy.value
+                                draftX = Math.abs(dx)<0.001 && sx.guide<0 ? startX : sx.value
+                                draftY = Math.abs(dy)<0.001 && sy.guide<0 ? startY : sy.value
                                 guideX = sx.guide
                                 guideY = sy.guide
                             }
@@ -1025,7 +1025,7 @@ ApplicationWindow {
                             let commit = moved
                             dragging = false
                             guideX = guideY = -1
-                            if (commit) editor.setTransform(cid,draftScale,draftX,draftY,draftOpacity)
+                            if (commit) editor.finishMonitorTransform(cid,resizing,draftScale,draftX,draftY)
                             else editor.cancelMonitorTransform()
                         }
                         function cancel() {
@@ -1056,9 +1056,9 @@ ApplicationWindow {
                         // including the canonical proxy's even-pixel rounding.
                         Rectangle {
                             id: selectionFrame
-                            property int s: monitorCanvas.dragging ? monitorCanvas.draftScale : (monitorCanvas.selected.scale || 100)
-                            property int tx: monitorCanvas.dragging ? monitorCanvas.draftX : (monitorCanvas.selected.x || 0)
-                            property int ty: monitorCanvas.dragging ? monitorCanvas.draftY : (monitorCanvas.selected.y || 0)
+                            property real s: monitorCanvas.dragging ? monitorCanvas.draftScale : (monitorCanvas.selected.scale || 100)
+                            property real tx: monitorCanvas.dragging ? monitorCanvas.draftX : (monitorCanvas.selected.x || 0)
+                            property real ty: monitorCanvas.dragging ? monitorCanvas.draftY : (monitorCanvas.selected.y || 0)
                             property int rotationValue: monitorCanvas.selected.rotation || 0
                             property int boxW: Math.max(2, Math.floor(960*s/200)*2)
                             property int pixelH: Math.max(2, Math.floor(540*s/200)*2)
@@ -1114,7 +1114,7 @@ ApplicationWindow {
                     Tool { text: av && av.playingOrPreparing ? "Pause" : "Lecture"; enabled: root.idleGesture && !!av && (av.ready || av.playingOrPreparing); onClicked: av.toggle() }
                     Label { text: monitorCanvas.dragging && (monitorCanvas.guideX>=0 || monitorCanvas.guideY>=0) ?
                                   "Alignement" : monitorCanvas.eligible || monitorCanvas.dragging ?
-                                  "Glisser · Coins : échelle · Maj : libre" : "Sélectionner un clip à la tête de lecture";
+                                  (monitorCanvas.selected.hasAutomation ? "Glisser · Points auto · Coins : échelle" : "Glisser · Coins : échelle · Maj : libre") : "Sélectionner un clip à la tête de lecture";
                             color: monitorCanvas.dragging && (monitorCanvas.guideX>=0 || monitorCanvas.guideY>=0) ? "#59e5ca" : "#a9b9cf";
                             elide: Text.ElideRight; Layout.fillWidth: true }
                     Tool {

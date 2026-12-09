@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from copy import deepcopy
 import json
+import math
 from pathlib import Path
 import sys
 import time
@@ -377,6 +378,65 @@ class Timeline:
         doc["schema_version"] = 3
         return self._commit(ac.replace_envelope(doc, self._assets, cid, parameter, curve))
 
+    def monitor_transform(self, cid, head, changes):
+        """Modifier uniquement les axes manipulés, dans une seule révision."""
+        doc = self.document
+        track, clip = self._locate(doc, cid)
+        require(track["type"] == "video" and not track["hidden"], "Clip vidéo visible requis")
+        require(not doc["archived"], "Projet archivé")
+        require(type(head) is int and head%FRAME == 0 and
+                clip["start"] <= head < clip["start"]+clip["duration"], "Tête hors du clip")
+        require(isinstance(changes,dict) and set(changes) <= {"x","y","scale"},
+                "Transformation du moniteur invalide")
+        offset = head-clip["start"]
+        for param,value in changes.items():
+            lo,hi = ac.BOUNDS[param]
+            require(type(value) is int and lo <= value <= hi, "Valeur de transformation invalide")
+            if ac.effective_value(clip,param,offset) == value:
+                continue
+            curve = clip.get("automation",{}).get(param)
+            if curve is None:
+                fx = clip.setdefault("effects",{})
+                if value == VISUAL_DEFAULTS[param]:
+                    fx.pop(param,None)
+                else:
+                    fx[param] = value
+                if not fx:
+                    clip.pop("effects",None)
+                doc["schema_version"] = max(doc["schema_version"],2)
+                continue
+            # Même politique que l'éditeur de points : mode hérité à l'insertion,
+            # poignées de valeur déplacées avec un point existant.
+            points = curve["points"]
+            mode = curve["interpolation"]
+            index = next((i for i,p in enumerate(points) if p["offset"]>=offset),len(points))
+            v = value*ac.UNIT
+            if index < len(points) and points[index]["offset"] == offset:
+                point = points[index]
+                delta = v-point["value"]
+                point["value"] = v
+                if mode in ("mixed","bezier"):
+                    for k in ("in_value","out_value"):
+                        point[k] = max(lo*ac.UNIT,min(hi*ac.UNIT,point[k]+delta))
+            else:
+                point = {"offset":offset,"value":v}
+                if mode in ("mixed","bezier"):
+                    point.update(in_value=v,out_value=v)
+                if mode == "mixed":
+                    point["segment"] = points[index-1]["segment"] if 0 < index < len(points) else "linear"
+                points.insert(index,point)
+                # Borner les seules nouvelles poignées ; ne pas déplacer les
+                # contrôles des points voisins.
+                if index and ac.segment_mode(curve,points[index-1]) == "bezier":
+                    limit=ac.HANDLE_UNIT-points[index-1].get("out_time",ac.DEFAULT_HANDLE)
+                    if limit < ac.DEFAULT_HANDLE:
+                        point["in_time"]=limit
+                if index+1<len(points) and ac.segment_mode(curve,point) == "bezier":
+                    limit=ac.HANDLE_UNIT-points[index+1].get("in_time",ac.DEFAULT_HANDLE)
+                    if limit < ac.DEFAULT_HANDLE:
+                        point["out_time"]=limit
+        return self._commit(doc)
+
     def transform(self, cid, effects):
         doc = self.document
         track, clip = self._locate(doc, cid)
@@ -484,6 +544,7 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
         headChanged = Signal()
         selectionChanged = Signal()
         inspectorChanged = Signal()
+        monitorChanged = Signal()
         clipboardChanged = Signal()
         def __init__(self):
             super().__init__()
@@ -499,6 +560,9 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
             self.commit_times = []
             self.drag_reports = []
             self.av = None
+            self.monitor_gesture = None
+            self.inspectorChanged.connect(self.monitorChanged.emit)
+            self.headChanged.connect(self.monitorChanged.emit)
 
         def build_rows(self):
             rows = self.model.document["tracks"]
@@ -774,29 +838,54 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
                                 **VISUAL_DEFAULTS, **fx}
             return {}
 
+        @Property("QVariantMap", notify=monitorChanged)
+        def monitorState(self):
+            item = self.inspector
+            if item.get("kind") != "video" or not item["start"] <= self.head < item["start"]+item["duration"]:
+                return item
+            for track in self._rows:
+                for clip in track["clips"]:
+                    if clip["id"] == item["id"]:
+                        offset = self.head-clip["start"]
+                        return {**item, **{k:float(ac.effective_value(clip,k,offset)) for k in TRANSFORM}}
+            return item
+
         @Slot(str, result=bool)
         def beginMonitorTransform(self, cid):
-            item = self.inspector
-            if (self.av is None or item.get("id") != cid or item.get("kind") != "video" or item["locked"] or item["hidden"] or item["hasAutomation"]
+            item = self.monitorState
+            self.monitor_gesture = None
+            if (self.av is None or item.get("id") != cid or item.get("kind") != "video" or item["locked"] or item["hidden"]
                     or not item["start"] <= self.head < item["start"]+item["duration"]):
                 return False
-            return self.av.begin_transform(cid, *(item[k] for k in TRANSFORM))
+            if not self.av.begin_transform(cid, *(item[k] for k in TRANSFORM)):
+                return False
+            self.monitor_gesture = (cid,self.model.revision,self.head,item)
+            return True
 
-        @Slot(int, int, int, int)
+        @Slot(float, float, float, float)
         def previewMonitorTransform(self, scale, x, y, opacity):
-            if self.av is not None:
+            if self.av is not None and self.monitor_gesture is not None:
                 self.av.update_transform(scale, x, y, opacity)
 
         @Slot()
         def cancelMonitorTransform(self):
+            self.monitor_gesture = None
             if self.av is not None:
                 self.av.end_transform()
 
-        @Slot(str, int, int, int, int)
-        def setTransform(self, cid, scale, x, y, opacity):
-            if self.av is not None:
-                self.av.end_transform()
-            self.apply(lambda: self.model.transform(cid, dict(scale=scale, x=x, y=y, opacity=opacity)))
+        @Slot(str, bool, float, float, float)
+        def finishMonitorTransform(self, cid, resizing, scale, x, y):
+            gesture = self.monitor_gesture
+            self.cancelMonitorTransform()
+            def action():
+                require(gesture is not None and gesture[:3] == (cid,self.model.revision,self.head)
+                        and self.selection == [cid], "Transformation obsolète")
+                initial = gesture[3]
+                values = {"scale":scale} if resizing else {"x":x,"y":y}
+                require(all(math.isfinite(v) for v in values.values()),"Valeur non finie")
+                changes = {k:round(v) for k,v in values.items() if v != initial[k]}
+                self.model.monitor_transform(cid,self.head,changes)
+            self.apply(action)
 
         @Slot(str, int, int, int, int, int)
         def setVisualTransform(self, cid, scale, x, y, opacity, rotation):
@@ -1134,6 +1223,8 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
                 deadline = time.monotonic() + 180
                 draft_revision = -1
                 previous_preview_count = 0
+                auto_before = None
+                key_before = None
                 phase = "ready"
                 held = False
                 monitor_end = None
@@ -1142,7 +1233,7 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
                 points = [ruler.mapToScene(QPointF(x*pixels_per_second, 15)).toPoint() for x in (1, 3, 1, 2)]
                 def check_av():
                     nonlocal phase, passed, held, monitor_end, baseline, expected_x
-                    nonlocal draft_revision, previous_preview_count
+                    nonlocal draft_revision, previous_preview_count, auto_before, key_before
                     av = bridge.av
                     if av.failure or time.monotonic() > deadline:
                         if held:
@@ -1310,6 +1401,60 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
                         phase = "automation_ready"
                     elif phase == "automation_ready" and av.ready and av.active_revision == bridge.revision:
                         av_checks["automation_preview"] = av.shown == 105
+                        body = window.findChild(QQuickItem,"monitorMove")
+                        canvas = window.findChild(QQuickItem,"monitorCanvas")
+                        if body is None or canvas is None or not body.isVisible():
+                            av_checks["error"] = "Cadre du clip automatisé absent"
+                            app.exit(1)
+                            return
+                        av_checks["monitor_effective_opacity"] = bridge.monitorState["opacity"] == 25
+                        canvas.setProperty("snapEnabled",False)
+                        auto_before = bridge.model.document
+                        draft_revision = bridge.revision
+                        previous_preview_count = av.transform_delivered
+                        start = body.mapToScene(QPointF(body.width()/2,body.height()/2)).toPoint()
+                        monitor_end = start-QPoint(max(8,round(canvas.width()/10)),0)
+                        QTest.mousePress(window,Qt.MouseButton.LeftButton,Qt.KeyboardModifier.NoModifier,start)
+                        held = True
+                        QTest.mouseMove(window,monitor_end)
+                        phase = "automated_monitor_held"
+                    elif phase == "automated_monitor_held" and av.transform_delivered > previous_preview_count:
+                        av_checks["automated_monitor_draft"] = bridge.model.document == auto_before
+                        QTest.mouseRelease(window,Qt.MouseButton.LeftButton,Qt.KeyboardModifier.NoModifier,monitor_end)
+                        held = False
+                        current = bridge.model.document["tracks"][0]["clips"][0]
+                        original = auto_before["tracks"][0]["clips"][0]
+                        av_checks["automated_monitor_move"] = (bridge.revision == draft_revision+1
+                            and current["automation"] == original["automation"]
+                            and current.get("effects",{}).get("x",0) != original.get("effects",{}).get("x",0))
+                        bridge.undo()
+                        av_checks["automated_monitor_undo"] = bridge.model.document == auto_before
+                        canvas = window.findChild(QQuickItem,"monitorCanvas")
+                        canvas.setProperty("snapEnabled",True)
+                        bridge.setEnvelope(cid,"x",json.dumps({"interpolation":"linear","points":[
+                            {"offset":0,"value":-20000},{"offset":2*TICKS,"value":20000}]}),bridge.revision)
+                        phase = "monitor_key_ready"
+                    elif phase == "monitor_key_ready" and av.ready and av.active_revision == bridge.revision:
+                        key_before = bridge.model.document
+                        state = bridge.monitorState
+                        av_checks["monitor_effective_x"] = abs(state["x"]-10)<0.001
+                        rev = bridge.revision
+                        av_checks["monitor_key_begin"] = bridge.beginMonitorTransform(cid)
+                        bridge.finishMonitorTransform(cid,False,state["scale"],17,state["y"])
+                        current = bridge.model.document["tracks"][0]["clips"][0]
+                        offset = bridge.head-current["start"]
+                        av_checks["monitor_key_commit"] = (bridge.revision == rev+1
+                            and {"offset":offset,"value":17000} in current["automation"]["x"]["points"]
+                            and current["automation"]["opacity"] == key_before["tracks"][0]["clips"][0]["automation"]["opacity"])
+                        phase = "monitor_key_rendered"
+                    elif phase == "monitor_key_rendered" and av.ready and av.active_revision == bridge.revision:
+                        av_checks["monitor_key_rendered"] = av.shown == 105 and bridge.monitorState["x"] == 17
+                        bridge.undo()
+                        av_checks["monitor_key_undo"] = bridge.model.document == key_before
+                        bridge.undo()
+                        av_checks["monitor_curve_undo"] = bridge.model.document == auto_before
+                        phase = "monitor_automation_restored"
+                    elif phase == "monitor_automation_restored" and av.ready and av.active_revision == bridge.revision:
                         require_curve = bridge.beginEnvelopePreview(cid,"opacity")
                         av_checks["automation_draft_started"] = require_curve
                         if not require_curve:

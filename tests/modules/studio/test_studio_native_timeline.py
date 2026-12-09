@@ -441,3 +441,62 @@ class TimelineTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             model.set_envelope(self.cid,"opacity",{"interpolation":"linear","points":[{"offset":0,"value":0}]})
         self.assertEqual(model.document,before)
+
+
+    def test_monitor_move_preserves_other_automation(self):
+        model = poc.Timeline(self.doc,self.assets,automation_enabled=True)
+        curve = {"interpolation":"linear","points":[{"offset":0,"value":25000},{"offset":2*poc.TICKS,"value":90000}]}
+        model.set_envelope(self.cid,"opacity",curve)
+        before = model.document
+        revision = model.revision
+        model.monitor_transform(self.cid,3*poc.TICKS,{"x":0,"y":10})
+        clip = model.document["tracks"][0]["clips"][0]
+        self.assertEqual(clip["automation"],{"opacity":curve})
+        self.assertEqual(clip["effects"].get("x",0),0)
+        self.assertEqual(clip["effects"]["y"],10)
+        self.assertEqual(model.revision,revision+1)
+        model.undo()
+        self.assertEqual(model.document,before)
+
+    def test_monitor_automated_axes_keyframe_and_resize_atomic(self):
+        model = poc.Timeline(self.doc,self.assets,automation_enabled=True)
+        curve = {"interpolation":"linear","points":[{"offset":0,"value":0},{"offset":2*poc.TICKS,"value":40000}]}
+        model.set_envelope(self.cid,"x",curve)
+        model.set_envelope(self.cid,"scale",{"interpolation":"linear","points":[{"offset":0,"value":35000},{"offset":2*poc.TICKS,"value":65000}]})
+        before = model.document
+        rev = model.revision
+        model.monitor_transform(self.cid,3*poc.TICKS,{"x":10,"y":0})
+        c = model.document["tracks"][0]["clips"][0]
+        self.assertEqual(c["automation"]["x"]["points"][1],{"offset":poc.TICKS,"value":10000})
+        self.assertEqual(c["automation"]["scale"],before["tracks"][0]["clips"][0]["automation"]["scale"])
+        self.assertEqual(model.revision,rev+1)
+        model.monitor_transform(self.cid,3*poc.TICKS,{"x":15})
+        c = model.document["tracks"][0]["clips"][0]
+        self.assertEqual(len(c["automation"]["x"]["points"]),3)
+        self.assertEqual(c["automation"]["x"]["points"][1]["value"],15000)
+        model.monitor_transform(self.cid,3*poc.TICKS,{"scale":80})
+        self.assertEqual(poc.ac.effective_value(model.document["tracks"][0]["clips"][0],"scale",poc.TICKS),80)
+
+    def test_monitor_bezier_and_rejected_edit(self):
+        model = poc.Timeline(self.doc,self.assets,automation_enabled=True)
+        curve = {"interpolation":"bezier","points":[
+            {"offset":0,"value":0,"in_value":0,"out_value":10000,"out_time":2500000000},
+            {"offset":2*poc.TICKS,"value":40000,"in_value":30000,"out_value":40000,"in_time":500000000}]}
+        model.set_envelope(self.cid,"x",curve)
+        model.monitor_transform(self.cid,3*poc.TICKS,{"x":10})
+        pts = model.document["tracks"][0]["clips"][0]["automation"]["x"]["points"]
+        self.assertEqual(pts[0],curve["points"][0])
+        self.assertEqual(pts[2],curve["points"][1])
+        self.assertEqual(pts[1]["in_time"],500000000)
+        before = model.document
+        rev = model.revision
+        for changes in ({"x":12,"y":101},{"opacity":10}):
+            with self.assertRaises(ValueError):
+                model.monitor_transform(self.cid,3*poc.TICKS,changes)
+            self.assertEqual(model.document,before)
+            self.assertEqual(model.revision,rev)
+        with self.assertRaises(ValueError):
+            model.monitor_transform(self.cid,5*poc.TICKS,{"x":0})
+        model.toggle_track(self.top["id"],"locked")
+        with self.assertRaises(ValueError):
+            model.monitor_transform(self.cid,3*poc.TICKS,{"x":0})
