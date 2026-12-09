@@ -7,8 +7,21 @@ ApplicationWindow {
     width: 1200
     height: av ? 890 : 650
     minimumWidth: 950
-    property bool inspectorOpen: true
-    minimumHeight: av ? 780 : 470
+    property bool inspectorOpen: !!av
+    property real preferredMonitorHeight: 286
+    readonly property int minimumMonitorHeight: 286
+    readonly property int minimumTimelineHeight: 220
+    readonly property bool upperVisible: !!av || inspectorOpen
+    // Seules les hauteurs intrinsèques des barres fixes entrent dans le calcul.
+    // Ne jamais utiliser la hauteur courante du moniteur ou de la timeline.
+    readonly property real fixedHeight: 32 + studioTitle.implicitHeight + studioSubtitle.implicitHeight +
+        transportBar.implicitHeight + headHelp.implicitHeight + trackBar.implicitHeight +
+        editHelp.implicitHeight + statusLine.implicitHeight + (upperVisible ? 9 : 7)*mainLayout.spacing +
+        (upperVisible ? 10 : 0)
+    readonly property real maximumMonitorHeight: Math.max(minimumMonitorHeight, height-fixedHeight-minimumTimelineHeight)
+    readonly property real monitorHeight: Math.max(minimumMonitorHeight, Math.min(preferredMonitorHeight, maximumMonitorHeight))
+    minimumHeight: Math.ceil(Math.max(upperVisible ? 780 : 470, fixedHeight + minimumTimelineHeight +
+                                      (upperVisible ? minimumMonitorHeight : 0)))
     visible: true
     color: "#10141c"
     title: av ? "Command HQ | Studio natif — Lot 04B" : "Command HQ | Studio natif — Lot 04A"
@@ -407,15 +420,21 @@ ApplicationWindow {
         onAccepted: if (editor) editor.renameTrack(trackId, trackName.text)
     }
     ColumnLayout {
+        id: mainLayout
         anchors.fill: parent
         anchors.margins: 16
         spacing: 10
-        Label { text: "Studio natif · Timeline interactive"; font.pixelSize: 24; color: "#e5eaf2" }
-        Label { text: av ? "Fixtures locales · modèle Command HQ v2 · aperçu MLT révisionné" : "Fixtures locales · modèle Command HQ v2 · montage sans moniteur vidéo (04A)"; color: "#a9b9cf" }
+        Label { id: studioTitle; text: "Studio natif · Timeline interactive"; font.pixelSize: 24; color: "#e5eaf2" }
+        Label { id: studioSubtitle; text: av ? "Fixtures locales · modèle Command HQ v2 · aperçu MLT révisionné" : "Fixtures locales · modèle Command HQ v2 · montage sans moniteur vidéo (04A)"; color: "#a9b9cf" }
         RowLayout {
-            visible: !!av || root.inspectorOpen
+            id: upperWorkspace
+            objectName: "upperWorkspace"
+            visible: root.upperVisible
             Layout.fillWidth: true
-            Layout.preferredHeight: av || root.inspectorOpen ? 286 : 0
+            Layout.fillHeight: false
+            Layout.minimumHeight: root.monitorHeight
+            Layout.preferredHeight: root.monitorHeight
+            Layout.maximumHeight: root.monitorHeight
             spacing: 8
         Rectangle {
             visible: !!av
@@ -590,6 +609,7 @@ ApplicationWindow {
                 visible: root.inspectorOpen
                 Layout.preferredWidth: av ? 300 : 360
                 Layout.fillHeight: true
+                Layout.minimumHeight: 0
                 Layout.fillWidth: !av
                 radius: 8
                 color: "#1a2230"
@@ -724,7 +744,45 @@ ApplicationWindow {
                 }
             }
         }
+        Rectangle {
+            id: workspaceDivider
+            objectName: "workspaceDivider"
+            visible: root.upperVisible
+            Layout.fillWidth: true
+            Layout.minimumHeight: 10
+            Layout.preferredHeight: 10
+            Layout.maximumHeight: 10
+            radius: 4
+            color: dividerDrag.containsMouse || dividerDrag.pressed ? "#36547a" : "#253044"
+            Rectangle {
+                anchors.centerIn: parent
+                width: 44; height: 3; radius: 1.5
+                color: "#a9b9cf"
+            }
+            MouseArea {
+                id: dividerDrag
+                objectName: "workspaceDividerDrag"
+                anchors.fill: parent
+                hoverEnabled: true
+                enabled: root.idleGesture
+                cursorShape: Qt.SizeVerCursor
+                property real pressY: 0
+                property real pressHeight: 0
+                onPressed: function(mouse) {
+                    pressY = mapToItem(root.contentItem, mouse.x, mouse.y).y
+                    pressHeight = root.monitorHeight
+                }
+                onPositionChanged: function(mouse) {
+                    if (!pressed) return
+                    let dy = mapToItem(root.contentItem, mouse.x, mouse.y).y-pressY
+                    root.preferredMonitorHeight = Math.max(root.minimumMonitorHeight,
+                        Math.min(root.maximumMonitorHeight, pressHeight+dy))
+                }
+                onDoubleClicked: root.preferredMonitorHeight = root.minimumMonitorHeight
+            }
+        }
         RowLayout {
+            id: transportBar
             Tool { text: "Annuler"; enabled: root.idleGesture && !!editor && editor.canUndo; onClicked: editor.undo() }
             Tool { text: "Rétablir"; enabled: root.idleGesture && !!editor && editor.canRedo; onClicked: editor.redo() }
             Tool { text: "Scinder"; enabled: root.idleGesture && !!editor && editor.selectionCount === 1; onClicked: editor.split() }
@@ -738,8 +796,9 @@ ApplicationWindow {
             Label { text: (root.displayedHead/root.ticks).toFixed(3) + " s · #" + Math.round(root.displayedHead/root.frameTicks); color: "#e5eaf2" }
             Tool { text: "+1i"; enabled: root.idleGesture; onClicked: root.stepHead(root.frameTicks) }
         }
-        Label { text: "Tête rouge : saisir la poignée ou la ligne · ←/→ : une image · Alt : saisir le clip sous la ligne"; color: "#a9b9cf"; wrapMode: Text.Wrap; Layout.fillWidth: true }
+        Label { id: headHelp; text: "Tête rouge : saisir la poignée ou la ligne · ←/→ : une image · Alt : saisir le clip sous la ligne"; color: "#a9b9cf"; wrapMode: Text.Wrap; Layout.fillWidth: true }
         RowLayout {
+            id: trackBar
             Tool { text: "+ Vidéo"; enabled: root.idleGesture && root.trackCount < 8; onClicked: editor.addTrack("video") }
             Tool { text: "+ Audio"; enabled: root.idleGesture && root.trackCount < 8; onClicked: editor.addTrack("audio") }
             CheckBox { id: overwriteBox; text: "Écrasement"; checked: true; enabled: root.idleGesture }
@@ -752,10 +811,14 @@ ApplicationWindow {
             Item { Layout.fillWidth: true }
             Label { text: "L : verrou · V/M : visibilité / sourdine"; color: "#a9b9cf" }
         }
-        Label { text: "Ctrl + clic : sélection multiple · Alt + glisser : copie · Clic droit : édition · Ctrl+C / X / V / D"; color: "#a9b9cf"; wrapMode: Text.Wrap; Layout.fillWidth: true }
+        Label { id: editHelp; text: "Ctrl + clic : sélection multiple · Alt + glisser : copie · Clic droit : édition · Ctrl+C / X / V / D"; color: "#a9b9cf"; wrapMode: Text.Wrap; Layout.fillWidth: true }
         RowLayout {
+            id: timelineWorkspace
+            objectName: "timelineWorkspace"
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumHeight: root.minimumTimelineHeight
+            Layout.preferredHeight: root.timelineHeight
             spacing: 0
             Flickable {
                 Layout.preferredWidth: 204
@@ -1100,6 +1163,7 @@ ApplicationWindow {
             }
         }
         Label {
+            id: statusLine
             text: root.gestureError || (root.gestureOverlapCount > 0 ?
                   "Écrasement : " + root.gestureOverlapCount + " clip(s) rogné(s) ou remplacé(s), sans décalage" :
                   root.gestureCopy && root.gestureMoved ? "Copie · relâcher pour dupliquer" : (editor ? editor.status : ""))

@@ -718,6 +718,7 @@ def gui(smoke=False, av_factory=None):
     engine.rootContext().setContextProperty("av", bridge.av)
     passed = False
     head_checks = {}
+    layout_checks = {}
     av_checks = {}
     try:
         engine.load(QUrl.fromLocalFile(str(Path(__file__).with_name("StudioTimelineEdit.qml"))))
@@ -731,6 +732,34 @@ def gui(smoke=False, av_factory=None):
                 bridge.select(cid, False)
                 bridge.seek(2*TICKS)
                 window = engine.rootObjects()[0]
+                viewport = window.findChild(QQuickItem, "timelineViewport")
+                upper = window.findChild(QQuickItem, "upperWorkspace")
+                divider = window.findChild(QQuickItem, "workspaceDividerDrag")
+                def timeline_visible():
+                    if viewport is None or viewport.height() < 219:
+                        return False
+                    bottom = viewport.mapToScene(QPointF(0, viewport.height())).y()
+                    return viewport.isVisible() and bottom <= window.height()+1
+                layout_checks["default_timeline_visible"] = timeline_visible()
+                if bridge.av is not None:
+                    old_height = window.height()
+                    window.setHeight(window.minimumHeight())
+                    QTest.qWait(80)
+                    layout_checks["minimum_window_timeline_visible"] = timeline_visible()
+                    window.setHeight(old_height)
+                    QTest.qWait(80)
+                    if upper is not None and divider is not None:
+                        initial = upper.height()
+                        start = divider.mapToScene(QPointF(divider.width()/2, divider.height()/2)).toPoint()
+                        QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start)
+                        QTest.mouseMove(window, start+QPoint(0, 60))
+                        QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start+QPoint(0, 60))
+                        QTest.qWait(80)
+                        layout_checks["divider_preserves_timeline"] = timeline_visible() and upper.height() >= initial
+                        window.setProperty("preferredMonitorHeight", 286.0)
+                        QTest.qWait(80)
+                    else:
+                        layout_checks["divider_preserves_timeline"] = False
                 handle = window.findChild(QQuickItem, "playheadHandle")
                 line = window.findChild(QQuickItem, "playheadLine")
                 ruler = window.findChild(QQuickItem, "timelineRuler")
@@ -765,7 +794,8 @@ def gui(smoke=False, av_factory=None):
                 bridge.redo()
                 passed = (isolated and restored and bridge.revision == 3 and bridge.model.document != before
                           and bridge.row_updates == 3 and len(head_checks) == 3
-                          and all(value is True for value in head_checks.values()))
+                          and all(value is True for value in head_checks.values())
+                          and all(value is True for value in layout_checks.values()))
                 if bridge.av is None or not passed:
                     app.exit(0 if passed else 1)
                     return
@@ -912,7 +942,8 @@ def gui(smoke=False, av_factory=None):
         ok = passed and code == 0 and not warnings
         print(json.dumps({"qml_smoke": "ok" if ok else "failed", "qml_warning_count": len(warnings),
                           "revision": bridge.revision, "row_updates": bridge.row_updates,
-                          "playhead_checks": head_checks, "av_checks": av_checks, "warnings": warnings}, ensure_ascii=False))
+                          "playhead_checks": head_checks, "layout_checks": layout_checks,
+                          "av_checks": av_checks, "warnings": warnings}, ensure_ascii=False))
         return 0 if ok else 1
     print(json.dumps({"revision": bridge.revision, "row_updates": bridge.row_updates,
                       "commit_timing": gesture_report(bridge.commit_times),
