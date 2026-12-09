@@ -876,6 +876,7 @@ def gui(smoke=False, av_factory=None):
                             passed = False
                             app.exit(1)
                             return
+                        canvas.setProperty("snapEnabled", False)
                         baseline = bridge.model.document
                         start = body.mapToScene(QPointF(body.width()/2, body.height()/2)).toPoint()
                         dx = max(8, round(canvas.width()/10))
@@ -893,6 +894,8 @@ def gui(smoke=False, av_factory=None):
                                                           abs(bridge.inspector["x"]-expected_x) <= 1)
                         bridge.undo()
                         av_checks["transform_undo"] = bridge.model.document == baseline and bridge.revision == 5
+                        canvas = window.findChild(QQuickItem, "monitorCanvas")
+                        canvas.setProperty("snapEnabled", True)
                         phase = "monitor_restored"
                     elif phase == "monitor_restored" and av.ready and av.active_revision == 5:
                         av.toggle()
@@ -955,6 +958,35 @@ def gui(smoke=False, av_factory=None):
                         phase = "inspector_restored"
                     elif phase == "inspector_restored" and av.ready and av.active_revision == bridge.revision:
                         av_checks["inspector_preview_restored"] = av.shown == 105
+                        body = window.findChild(QQuickItem, "monitorMove")
+                        canvas = window.findChild(QQuickItem, "monitorCanvas")
+                        if body is None or canvas is None or not body.isVisible():
+                            av_checks["error"] = "Cadre magnétique introuvable"
+                            passed = False
+                            app.exit(1)
+                            return
+                        baseline = bridge.model.document
+                        start = body.mapToScene(QPointF(body.width()/2, body.height()/2)).toPoint()
+                        # Viser légèrement à côté du centre (4 px) pour prouver l'accrochage.
+                        target = canvas.mapToScene(QPointF(canvas.width()/2+4, canvas.height()/2-4)).toPoint()
+                        monitor_end = target
+                        QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start)
+                        held = True
+                        QTest.mouseMove(window, target)
+                        phase = "snap_held"
+                    elif phase == "snap_held":
+                        canvas = window.findChild(QQuickItem, "monitorCanvas")
+                        av_checks["snap_center_guides"] = (canvas.property("guideX") == 1 and
+                                                          canvas.property("guideY") == 1)
+                        av_checks["snap_draft_no_edit"] = bridge.model.document == baseline
+                        QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, monitor_end)
+                        held = False
+                        av_checks["snap_center_commit"] = bridge.inspector["x"] == 0 and bridge.inspector["y"] == 0
+                        bridge.undo()
+                        av_checks["snap_undo"] = bridge.model.document == baseline
+                        phase = "snap_restored"
+                    elif phase == "snap_restored" and av.ready and av.active_revision == bridge.revision:
+                        av_checks["snap_preview_restored"] = av.shown == 105
                         passed = all(av_checks.values())
                         app.exit(0 if passed else 1)
                         return

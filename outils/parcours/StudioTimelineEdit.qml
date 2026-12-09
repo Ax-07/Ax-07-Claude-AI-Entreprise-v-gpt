@@ -510,6 +510,11 @@ ApplicationWindow {
                         property var selected: editor ? editor.inspector : ({})
                         property bool dragging: false
                         property bool resizing: false
+                        property bool moved: false
+                        property bool snapEnabled: true
+                        // -1 : aucun repère ; 0 : bord gauche/haut ; 1 : centre ; 2 : bord droit/bas.
+                        property int guideX: -1
+                        property int guideY: -1
                         property string activeId: ""
                         property int draftScale: 100
                         property int draftX: 0
@@ -531,6 +536,29 @@ ApplicationWindow {
                         function clamp(n, low, high) {
                             return Math.max(low, Math.min(high, Math.round(n)))
                         }
+                        function snapAxis(raw, extent, box, imageSize, viewportSize, bypass) {
+                            // Le modèle stocke les positions en pourcentage entier.
+                            // Aligner le rectangle visible (portrait compris), non le cadre source.
+                            let free = clamp(raw,-100,100)
+                            if (!snapEnabled || bypass || viewportSize <= 0)
+                                return {value:free, guide:-1}
+                            let origin = Math.floor((imageSize-box)/2)+Math.floor((box-extent)/2)
+                            let targets = [-origin, imageSize/2-origin-extent/2, imageSize-origin-extent]
+                            let best = -1
+                            let distance = 9
+                            let value = free
+                            for (let i=0; i<targets.length; ++i) {
+                                let target = targets[i]*100/imageSize
+                                if (target < -100 || target > 100) continue
+                                let gap = Math.abs(raw-target)*viewportSize/100
+                                if (gap < distance) {
+                                    distance = gap
+                                    value = clamp(target,-100,100)
+                                    best = i
+                                }
+                            }
+                            return {value:value, guide:best}
+                        }
                         function begin(point, resize) {
                             if (!eligible || !root.idleGesture || !width || !height) return
                             if (!editor.beginMonitorTransform(selected.id)) return
@@ -545,32 +573,67 @@ ApplicationWindow {
                             vectorX = point.x-width*(0.5+startX/100)
                             vectorY = point.y-height*(0.5+startY/100)
                             resizing = resize
+                            moved = false
+                            guideX = guideY = -1
                             dragging = true
                         }
-                        function update(point) {
+                        function update(point, bypass) {
                             if (!dragging) return
+                            let dx = point.x-startMouseX
+                            let dy = point.y-startMouseY
+                            if (!moved && Math.abs(dx)<3 && Math.abs(dy)<3) return
+                            moved = true
+                            guideX = guideY = -1
                             if (resizing) {
                                 let denom = vectorX*vectorX+vectorY*vectorY
                                 let ratio = denom > 0 ? 1+((point.x-startMouseX)*vectorX+
                                              (point.y-startMouseY)*vectorY)/denom : 1
                                 draftScale = clamp(startScale*ratio,25,200)
                             } else {
-                                draftX = clamp(startX+(point.x-startMouseX)*100/width,-100,100)
-                                draftY = clamp(startY+(point.y-startMouseY)*100/height,-100,100)
+                                let sx = snapAxis(startX+dx*100/width,selectionFrame.pixelW,
+                                                  selectionFrame.boxW,960,width,bypass)
+                                let sy = snapAxis(startY+dy*100/height,selectionFrame.pixelH,
+                                                  selectionFrame.pixelH,540,height,bypass)
+                                draftX = sx.value
+                                draftY = sy.value
+                                guideX = sx.guide
+                                guideY = sy.guide
                             }
                             editor.previewMonitorTransform(draftScale,draftX,draftY,draftOpacity)
                         }
-                        function finish(point) {
+                        function finish(point, bypass) {
                             if (!dragging) return
-                            update(point)
+                            update(point,bypass)
                             let cid = activeId
+                            let commit = moved
                             dragging = false
-                            editor.setTransform(cid,draftScale,draftX,draftY,draftOpacity)
+                            guideX = guideY = -1
+                            if (commit) editor.setTransform(cid,draftScale,draftX,draftY,draftOpacity)
+                            else editor.cancelMonitorTransform()
                         }
                         function cancel() {
                             if (!dragging) return
                             dragging = false
+                            guideX = guideY = -1
                             editor.cancelMonitorTransform()
+                        }
+                        Rectangle {
+                            objectName: "monitorGuideX"
+                            visible: monitorCanvas.dragging && monitorCanvas.guideX >= 0
+                            z: 2
+                            width: 1
+                            height: parent.height
+                            x: Math.max(0,Math.min(parent.width-1,monitorCanvas.guideX*parent.width/2))
+                            color: "#59e5ca"
+                        }
+                        Rectangle {
+                            objectName: "monitorGuideY"
+                            visible: monitorCanvas.dragging && monitorCanvas.guideY >= 0
+                            z: 2
+                            height: 1
+                            width: parent.width
+                            y: Math.max(0,Math.min(parent.height-1,monitorCanvas.guideY*parent.height/2))
+                            color: "#59e5ca"
                         }
                         // Frame geometry follows the actual letterboxed image,
                         // including the canonical proxy's even-pixel rounding.
@@ -596,8 +659,8 @@ ApplicationWindow {
                                 anchors.fill: parent
                                 cursorShape: Qt.SizeAllCursor
                                 onPressed: function(mouse) { monitorCanvas.begin(mapToItem(monitorCanvas,mouse.x,mouse.y),false) }
-                                onPositionChanged: function(mouse) { if (pressed) monitorCanvas.update(mapToItem(monitorCanvas,mouse.x,mouse.y)) }
-                                onReleased: function(mouse) { monitorCanvas.finish(mapToItem(monitorCanvas,mouse.x,mouse.y)) }
+                                onPositionChanged: function(mouse) { if (pressed) monitorCanvas.update(mapToItem(monitorCanvas,mouse.x,mouse.y), (mouse.modifiers & Qt.ShiftModifier) !== 0) }
+                                onReleased: function(mouse) { monitorCanvas.finish(mapToItem(monitorCanvas,mouse.x,mouse.y), (mouse.modifiers & Qt.ShiftModifier) !== 0) }
                                 onCanceled: monitorCanvas.cancel()
                             }
                             Repeater {
@@ -614,8 +677,8 @@ ApplicationWindow {
                                         anchors.margins: -4
                                         cursorShape: index===0 || index===3 ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor
                                         onPressed: function(mouse) { monitorCanvas.begin(mapToItem(monitorCanvas,mouse.x,mouse.y),true) }
-                                        onPositionChanged: function(mouse) { if (pressed) monitorCanvas.update(mapToItem(monitorCanvas,mouse.x,mouse.y)) }
-                                        onReleased: function(mouse) { monitorCanvas.finish(mapToItem(monitorCanvas,mouse.x,mouse.y)) }
+                                        onPositionChanged: function(mouse) { if (pressed) monitorCanvas.update(mapToItem(monitorCanvas,mouse.x,mouse.y), (mouse.modifiers & Qt.ShiftModifier) !== 0) }
+                                        onReleased: function(mouse) { monitorCanvas.finish(mapToItem(monitorCanvas,mouse.x,mouse.y), (mouse.modifiers & Qt.ShiftModifier) !== 0) }
                                         onCanceled: monitorCanvas.cancel()
                                     }
                                 }
@@ -632,7 +695,19 @@ ApplicationWindow {
                 RowLayout {
                     Layout.alignment: Qt.AlignHCenter
                     Tool { text: av && av.playingOrPreparing ? "Pause" : "Lecture"; enabled: root.idleGesture && !!av && (av.ready || av.playingOrPreparing); onClicked: av.toggle() }
-                    Label { text: monitorCanvas.eligible || monitorCanvas.dragging ? "Glisser le cadre · Coins : échelle" : "Sélectionner un clip à la tête de lecture"; color: "#a9b9cf"; elide: Text.ElideRight; Layout.fillWidth: true }
+                    Label { text: monitorCanvas.dragging && (monitorCanvas.guideX>=0 || monitorCanvas.guideY>=0) ?
+                                  "Alignement" : monitorCanvas.eligible || monitorCanvas.dragging ?
+                                  "Glisser · Coins : échelle · Maj : libre" : "Sélectionner un clip à la tête de lecture";
+                            color: monitorCanvas.dragging && (monitorCanvas.guideX>=0 || monitorCanvas.guideY>=0) ? "#59e5ca" : "#a9b9cf";
+                            elide: Text.ElideRight; Layout.fillWidth: true }
+                    Tool {
+                        objectName: "monitorSnapToggle"
+                        text: monitorCanvas.snapEnabled ? "Align. ✓" : "Align. ×"
+                        enabled: root.idleGesture
+                        onClicked: monitorCanvas.snapEnabled = !monitorCanvas.snapEnabled
+                        ToolTip.visible: hovered
+                        ToolTip.text: "Accrochage aux bords et au centre du moniteur (Maj : désactiver pendant le geste)"
+                    }
                     Label { text: "Crête PCM"; color: "#a9b9cf" }
                     Rectangle {
                         width: 140; height: 10; radius: 3; color: "#10141c"
