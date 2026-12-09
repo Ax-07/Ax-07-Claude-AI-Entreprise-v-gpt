@@ -308,3 +308,25 @@ Temps de rendu hors génération/validation. Saturation, médias réels,
 durées supérieures à 12 s, intégration E1 et publication restent à traiter.
 
 La recette FFmpeg seule contrôle aussi la présence des deux fragments vidéo animés déplacés/copiés sur fond noir, par échantillons intérieurs au rectangle attendu. La CI n'installe pas MLT ; le test comparatif doit être lancé dans UCRT64.
+
+
+### Qualification Windows du lot 07F.2
+
+Recette transmise par l'utilisateur (UCRT64, commit bbf81f2) : les trois
+scénarios ont retourné status=ok et mlt_compared=true. CI GitHub Actions
+48346006895 terminée avec succès (incluant recette FFmpeg seule).
+
+| Scénario | Images comparées | Rendu (ms) | MAE RGB max | MAE tuile max | Pixels fortement différents max | Écart tonalité max |
+|---|---:|---:|---:|---:|---:|---:|
+| six_parameters | 18 | 1779,09 | 2,7197 | 11,5343 | 0,735 % | 0,00036 |
+| mixed_rotated_split | 45 | 1320,03 | 4,8044 | 21,6536 | 3,386 % | 0,00036 |
+| hidden_muted | 45 | 837,18 | 0,3333 | 0,3333 | 0 % | 0,00036 |
+
+108 positions échantillonnées au total ; tous les seuils prédéfinis sont
+respectés sans modification. Lot 07F.2 qualifié pour ces fixtures, pas
+pour l'ensemble des médias ou des montages. Pas de preuve de synchronisation
+physique, de parité pixel à pixel, de comportement en saturation ni de
+passage à l'échelle. Prochaine étape 07F.3 : export local du snapshot
+courant depuis l'interface native, hors thread GUI, destination choisie,
+progression/annulation et contrôle de résultat avant remise du fichier.
+Le format v3 reste interdit dans l'API et la publication de production.
