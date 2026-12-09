@@ -1,0 +1,41 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+const ctx = vm.createContext({});
+vm.runInContext(fs.readFileSync(path.resolve(__dirname,'../../../outils/parcours/AutomationStroke.js'),'utf8'),ctx);
+const plain = v => JSON.parse(JSON.stringify(v));
+test('grille bornée, extrémités incluses',()=>{
+    for (const n of [1,2,31,32,33,60,180,360]) {
+        const slots=ctx.grid(n*8000,8000);
+        assert.equal(slots[0],0); assert.equal(slots.at(-1),n*8000);
+        assert.ok(slots.length<=33); assert.ok(slots.every(v=>v%8000===0));
+    }
+});
+test('remplissage des intervalles et retour en arrière',()=>{
+    const slots=[0,10,20,30,40];
+    let s=ctx.extendStroke([],null,{offset:0,value:0},slots);
+    s=ctx.extendStroke(s.points,s.last,{offset:40,value:100},slots);
+    assert.deepEqual(plain(s.points.map(p=>p.value)),[0,25,50,75,100]);
+    s=ctx.extendStroke(s.points,s.last,{offset:20,value:0},slots);
+    assert.deepEqual(plain(s.points.map(p=>p.value)),[0,25,0,50,100]);
+    s=ctx.extendStroke(s.points,s.last,{offset:20,value:15},slots);
+    assert.equal(s.points[2].value,15);
+});
+test('dessin partiel conserve les points et valeurs extérieures',()=>{
+    const old=[{offset:0,value:0},{offset:100,value:100}];
+    const stroke=[{offset:40,value:90},{offset:60,value:20}];
+    const merged=ctx.mergeStroke(old,stroke,'linear',0,100,10);
+    assert.deepEqual(plain(merged),[{offset:0,value:0},{offset:30,value:30},
+        ...stroke,{offset:70,value:70},{offset:100,value:100}]);
+    for (let t of [0,10,20,30,70,80,90,100])
+        assert.equal(ctx.valueAt(merged,'linear',t,0),t);
+    assert.deepEqual(old,[{offset:0,value:0},{offset:100,value:100}]);
+});
+test('crayon sur valeur statique et interpolation par paliers',()=>{
+    const merged=ctx.mergeStroke([],[{offset:20,value:500}], 'hold',1000,40,10);
+    assert.deepEqual(plain(merged),[{offset:10,value:1000},{offset:20,value:500},{offset:30,value:1000}]);
+    assert.equal(ctx.valueAt(merged,'hold',29,0),500);
+    assert.equal(ctx.valueAt(merged,'hold',30,0),1000);
+});

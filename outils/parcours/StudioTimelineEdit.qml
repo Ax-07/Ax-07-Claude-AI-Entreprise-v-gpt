@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import "AutomationStroke.js" as Stroke
 
 ApplicationWindow {
     id: root
@@ -24,7 +25,7 @@ ApplicationWindow {
                                       (upperVisible ? minimumMonitorHeight : 0)))
     visible: true
     color: "#10141c"
-    title: av ? "Command HQ | Studio natif — Lot 07D" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
+    title: av ? "Command HQ | Studio natif — Lot 07E.1" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
     readonly property real horizonTicks: editor ? editor.horizonTicks : 12*240000
     readonly property real horizonSeconds: horizonTicks/ticks
     readonly property int horizonFrames: Math.round(horizonTicks/frameTicks)
@@ -67,6 +68,7 @@ ApplicationWindow {
     readonly property int trackCount: editor ? editor.rows.length : 0
     property bool automationMode: !av && !!editor && editor.automationAvailable
     property bool automationBusy: false
+    property bool pencilMode: false
     signal cancelAutomation()
     readonly property int laneHeight: automationMode ? 108 : 72
     readonly property var videoParameters: ["opacity","scale","x","y"]
@@ -77,7 +79,7 @@ ApplicationWindow {
                                              y:[-100,100],volume:[0,100],gain_db:[-24,12]})
     readonly property var parameterDefaults: ({opacity:100,scale:100,x:0,y:0,volume:100,gain_db:0})
     readonly property int timelineHeight: 36 + laneHeight*trackCount
-    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !renameDialog.visible && !monitorCanvas.dragging && !clipMenu.visible && !automationBusy
+    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !renameDialog.visible && !monitorCanvas.dragging && !clipMenu.visible && !envelopeMenu.visible && !automationBusy
     readonly property real ticks: 240000
     readonly property int frameTicks: 8000
     property string gestureKind: ""
@@ -378,6 +380,10 @@ ApplicationWindow {
         property int activePoint: -1
         property int expectedRevision: -1
         property bool livePreview: false
+        property bool drawing: false
+        property var stroke: []
+        property var lastSample: null
+        readonly property var pencilGrid: Stroke.grid(clipData.duration,root.frameTicks)
         property bool moved: false
         property real pressX: 0
         property real pressY: 0
@@ -413,9 +419,25 @@ ApplicationWindow {
             editor.setEnvelope(clipData.id,parameter,JSON.stringify(values.length ?
                 {interpolation:mode,points:values} : null),revision)
         }
+        function previewDraft() {
+            if (livePreview && points.length && points.length <= 64)
+                editor.previewEnvelope(clipData.id,parameter,
+                    JSON.stringify({interpolation:interpolation,points:points}))
+        }
+        function paintAt(x,y) {
+            let result=Stroke.extendStroke(stroke,lastSample,at(x,y),pencilGrid)
+            stroke=result.points
+            lastSample=result.last
+            draft=Stroke.mergeStroke(saved ? saved.points : [],stroke,interpolation,
+                                      staticValue,clipData.duration,root.frameTicks)
+            previewDraft()
+        }
         function cancel() {
-            if (activePoint < 0) return
+            if (activePoint < 0 && !drawing) return
             activePoint = -1
+            drawing = false
+            stroke = []
+            lastSample = null
             draft = null
             if (livePreview) editor.endEnvelopePreview()
             livePreview = false
@@ -426,14 +448,15 @@ ApplicationWindow {
             function onCancelAutomation() { env.cancel() }
         }
         Component.onDestruction: {
-            if (activePoint >= 0) {
+            if (activePoint >= 0 || drawing) {
                 if (livePreview && editor) editor.endEnvelopePreview()
                 root.automationBusy = false
             }
         }
         Label {
             x: 5; y: 2; width: Math.max(0,parent.width-10)
-            text: env.clipData.label+" · "+root.parameterNames[env.parameter]+(env.saved ? " ●" : "")
+            text: env.clipData.label+" · "+root.parameterNames[env.parameter]+(env.saved ? " ●" : "")+
+                  (env.interpolation === "hold" ? " · Paliers" : "")
             color: "#e5eaf2"; font.pixelSize: 11; elide: Text.ElideRight
         }
         Canvas {
@@ -450,8 +473,15 @@ ApplicationWindow {
                     let y = 5+(height-10)*i/4
                     ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(width,y); ctx.stroke()
                 }
+                if (root.pencilMode) {
+                    ctx.strokeStyle = "rgba(255,255,255,0.12)"
+                    for (let i=0;i<env.pencilGrid.length;++i) {
+                        let x=env.px(env.pencilGrid[i])
+                        ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,height); ctx.stroke()
+                    }
+                }
                 let pts = env.points
-                ctx.strokeStyle = env.locked ? "#a9b9cf" : "#ffb05e"
+                ctx.strokeStyle = pts.length>64 ? "#ff808e" : env.locked ? "#a9b9cf" : "#ffb05e"
                 ctx.lineWidth = 2
                 ctx.beginPath()
                 if (!pts.length) {
@@ -472,6 +502,10 @@ ApplicationWindow {
                 }
             }
         }
+        Connections {
+            target: root
+            function onPencilModeChanged() { plot.requestPaint() }
+        }
         onPointsChanged: if (plot) plot.requestPaint()
         onStaticValueChanged: if (plot) plot.requestPaint()
         onBoundsChanged: if (plot) plot.requestPaint()
@@ -489,6 +523,17 @@ ApplicationWindow {
                 root.contentItem.forceActiveFocus()
                 editor.select(env.clipData.id,false)
                 if (env.locked || mouse.button !== Qt.LeftButton) return
+                if (root.pencilMode) {
+                    editor.pausePreview()
+                    env.expectedRevision = editor.revision
+                    env.livePreview = editor.beginEnvelopePreview(env.clipData.id,env.parameter)
+                    env.stroke=[]
+                    env.lastSample=null
+                    env.drawing=true
+                    root.automationBusy=true
+                    env.paintAt(mouse.x,mouse.y)
+                    return
+                }
                 let index = env.nearest(mouse.x,mouse.y)
                 if (index < 0) return
                 env.draft = env.clonePoints()
@@ -501,7 +546,9 @@ ApplicationWindow {
                 root.automationBusy = true
             }
             onPositionChanged: function(mouse) {
-                if (!pressed || env.activePoint < 0) return
+                if (!pressed) return
+                if (env.drawing) { env.paintAt(mouse.x,mouse.y); return }
+                if (env.activePoint < 0) return
                 if (!env.moved && Math.abs(mouse.x-env.pressX)<3 && Math.abs(mouse.y-env.pressY)<3) return
                 env.moved = true
                 let values=env.clonePoints(), i=env.activePoint, point=env.at(mouse.x,mouse.y)
@@ -510,10 +557,17 @@ ApplicationWindow {
                 point.offset=Math.max(lo,Math.min(hi,point.offset))
                 values[i]=point
                 env.draft=values
-                if (env.livePreview) editor.previewEnvelope(env.clipData.id,env.parameter,
-                    JSON.stringify({interpolation:env.interpolation,points:values}))
+                env.previewDraft()
             }
             onReleased: function(mouse) {
+                if (env.drawing) {
+                    env.paintAt(mouse.x,mouse.y)
+                    let values=env.clonePoints(), mode=env.interpolation, rev=env.expectedRevision
+                    env.cancel()
+                    if (values.length>64) editor.rejectDrop("64 points maximum : réduire l'enveloppe avant de dessiner")
+                    else env.commit(values,mode,rev)
+                    return
+                }
                 if (env.activePoint<0) return
                 let values=env.clonePoints(), changed=env.moved, rev=env.expectedRevision, mode=env.interpolation
                 env.cancel()
@@ -521,7 +575,7 @@ ApplicationWindow {
             }
             onCanceled: env.cancel()
             onDoubleClicked: function(mouse) {
-                if (env.locked || mouse.button !== Qt.LeftButton) return
+                if (root.pencilMode || env.locked || mouse.button !== Qt.LeftButton) return
                 env.cancel()
                 if (!root.idleGesture) return
                 let point=env.at(mouse.x,mouse.y), values=env.clonePoints()
@@ -534,17 +588,15 @@ ApplicationWindow {
             }
             onClicked: function(mouse) {
                 if (env.locked || mouse.button!==Qt.RightButton || !root.idleGesture) return
-                let index=env.nearest(mouse.x,mouse.y)
-                if (index<0) return
-                let values=env.clonePoints()
-                values.splice(index,1)
-                env.commit(values,env.interpolation,editor.revision)
+                envelopeMenu.openFor(env.clipData.id,env.parameter,env.clonePoints(),
+                                     env.interpolation,env.nearest(mouse.x,mouse.y),editor.revision)
             }
         }
         Label {
-            visible: env.activePoint>=0
+            visible: env.activePoint>=0 || env.drawing
             x: 5; y: 19
-            text: env.activePoint>=0 ? (env.points[env.activePoint].offset/root.ticks).toFixed(3)+" s · "+
+            text: env.drawing ? (env.points.length>64 ? "Limite : 64 points" :
+                  "Crayon · "+env.points.length+" points") : env.activePoint>=0 ? (env.points[env.activePoint].offset/root.ticks).toFixed(3)+" s · "+
                   (env.points[env.activePoint].value/1000).toFixed(1) : ""
             color: "#ffffff"; font.pixelSize: 11
         }
@@ -580,6 +632,42 @@ ApplicationWindow {
             color: menuControl.enabled && (menuControl.highlighted || menuControl.hovered || menuControl.down)
                    ? "#36547a" : "transparent"
         }
+    }
+    Menu {
+        id: envelopeMenu
+        popupType: Popup.Item
+        width: 270
+        padding: 5
+        spacing: 2
+        background: Rectangle { radius: 7; color: "#202938"; border.color: "#50627e" }
+        property string cid: ""
+        property string parameter: ""
+        property var points: []
+        property string mode: "linear"
+        property int hit: -1
+        property int revision: -1
+        function openFor(id,param,values,interpolation,index,rev) {
+            cid=id; parameter=param; points=values; mode=interpolation; hit=index; revision=rev
+            popup()
+        }
+        function apply(values, interpolation) {
+            editor.setEnvelope(cid,parameter,JSON.stringify(values.length ?
+                {interpolation:interpolation,points:values} : null),revision)
+        }
+        DarkMenuItem { text: (envelopeMenu.mode==="linear" ? "✓  " : "")+"Linéaire"
+            enabled: envelopeMenu.points.length>0 && envelopeMenu.mode!=="linear"
+            onTriggered: envelopeMenu.apply(envelopeMenu.points,"linear") }
+        DarkMenuItem { objectName: "envelopeHold"; text: (envelopeMenu.mode==="hold" ? "✓  " : "")+"Par paliers"
+            enabled: envelopeMenu.points.length>0 && envelopeMenu.mode!=="hold"
+            onTriggered: envelopeMenu.apply(envelopeMenu.points,"hold") }
+        DarkMenuItem { text: "Supprimer le point"; enabled: envelopeMenu.hit>=0
+            onTriggered: {
+                let values=envelopeMenu.points.slice()
+                values.splice(envelopeMenu.hit,1)
+                envelopeMenu.apply(values,envelopeMenu.mode)
+            } }
+        DarkMenuItem { text: "Effacer l'enveloppe"; enabled: envelopeMenu.points.length>0
+            onTriggered: envelopeMenu.apply([],envelopeMenu.mode) }
     }
     Menu {
         id: clipMenu
@@ -636,6 +724,9 @@ ApplicationWindow {
     Shortcut { enabled: !!editor && editor.automationAvailable && root.idleGesture &&
                         !inspectorPanel.editingText && !videoParam.activeFocus && !audioParam.activeFocus;
                sequence: "A"; onActivated: root.automationMode = !root.automationMode }
+    Shortcut { enabled: root.automationMode && root.idleGesture && !inspectorPanel.editingText &&
+                        !videoParam.activeFocus && !audioParam.activeFocus;
+               sequence: "B"; onActivated: root.pencilMode = !root.pencilMode }
     Dialog {
         id: renameDialog
         property string trackId: ""
@@ -1204,6 +1295,13 @@ ApplicationWindow {
                 enabled: root.idleGesture
                 onClicked: root.automationMode = !root.automationMode
             }
+            Tool {
+                visible: root.automationMode
+                objectName: "automationPencil"
+                text: root.pencilMode ? "Crayon ✓ (B)" : "Crayon (B)"
+                enabled: root.idleGesture
+                onClicked: root.pencilMode = !root.pencilMode
+            }
             Label { visible: root.automationMode; text: "Vidéo"; color: "#a9b9cf" }
             ComboBox {
                 id: videoParam
@@ -1225,7 +1323,8 @@ ApplicationWindow {
                 popup.background: Rectangle { color: "#202938"; border.color: "#50627e" }
             }
             Label {
-                text: root.automationMode ? "Double-clic : point · Glisser : modifier · Clic droit : supprimer" :
+                text: root.automationMode ? (root.pencilMode ? "Dessiner · Clic droit : courbe" :
+                    "Double-clic : point · Glisser : modifier · Clic droit : courbe") :
                     "Ctrl + clic : sélection multiple · Alt + glisser : copie · Clic droit : édition · Ctrl+C / X / V / D"
                 color: "#a9b9cf"; wrapMode: Text.Wrap; Layout.fillWidth: true
             }

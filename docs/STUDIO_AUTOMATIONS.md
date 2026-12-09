@@ -136,3 +136,26 @@ temporaire. Tests purs d'évaluation et PCM. La cadence, les gestes live
 et la synchronisation physique restent à qualifier sous Windows.
 
 Smoke audiovisuel étendu : coexistence moniteur/courbe, commit v3, image exacte de la nouvelle révision, aperçu temporaire sans mutation, annulation et restauration. Le test utilise les slots pour la partie audiovisuelle ; les gestes réels restent à qualifier.
+
+
+## Lot 07E.1 — Crayon et interpolation par enveloppe
+
+Dans le mode A, bouton Crayon ou B : dessin libre à la souris sur la courbe
+sélectionnée. Grille adaptative au nombre d'images du clip (au plus 33
+positions, extrémités incluses) ; les positions traversées sont interpolées
+entre événements souris, y compris si le geste revient en arrière. Les
+points hors de la zone parcourue sont conservés, avec des ancres à une image
+avant/après pour limiter l'incidence du raccord (arrondi au millième).
+Un seul commit au relâchement, Escape annule ; au-delà des 64 points
+existants par enveloppe, le geste est refusé sans mutation. L'aperçu
+vidéo temporaire de 07D est réutilisé, audio recalculé au commit.
+Clic droit sur le clip en mode Automation : menu sombre Linéaire / Par
+paliers, suppression du point visé ou effacement de l'enveloppe. Le choix
+s'applique à l'enveloppe entière, avec une seule révision. Le clic droit
+ne supprime plus immédiatement un point. Courbes Bézier et interpolation
+par segment restent à définir (07E.2), notamment la conservation après
+split/trim et la parité d'export. Le modèle v3 et le moteur 07D restent
+inchangés. Tests JS purs sur la grille, le dessin aller-retour et les
+raccords, smoke QtTest du crayon en mode isolé. Test natif Windows requis.
+
+Le smoke isolé exerce également le clic droit et la sélection de Par paliers, puis vérifie la révision unique et Undo. L'interface et ce smoke restent à exécuter sous Windows.

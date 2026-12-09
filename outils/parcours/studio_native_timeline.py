@@ -914,6 +914,40 @@ def gui(smoke=False, av_factory=None, automation_edit=False):
                         automation_checks["undo_create"] = bridge.model.document == before
                         bridge.redo()
                         automation_checks["redo_create"] = bridge.model.document["tracks"][0]["clips"][0] == clip
+                        window.setProperty("pencilMode",True)
+                        QTest.qWait(30)
+                        area = window.findChild(QQuickItem,"automationArea_"+cid)
+                        baseline = bridge.model.document
+                        rev = bridge.revision
+                        start = area.mapToScene(QPointF(8,area.height()-10)).toPoint()
+                        finish = area.mapToScene(QPointF(area.width()-8,10)).toPoint()
+                        QTest.mousePress(window,Qt.MouseButton.LeftButton,Qt.KeyboardModifier.NoModifier,start)
+                        QTest.mouseMove(window,finish)
+                        QTest.qWait(30)
+                        automation_checks["pencil_draft_no_edit"] = bridge.revision == rev
+                        QTest.mouseRelease(window,Qt.MouseButton.LeftButton,Qt.KeyboardModifier.NoModifier,finish)
+                        QTest.qWait(50)
+                        curve = bridge.model.document["tracks"][0]["clips"][0]["automation"]["opacity"]
+                        automation_checks["pencil_single_commit"] = bridge.revision == rev+1 and 2 <= len(curve["points"]) <= 64
+                        bridge.undo()
+                        automation_checks["pencil_undo"] = bridge.model.document == baseline
+                        window.setProperty("pencilMode",False)
+                        QTest.qWait(30)
+                        area = window.findChild(QQuickItem,"automationArea_"+cid)
+                        pos = area.mapToScene(QPointF(area.width()/2,area.height()/2)).toPoint()
+                        rev = bridge.revision
+                        QTest.mouseClick(window,Qt.MouseButton.RightButton,Qt.KeyboardModifier.NoModifier,pos)
+                        QTest.qWait(100)
+                        item = window.findChild(QQuickItem,"envelopeHold")
+                        require(item is not None and item.isVisible(),"Menu d'interpolation introuvable")
+                        automation_checks["interpolation_menu_no_edit"] = bridge.revision == rev
+                        pos = item.mapToScene(QPointF(item.width()/2,item.height()/2)).toPoint()
+                        QTest.mouseClick(window,Qt.MouseButton.LeftButton,Qt.KeyboardModifier.NoModifier,pos)
+                        QTest.qWait(50)
+                        curve = bridge.model.document["tracks"][0]["clips"][0]["automation"]["opacity"]
+                        automation_checks["hold_commit"] = bridge.revision == rev+1 and curve["interpolation"] == "hold"
+                        bridge.undo()
+                        automation_checks["hold_undo"] = bridge.model.document == baseline
                         passed = all(automation_checks.values())
                     except Exception as exc:
                         automation_checks["error"] = str(exc)
