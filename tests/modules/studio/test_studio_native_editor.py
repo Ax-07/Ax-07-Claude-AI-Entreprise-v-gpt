@@ -54,3 +54,32 @@ class EditorPlanTest(unittest.TestCase):
         self.assertIsNone(poc.scrub_candidate(30, 29, [32, 90]))
         self.assertEqual(poc.scrub_candidate(30, None, [90]), 90)
         self.assertIsNone(poc.scrub_candidate(30, None, []))
+
+
+    def test_dynamic_tracks_and_mute_hide(self):
+        top = self.doc["tracks"][0]["id"]
+        a2 = self.doc["tracks"][2]["id"]
+        self.model.toggle_track(top, "hidden")
+        self.model.toggle_track(a2, "muted")
+        self.assertEqual(poc.plan(self.model.document)["video"][1], [])
+        self.assertEqual(poc.plan(self.model.document)["audio"][1], [])
+        v = self.model.add_track("video")
+        a = self.model.add_track("audio")
+        self.assertEqual(len(poc.plan(self.model.document)["video"]), 3)
+        self.assertEqual(len(poc.plan(self.model.document)["audio"]), 3)
+        self.model.remove_track(v)
+        self.model.remove_track(a)
+        self.assertEqual(len(poc.plan(self.model.document)["video"]), 2)
+
+    def test_empty_timeline_plan(self):
+        for track in self.doc["tracks"]:
+            self.model.delete([c["id"] for c in track["clips"]])
+            self.model.remove_track(track["id"])
+        self.assertEqual(poc.plan(self.model.document), {"video": [], "audio": []})
+
+
+    def test_video_order_changes_plan(self):
+        top = self.doc["tracks"][0]["id"]
+        self.model.reorder_track(top, 1)
+        self.assertEqual(poc.plan(self.model.document)["video"],
+                         [[("overlay-proxy.mp4", 60, 0, 60)], [("base-proxy.mp4", 0, 0, 180)]])

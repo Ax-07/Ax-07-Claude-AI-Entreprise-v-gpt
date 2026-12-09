@@ -13,9 +13,10 @@ import uuid
 # -I exclut le dépôt du sys.path : ajouter uniquement la racine connue.
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from ai_studio.studio.models import TICKS, new_document, validate, require
+from ai_studio.studio.models import TICKS, new_document, validate, require, label
 
 HISTORY_LIMIT = 40
+MAX_TRACKS = 8
 FRAME = TICKS // 30
 HORIZON = 12 * TICKS
 SNAP_DISTANCE = 3 * FRAME
@@ -87,6 +88,7 @@ class Timeline:
 
     def _validate(self, doc):
         validate(doc, self._assets)
+        require(len(doc["tracks"]) <= MAX_TRACKS, "POC : huit pistes maximum")
         for t in doc["tracks"]:
             end = 0
             for c in sorted(t["clips"], key=lambda c: c["start"]):
@@ -96,11 +98,66 @@ class Timeline:
                 end = c["start"] + c["duration"]
                 require(end <= HORIZON, "Limite du prototype : 12 secondes")
 
-    def _track(self, doc, tid):
+    def _find_track(self, doc, tid):
         t = next((t for t in doc["tracks"] if t["id"] == tid), None)
         require(t is not None, "Piste introuvable")
+        return t
+
+    def _track(self, doc, tid):
+        t = self._find_track(doc, tid)
         require(not t["locked"], "Piste verrouillée")
         return t
+
+    def add_track(self, kind):
+        require(kind in ("video", "audio"), "Type de piste non pris en charge")
+        doc = self.document
+        prefix = "V" if kind == "video" else "A"
+        names = {t["name"] for t in doc["tracks"]}
+        number = 1
+        while prefix+str(number) in names:
+            number += 1
+        tid = uuid.uuid4().hex
+        t = {"id": tid, "type": kind, "name": prefix+str(number),
+             "locked": False, "muted": False, "hidden": False, "clips": []}
+        # Ajouter en haut de la famille de pistes, sans modifier l'ordre des autres.
+        index = next((i for i, old in enumerate(doc["tracks"]) if old["type"] == kind),
+                     0 if kind == "video" else len(doc["tracks"]))
+        doc["tracks"].insert(index, t)
+        self._commit(doc)
+        return tid
+
+    def rename_track(self, tid, name):
+        doc = self.document
+        self._track(doc, tid)["name"] = label(name)
+        return self._commit(doc)
+
+    def toggle_track(self, tid, field):
+        doc = self.document
+        t = self._find_track(doc, tid)
+        require(field == "locked" or
+                (field == "hidden" and t["type"] == "video") or
+                (field == "muted" and t["type"] == "audio"), "Commande de piste incompatible")
+        t[field] = not t[field]
+        return self._commit(doc)
+
+    def reorder_track(self, tid, direction):
+        require(type(direction) is int and direction in (-1, 1), "Direction invalide")
+        doc = self.document
+        t = self._track(doc, tid)
+        i = doc["tracks"].index(t)
+        j = i+direction
+        require(0 <= j < len(doc["tracks"]) and doc["tracks"][j]["type"] == t["type"],
+                "Déplacement limité aux pistes de même type")
+        require(not doc["tracks"][j]["locked"], "Piste voisine verrouillée")
+        doc["tracks"][i], doc["tracks"][j] = doc["tracks"][j], doc["tracks"][i]
+        return self._commit(doc)
+
+    def remove_track(self, tid):
+        doc = self.document
+        t = self._track(doc, tid)
+        require(not t["clips"], "Vider la piste avant de la supprimer")
+        doc["tracks"].remove(t)
+        return self._commit(doc)
 
     def _locate(self, doc, cid):
         for t in doc["tracks"]:
@@ -363,6 +420,26 @@ def gui(smoke=False, av_factory=None):
         def moveToTrack(self, tid):
             if len(self.selection) == 1:
                 self.apply(lambda: self.model.move(self.selection, 0, tid, magnet=False))
+
+        @Slot(str)
+        def addTrack(self, kind):
+            self.apply(lambda: self.model.add_track(kind))
+
+        @Slot(str, str)
+        def renameTrack(self, tid, name):
+            self.apply(lambda: self.model.rename_track(tid, name))
+
+        @Slot(str, str)
+        def toggleTrack(self, tid, field):
+            self.apply(lambda: self.model.toggle_track(tid, field))
+
+        @Slot(str, int)
+        def reorderTrack(self, tid, direction):
+            self.apply(lambda: self.model.reorder_track(tid, direction))
+
+        @Slot(str)
+        def removeTrack(self, tid):
+            self.apply(lambda: self.model.remove_track(tid))
 
         @Slot()
         def split(self):

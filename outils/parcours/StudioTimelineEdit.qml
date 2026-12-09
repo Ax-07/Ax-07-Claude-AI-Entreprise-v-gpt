@@ -12,6 +12,10 @@ ApplicationWindow {
     color: "#10141c"
     title: av ? "Command HQ | Studio natif — Lot 04B" : "Command HQ | Studio natif — Lot 04A"
     property real scalePx: 90
+    readonly property int trackCount: editor ? editor.rows.length : 0
+    readonly property int laneHeight: 72
+    readonly property int timelineHeight: 36 + laneHeight*trackCount
+    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !renameDialog.visible
     readonly property real ticks: 240000
     readonly property int frameTicks: 8000
     property string gestureKind: ""
@@ -127,6 +131,9 @@ ApplicationWindow {
             }
         }
         if (!clips.length) return
+        for (let c of clips) {
+            if (rows[c.lane].locked) return
+        }
         gestureKind = kind
         gestureId = cid
         gestureClips = clips
@@ -198,12 +205,29 @@ ApplicationWindow {
             border.color: "#50627e"
         }
     }
-    Shortcut { enabled: root.gestureKind === "" && root.rulerPreview < 0; sequence: "Ctrl+Z"; onActivated: if (editor) editor.undo() }
-    Shortcut { enabled: root.gestureKind === "" && root.rulerPreview < 0; sequence: "Ctrl+Y"; onActivated: if (editor) editor.redo() }
-    Shortcut { enabled: root.gestureKind === "" && root.rulerPreview < 0; sequence: "Delete"; onActivated: if (editor) editor.remove() }
-    Shortcut { enabled: root.gestureKind === "" && root.rulerPreview < 0 && !zoomSlider.activeFocus; sequence: "Left"; onActivated: root.stepHead(-root.frameTicks) }
-    Shortcut { enabled: root.gestureKind === "" && root.rulerPreview < 0 && !zoomSlider.activeFocus; sequence: "Right"; onActivated: root.stepHead(root.frameTicks) }
+    Shortcut { enabled: root.idleGesture; sequence: "Ctrl+Z"; onActivated: if (editor) editor.undo() }
+    Shortcut { enabled: root.idleGesture; sequence: "Ctrl+Y"; onActivated: if (editor) editor.redo() }
+    Shortcut { enabled: root.idleGesture; sequence: "Delete"; onActivated: if (editor) editor.remove() }
+    Shortcut { enabled: root.idleGesture && !zoomSlider.activeFocus; sequence: "Left"; onActivated: root.stepHead(-root.frameTicks) }
+    Shortcut { enabled: root.idleGesture && !zoomSlider.activeFocus; sequence: "Right"; onActivated: root.stepHead(root.frameTicks) }
     Shortcut { enabled: root.rulerPreview >= 0; sequence: "Escape"; onActivated: root.cancelHead() }
+    Dialog {
+        id: renameDialog
+        property string trackId: ""
+        title: "Renommer la piste"
+        modal: true
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        anchors.centerIn: parent
+        TextField {
+            id: trackName
+            width: 280
+            maximumLength: 120
+            selectByMouse: true
+            onAccepted: renameDialog.accept()
+        }
+        onOpened: { trackName.forceActiveFocus(); trackName.selectAll() }
+        onAccepted: if (editor) editor.renameTrack(trackId, trackName.text)
+    }
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 16
@@ -268,30 +292,102 @@ ApplicationWindow {
             Tool { text: "+1i"; enabled: root.rulerPreview < 0 && root.gestureKind === ""; onClicked: root.stepHead(root.frameTicks) }
         }
         Label { text: "Tête rouge : saisir la poignée ou la ligne · ←/→ : une image · Alt : saisir le clip sous la ligne"; color: "#a9b9cf"; wrapMode: Text.Wrap; Layout.fillWidth: true }
+        RowLayout {
+            Tool { text: "+ Vidéo"; enabled: root.idleGesture && root.trackCount < 8; onClicked: editor.addTrack("video") }
+            Tool { text: "+ Audio"; enabled: root.idleGesture && root.trackCount < 8; onClicked: editor.addTrack("audio") }
+            Label { text: root.trackCount + "/8 pistes · clic sur le nom pour renommer"; color: "#a9b9cf" }
+            Item { Layout.fillWidth: true }
+            Label { text: "L : verrou · V/M : visibilité / sourdine"; color: "#a9b9cf" }
+        }
         Label { text: "Ctrl + clic : sélection multiple · Glisser : déplacement · Bords : trim · Flèche piste : transfert"; color: "#a9b9cf" }
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 0
-            Column {
-                Layout.preferredWidth: 135
+            Flickable {
+                Layout.preferredWidth: 204
                 Layout.fillHeight: true
-                Rectangle { width: 135; height: 36; color: "#1a2230" }
-                Repeater {
-                    model: editor ? editor.rows : []
-                    delegate: Rectangle {
-                        required property var modelData
-                        width: 135; height: 72
-                        color: "#1a2230"
-                        border.color: "#303d50"
-                        Row {
-                            anchors.centerIn: parent
-                            spacing: 8
-                            Label { text: modelData.name; color: "#e5eaf2"; anchors.verticalCenter: parent.verticalCenter }
-                            Tool {
-                                text: "→"
-                                enabled: !!editor && editor.selectionCount === 1
-                                onClicked: editor.moveToTrack(modelData.id)
+                contentWidth: 204
+                contentHeight: root.timelineHeight
+                contentY: scroll.contentY
+                interactive: false
+                clip: true
+                Column {
+                    width: 204
+                    Rectangle {
+                        width: 204; height: 36; color: "#1a2230"
+                        Label { anchors.centerIn: parent; text: "PISTES"; color: "#a9b9cf" }
+                    }
+                    Repeater {
+                        model: editor ? editor.rows : []
+                        delegate: Rectangle {
+                            id: trackHeader
+                            required property var modelData
+                            required property int index
+                            width: 204; height: root.laneHeight
+                            color: modelData.locked ? "#333544" : "#1a2230"
+                            border.color: "#303d50"
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 4
+                                spacing: 2
+                                RowLayout {
+                                    Tool {
+                                        text: trackHeader.modelData.name
+                                        Layout.fillWidth: true
+                                        enabled: root.idleGesture && !trackHeader.modelData.locked
+                                        onClicked: {
+                                            renameDialog.trackId = trackHeader.modelData.id
+                                            trackName.text = trackHeader.modelData.name
+                                            renameDialog.open()
+                                        }
+                                    }
+                                    Tool {
+                                        text: "↑"
+                                        Layout.preferredWidth: 29
+                                        enabled: root.idleGesture && !trackHeader.modelData.locked && trackHeader.index > 0 &&
+                                                 editor.rows[trackHeader.index-1].type === trackHeader.modelData.type &&
+                                                 !editor.rows[trackHeader.index-1].locked
+                                        onClicked: editor.reorderTrack(trackHeader.modelData.id, -1)
+                                    }
+                                    Tool {
+                                        text: "↓"
+                                        Layout.preferredWidth: 29
+                                        enabled: root.idleGesture && !trackHeader.modelData.locked && trackHeader.index+1 < root.trackCount &&
+                                                 editor.rows[trackHeader.index+1].type === trackHeader.modelData.type &&
+                                                 !editor.rows[trackHeader.index+1].locked
+                                        onClicked: editor.reorderTrack(trackHeader.modelData.id, 1)
+                                    }
+                                }
+                                RowLayout {
+                                    Tool {
+                                        text: trackHeader.modelData.locked ? "L ✓" : "L"
+                                        Layout.fillWidth: true
+                                        enabled: root.idleGesture
+                                        onClicked: editor.toggleTrack(trackHeader.modelData.id, "locked")
+                                    }
+                                    Tool {
+                                        text: trackHeader.modelData.type === "video" ?
+                                              (trackHeader.modelData.hidden ? "V ×" : "V ✓") :
+                                              (trackHeader.modelData.muted ? "M ✓" : "M")
+                                        Layout.fillWidth: true
+                                        enabled: root.idleGesture
+                                        onClicked: editor.toggleTrack(trackHeader.modelData.id,
+                                                   trackHeader.modelData.type === "video" ? "hidden" : "muted")
+                                    }
+                                    Tool {
+                                        text: "→"
+                                        Layout.fillWidth: true
+                                        enabled: root.idleGesture && !!editor && editor.selectionCount === 1 && !trackHeader.modelData.locked
+                                        onClicked: editor.moveToTrack(trackHeader.modelData.id)
+                                    }
+                                    Tool {
+                                        text: "×"
+                                        Layout.preferredWidth: 29
+                                        enabled: root.idleGesture && !trackHeader.modelData.locked && trackHeader.modelData.clips.length === 0
+                                        onClicked: editor.removeTrack(trackHeader.modelData.id)
+                                    }
+                                }
                             }
                         }
                     }
@@ -303,10 +399,11 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: 12 * root.scalePx
-                contentHeight: 324
+                contentHeight: root.timelineHeight
                 clip: true
                 interactive: false
                 ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AlwaysOn }
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                 Rectangle {
                     width: scroll.contentWidth; height: 36
                     color: "#202938"
@@ -336,8 +433,8 @@ ApplicationWindow {
                         id: lane
                         required property var modelData
                         required property int index
-                        y: 36 + index * 72
-                        width: scroll.contentWidth; height: 72
+                        y: 36 + index * root.laneHeight
+                        width: scroll.contentWidth; height: root.laneHeight
                         color: index % 2 ? "#202938" : "#19212e"
                         border.color: "#303d50"
                         MouseArea {
@@ -355,7 +452,9 @@ ApplicationWindow {
                                 x: modelData.start / root.ticks * root.scalePx
                                 width: Math.max(2, modelData.duration / root.ticks * root.scalePx)
                                 y: 8; height: 56; radius: 4
-                                color: lane.modelData.type === "video" ? "#365f9a" : "#28634f"
+                                color: lane.modelData.locked ? "#515666" :
+                                       lane.modelData.hidden || lane.modelData.muted ? "#394858" :
+                                       lane.modelData.type === "video" ? "#365f9a" : "#28634f"
                                 property bool selected: !!editor && editor.selectedIds.indexOf(modelData.id) >= 0
                                 opacity: root.gestureMoved && root.gestureClips.some(c => c.id === modelData.id) ? 0.3 : 1
                                 border.width: selected ? 2 : 1
@@ -371,6 +470,7 @@ ApplicationWindow {
                                 }
                                 MouseArea {
                                     id: body
+                                    enabled: !lane.modelData.locked
                                     anchors.fill: parent
                                     anchors.leftMargin: Math.min(7, parent.width/3)
                                     anchors.rightMargin: Math.min(7, parent.width/3)
@@ -400,6 +500,7 @@ ApplicationWindow {
                                         opacity: 0.8
                                         MouseArea {
                                             anchors.fill: parent
+                                            enabled: !lane.modelData.locked
                                             cursorShape: Qt.SizeHorCursor
                                             onPressed: function(mouse) {
                                                 root.beginGesture(grip.modelData, clipBox.modelData.id, mapToItem(scroll.contentItem, mouse.x, 0).x)
@@ -424,7 +525,7 @@ ApplicationWindow {
                         required property var modelData
                         visible: root.gestureMoved
                         x: root.ghostStart(modelData)/root.ticks*root.scalePx
-                        y: 44 + modelData.lane*72
+                        y: 44 + modelData.lane*root.laneHeight
                         width: Math.max(2, root.ghostDuration(modelData)/root.ticks*root.scalePx)
                         height: 56
                         radius: 4
@@ -450,7 +551,7 @@ ApplicationWindow {
                     x: root.headX-15
                     y: 0
                     width: 31
-                    height: 324
+                    height: root.timelineHeight
                     Rectangle {
                         x: 14
                         y: 29

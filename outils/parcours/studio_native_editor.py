@@ -32,8 +32,8 @@ def plan(doc):
     _, assets = editor["fixture"]()
     model = editor["Timeline"](doc, assets)
     doc = model.document
-    if doc["archived"] or len(doc["tracks"]) != 4:
-        raise ValueError("POC : quatre pistes non archivées")
+    if doc["archived"]:
+        raise ValueError("POC : projet archivé")
     result = {"video": [], "audio": []}
     for track in reversed(doc["tracks"]):
         kind = track["type"]
@@ -44,8 +44,6 @@ def plan(doc):
                 segments.append((name, clip["start"]//FRAME, clip["source_in"]//FRAME,
                                  clip["duration"]//FRAME))
         result[kind].append(segments)
-    if any(len(result[k]) != 2 for k in result):
-        raise ValueError("POC : deux pistes vidéo et deux pistes audio")
     return result
 
 
@@ -259,8 +257,44 @@ def check(mlt, folder):
     deleted = test([(165, False, True)])
     timeline.undo()
     restored = test([(165, True, True)])
+    timeline.toggle_track(top["id"], "hidden")
+    timeline.toggle_track(a2["id"], "muted")
+    hidden_muted = test([(165, False, False)])
+    timeline.undo()
+    timeline.undo()
+    added_video = timeline.add_track("video")
+    added_audio = timeline.add_track("audio")
+    # Nouvelle piste vide : déplacer un clip vers elle, puis vérifier sa composition.
+    timeline.move([vid], 0, added_video, magnet=False)
+    right_audio = next(c["id"] for track in timeline.document["tracks"] if track["id"] == a2["id"]
+                       for c in track["clips"] if c["start"] == 5*TICKS)
+    timeline.move([right_audio], 0, added_audio, magnet=False)
+    expanded = test([(165, True, True)])
+    timeline.move([right_audio], 0, a2["id"], magnet=False)
+    timeline.remove_track(top["id"])
+    timeline.remove_track(added_audio)
+    reduced = test([(165, True, True)])
+    timeline.reorder_track(added_video, 1)
+    reordered = Graph(mlt, folder, timeline.document)
+    raw = reordered.frame(165)
+    k = (440*WIDTH+100)*3
+    r,g,b = raw[k:k+3]
+    if not (b > 170 and r < 65 and g < 65):
+        raise RuntimeError("Ordre vidéo non répercuté dans la composition")
+    del reordered
+    timeline.undo()
+    empty = editor["Timeline"](doc, assets)
+    for track in doc["tracks"]:
+        empty.delete([c["id"] for c in track["clips"]])
+        empty.remove_track(track["id"])
+    graph = Graph(mlt, folder, empty.document)
+    silent = graph.pcm()
+    if max(graph.frame(90)) > 20 or max(map(abs, silent), default=0) > 0:
+        raise RuntimeError("Montage sans piste non noir/silencieux")
     return {"status": "ok", "initial": initial, "moved": moved, "trim_split": edited,
-            "deleted": deleted, "undo": restored, "revision": timeline.revision,
+            "deleted": deleted, "undo": restored, "hidden_muted": hidden_muted,
+            "expanded_tracks": expanded, "removed_empty_tracks": reduced,
+            "reordered_video": True, "empty_timeline": True, "revision": timeline.revision,
             "scope": "synthetic MLT content and offline PCM, not physical AV sync"}
 
 

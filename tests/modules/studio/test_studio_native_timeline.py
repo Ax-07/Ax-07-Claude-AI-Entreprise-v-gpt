@@ -95,3 +95,42 @@ class TimelineTest(unittest.TestCase):
         self.assertFalse(self.model.trim(self.cid, "left", 2*poc.TICKS, magnet=False))
         self.assertFalse(self.model.trim(self.cid, "right", 4*poc.TICKS, magnet=False))
         self.assertEqual(self.model.revision, 0)
+
+
+    def test_track_lifecycle_and_history(self):
+        tid = self.model.add_track("video")
+        self.assertEqual(self.model.document["tracks"][0]["id"], tid)
+        self.model.rename_track(tid, "Plans de coupe")
+        self.model.reorder_track(tid, 1)
+        self.assertEqual(self.model.document["tracks"][1]["id"], tid)
+        self.model.remove_track(tid)
+        self.assertEqual(self.model.document, self.doc)
+        self.model.undo()
+        self.assertEqual(self.model.document["tracks"][1]["name"], "Plans de coupe")
+
+    def test_track_safety(self):
+        tid = self.top["id"]
+        with self.assertRaises(ValueError):
+            self.model.remove_track(tid)
+        with self.assertRaises(ValueError):
+            self.model.toggle_track(tid, "muted")
+        self.model.toggle_track(tid, "locked")
+        with self.assertRaises(ValueError):
+            self.model.move([self.cid], poc.TICKS)
+        with self.assertRaises(ValueError):
+            self.model.reorder_track(tid, 1)
+        with self.assertRaises(ValueError):
+            self.model.rename_track(tid, "Interdit")
+        self.model.toggle_track(tid, "hidden")
+        self.model.toggle_track(tid, "locked")
+        self.assertTrue(self.model.document["tracks"][0]["hidden"])
+
+    def test_track_limit_and_wrong_type_reorder(self):
+        for _ in range(4):
+            self.model.add_track("audio")
+        before = self.model.document
+        with self.assertRaises(ValueError):
+            self.model.add_track("video")
+        with self.assertRaises(ValueError):
+            self.model.reorder_track(self.base["id"], 1)
+        self.assertEqual(self.model.document, before)
