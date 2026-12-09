@@ -205,7 +205,7 @@ class Timeline:
         return True
 
 
-def gui(smoke=False):
+def gui(smoke=False, av_factory=None):
     from PySide6.QtCore import QObject, Property, Signal, Slot, QUrl, QTimer, QPoint, QPointF, Qt
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtQml import QQmlApplicationEngine
@@ -231,6 +231,7 @@ def gui(smoke=False):
             self.row_updates = 0
             self.commit_times = []
             self.drag_reports = []
+            self.av = None
 
         def build_rows(self):
             rows = self.model.document["tracks"]
@@ -283,6 +284,8 @@ def gui(smoke=False):
                     self.selection = [cid for cid in self.selection if cid in ids]
                     self.row_updates += 1
                     self.rowsChanged.emit()
+                    if self.av is not None:
+                        self.av.load(self.model.revision, self.model.document, self.head)
                 self.message = "Document valide · révision locale " + str(self.model.revision)
             except ValueError as exc:
                 self.message = str(exc)
@@ -315,6 +318,18 @@ def gui(smoke=False):
             if next_head != self.head:
                 self.head = next_head
                 self.headChanged.emit()
+            if self.av is not None:
+                self.av.seek(next_head)
+
+        def from_transport(self, pos):
+            if pos != self.head:
+                self.head = pos
+                self.headChanged.emit()
+
+        @Slot()
+        def pausePreview(self):
+            if self.av is not None:
+                self.av.pause()
 
         @Slot(bool)
         def snapping(self, enabled):
@@ -361,8 +376,12 @@ def gui(smoke=False):
     warnings = []
     engine.warnings.connect(lambda errors: warnings.extend(e.toString() for e in errors))
     engine.rootContext().setContextProperty("editor", bridge)
+    if av_factory is not None:
+        bridge.av = av_factory(bridge, engine, smoke)
+    engine.rootContext().setContextProperty("av", bridge.av)
     passed = False
     head_checks = {}
+    av_checks = {}
     try:
         engine.load(QUrl.fromLocalFile(str(Path(__file__).with_name("StudioTimelineEdit.qml"))))
         if not engine.rootObjects():
@@ -410,22 +429,50 @@ def gui(smoke=False):
                 passed = (isolated and restored and bridge.revision == 3 and bridge.model.document != before
                           and bridge.row_updates == 3 and len(head_checks) == 3
                           and all(value is True for value in head_checks.values()))
-                app.exit(0 if passed else 1)
+                if bridge.av is None or not passed:
+                    app.exit(0 if passed else 1)
+                    return
+                # Attendre la dernière révision, puis exercer le transport.
+                deadline = time.monotonic() + 45
+                started = False
+                def check_av():
+                    nonlocal started, passed
+                    av = bridge.av
+                    if av.failure or time.monotonic() > deadline:
+                        av_checks["error"] = av.failure or "Délai aperçu"
+                        passed = False
+                        app.exit(1)
+                        return
+                    if not started and av.ready:
+                        av_checks["revision"] = av.active_revision == bridge.revision
+                        av_checks["image"] = av.shown == bridge.head // FRAME
+                        av.toggle()
+                        started = True
+                    elif started and av.playing and av.elapsed_us >= 200000 and av.shown > 2:
+                        av_checks["playback"] = True
+                        passed = all(av_checks.values())
+                        app.exit(0 if passed else 1)
+                        return
+                    QTimer.singleShot(30, check_av)
+                QTimer.singleShot(30, check_av)
             QTimer.singleShot(200, check)
         code = app.exec()
     finally:
+        if bridge.av is not None:
+            bridge.av.close()
         delete(engine)
     if smoke:
         ok = passed and code == 0 and not warnings
         print(json.dumps({"qml_smoke": "ok" if ok else "failed", "qml_warning_count": len(warnings),
                           "revision": bridge.revision, "row_updates": bridge.row_updates,
-                          "playhead_checks": head_checks, "warnings": warnings}, ensure_ascii=False))
+                          "playhead_checks": head_checks, "av_checks": av_checks, "warnings": warnings}, ensure_ascii=False))
         return 0 if ok else 1
     print(json.dumps({"revision": bridge.revision, "row_updates": bridge.row_updates,
                       "commit_timing": gesture_report(bridge.commit_times),
                       "drag_count": len(bridge.drag_reports),
                       "last_drag": bridge.drag_reports[-1] if bridge.drag_reports else None,
                       "qml_warning_count": len(warnings),
+                      "av": bridge.av.report() if bridge.av is not None else None,
                       "scope": "Qt event intervals and synchronous commit; not display FPS"},
                      ensure_ascii=False))
     return code

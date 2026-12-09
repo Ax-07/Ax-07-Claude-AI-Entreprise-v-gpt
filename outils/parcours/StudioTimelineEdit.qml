@@ -5,12 +5,12 @@ import QtQuick.Layouts
 ApplicationWindow {
     id: root
     width: 1200
-    height: 650
+    height: av ? 890 : 650
     minimumWidth: 850
-    minimumHeight: 470
+    minimumHeight: av ? 780 : 470
     visible: true
     color: "#10141c"
-    title: "Command HQ | Studio natif — Lot 04A"
+    title: av ? "Command HQ | Studio natif — Lot 04B" : "Command HQ | Studio natif — Lot 04A"
     property real scalePx: 90
     readonly property real ticks: 240000
     readonly property int frameTicks: 8000
@@ -40,6 +40,7 @@ ApplicationWindow {
     }
     function beginHead(viewportX, preserveOffset) {
         if (!editor || gestureKind !== "" || rulerPreview >= 0) return
+        editor.pausePreview()
         headGrabOffset = preserveOffset ? viewportX+scroll.contentX-headX : 0
         headPointerX = viewportX
         headHasMoved = false
@@ -106,6 +107,7 @@ ApplicationWindow {
         return distance <= 3*frameTicks ? nearest : target
     }
     function beginGesture(kind, cid, x) {
+        editor.pausePreview()
         let rows = editor.rows
         let ids = kind === "move" && editor.selectedIds.indexOf(cid) >= 0 ? editor.selectedIds : [cid]
         let clips = []
@@ -202,7 +204,50 @@ ApplicationWindow {
         anchors.margins: 16
         spacing: 10
         Label { text: "Studio natif · Timeline interactive"; font.pixelSize: 24; color: "#e5eaf2" }
-        Label { text: "Fixtures locales · modèle Command HQ v1 · montage sans moniteur vidéo (04A)"; color: "#a9b9cf" }
+        Label { text: av ? "Fixtures locales · modèle Command HQ v1 · aperçu MLT révisionné" : "Fixtures locales · modèle Command HQ v1 · montage sans moniteur vidéo (04A)"; color: "#a9b9cf" }
+        Rectangle {
+            visible: !!av
+            Layout.fillWidth: true
+            Layout.preferredHeight: av ? 270 : 0
+            color: "#1a2230"
+            radius: 8
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 8
+                RowLayout {
+                    Label { text: "MONITEUR PROGRAMME"; color: "#a9b9cf"; font.bold: true }
+                    Item { Layout.fillWidth: true }
+                    Label { text: av ? av.status : ""; color: "#e5eaf2"; elide: Text.ElideRight; Layout.maximumWidth: 650 }
+                }
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    color: "#070a10"
+                    Image {
+                        anchors.fill: parent
+                        fillMode: Image.PreserveAspectFit
+                        source: av && av.imageSerial > 0 && av.validImage ? "image://editpreview/" + av.imageSerial : ""
+                        cache: false
+                        asynchronous: false
+                    }
+                    Label {
+                        anchors.centerIn: parent
+                        visible: !!av && !av.validImage
+                        text: "Préparation de l’aperçu…"
+                        color: "#a9b9cf"
+                    }
+                }
+                RowLayout {
+                    Layout.alignment: Qt.AlignHCenter
+                    Tool { text: av && av.playingOrPreparing ? "Pause" : "Lecture"; enabled: !!av && (av.ready || av.playingOrPreparing); onClicked: av.toggle() }
+                    Label { text: "Crête PCM"; color: "#a9b9cf" }
+                    Rectangle {
+                        width: 140; height: 10; radius: 3; color: "#10141c"
+                        Rectangle { width: parent.width*(av ? av.peak : 0); height: parent.height; radius: 3; color: "#48b987" }
+                    }
+                }
+            }
+        }
         RowLayout {
             Tool { text: "Annuler"; enabled: !!editor && editor.canUndo; onClicked: editor.undo() }
             Tool { text: "Rétablir"; enabled: !!editor && editor.canRedo; onClicked: editor.redo() }

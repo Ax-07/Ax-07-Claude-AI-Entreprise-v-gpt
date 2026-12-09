@@ -206,6 +206,9 @@ jobs:
       - name: Studio natif (édition timeline sans Qt ni MLT)
         working-directory: .
         run: python -m unittest discover -s tests/modules/studio -p test_studio_native_timeline.py -v
+      - name: Studio natif (plan et cache révisionné)
+        working-directory: .
+        run: python -m unittest discover -s tests/modules/studio -p test_studio_native_editor.py -v
   frontend-windows:
     # Windows résout les noms de modules sans distinction de casse.
     runs-on: windows-latest

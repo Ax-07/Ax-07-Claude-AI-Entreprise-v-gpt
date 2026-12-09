@@ -28,3 +28,16 @@ En fermeture normale : revision, row_updates, commit_timing (médiane/max des ap
 Retour propriétaire : la fluidité s'est améliorée avec 04A.1, mais la ligne rouge reste peu pratique. Poignée rouge de 27 px dans la règle, zone de prise de 31 px en haut et 13 px sur la ligne (sur les pistes). Le drag conserve le décalage de prise, sans saut initial. Clic/glisser sur la règle ou les zones vides, défilement horizontal automatique en bord de viewport pendant le geste, Escape annule ; Alt+clic sur la ligne laisse passer la manipulation du clip situé dessous. Boutons début, -1/+1 image, raccourcis gauche/droite (hors focus du zoom), affichage secondes et numéro d'image. Aucun snap aux bords des clips pour la tête, précision à une image. Position provisoire dans QML, un seul seek final, aucune révision du montage ni reconstruction des lignes pour le scrubbing.
 
 Smoke étendu avec événements souris QtTest sur la poignée, la ligne et la règle ; conserve les contrôles move/undo/redo. Test de coordonnées à 90 px/s et vérification de l'absence de révision/row_update durant les déplacements. La fluidité visuelle, le défilement automatique, Alt et les raccourcis restent à vérifier manuellement. Aucun changement de dépendance (QtTest fait partie de PySide6), du moteur MLT ni du backend. Le lot 04B reste à faire après validation.
+
+
+## Lot 04B — Aperçu révisionné sur fixtures
+
+Le nouveau lanceur studio_native_editor.py réutilise la timeline 04A et le générateur de médias 03. Le mode historique sans MLT reste disponible. Graphes vidéo et audio dérivés du snapshot canonique, seeks explicites, proxy 540p, fond noir et silence pour les trous, piste vidéo inférieure plein cadre et piste supérieure avec rectangle fixe (convention du POC, pas un effet canonique enregistré). Le mix est préparé par MLT à chaque révision ; la durée de travail reste fixe à 12 s. Le transport Qt lit le PCM en mémoire. Les médias, chemins et identifiants sont exclusivement les quatre fixtures locales. Aucun chargement de projet ni accès serveur.
+
+Le worker est propriétaire du graphe, une demande en vol, changements coalescés vers le dernier snapshot, cache RGB borné 24 images, prélecture 12 et tampon de départ 8. Les images et le PCM d'une ancienne révision ne sont jamais réutilisés pour la nouvelle. La tête reste locale pendant le drag, preview au relâchement. Le transport s'arrête pendant un geste ou une édition ; pas de reprise automatique. La reconstruction peut prendre du temps, le moniteur est masqué jusqu'à une image valide. Le test --check contrôle les positions et le mix avant/après déplacement, trim/split et suppression ; --smoke exerce la fenêtre et la dernière révision puis le transport muet. La synchronisation physique et les performances réelles ne sont pas garanties.
+
+    git pull --ff-only origin migration/react-frontend && python -I outils/parcours/studio_native_editor.py --check
+    python -I outils/parcours/studio_native_editor.py --smoke
+    python -I outils/parcours/studio_native_editor.py
+
+Recette manuelle : positionner la tête à 3 s, déplacer V2 vers 4 s, vérifier la disparition du rectangle à 3 s et sa présence à 5 s ; déplacer A2, vérifier la tonalité à la nouvelle position ; scinder, rogner, supprimer, undo/redo ; lecture après changement et gestes rapides. Le mode 04A reste utile pour isoler les problèmes d'interface.

@@ -1,0 +1,554 @@
+"""Lot 04B : prévisualisation MLT révisionnée, fixtures uniquement."""
+from __future__ import annotations
+
+import argparse
+from array import array
+from concurrent.futures import ThreadPoolExecutor
+import gc
+import json
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import wave
+
+HERE = Path(__file__).resolve().parent
+editor = runpy.run_path(str(HERE / "studio_native_timeline.py"))
+multi = runpy.run_path(str(HERE / "studio_native_multipiste.py"))
+FRAME, TICKS = editor["FRAME"], editor["TICKS"]
+TOTAL = editor["HORIZON"] // FRAME
+WIDTH, HEIGHT, FPS, RATE = (multi[k] for k in ("WIDTH", "HEIGHT", "FPS", "RATE"))
+SAMPLES = RATE // FPS
+FILES = {f"{i:032x}": name for i, name in enumerate(
+    ("base-proxy.mp4", "overlay-proxy.mp4", "a.wav", "b.wav"), 1)}
+BLACK, SILENCE = "black.mp4", "silence.wav"
+
+
+def plan(doc):
+    """Adaptation fermée : validation canonique, ordre du bas vers le haut."""
+    _, assets = editor["fixture"]()
+    model = editor["Timeline"](doc, assets)
+    doc = model.document
+    if doc["archived"] or len(doc["tracks"]) != 4:
+        raise ValueError("POC : quatre pistes non archivées")
+    result = {"video": [], "audio": []}
+    for track in reversed(doc["tracks"]):
+        kind = track["type"]
+        segments = []
+        if not (track["hidden"] if kind == "video" else track["muted"]):
+            for clip in sorted(track["clips"], key=lambda c: c["start"]):
+                name = FILES[clip["asset_id"]]
+                segments.append((name, clip["start"]//FRAME, clip["source_in"]//FRAME,
+                                 clip["duration"]//FRAME))
+        result[kind].append(segments)
+    if any(len(result[k]) != 2 for k in result):
+        raise ValueError("POC : deux pistes vidéo et deux pistes audio")
+    return result
+
+
+def cache_key(revision, position):
+    return revision, position
+
+
+def accept_result(wanted_revision, result_revision):
+    return wanted_revision == result_revision
+
+
+def clock_frame(origin, us):
+    return min(TOTAL-1, origin + max(0, us)*FPS//1_000_000)
+
+
+def generate(folder):
+    multi["generate"](folder)
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("FFmpeg absent")
+    subprocess.run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "color=c=black:s=960x540:r=30",
+                    "-frames:v", str(TOTAL), "-an", "-c:v", "libx264",
+                    "-preset", "ultrafast", "-g", "1", "-threads", "2",
+                    "-pix_fmt", "yuv420p", str(folder / BLACK)],
+                   check=True, timeout=90, stdin=subprocess.DEVNULL)
+    with wave.open(str(folder / SILENCE), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(bytes(TOTAL*SAMPLES*4))
+
+
+class Graph:
+    def __init__(self, mlt, folder, doc):
+        self.mlt, self.folder = mlt, folder
+        layout = plan(doc)
+        p = self.profile = mlt.Profile()
+        p.set_explicit(1)
+        p.set_width(WIDTH)
+        p.set_height(HEIGHT)
+        p.set_frame_rate(FPS, 1)
+        p.set_progressive(1)
+        p.set_sample_aspect(1, 1)
+        p.set_display_aspect(16, 9)
+        p.set_colorspace(709)
+        self.refs = []
+        self.video = mlt.Tractor(p)
+        self.audio = mlt.Tractor(p)
+        self.attach(self.video, self.playlist([(BLACK, 0, 0, TOTAL)]), 0, 2)
+        self.attach(self.audio, self.playlist([(SILENCE, 0, 0, TOTAL)]), 0, 1)
+        for index, segments in enumerate(layout["video"], 1):
+            self.attach(self.video, self.playlist(segments), index, 2)
+            effect = self.transition("affine")
+            effect.set("rect", "0 0 960 540 1" if index == 1 else "576 54 336 189 1")
+            effect.set("distort", 0)
+            effect.set("fill", 1)
+            effect.set("halign", "left")
+            effect.set("valign", "top")
+            self.video.plant_transition(effect, 0, index)
+        for index, segments in enumerate(layout["audio"], 1):
+            self.attach(self.audio, self.playlist(segments), index, 1)
+            mix = self.transition("mix")
+            mix.set("sum", 1)
+            mix.set("always_active", 1)
+            self.audio.plant_transition(mix, 0, index)
+        for tractor in (self.video, self.audio):
+            tractor.refresh()
+            tractor.set_in_and_out(0, TOTAL-1)
+            if tractor.get_length() != TOTAL:
+                raise RuntimeError("Durée du graphe incorrecte")
+            tractor.set_speed(1)
+
+    def playlist(self, segments):
+        playlist = self.mlt.Playlist(self.profile)
+        cursor = 0
+        for name, start, source_in, duration in segments:
+            if start > cursor:
+                playlist.blank(start-cursor-1)
+            source = self.mlt.Producer(self.profile, (self.folder/name).as_posix())
+            if not source.is_valid() or source.get_length() < source_in+duration:
+                raise RuntimeError("Source fixture MLT invalide : "+name)
+            if playlist.append(source, source_in, source_in+duration-1):
+                raise RuntimeError("Clip MLT refusé")
+            self.refs.append(source)
+            cursor = start+duration
+        if cursor < TOTAL:
+            playlist.blank(TOTAL-cursor-1)
+        if playlist.get_length() != TOTAL:
+            raise RuntimeError("Durée playlist incorrecte")
+        self.refs.append(playlist)
+        return playlist
+
+    def attach(self, tractor, playlist, index, hide):
+        playlist.set("hide", hide)
+        if tractor.set_track(playlist, index):
+            raise RuntimeError("Piste MLT refusée")
+
+    def transition(self, name):
+        effect = self.mlt.Transition(self.profile, name)
+        if not effect.is_valid():
+            raise RuntimeError("Transition indisponible : "+name)
+        effect.set_in_and_out(0, TOTAL-1)
+        self.refs.append(effect)
+        return effect
+
+    def frame(self, pos):
+        if not 0 <= pos < TOTAL:
+            raise ValueError("Image hors timeline")
+        self.video.seek(pos)
+        frame = self.video.get_frame()
+        if not frame or not frame.is_valid():
+            raise RuntimeError("Image MLT indisponible")
+        raw = bytes(frame.get_image(self.mlt.mlt_image_rgb, WIDTH, HEIGHT))
+        if len(raw) != WIDTH*HEIGHT*3:
+            raise RuntimeError("Taille RGB incorrecte")
+        return raw
+
+    def pcm(self):
+        path = self.folder/"edit-mix.wav"
+        path.unlink(missing_ok=True)
+        consumer = self.mlt.Consumer(self.profile, "avformat", path.as_posix())
+        if not consumer.is_valid():
+            raise RuntimeError("Consumer PCM indisponible")
+        for key, value in (("f", "wav"), ("acodec", "pcm_s16le"), ("vn", 1),
+                           ("frequency", RATE), ("channels", 2), ("real_time", -1),
+                           ("terminate_on_pause", 1)):
+            consumer.set(key, value)
+        self.audio.seek(0)
+        if consumer.connect(self.audio) or consumer.start():
+            raise RuntimeError("Mixage impossible")
+        deadline = time.monotonic()+30
+        try:
+            while not consumer.is_stopped():
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("Délai mixage")
+                time.sleep(.02)
+        finally:
+            consumer.stop()
+        del consumer
+        with wave.open(str(path), "rb") as w:
+            if (w.getframerate(), w.getnchannels(), w.getsampwidth(), w.getnframes()) != (RATE, 2, 2, TOTAL*SAMPLES):
+                raise RuntimeError("Format ou durée PCM incorrecte")
+            pcm = array("h", w.readframes(w.getnframes()))
+        if sys.byteorder != "little":
+            pcm.byteswap()
+        if max(map(abs, pcm), default=0) >= 32767:
+            raise RuntimeError("Mixage écrêté")
+        return pcm
+
+
+def check(mlt, folder):
+    repo = mlt.Factory().init(None)
+    generate(folder)
+    doc, assets = editor["fixture"]()
+    timeline = editor["Timeline"](doc, assets)
+    top, base, a2, a1 = doc["tracks"]
+    vid, aud = top["clips"][0]["id"], a2["clips"][0]["id"]
+
+    def blue(raw):
+        i = (140*WIDTH+720)*3
+        r,g,b = raw[i:i+3]
+        return b > 170 and r < 65 and g < 65
+
+    def test(expected):
+        graph = Graph(mlt, folder, timeline.document)
+        pcm = graph.pcm()
+        observed = []
+        reference = mlt.Producer(graph.profile, (folder/"base-proxy.mp4").as_posix())
+        if not reference.is_valid():
+            raise RuntimeError("Référence vidéo indisponible")
+        for pos, overlay, second in expected:
+            raw = graph.frame(pos)
+            got = blue(raw)
+            amplitude = multi["tone"](pcm, 880, pos, frames=5)
+            base_tone = multi["tone"](pcm, 440, pos, frames=5)
+            if (overlay and not got) or (second and amplitude <= .025) or (not second and amplitude >= .005):
+                raise RuntimeError(f"Montage non conforme à {pos}: bleu={got}, 880Hz={amplitude}")
+            if pos < 180:
+                reference.seek(pos)
+                frame = reference.get_frame()
+                base = bytes(frame.get_image(mlt.mlt_image_rgb, WIDTH, HEIGHT))
+                points = [(100,440)] + ([] if overlay else [(720,140)])
+                for x,y in points:
+                    k = (y*WIDTH+x)*3
+                    if max(abs(a-b) for a,b in zip(raw[k:k+3],base[k:k+3])) > 20:
+                        raise RuntimeError(f"Fond vidéo différent à {pos}")
+                if base_tone <= .025:
+                    raise RuntimeError(f"Tonalité 440 Hz absente à {pos}")
+            elif not overlay and (max(raw) > 20 or base_tone >= .005):
+                raise RuntimeError(f"Trou vidéo/audio non noir ou non silencieux à {pos}")
+            observed.append({"frame": pos, "overlay_expected": overlay, "tone_880": round(amplitude, 5),
+                             "tone_440": round(base_tone, 5)})
+        return observed
+
+    initial = test([(90, True, True), (150, False, False), (240, False, False)])
+    timeline.move([vid, aud], 2*TICKS, magnet=False)
+    moved = test([(90, False, False), (150, True, True)])
+    timeline.trim(vid, "left", 5*TICKS, magnet=False)
+    timeline.split(aud, 5*TICKS)
+    edited = test([(135, False, True), (165, True, True)])
+    timeline.delete([vid])
+    deleted = test([(165, False, True)])
+    timeline.undo()
+    restored = test([(165, True, True)])
+    return {"status": "ok", "initial": initial, "moved": moved, "trim_split": edited,
+            "deleted": deleted, "undo": restored, "revision": timeline.revision,
+            "scope": "synthetic MLT content and offline PCM, not physical AV sync"}
+
+
+class Worker:
+    def __init__(self, mlt, folder):
+        self.mlt, self.folder = mlt, folder
+        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="studio-edit-mlt")
+        self.graph = self.repo = None
+        self.generated = False
+
+    def rebuild(self, doc):
+        if self.repo is None:
+            self.repo = self.mlt.Factory().init(None)
+        if not self.generated:
+            generate(self.folder)
+            self.generated = True
+        self.graph = None
+        gc.collect()
+        self.graph = Graph(self.mlt, self.folder, doc)
+        pcm = self.graph.pcm()
+        return pcm.tobytes(), [multi["peak_at"](pcm, i) for i in range(TOTAL)]
+
+    def close(self):
+        def release():
+            self.graph = None
+            gc.collect()
+        try:
+            self.pool.submit(release).result()
+        finally:
+            self.pool.shutdown(wait=True, cancel_futures=True)
+
+
+def make_controller(bridge, engine, smoke, mlt, folder):
+    from collections import OrderedDict
+    from PySide6.QtCore import QObject, Signal, Property, Slot, QTimer, Qt, QBuffer, QByteArray, QIODevice
+    from PySide6.QtGui import QImage
+    from PySide6.QtQuick import QQuickImageProvider
+    from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QMediaDevices, QtAudio
+
+    class Provider(QQuickImageProvider):
+        def __init__(self):
+            super().__init__(QQuickImageProvider.ImageType.Image)
+            self.image = QImage()
+
+        def requestImage(self, identifier, size, requested):
+            if size is not None:
+                size.setWidth(self.image.width())
+                size.setHeight(self.image.height())
+            return self.image
+
+    provider = Provider()
+    engine.addImageProvider("editpreview", provider)
+
+    class Controller(QObject):
+        changed = Signal()
+
+        def __init__(self):
+            super().__init__()
+            self.worker = Worker(mlt, folder)
+            self.pending = None
+            self.cache = OrderedDict()
+            self.wanted_revision = 0
+            self.active_revision = -1
+            self.snapshot = bridge.model.document
+            self.desired = self.shown = 0
+            self.serial = 0
+            self.shown_revision = -1
+            self.failure = ""
+            self.playing = self.preparing = False
+            self.elapsed_us = 0
+            self.origin = 0
+            self.peaks = []
+            self.rebuilds = self.discarded = self.delivered = self.skipped = 0
+            self.rebuild_ms = []
+            self.drifts = []
+            self.buffer = QBuffer(self)
+            if not self.buffer.open(QIODevice.OpenModeFlag.ReadOnly):
+                raise RuntimeError("Tampon PCM indisponible")
+            fmt = QAudioFormat()
+            fmt.setSampleRate(RATE)
+            fmt.setChannelCount(2)
+            fmt.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+            device = QMediaDevices.defaultAudioOutput()
+            self.sink = None
+            if not device.isNull() and device.isFormatSupported(fmt):
+                self.sink = QAudioSink(device, fmt, self)
+                self.sink.setVolume(0.0 if smoke else .18)
+                self.sink.setBufferSize(RATE*4//10)
+            self.timer = QTimer(self)
+            self.timer.setTimerType(Qt.TimerType.PreciseTimer)
+            self.timer.setInterval(5)
+            self.timer.timeout.connect(self.tick)
+            self.timer.start()
+
+        @Property(bool, notify=changed)
+        def validImage(self):
+            return self.serial > 0 and self.active_revision == self.wanted_revision and self.shown_revision == self.wanted_revision and (self.playing or self.shown == self.desired)
+
+        @Property(int, notify=changed)
+        def imageSerial(self):
+            return self.serial
+
+        @Property(bool, notify=changed)
+        def ready(self):
+            return self.validImage and not self.failure and self.sink is not None
+
+        @Property(bool, notify=changed)
+        def playingOrPreparing(self):
+            return self.playing or self.preparing
+
+        @Property(float, notify=changed)
+        def peak(self):
+            return self.peaks[self.shown] if self.validImage and self.peaks else 0.0
+
+        @Property(str, notify=changed)
+        def status(self):
+            if self.failure:
+                return self.failure
+            if self.active_revision != self.wanted_revision:
+                return "Reconstruction MLT · révision "+str(self.wanted_revision)
+            if self.preparing:
+                return "Prélecture…"
+            if self.sink is None:
+                return "Audio PCM non compatible"
+            return f"Révision {self.active_revision} · cache {len(self.cache)}/24 · sauts {self.skipped}"
+
+        def pause(self):
+            self.playing = self.preparing = False
+            if self.sink is not None:
+                self.sink.reset()
+            self.changed.emit()
+
+        def load(self, revision, doc, ticks):
+            self.pause()
+            self.wanted_revision, self.snapshot = revision, doc
+            self.active_revision = -1
+            self.desired = min(TOTAL-1, ticks//FRAME)
+            self.cache.clear()
+            self.peaks = []
+            self.failure = ""
+            self.changed.emit()
+
+        def seek(self, ticks):
+            self.pause()
+            self.desired = min(TOTAL-1, ticks//FRAME)
+            self.changed.emit()
+
+        @Slot()
+        def toggle(self):
+            if self.playingOrPreparing:
+                self.pause()
+            elif self.ready:
+                if self.desired == TOTAL-1:
+                    self.desired = 0
+                    bridge.from_transport(0)
+                self.preparing = True
+                self.changed.emit()
+
+        def put(self, pos, raw):
+            key = cache_key(self.wanted_revision, pos)
+            self.cache[key] = raw
+            self.cache.move_to_end(key)
+            while len(self.cache) > 24:
+                self.cache.popitem(last=False)
+
+        def get(self, pos):
+            key = cache_key(self.wanted_revision, pos)
+            raw = self.cache.get(key)
+            if raw is not None:
+                self.cache.move_to_end(key)
+            return raw
+
+        def missing(self, count):
+            return next((pos for pos in range(self.desired, min(TOTAL, self.desired+count))
+                         if cache_key(self.wanted_revision, pos) not in self.cache), None)
+
+        def present(self, pos, raw):
+            image = QImage(raw, WIDTH, HEIGHT, WIDTH*3, QImage.Format.Format_RGB888).copy()
+            if image.isNull():
+                raise RuntimeError("Image Qt invalide")
+            if self.playing:
+                self.skipped += max(0, pos-self.shown-1)
+                self.drifts.append(abs((self.origin-pos)*1000/FPS + self.elapsed_us/1000))
+            self.shown = pos
+            self.shown_revision = self.wanted_revision
+            provider.image = image
+            self.serial += 1
+            self.delivered += 1
+            self.changed.emit()
+
+        def tick(self):
+            try:
+                self.advance()
+            except Exception as exc:
+                self.failure = str(exc)
+                self.pause()
+
+        def advance(self):
+            if self.pending is not None and self.pending[3].done():
+                kind, revision, pos, future, started = self.pending
+                self.pending = None
+                if not accept_result(self.wanted_revision, revision):
+                    self.discarded += 1
+                else:
+                    value = future.result()
+                    if kind == "build":
+                        pcm, self.peaks = value
+                        self.buffer.close()
+                        self.buffer.setData(QByteArray(pcm))
+                        if not self.buffer.open(QIODevice.OpenModeFlag.ReadOnly):
+                            raise RuntimeError("Tampon PCM indisponible")
+                        self.active_revision = revision
+                        self.rebuilds += 1
+                        self.rebuild_ms.append((time.perf_counter()-started)*1000)
+                        self.changed.emit()
+                    else:
+                        self.put(pos, value)
+            if self.failure:
+                return
+            if self.active_revision != self.wanted_revision:
+                if self.pending is None:
+                    self.pending = ("build", self.wanted_revision, None,
+                                    self.worker.pool.submit(self.worker.rebuild, self.snapshot), time.perf_counter())
+                return
+            if self.playing:
+                if self.sink.error() != QtAudio.Error.NoError:
+                    raise RuntimeError("Audio : "+self.sink.error().name)
+                self.elapsed_us = self.sink.processedUSecs()
+                self.desired = clock_frame(self.origin, self.elapsed_us)
+                bridge.from_transport(self.desired*FRAME)
+                if self.sink.state() == QtAudio.State.IdleState and self.buffer.atEnd():
+                    self.desired = TOTAL-1
+                    bridge.from_transport(self.desired*FRAME)
+                    self.pause()
+                elif self.sink.state() == QtAudio.State.StoppedState:
+                    raise RuntimeError("Sortie audio arrêtée")
+            pos = self.desired
+            if self.playing:
+                pos = max((i for rev,i in self.cache if rev == self.wanted_revision and self.shown < i <= self.desired), default=None)
+            if pos is not None and (self.shown_revision != self.wanted_revision or self.shown != pos):
+                raw = self.get(pos)
+                if raw is not None:
+                    self.present(pos, raw)
+            if self.preparing and self.shown == self.desired and self.validImage and self.missing(8) is None:
+                self.origin = self.desired
+                self.elapsed_us = 0
+                self.sink.reset()
+                if not self.buffer.seek(self.origin*SAMPLES*4):
+                    raise RuntimeError("Seek PCM impossible")
+                self.sink.start(self.buffer)
+                if self.sink.error() != QtAudio.Error.NoError:
+                    raise RuntimeError("Démarrage audio impossible")
+                self.playing, self.preparing = True, False
+                self.changed.emit()
+            if self.pending is None:
+                target = self.missing(12 if self.playing or self.preparing else 8)
+                if target is not None:
+                    self.pending = ("frame", self.wanted_revision, target,
+                                    self.worker.pool.submit(self.worker.graph.frame, target), time.perf_counter())
+
+        def close(self):
+            self.timer.stop()
+            self.pause()
+            self.buffer.close()
+            self.worker.close()
+
+        def report(self):
+            return {"revision": self.wanted_revision, "active_revision": self.active_revision,
+                    "rebuilds": self.rebuilds, "discarded_results": self.discarded,
+                    "rebuild_ms": [round(x, 2) for x in self.rebuild_ms],
+                    "images_delivered": self.delivered, "clock_skips": self.skipped,
+                    "audio_position_delta_p95_ms": multi["p95"](self.drifts), "error": self.failure or None}
+
+    return Controller()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--smoke", action="store_true")
+    args = parser.parse_args()
+    isolate = runpy.run_path(str(HERE/"studio_native_poc.py"))["isolate_audio_plugins"]
+    with tempfile.TemporaryDirectory(prefix="studio-native-edit-", ignore_cleanup_errors=True) as temp:
+        folder = Path(temp)
+        isolate(folder)
+        import mlt7 as mlt
+        if args.check:
+            print(json.dumps(check(mlt, folder), ensure_ascii=False, indent=2))
+            return 0
+        return editor["gui"](args.smoke, lambda b,e,s: make_controller(b,e,s,mlt,folder))
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (RuntimeError, ValueError, ImportError, OSError, subprocess.SubprocessError) as exc:
+        print("POC 04B non qualifié : "+str(exc), file=sys.stderr)
+        sys.exit(1)
