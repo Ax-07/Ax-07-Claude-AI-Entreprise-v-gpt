@@ -344,3 +344,38 @@ La CI exécute aussi un export réel du worker avec la fixture analytique 07F.1 
 Levée du blocage global des clips automatisés dans le moniteur. Le cadre utilise les valeurs effectives à la tête de lecture (distinctes des valeurs statiques de l'inspecteur). Déplacer ne touche que X/Y ; redimensionner ne touche que scale. Un axe non automatisé change sa valeur statique ; un axe déjà automatisé reçoit un point à l'instant local de lecture, ou actualise le point existant. Les autres courbes, l'opacité effective, les fondus et la rotation sont conservés. Les valeurs manipulées sont quantifiées au pourcentage entier comme précédemment ; les axes non manipulés restent à leur précision d'origine. Insertion et poignées suivent la politique de l'éditeur de courbes : les portions voisines du paramètre modifié peuvent changer, sans réécriture des autres courbes. Les nouvelles poignées sont bornées pour ne pas croiser celles des voisins. Une seule révision atomique par geste, rejet si révision/tête/sélection obsolète ou budget de points dépassé. La prévisualisation temporaire MLT reste coalescée. L'inspecteur numérique reste statique et les commandes de rendu/production sont inchangées. Tests purs de conservation, insertion/mise à jour, redimensionnement et rejet atomique ; vérification native requise.
 
 Smoke audiovisuel étendu : déplacement souris du clip avec opacité automatisée, aperçu pendant le geste, opacité intacte et Undo ; ajout d'une courbe X, lecture de la valeur effective, création d'un point par les slots du moniteur, image de la révision et double Undo. Les gestes natifs et les performances restent à vérifier sous Windows. CI du lot 07F.3 terminée avec succès.
+
+
+## Lot 07G.1 — Propositions structurées d'automation par les agents
+
+Socle pur dans automation_proposals.py, aucun fournisseur réel appelé.
+Comme pour les propositions H1/H2 existantes, l'hôte choisit les clips ;
+le fournisseur ne peut agir que sur cette sélection. Contexte limité à
+huit clips actifs compatibles et non verrouillés : IDs de clips, durée,
+paramètres autorisés, valeurs statiques et courbes de ces paramètres,
+grille et unités. Pas de nom de projet, chemins, fichiers, identifiants
+média, texte libre ou accès DB. Les droits d'accès futurs seront contrôlés
+en amont par l'hôte/serveur ; la sélection seule n'est pas une autorisation.
+
+Plan JSON fermé schema=1, operations (1 à 12), chaque opération contient
+uniquement op, clip_id, parameter, curve. set_envelope ajoute une courbe,
+replace_envelope remplace explicitement une courbe existante ; suppression,
+déplacement, commandes de rendu et publication sont interdits. Une
+opération par paramètre et clip, limites canoniques v3 et grille du
+prototype, refus de plan sans changement. Revue avant/après calculée
+localement, pas une justification fournie par le modèle. Proposition
+immuable : révision, empreinte du document, sélection, grille, plan et
+candidat sérialisés. Acceptation explicite par l'hôte (jamais un champ
+fournisseur), revalidation complète et comparaison, refus de révision
+obsolète même après Undo. Timeline : préparation sans mutation, acceptation
+en un commit, undo/redo existants. Pas de stockage de proposition en
+production, pas de changement de l'API ni du rendu.
+
+Fournisseur simulé déterministe : zoom de +10 points ou réduction de
+volume de 30 points dans les bornes, sans remplacer de courbe existante.
+Ne prétend pas interpréter une demande en langage naturel. Tests CI pour
+contexte minimal, validation hostile, revue, snapshot, CAS local, droits
+de piste, remplacement explicite et historique. Étape suivante 07G.2 :
+interface locale de revue et acceptation/rejet avec ce simulateur, puis
+adaptateur fournisseur réel via le circuit Creative après intégration
+au backend et qualification v3. Aucun bouton IA dans ce sous-lot.

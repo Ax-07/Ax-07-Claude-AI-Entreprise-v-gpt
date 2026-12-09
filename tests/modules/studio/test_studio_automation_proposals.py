@@ -1,0 +1,156 @@
+"""Propositions 07G.1 : contexte minimal, validation, revue, CAS local."""
+from copy import deepcopy
+from dataclasses import replace
+from pathlib import Path
+import runpy
+import unittest
+
+from ai_studio.studio import automation_proposals as ap
+from ai_studio.studio.models import validate, StudioError
+
+poc=runpy.run_path(str(Path(__file__).resolve().parents[3]/"outils/parcours/studio_native_timeline.py"))
+
+
+class AutomationProposalTest(unittest.TestCase):
+    def setUp(self):
+        self.doc,self.assets=poc["fixture"]()
+        self.frame=poc["FRAME"]
+        self.cid=self.doc["tracks"][0]["clips"][0]["id"]
+        self.aid=self.doc["tracks"][2]["clips"][0]["id"]
+        self.selected=[self.cid,self.aid]
+        self.context=ap.provider_context(self.doc,self.assets,self.selected,frame_ticks=self.frame)
+        self.plan=ap.simulate_plan(self.context)
+
+    def prepare(self,plan=None,doc=None,selected=None,revision=0):
+        return ap.prepare(self.doc if doc is None else doc,self.assets,
+                          self.selected if selected is None else selected,revision,
+                          self.plan if plan is None else plan,frame_ticks=self.frame)
+
+    def test_context_minimal_and_simulation(self):
+        self.assertEqual(len(self.context["clips"]),2)
+        self.assertEqual(len(self.plan["operations"]),2)
+        self.assertEqual({op["parameter"] for op in self.plan["operations"]},{"scale","volume"})
+        for clip in self.context["clips"]:
+            self.assertEqual(set(clip),{"clip_id","duration","parameters"})
+        self.assertNotIn("Mire",str(self.context))
+        self.assertNotIn("filename",str(self.context))
+        self.assertNotIn("asset_id",str(self.context))
+        self.assertNotIn("automation",self.doc["tracks"][0]["clips"][0])
+
+    def test_review_and_atomic_native_history(self):
+        model=poc["Timeline"](self.doc,self.assets,automation_enabled=True)
+        proposal=model.prepare_automation_proposal(self.selected,self.plan)
+        self.assertEqual(model.document,self.doc)
+        self.assertEqual(model.revision,0)
+        changes=ap.review(proposal)
+        self.assertTrue(all(c["before"] is None for c in changes))
+        with self.assertRaises(StudioError):
+            model.apply_automation_proposal(self.selected,proposal)
+        self.assertEqual(model.document,self.doc)
+        model.apply_automation_proposal(self.selected,proposal,approved=True)
+        candidate=model.document
+        self.assertEqual(candidate["schema_version"],3)
+        self.assertEqual(model.revision,1)
+        self.assertEqual(candidate,ap.candidate_document(proposal))
+        with self.assertRaises(StudioError):
+            validate(candidate,self.assets)
+        model.undo()
+        self.assertEqual(model.document,self.doc)
+        model.redo()
+        self.assertEqual(model.document,candidate)
+
+    def test_context_and_plan_are_isolated(self):
+        before=deepcopy(self.doc)
+        proposal=self.prepare()
+        self.plan["operations"][0]["curve"]["points"][0]["value"]=1
+        self.context["clips"].clear()
+        candidate=ap.candidate_document(proposal)
+        candidate["tracks"].clear()
+        changes=ap.review(proposal)
+        changes.clear()
+        self.assertEqual(len(ap.review(proposal)),2)
+        self.assertTrue(ap.candidate_document(proposal)["tracks"])
+        self.assertEqual(self.doc,before)
+
+    def test_reject_invalid_or_outside_plan(self):
+        variants=[]
+        for k,v in (("op","delete_clip"),("parameter","rotation"),("clip_id",self.doc["tracks"][1]["clips"][0]["id"]),
+                    ("approved",True),("curve",None),("parameter",[])):
+            bad=deepcopy(self.plan)
+            bad["operations"][0][k]=v
+            variants.append(bad)
+        bad=deepcopy(self.plan)
+        bad["operations"].append(deepcopy(bad["operations"][0]))
+        variants.append(bad)
+        bad=deepcopy(self.plan)
+        bad["operations"][0]["curve"]["points"][0]["offset"]=1
+        variants.append(bad)
+        bad=deepcopy(self.plan)
+        bad["operations"][0]["curve"]["points"][0]["value"]=999999
+        variants.append(bad)
+        bad=deepcopy(self.plan)
+        bad["approved"]=True
+        variants.append(bad)
+        for plan in variants:
+            with self.subTest(plan=plan),self.assertRaises(StudioError):
+                self.prepare(plan)
+        self.assertEqual(self.doc["schema_version"],2)
+
+    def test_reject_stale_tampered_and_changed_selection(self):
+        p=self.prepare()
+        def accept(doc=self.doc,revision=0,selected=self.selected,proposal=p):
+            return ap.accept(doc,self.assets,selected,revision,proposal,frame_ticks=self.frame,approved=True)
+        with self.assertRaises(StudioError):
+            accept(revision=1)
+        changed=deepcopy(self.doc)
+        changed["name"]="Autre montage"
+        with self.assertRaises(StudioError):
+            accept(doc=changed)
+        with self.assertRaises(StudioError):
+            accept(selected=[self.cid])
+        with self.assertRaises(StudioError):
+            accept(proposal=replace(p,candidate_json="{}"))
+        with self.assertRaises(StudioError):
+            accept(proposal=replace(p,review_json="[]"))
+
+    def test_locked_hidden_muted_and_archived(self):
+        for index,key in ((0,"locked"),(0,"hidden"),(2,"muted")):
+            doc=deepcopy(self.doc)
+            doc["tracks"][index][key]=True
+            with self.assertRaises(StudioError):
+                self.prepare(doc=doc)
+        doc=deepcopy(self.doc)
+        doc["archived"]=True
+        with self.assertRaises(StudioError):
+            self.prepare(doc=doc)
+        for selected in ([self.cid,self.cid],[],["f"*32]):
+            with self.assertRaises(StudioError):
+                self.prepare(selected=selected)
+
+    def test_explicit_replacement_and_noop(self):
+        doc=ap.candidate_document(self.prepare())
+        op=next(deepcopy(o) for o in self.plan["operations"] if o["parameter"]=="scale")
+        plan={"schema":1,"operations":[op]}
+        with self.assertRaises(StudioError):
+            self.prepare(plan,doc=doc)
+        op["op"]="replace_envelope"
+        with self.assertRaises(StudioError):
+            self.prepare(plan,doc=doc)
+        op["curve"]["points"][-1]["value"]=60000
+        p=self.prepare(plan,doc=doc)
+        self.assertIsNotNone(ap.review(p)[0]["before"])
+        self.assertEqual(ap.review(p)[0]["after"],op["curve"])
+        ctx=ap.provider_context(doc,self.assets,self.selected,frame_ticks=self.frame)
+        self.assertEqual(ap.simulate_plan(ctx)["operations"],[])
+
+    def test_native_disabled_and_stale_after_undo(self):
+        model=poc["Timeline"](self.doc,self.assets)
+        with self.assertRaises(StudioError):
+            model.prepare_automation_proposal(self.selected,self.plan)
+        model=poc["Timeline"](self.doc,self.assets,automation_enabled=True)
+        p=model.prepare_automation_proposal(self.selected,self.plan)
+        model.transform(self.cid,dict(scale=50,x=0,y=0,opacity=100))
+        model.undo()
+        self.assertEqual(model.document,self.doc)
+        with self.assertRaises(StudioError):
+            model.apply_automation_proposal(self.selected,p,approved=True)

@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 from ai_studio.studio.models import TICKS, new_document, validate, require, label
 from ai_studio.studio.effects import DEFAULTS, validate_effects
 from ai_studio.studio import automation_curves as ac
+from ai_studio.studio import automation_proposals as ap
 
 TRANSFORM = ('scale', 'x', 'y', 'opacity')
 TRANSFORM_DEFAULTS = {k: DEFAULTS[k] for k in TRANSFORM}
@@ -377,6 +378,22 @@ class Timeline:
             return False
         doc["schema_version"] = 3
         return self._commit(ac.replace_envelope(doc, self._assets, cid, parameter, curve))
+
+    def automation_proposal_context(self, selected):
+        require(self.automation_enabled,"Automation non disponible dans ce mode")
+        return ap.provider_context(self.document,self._assets,selected,frame_ticks=FRAME)
+
+    def prepare_automation_proposal(self, selected, plan):
+        require(self.automation_enabled,"Automation non disponible dans ce mode")
+        proposal = ap.prepare(self.document,self._assets,selected,self.revision,plan,frame_ticks=FRAME)
+        self._validate(ap.candidate_document(proposal))
+        return proposal
+
+    def apply_automation_proposal(self, selected, proposal, *, approved=False):
+        require(self.automation_enabled,"Automation non disponible dans ce mode")
+        candidate = ap.accept(self.document,self._assets,selected,self.revision,proposal,
+                              frame_ticks=FRAME,approved=approved)
+        return self._commit(candidate)
 
     def monitor_transform(self, cid, head, changes):
         """Modifier uniquement les axes manipulés, dans une seule révision."""
