@@ -278,3 +278,33 @@ de droits et révisions avant toute activation v3. Les agents suivront
 avec commandes structurées validées.
 
 Essai de faisabilité indépendant sous Linux FFmpeg 7.1.5 : même famille de filtres, même fixture 6 s et enveloppes analytiques. Sept images contrôlées, erreur RGB maximale 8/255, tonalité 880 Hz dans la tolérance 0,014, 288 768 échantillons par canal après décodage AAC, MP4 1 193 247 octets. Ce n'est pas l'exécution du lanceur commité ni une comparaison pixel à pixel avec MLT. La CI et Windows doivent qualifier ce dernier.
+
+
+## Lot 07F.2 — Recette de parité MLT / FFmpeg
+
+CI du lot 07F.1 : tests Python et JS réussis, job Windows frontend réussi ;
+le check FFmpeg a échoué avant tout rendu (FFmpeg absent sur le runner).
+Installation explicite FFmpeg/FFprobe dans la CI Linux, sans masquer les
+échecs. Correction des frontières d'overlay : comparaison des indices
+d'image entiers, pas de secondes décimales arrondies.
+
+Lanceur : `python -I outils/parcours/studio_automation_parity.py`.
+Option `--ffmpeg-only` pour la CI sans MLT ; le rapport indique
+mlt_compared=false, ce n'est pas une qualification de parité.
+Trois scénarios : six paramètres et fondus (6 s), interpolation mixte sur
+mire animée tournée à 90/270/180 degrés, split hors seconde entière,
+déplacement, trim, copie et gaps (331 images, 11,033 s), puis même montage
+avec piste vidéo cachée et piste audio muette. Sources synthétiques et
+répertoires isolés. Vérification des métadonnées et assertions indépendantes
+sur le montage initial, silence, gaps et pistes désactivées. Sur Windows,
+comparaison directe des images MLT et du MP4 décodé aux frontières et
+points d'automation (+ grille de 15 images), avec seeks inverses.
+Mesures RGB sur grille de 4 pixels, MAE globale <=12/255, MAE de chacune
+des 48 tuiles <=55/255, fraction de pixels avec erreur canal >48 <=10 %,
+amplitudes 440 et 880 Hz à chaque image <=0,014 d'écart. Seuils proposés
+avant mesure, à qualifier ; un échec ne doit pas être ignoré. Ces mesures
+ne prouvent pas la parité intégrale ni la synchronisation physique.
+Temps de rendu hors génération/validation. Saturation, médias réels,
+durées supérieures à 12 s, intégration E1 et publication restent à traiter.
+
+La recette FFmpeg seule contrôle aussi la présence des deux fragments vidéo animés déplacés/copiés sur fond noir, par échantillons intérieurs au rectangle attendu. La CI n'installe pas MLT ; le test comparatif doit être lancé dans UCRT64.

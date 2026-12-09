@@ -128,7 +128,7 @@ def compile_fixture(doc, folder):
         y=table_expression([rows[0][1]]*start+[row[1] for row in rows],"round(t*30)")
         target=f"vbase{n+1}"
         filters.append(f"[{previous}][layer{n}]overlay=x='{x}':y='{y}':eval=frame:"
-                       f"eof_action=pass:repeatlast=0:enable='gte(t,{start/FPS:.9f})*lt(t,{(start+count)/FPS:.9f})'[{target}]")
+                       f"eof_action=pass:repeatlast=0:enable='gte(round(t*30),{start})*lt(round(t*30),{start+count})'[{target}]")
         previous=target
         index+=2
     filters.append(f"[{previous}]format=yuv420p[vout]")
@@ -198,7 +198,7 @@ def read_frames(path,positions):
     return {n:raw[i*size:(i+1)*size] for i,n in enumerate(positions)}
 
 
-def verify(folder,output,end):
+def verify_metadata(output,end):
     info=json.loads(run([tool("ffprobe"),"-v","error","-show_streams","-show_format",
                         "-of","json",str(output)],capture=True))
     video=[s for s in info["streams"] if s["codec_type"]=="video"]
@@ -211,16 +211,26 @@ def verify(folder,output,end):
         or abs(float(info["format"]["duration"])-end/FPS)>.1
         or not 0<output.stat().st_size<=MAX_OUTPUT):
         raise RuntimeError("Métadonnées d'export incorrectes")
-    positions=[15,60,75,90,105,119,135]
-    actual=read_frames(output,positions)
-    base=read_frames(folder/"base-proxy.mp4",positions)
-    blue=read_frames(folder/"overlay-proxy.mp4",[0])[0]
+    return info
+
+
+def decode_pcm(output,end):
     raw=run(ffmpeg("-i",str(output),"-vn","-f","s16le","-ac","2","-ar",str(RATE),"-"),capture=True)
     pcm=array("h",raw)
     if sys.byteorder!="little":
         pcm.byteswap()
     if abs(len(pcm)//2-end*SAMPLES)>SAMPLES:
         raise RuntimeError("Durée audio décodée incorrecte")
+    return pcm
+
+
+def verify(folder,output,end):
+    verify_metadata(output,end)
+    positions=[15,60,75,90,105,119,135]
+    actual=read_frames(output,positions)
+    base=read_frames(folder/"base-proxy.mp4",positions)
+    blue=read_frames(folder/"overlay-proxy.mp4",[0])[0]
+    pcm=decode_pcm(output,end)
     def pixel(frame,x,y):
         k=(y*WIDTH+x)*3
         return frame[k:k+3]
