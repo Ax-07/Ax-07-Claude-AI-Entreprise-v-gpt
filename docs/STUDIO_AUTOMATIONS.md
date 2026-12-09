@@ -210,3 +210,8 @@ Tests Python et JS pour évaluation, subdivision, validation, PCM et
 conversion locale. Pas d'activation de v3 pour l'export.
 
 --check inclut également une enveloppe mixte (rampe, maintien, Bézier et segment constant), comparée à une référence indépendante pour le composite et le PCM, y compris les seeks inverses. Le smoke isolé vérifie la conversion locale du deuxième segment par clic droit et Undo. Les tests graphiques et audiovisuels nécessitent Windows/MLT.
+
+
+### Lot 07E.3.1 — Menu de segment compact
+
+Retour capture Windows : une grande zone vide apparaissait au-dessus des commandes globales lorsqu'un clic droit visait une portion constante après le dernier point ou avant le premier. Les entrées masquées conservaient de la place dans le menu. Remplacement par un Instantiator (insertion/retrait réel des trois commandes de segment, selon la documentation Qt Quick Controls), en-tête explicite invitant à cliquer entre deux points quand aucun segment n'est visé. Menu élargi à 320 px. Aucun changement de modèle, d'interpolation ou de rendu. Smoke isolé étendu : menu à sept éléments hors segment et dix sur segment, ouvertures successives sans mutation. Vérification graphique Windows requise.

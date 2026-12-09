@@ -1004,6 +1004,30 @@ def gui(smoke=False, av_factory=None, automation_edit=False):
                             [p["segment"] for p in fx["points"][:2]] == ["linear","bezier"])
                         bridge.undo()
                         automation_checks["mixed_undo"] = bridge.model.document == baseline
+                        # Vérifier le menu avant/après le dernier point : aucun élément
+                        # de segment masqué ne doit subsister dans le modèle du menu.
+                        bridge.setEnvelope(cid,"opacity",json.dumps({"interpolation":"linear","points":[
+                            {"offset":0,"value":0},{"offset":TICKS,"value":70000}]}),bridge.revision)
+                        QTest.qWait(50)
+                        area = window.findChild(QQuickItem,"automationArea_"+cid)
+                        rev = bridge.revision
+                        menu = window.findChild(QObject,"automationContextMenu")
+                        require(menu is not None,"Menu d'automation introuvable")
+                        pos = area.mapToScene(QPointF(5+(area.width()-10)*.75,area.height()/2)).toPoint()
+                        QTest.mouseClick(window,Qt.MouseButton.RightButton,Qt.KeyboardModifier.NoModifier,pos)
+                        QTest.qWait(100)
+                        automation_checks["menu_outside_segment"] = (menu.property("visible") and
+                            menu.property("currentSegment") == "" and menu.property("count") == 7)
+                        QTest.keyClick(window,Qt.Key.Key_Escape)
+                        QTest.qWait(100)
+                        pos = area.mapToScene(QPointF(5+(area.width()-10)*.25,area.height()/2)).toPoint()
+                        QTest.mouseClick(window,Qt.MouseButton.RightButton,Qt.KeyboardModifier.NoModifier,pos)
+                        QTest.qWait(100)
+                        automation_checks["menu_inside_segment"] = (menu.property("visible") and
+                            menu.property("currentSegment") == "linear" and menu.property("count") == 10)
+                        QTest.keyClick(window,Qt.Key.Key_Escape)
+                        QTest.qWait(100)
+                        automation_checks["menu_no_edit"] = bridge.revision == rev
                         passed = all(automation_checks.values())
                     except Exception as exc:
                         automation_checks["error"] = str(exc)

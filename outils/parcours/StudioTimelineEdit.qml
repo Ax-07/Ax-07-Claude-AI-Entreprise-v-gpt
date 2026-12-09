@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQml.Models
 import "AutomationStroke.js" as Stroke
 
 ApplicationWindow {
@@ -25,7 +26,7 @@ ApplicationWindow {
                                       (upperVisible ? minimumMonitorHeight : 0)))
     visible: true
     color: "#10141c"
-    title: av ? "Command HQ | Studio natif — Lot 07E.3" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
+    title: av ? "Command HQ | Studio natif — Lot 07E.3.1" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
     readonly property real horizonTicks: editor ? editor.horizonTicks : 12*240000
     readonly property real horizonSeconds: horizonTicks/ticks
     readonly property int horizonFrames: Math.round(horizonTicks/frameTicks)
@@ -671,8 +672,9 @@ ApplicationWindow {
     }
     Menu {
         id: envelopeMenu
+        objectName: "automationContextMenu"
         popupType: Popup.Item
-        width: 270
+        width: 320
         padding: 5
         spacing: 2
         background: Rectangle { radius: 7; color: "#202938"; border.color: "#50627e" }
@@ -697,22 +699,29 @@ ApplicationWindow {
             let values=Stroke.changeSegment(points,mode,segmentIndex,target)
             if(values) editor.setEnvelope(cid,parameter,JSON.stringify({interpolation:"mixed",points:values}),revision)
         }
-        DarkMenuItem { text: "Segment "+(envelopeMenu.segmentIndex+1)+" · "+
-            (envelopeMenu.currentSegment==="hold" ? "paliers" : envelopeMenu.currentSegment==="bezier" ? "Bézier" : "linéaire")
-            visible: envelopeMenu.currentSegment!==""
-            enabled: false }
-        DarkMenuItem { text: "Segment : linéaire"; objectName: "segmentLinear"
-            visible: envelopeMenu.currentSegment!==""
-            enabled: envelopeMenu.currentSegment!=="" && envelopeMenu.currentSegment!=="linear"
-            onTriggered: envelopeMenu.applySegment("linear") }
-        DarkMenuItem { text: "Segment : par paliers"; objectName: "segmentHold"
-            visible: envelopeMenu.currentSegment!==""
-            enabled: envelopeMenu.currentSegment!=="" && envelopeMenu.currentSegment!=="hold"
-            onTriggered: envelopeMenu.applySegment("hold") }
-        DarkMenuItem { text: "Segment : Bézier"; objectName: "segmentBezier"
-            visible: envelopeMenu.currentSegment!==""
-            enabled: envelopeMenu.currentSegment!=="" && envelopeMenu.currentSegment!=="bezier"
-            onTriggered: envelopeMenu.applySegment("bezier") }
+        DarkMenuItem {
+            text: envelopeMenu.currentSegment === "" ? "Clic entre deux points : modifier un segment" :
+                "Segment "+(envelopeMenu.segmentIndex+1)+" · "+
+                (envelopeMenu.currentSegment==="hold" ? "paliers" :
+                 envelopeMenu.currentSegment==="bezier" ? "Bézier" : "linéaire")
+            enabled: false
+        }
+        // Un élément masqué peut garder sa place dans le modèle interne de Menu.
+        // Insérer/retirer les commandes au lieu de modifier visible.
+        Instantiator {
+            model: envelopeMenu.currentSegment !== "" ? 3 : 0
+            delegate: DarkMenuItem {
+                required property int index
+                readonly property string target: ["linear","hold","bezier"][index]
+                objectName: ["segmentLinear","segmentHold","segmentBezier"][index]
+                text: (target===envelopeMenu.currentSegment ? "✓  " : "")+
+                      ["Segment : linéaire","Segment : par paliers","Segment : Bézier"][index]
+                enabled: target!==envelopeMenu.currentSegment
+                onTriggered: envelopeMenu.applySegment(target)
+            }
+            onObjectAdded: (index, object) => envelopeMenu.insertItem(index+1, object)
+            onObjectRemoved: (index, object) => envelopeMenu.removeItem(object)
+        }
         MenuSeparator { contentItem: Rectangle { implicitHeight: 1; color: "#50627e" } }
         DarkMenuItem { text: (envelopeMenu.mode==="linear" ? "✓  " : "")+"Toute la courbe : linéaire"
             enabled: envelopeMenu.points.length>0 && envelopeMenu.mode!=="linear"
