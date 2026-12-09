@@ -2,6 +2,10 @@
 
 Date : 09/12/2026. Référence auditée : `f3e81edce813cee7ba84020ae570559311ac50a6` sur `migration/react-frontend`. CI [48192819036](https://github.com/Ax-07/Ax-07-Claude-AI-Entreprise-v-gpt/actions/runs/48192819036) réussie. Aucun changement de l'entrée par défaut ni de la branche main.
 
+## Mise à jour du choix Studio (09/12/2026)
+
+Voir [STUDIO_NATIF_AUDIT.md](STUDIO_NATIF_AUDIT.md). L'extension de la timeline et du moniteur React est suspendue pendant l'étude native MLT/libopenshot/Qt6 ; aucune suppression ni bascule. Les API, droits, catalogue, modèles et publication restent communs ; les autres lots React continuent. L'ordre des lots Studio ci-dessous reste indicatif et sera révisé après le POC.
+
 ## Méthode et limites
 
 Audit statique initial : comparaison du NAV et des fonctions du cockpit (`outils/tableau/index_source.html`), de l'aiguillage React (`frontend/src/app/App.tsx`, navigation), des écrans et contrats API React, du journal de migration (`frontend/README.md`), des routes natives (`ai_studio/server.py`), du Studio natif et de la documentation métier. Les 22 entrées de menu dans six groupes ont une route React. Cela ne démontre ni la parité des actions ni leur fonctionnement en navigateur. Aucune recette navigateur, mesure de performance, vérification exhaustive de tous les champs ou CI Python globale réalisée lors de cet audit.

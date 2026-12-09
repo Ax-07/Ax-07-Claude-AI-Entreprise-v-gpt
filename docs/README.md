@@ -20,6 +20,7 @@ Mise à jour le 08/12/2026. Tout ce qui est listé ici est tenu à jour. Les com
 | [CONTRIBUTION.md](CONTRIBUTION.md) | Branches, PR, revue, CI |
 | [DECISIONS.md](DECISIONS.md) | Registre des décisions (ADR-001 à ADR-023) |
 | [CONCEPTION.md](CONCEPTION.md) | Vision, principes, agents, garde-fous, modèle de données |
+| [STUDIO_NATIF_AUDIT.md](STUDIO_NATIF_AUDIT.md) | Étude MLT/libopenshot/Qt6 et protocole POC Windows (sans bascule) |
 | [MIGRATION_REACT_PARITE.md](MIGRATION_REACT_PARITE.md) | Audit initial de parité React, écarts par module et critères de bascule (branche de migration) |
 | [API_MONTAGE.md](API_MONTAGE.md) | Routes du montage vidéo (`/api/studio-edit`), rendu automatique, envoi au Centre de décisions |
 | [CONFORMITE.md](CONFORMITE.md) | Note de cadrage RGPD, facturation électronique et licences, à revérifier pour le lot 8 |
