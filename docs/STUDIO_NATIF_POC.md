@@ -21,6 +21,10 @@ La commande de lancement habituelle ne nécessite plus de préfixe. Test de rég
 
 Sources : https://github.com/mltframework/mlt/blob/v7.42.0/src/modules/jackrack/plugin_mgr.c ; https://github.com/mltframework/mlt/blob/v7.42.0/src/framework/mlt_repository.c .
 
+## Fermeture du prototype (correctif)
+
+Le retour Windows montre le commit f4572c9 installé et un lancement sans avertissement MLT visible ; des erreurs QML de type `Cannot read property ... of null` apparaissent lors de la fermeture précédente. Le moteur QML est désormais détruit explicitement avant la fin de vie du bridge Python, après arrêt du timer de lecture ; les bindings et commandes QML tolèrent également un bridge nul. Le mode --smoke vérifie la recherche image 90 et compte les avertissements QML signalés par le moteur, y compris lors de sa destruction. Résultat attendu : `{"qml_smoke": "ok", "qml_warning_count": 0}`. Vérifier aussi l'absence de messages QML dans le terminal. Ce correctif n'a pas encore été exécuté avec Qt/MLT sur Windows.
+
 ## Périmètre exact
 
 - Deux vidéos MPEG-4 CFR 640×360 à 30 i/s générées localement par FFmpeg dans un dossier temporaire ; aucun son, aucun accès au profil ou à la médiathèque.

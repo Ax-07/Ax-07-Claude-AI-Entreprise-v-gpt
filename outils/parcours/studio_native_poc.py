@@ -139,6 +139,7 @@ def gui(montage, smoke=False):
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuick import QQuickImageProvider
     from PySide6.QtQuickControls2 import QQuickStyle
+    from shiboken6 import delete as delete_qt
 
     class Provider(QQuickImageProvider):
         def __init__(self):
@@ -246,21 +247,34 @@ def gui(montage, smoke=False):
         raise RuntimeError(bridge.message)
     engine.addImageProvider("preview", provider)
     engine.rootContext().setContextProperty("studio", bridge)
-    engine.load(QUrl.fromLocalFile(str(Path(__file__).with_name("StudioPrototype.qml").resolve())))
-    if not engine.rootObjects():
-        raise RuntimeError("Chargement QML impossible")
+    warnings = []
+    def on_warnings(errors):
+        warnings.extend(error.toString() for error in errors)
+
+    engine.warnings.connect(on_warnings)
     result = {"status": "not_run"}
+    try:
+        engine.load(QUrl.fromLocalFile(str(Path(__file__).with_name("StudioPrototype.qml").resolve())))
+        if not engine.rootObjects():
+            raise RuntimeError("Chargement QML impossible")
+        if smoke:
+            def finish():
+                bridge.seek(90)
+                ok = bridge.frameIndex == 90 and not bridge.message and not provider.image.isNull()
+                result["status"] = "ok" if ok else "failed"
+                app.exit(0 if ok else 1)
+            QTimer.singleShot(500, finish)
+        code = app.exec()
+    finally:
+        bridge.timer.stop()
+        # Détruire le moteur et ses objets QML alors que le bridge Python est
+        # encore vivant. Le moteur possède aussi le fournisseur d'images.
+        delete_qt(engine)
     if smoke:
-        def finish():
-            bridge.seek(90)
-            ok = bridge.frameIndex == 90 and not bridge.message and not provider.image.isNull()
-            result["status"] = "ok" if ok else "failed"
-            app.exit(0 if ok else 1)
-        QTimer.singleShot(500, finish)
-    code = app.exec()
-    bridge.timer.stop()
-    if smoke:
-        print(json.dumps({"qml_smoke": result["status"]}))
+        ok = code == 0 and result["status"] == "ok" and not warnings
+        print(json.dumps({"qml_smoke": "ok" if ok else "failed",
+                          "qml_warning_count": len(warnings)}))
+        return 0 if ok else 1
     return code
 
 

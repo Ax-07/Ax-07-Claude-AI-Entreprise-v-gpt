@@ -91,19 +91,19 @@ ApplicationWindow {
                         Image {
                             anchors.fill: parent
                             fillMode: Image.PreserveAspectFit
-                            source: "image://preview/" + studio.revision
+                            source: studio ? "image://preview/" + studio.revision : ""
                             cache: false
                             asynchronous: false
                         }
                     }
                     RowLayout {
                         Layout.alignment: Qt.AlignHCenter
-                        TransportButton { text: "|◀"; onClicked: studio.seek(0) }
-                        TransportButton { text: "−1"; onClicked: studio.seek(studio.frameIndex - 1) }
-                        TransportButton { text: studio.playing ? "Pause" : "Lecture"; onClicked: studio.toggle() }
-                        TransportButton { text: "+1"; onClicked: studio.seek(studio.frameIndex + 1) }
-                        TransportButton { text: "▶|"; onClicked: studio.seek(179) }
-                        Label { text: (studio.frameIndex / 30).toFixed(3) + " s  |  #" + studio.frameIndex; color: "#e5eaf2" }
+                        TransportButton { text: "|◀"; enabled: !!studio; onClicked: if (studio) studio.seek(0) }
+                        TransportButton { text: "−1"; enabled: !!studio; onClicked: if (studio) studio.seek(studio.frameIndex - 1) }
+                        TransportButton { text: studio && studio.playing ? "Pause" : "Lecture"; enabled: !!studio; onClicked: if (studio) studio.toggle() }
+                        TransportButton { text: "+1"; enabled: !!studio; onClicked: if (studio) studio.seek(studio.frameIndex + 1) }
+                        TransportButton { text: "▶|"; enabled: !!studio; onClicked: if (studio) studio.seek(179) }
+                        Label { text: studio ? (studio.frameIndex / 30).toFixed(3) + " s  |  #" + studio.frameIndex : "—"; color: "#e5eaf2" }
                     }
                 }
             }
@@ -140,7 +140,7 @@ ApplicationWindow {
                             Label { anchors.centerIn: parent; text: "Clip B · 90 images"; color: "white" }
                         }
                         Rectangle {
-                            x: Math.min(parent.width - width, studio.frameIndex / 180 * parent.width)
+                            x: Math.min(parent.width - width, (studio ? studio.frameIndex : 0) / 180 * parent.width)
                             width: 2
                             height: parent.height
                             color: "#ff808e"
@@ -150,7 +150,7 @@ ApplicationWindow {
                             onPressed: function(mouse) { seekAt(mouse.x) }
                             onPositionChanged: function(mouse) { if (pressed) seekAt(mouse.x) }
                             function seekAt(x) {
-                                studio.seek(Math.max(0, Math.min(179, Math.floor(x / width * 180))))
+                                if (studio && width > 0) studio.seek(Math.max(0, Math.min(179, Math.floor(x / width * 180))))
                             }
                         }
                     }
@@ -160,11 +160,12 @@ ApplicationWindow {
                     from: 0
                     to: 179
                     stepSize: 1
-                    value: studio.frameIndex
-                    onMoved: studio.seek(Math.round(value))
+                    value: studio ? studio.frameIndex : 0
+                    enabled: !!studio
+                    onMoved: if (studio) studio.seek(Math.round(value))
                 }
             }
         }
-        Label { text: studio.status; color: "#a9b9cf"; Layout.fillWidth: true; elide: Text.ElideRight }
+        Label { text: studio ? studio.status : ""; color: "#a9b9cf"; Layout.fillWidth: true; elide: Text.ElideRight }
     }
 }
