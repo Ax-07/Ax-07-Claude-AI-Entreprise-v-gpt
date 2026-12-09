@@ -91,3 +91,21 @@ class EditorPlanTest(unittest.TestCase):
         self.assertEqual(poc.plan(self.model.document)["video"],
                          [[("base-proxy.mp4", 0, 0, 60), ("overlay-proxy.mp4", 60, 0, 60),
                            ("base-proxy.mp4", 120, 120, 60)], []])
+
+
+    def test_transform_is_independent_of_track_and_order(self):
+        top, base = self.doc["tracks"][:2]
+        cid = top["clips"][0]["id"]
+        initial = poc.visual_layers(self.doc)[1][1]
+        self.model.move([cid], 0, base["id"], magnet=False, overwrite=True)
+        layers = poc.visual_layers(self.model.document)
+        self.assertEqual(layers[1][1], initial)
+        self.assertEqual(poc.rect_for(initial), "581 57 336 188 1.000000")
+        self.assertEqual(poc.rect_for(dict(scale=100, x=0, y=0, opacity=0)), "0 0 960 540 0.000000")
+
+    def test_transform_plan_and_revision(self):
+        cid = self.doc["tracks"][0]["clips"][0]["id"]
+        self.model.transform(cid, dict(scale=50, x=0, y=0, opacity=50))
+        self.assertEqual(poc.rect_for(poc.visual_layers(self.model.document)[1][1]), "240 135 480 270 0.500000")
+        self.model.undo()
+        self.assertEqual(self.model.document, self.doc)

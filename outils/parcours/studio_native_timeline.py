@@ -14,6 +14,10 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from ai_studio.studio.models import TICKS, new_document, validate, require, label
+from ai_studio.studio.effects import DEFAULTS, validate_effects
+
+TRANSFORM = ('scale', 'x', 'y', 'opacity')
+TRANSFORM_DEFAULTS = {k: DEFAULTS[k] for k in TRANSFORM}
 
 HISTORY_LIMIT = 40
 MAX_TRACKS = 8
@@ -24,6 +28,7 @@ SNAP_DISTANCE = 3 * FRAME
 
 def fixture():
     doc = new_document("Montage de démonstration")
+    doc["schema_version"] = 2
     assets = {}
     for i, (kind, name) in enumerate((
         ("video", "Mire"), ("video", "Superposition"),
@@ -36,6 +41,8 @@ def fixture():
                  "locked": False, "muted": False, "hidden": False, "clips": [
                     {"id": f"{20+i:032x}", "asset_id": aid, "start": 2*TICKS if i%2 == 0 else 0,
                      "source_in": 0, "duration": (2 if i%2 == 0 else 6)*TICKS}]}
+        if i == 2:
+            track["clips"][0]["effects"] = {"scale": 35, "x": 28, "y": -22}
         doc["tracks"].append(track)
     doc["tracks"] = [doc["tracks"][i] for i in (1, 0, 3, 2)]
     return doc, assets
@@ -64,8 +71,8 @@ class Timeline:
         self.revision = 0
         self._validate(self._doc)
         # Ce POC refuse explicitement les documents hors de son périmètre.
-        require(doc["schema_version"] == 1 and doc["settings"]["fps_num"] == 30
-                and doc["settings"]["fps_den"] == 1, "POC : v1 à 30 i/s uniquement")
+        require(doc["schema_version"] in (1, 2) and doc["settings"]["fps_num"] == 30
+                and doc["settings"]["fps_den"] == 1, "POC : v1/v2 à 30 i/s uniquement")
         require(all(t["type"] in ("video", "audio") for t in doc["tracks"]),
                 "POC : pistes vidéo/audio uniquement")
         require(all(a["kind"] in ("video", "audio") for a in assets.values()), "POC : médias vidéo/audio")
@@ -89,9 +96,13 @@ class Timeline:
     def _validate(self, doc):
         validate(doc, self._assets)
         require(len(doc["tracks"]) <= MAX_TRACKS, "POC : huit pistes maximum")
+        require(sum(len(t["clips"]) for t in doc["tracks"] if t["type"] == "video" and not t["hidden"]) <= 24,
+                "POC : 24 clips vidéo visibles maximum")
         for t in doc["tracks"]:
             end = 0
             for c in sorted(t["clips"], key=lambda c: c["start"]):
+                require(set(c.get("effects", {})) <= (set(TRANSFORM) if t["type"] == "video" else set()),
+                        "POC : seules les transformations statiques vidéo sont prises en charge")
                 require(c["start"] >= end, "Chevauchement sur cette piste")
                 require(all(c[k] % FRAME == 0 for k in ("start", "source_in", "duration")),
                         "Clip non aligné sur une image")
@@ -239,6 +250,19 @@ class Timeline:
                                "duration": b-end})
         return result
 
+    def transform(self, cid, effects):
+        doc = self.document
+        track, clip = self._locate(doc, cid)
+        require(track["type"] == "video", "Sélectionner un clip vidéo")
+        require(isinstance(effects, dict) and set(effects) == set(TRANSFORM),
+                "Propriétés de transformation invalides")
+        validate_effects(effects, clip["duration"], "video")
+        doc["schema_version"] = 2
+        clip["effects"] = {k: v for k, v in effects.items() if v != TRANSFORM_DEFAULTS[k]}
+        if not clip["effects"]:
+            del clip["effects"]
+        return self._commit(doc)
+
     def trim(self, cid, edge, position, *, magnet=True, playhead=None):
         doc = self.document
         _, c = self._locate(doc, cid)
@@ -306,6 +330,7 @@ def gui(smoke=False, av_factory=None):
         rowsChanged = Signal()
         headChanged = Signal()
         selectionChanged = Signal()
+        inspectorChanged = Signal()
         def __init__(self):
             super().__init__()
             doc, self.assets = fixture()
@@ -378,6 +403,7 @@ def gui(smoke=False, av_factory=None):
                 self.message = str(exc)
             if self.selection != old_selection:
                 self.selectionChanged.emit()
+            self.inspectorChanged.emit()
             self.changed.emit()
             self.commit_times.append((time.perf_counter() - start) * 1000)
 
@@ -398,6 +424,7 @@ def gui(smoke=False, av_factory=None):
                 self.selection = [cid]
             if self.selection != old:
                 self.selectionChanged.emit()
+                self.inspectorChanged.emit()
 
         @Slot(int)
         def seek(self, pos):
@@ -465,6 +492,25 @@ def gui(smoke=False, av_factory=None):
         def moveToTrack(self, tid):
             if len(self.selection) == 1:
                 self.apply(lambda: self.model.move(self.selection, 0, tid, magnet=False))
+
+        @Property("QVariantMap", notify=inspectorChanged)
+        def inspector(self):
+            if len(self.selection) != 1:
+                return {}
+            for track in self._rows:
+                for clip in track["clips"]:
+                    if clip["id"] == self.selection[0] and track["type"] == "video":
+                        return {"id": clip["id"], "name": clip["label"], "locked": track["locked"],
+                                **TRANSFORM_DEFAULTS, **clip.get("effects", {})}
+            return {}
+
+        @Slot(str, int, int, int, int)
+        def setTransform(self, cid, scale, x, y, opacity):
+            self.apply(lambda: self.model.transform(cid, dict(scale=scale, x=x, y=y, opacity=opacity)))
+
+        @Slot(str)
+        def resetTransform(self, cid):
+            self.apply(lambda: self.model.transform(cid, TRANSFORM_DEFAULTS))
 
         @Slot(str)
         def addTrack(self, kind):

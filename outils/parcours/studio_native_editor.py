@@ -47,6 +47,30 @@ def plan(doc):
     return result
 
 
+def visual_layers(doc):
+    """Chaque clip devient une couche MLT bornée dans le temps, ordre des pistes conservé."""
+    plan(doc)
+    layers = []
+    for track in reversed(doc["tracks"]):
+        if track["type"] != "video" or track["hidden"]:
+            continue
+        for c in sorted(track["clips"], key=lambda item: item["start"]):
+            layers.append(((FILES[c["asset_id"]], c["start"]//FRAME,
+                            c["source_in"]//FRAME, c["duration"]//FRAME),
+                           {**editor["TRANSFORM_DEFAULTS"], **c.get("effects", {})}))
+    if len(layers) > 24:
+        raise ValueError("POC : 24 clips vidéo visibles maximum")
+    return layers
+
+
+def rect_for(effects):
+    """Même convention centrée que render/composition.py, unités en % du cadre."""
+    w, h = max(2, WIDTH*effects["scale"]//200*2), max(2, HEIGHT*effects["scale"]//200*2)
+    x = (WIDTH-w)//2 + round(WIDTH*effects["x"]/100)
+    y = (HEIGHT-h)//2 + round(HEIGHT*effects["y"]/100)
+    return f"{x} {y} {w} {h} {effects['opacity']/100:.6f}"
+
+
 def cache_key(revision, position):
     return revision, position
 
@@ -103,10 +127,11 @@ class Graph:
         self.audio = mlt.Tractor(p)
         self.attach(self.video, self.playlist([(BLACK, 0, 0, TOTAL)]), 0, 2)
         self.attach(self.audio, self.playlist([(SILENCE, 0, 0, TOTAL)]), 0, 1)
-        for index, segments in enumerate(layout["video"], 1):
-            self.attach(self.video, self.playlist(segments), index, 2)
+        for index, (segment, effects) in enumerate(visual_layers(doc), 1):
+            self.attach(self.video, self.playlist([segment]), index, 2)
             effect = self.transition("affine")
-            effect.set("rect", "0 0 960 540 1" if index == 1 else "576 54 336 189 1")
+            effect.set("rect", rect_for(effects))
+            effect.set_in_and_out(segment[1], segment[1]+segment[3]-1)
             effect.set("distort", 0)
             effect.set("fill", 1)
             effect.set("halign", "left")
@@ -259,8 +284,8 @@ def check(mlt, folder):
         k = (440*WIDTH+100)*3
         r,g,b = raw[k:k+3]
         if 60 <= pos < 120:
-            if not (b > 170 and r < 65 and g < 65):
-                raise RuntimeError(f"Écrasement vidéo absent à {pos}")
+            if max(r,g,b) > 20 or not blue(raw):
+                raise RuntimeError(f"Transformation perdue après écrasement à {pos}")
         else:
             original.seek(pos)
             frame = original.get_frame()
@@ -308,10 +333,36 @@ def check(mlt, folder):
     raw = reordered.frame(165)
     k = (440*WIDTH+100)*3
     r,g,b = raw[k:k+3]
-    if not (b > 170 and r < 65 and g < 65):
-        raise RuntimeError("Ordre vidéo non répercuté dans la composition")
+    reference = mlt.Producer(reordered.profile, (folder/"base-proxy.mp4").as_posix())
+    reference.seek(165)
+    expected_frame = reference.get_frame()
+    expected = bytes(expected_frame.get_image(mlt.mlt_image_rgb, WIDTH, HEIGHT))
+    for x,y in ((100,440), (720,140)):
+        i = (y*WIDTH+x)*3
+        if max(abs(a-b) for a,b in zip(raw[i:i+3],expected[i:i+3])) > 20:
+            raise RuntimeError("Ordre vidéo non répercuté dans la composition")
+    del expected_frame, reference
     del reordered
     timeline.undo()
+    transformed = editor["Timeline"](doc, assets)
+    transformed.transform(vid, dict(scale=50, x=0, y=0, opacity=100))
+    changed = Graph(mlt, folder, transformed.document)
+    raw = changed.frame(90)
+    center = (270*WIDTH+480)*3
+    r,g,b = raw[center:center+3]
+    if not (b > 170 and r < 65 and g < 65):
+        raise RuntimeError("Transformation centrée non appliquée")
+    del changed
+    transformed.transform(vid, dict(scale=50, x=0, y=0, opacity=0))
+    transparent = Graph(mlt, folder, transformed.document)
+    raw = transparent.frame(90)
+    reference = mlt.Producer(transparent.profile, (folder/"base-proxy.mp4").as_posix())
+    reference.seek(90)
+    expected_frame = reference.get_frame()
+    expected = bytes(expected_frame.get_image(mlt.mlt_image_rgb, WIDTH, HEIGHT))
+    if max(abs(a-b) for a,b in zip(raw[center:center+3],expected[center:center+3])) > 20:
+        raise RuntimeError("Opacité nulle non appliquée")
+    del expected_frame, reference, transparent
     empty = editor["Timeline"](doc, assets)
     for track in doc["tracks"]:
         empty.delete([c["id"] for c in track["clips"]])
@@ -324,7 +375,8 @@ def check(mlt, folder):
             "deleted": deleted, "undo": restored, "hidden_muted": hidden_muted,
             "expanded_tracks": expanded, "removed_empty_tracks": reduced,
             "reordered_video": True, "empty_timeline": True,
-            "overwrite_video": True, "overwrite_audio": True, "revision": timeline.revision,
+            "overwrite_video": True, "overwrite_audio": True,
+            "clip_transform": True, "opacity_zero": True, "revision": timeline.revision,
             "scope": "synthetic MLT content and offline PCM, not physical AV sync"}
 
 

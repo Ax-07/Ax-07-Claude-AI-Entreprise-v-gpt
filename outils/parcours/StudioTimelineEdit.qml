@@ -15,7 +15,7 @@ ApplicationWindow {
     readonly property int trackCount: editor ? editor.rows.length : 0
     readonly property int laneHeight: 72
     readonly property int timelineHeight: 36 + laneHeight*trackCount
-    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !renameDialog.visible
+    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !renameDialog.visible && !transformDialog.visible
     readonly property real ticks: 240000
     readonly property int frameTicks: 8000
     property string gestureKind: ""
@@ -304,12 +304,54 @@ ApplicationWindow {
         onOpened: { trackName.forceActiveFocus(); trackName.selectAll() }
         onAccepted: if (editor) editor.renameTrack(trackId, trackName.text)
     }
+    Dialog {
+        id: transformDialog
+        property string clipId: ""
+        title: "Inspecteur · Transformation vidéo"
+        modal: true
+        standardButtons: Dialog.Ok | Dialog.Cancel
+        anchors.centerIn: parent
+        function openForClip() {
+            let item = editor.inspector
+            if (!item.id || item.locked) return
+            clipId = item.id
+            scaleField.value = item.scale
+            xField.value = item.x
+            yField.value = item.y
+            opacityField.value = item.opacity
+            open()
+        }
+        onAccepted: editor.setTransform(clipId, scaleField.value, xField.value, yField.value, opacityField.value)
+        ColumnLayout {
+            Label { text: "Position en % du cadre, origine au centre."; color: "#a9b9cf" }
+            GridLayout {
+                columns: 2
+                Label { text: "Échelle (%)" }
+                SpinBox { id: scaleField; from: 25; to: 200; editable: true }
+                Label { text: "Position X (%)" }
+                SpinBox { id: xField; from: -100; to: 100; editable: true }
+                Label { text: "Position Y (%)" }
+                SpinBox { id: yField; from: -100; to: 100; editable: true }
+                Label { text: "Opacité (%)" }
+                SpinBox { id: opacityField; from: 0; to: 100; editable: true }
+            }
+            Tool {
+                text: "Valeurs par défaut"
+                onClicked: {
+                    scaleField.value = 100
+                    xField.value = 0
+                    yField.value = 0
+                    opacityField.value = 100
+                }
+            }
+        }
+    }
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 16
         spacing: 10
         Label { text: "Studio natif · Timeline interactive"; font.pixelSize: 24; color: "#e5eaf2" }
-        Label { text: av ? "Fixtures locales · modèle Command HQ v1 · aperçu MLT révisionné" : "Fixtures locales · modèle Command HQ v1 · montage sans moniteur vidéo (04A)"; color: "#a9b9cf" }
+        Label { text: av ? "Fixtures locales · modèle Command HQ v2 · aperçu MLT révisionné" : "Fixtures locales · modèle Command HQ v2 · montage sans moniteur vidéo (04A)"; color: "#a9b9cf" }
         Rectangle {
             visible: !!av
             Layout.fillWidth: true
@@ -372,6 +414,11 @@ ApplicationWindow {
             Tool { text: "+ Vidéo"; enabled: root.idleGesture && root.trackCount < 8; onClicked: editor.addTrack("video") }
             Tool { text: "+ Audio"; enabled: root.idleGesture && root.trackCount < 8; onClicked: editor.addTrack("audio") }
             CheckBox { id: overwriteBox; text: "Écrasement"; checked: true; enabled: root.idleGesture }
+            Tool {
+                text: "Inspecteur"
+                enabled: root.idleGesture && !!editor && !!editor.inspector.id && !editor.inspector.locked
+                onClicked: transformDialog.openForClip()
+            }
             Label { text: root.trackCount + "/8 pistes · clic sur le nom pour renommer"; color: "#a9b9cf" }
             Item { Layout.fillWidth: true }
             Label { text: "L : verrou · V/M : visibilité / sourdine"; color: "#a9b9cf" }

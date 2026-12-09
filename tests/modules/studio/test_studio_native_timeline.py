@@ -218,3 +218,27 @@ class TimelineTest(unittest.TestCase):
                 self.model.move(ids, 0, target, magnet=False, overwrite=True)
             self.assertEqual(self.model.document, before)
             self.assertEqual(self.model.revision, rev)
+
+
+    def test_transform_survives_split_move_overwrite_and_undo(self):
+        effects = dict(scale=50, x=12, y=-8, opacity=75)
+        self.model.transform(self.cid, effects)
+        right = self.model.split(self.cid, 3*poc.TICKS)
+        self.model.move([right], 0, self.base["id"], magnet=False, overwrite=True)
+        doc = self.model.document
+        self.assertEqual(doc["tracks"][0]["clips"][0]["effects"], effects)
+        moved = next(c for c in doc["tracks"][1]["clips"] if c["id"] == right)
+        self.assertEqual(moved["effects"], effects)
+        self.model.undo()
+        self.assertTrue(all(c["effects"] == effects for c in self.model.document["tracks"][0]["clips"]))
+
+    def test_transform_validation_and_lock(self):
+        before = self.model.document
+        with self.assertRaises(ValueError):
+            self.model.transform(self.cid, dict(scale=201, x=0, y=0, opacity=100))
+        with self.assertRaises(ValueError):
+            self.model.transform(self.a2["clips"][0]["id"], poc.TRANSFORM_DEFAULTS)
+        self.assertEqual(self.model.document, before)
+        self.model.toggle_track(self.top["id"], "locked")
+        with self.assertRaises(ValueError):
+            self.model.transform(self.cid, poc.TRANSFORM_DEFAULTS)
