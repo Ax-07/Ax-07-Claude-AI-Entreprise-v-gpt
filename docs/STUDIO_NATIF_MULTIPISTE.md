@@ -1,0 +1,34 @@
+# Studio natif — POC 02 multipiste
+
+Branche migration/react-frontend. Le POC 01 reste intact : fermeture automatique validée par le propriétaire (`qml_smoke=ok`, zéro avertissement). Ce nouveau candidat n'est pas encore qualifié sur MLT/Qt réel.
+
+## Exécution Windows (MSYS2 UCRT64)
+
+Depuis la racine du dépôt, après avoir fermé le POC 01 :
+
+    git pull --ff-only origin migration/react-frontend && python -I outils/parcours/studio_native_multipiste.py --check
+
+Puis :
+
+    python -I outils/parcours/studio_native_multipiste.py --smoke
+    python -I outils/parcours/studio_native_multipiste.py
+
+Aucune installation supplémentaire prévue si libx264, affine, mix, avformat et QtMultimedia sont présents. Un service absent ou une vérification échouée bloque le lancement ; transmettre le message exact, ne pas réactiver les scanners VST. Les sources sont synthétiques, créées par FFmpeg dans un dossier temporaire. Pas d'accès aux médias réels, pas de serveur ni de réseau, pas de modification des projets, pas d'écriture dans la base. Le POC réutilise la protection audio du POC 01 avant l'import MLT.
+
+## Architecture et périmètre
+
+- H.264 CFR 1920×1080 30 i/s : mire de six secondes + rectangle bleu superposé de 2 à 4 s. Composition native MLT Tractor/Playlist et transition affine, aperçu 960×540. Contrôle de pixels de référence avant, pendant et après l'intervalle.
+- Deux sources PCM stéréo 48 kHz, 440 Hz sur 6 s, 880 Hz de 2 à 4 s. Mixage MLT sum et export WAV temporaire via consumer avformat, vérification de la durée (tolérance une image), des deux composantes fréquentielles aux trois intervalles et absence d'écrêtage.
+- Les bindings SWIG 7.42 exposent les données RGB mais pas un buffer audio Python prêt à l'emploi. Ce POC prépare donc le mixage hors ligne et le lit via QMediaPlayer avec volume réduit. Aucun mixage interactif, aucune capture microphone. La forme d'onde et le vumètre affichent des crêtes PCM du mix préparé par image, pas un niveau mesuré sur la sortie audio.
+- Graphe MLT créé, interrogé et libéré dans un worker unique. Une requête image en vol, seeks récents coalescés et génération invalidant les résultats obsolètes. Les copies QImage et le rendu Qt restent dans le thread graphique. Initialisation et préparation des fixtures avant ouverture de la fenêtre ; fermeture attend la fin du worker. Ce n'est pas une isolation par processus ni une protection contre tous les blocages/crashs natifs.
+- Horloge vidéo pilotée par la position audio rapportée par Qt ; comparaison de cette position à l'index de l'image livrée au provider, sans mesure de la latence du périphérique audio ni du scanout écran. Les sauts comptés ne sont pas un compteur de frames réellement présentées. La synchro physique A/V (flash + clic) reste à réaliser.
+
+## Recette
+
+1. --check : doit produire status=ok, verified_video_frames [0,59,60,75,119,120,179], fréquences 440 et 880 présentes pendant la superposition, uniquement 440 hors intervalle. Rapport de 100 seeks déterministes et 180 lectures successives ; source 1080p, aperçu 540p. Aucun objectif de débit garanti, pas de comparaison directe au POC 01.
+2. --smoke : recherche image 90, vérifie que le média audio est seekable, ferme la fenêtre sans avertissement QML. Ce test n'écoute pas la sortie audio.
+3. En mode normal, lecture de six secondes, tonalité supplémentaire et rectangle bleu entre 2 et 4 s, déplacements souris et boutons, fermeture. Le terminal indique delivered, clock_skips et audio_position_delta_p95_ms (proxy logiciel, non synchronisation physique).
+
+Les tests de CI sans MLT/Qt couvrent uniquement les calculs PCM et les fixtures de validation ; le graphe réel et QtMultimedia restent à tester sur Windows. Aucun changement de dépendances, du backend, du Studio React ni de main. Prochaine étape après recette : synchronisation physique, tests à résolution d'aperçu supérieure, sources longues, benchmark répété, puis étude de l'édition de clips et du mixage dynamique.
+
+Sources API MLT 7.42.0 : https://github.com/mltframework/mlt/blob/v7.42.0/src/mlt%2B%2B/MltTractor.h ; https://github.com/mltframework/mlt/blob/v7.42.0/src/modules/plus/transition_affine.yml ; https://github.com/mltframework/mlt/blob/v7.42.0/src/modules/core/transition_mix.c ; https://github.com/mltframework/mlt/blob/v7.42.0/src/swig/mlt.i .

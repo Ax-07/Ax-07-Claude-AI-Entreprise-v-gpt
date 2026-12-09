@@ -1,0 +1,52 @@
+"""Contrats PCM du POC 02, sans moteur MLT ni Qt."""
+import importlib.util
+from array import array
+import math
+from pathlib import Path
+import tempfile
+import unittest
+import wave
+
+SCRIPT = Path(__file__).resolve().parents[3] / "outils/parcours/studio_native_multipiste.py"
+spec = importlib.util.spec_from_file_location("studio_native_multipiste", SCRIPT)
+poc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(poc)
+
+
+def fixture(second=True, outside=False):
+    pcm = array("h")
+    for i in range(poc.TOTAL * poc.SAMPLES):
+        t = i / poc.RATE
+        v = 3000 * math.sin(2 * math.pi * 440 * t)
+        if second and (outside or 2 <= t < 4):
+            v += 3000 * math.sin(2 * math.pi * 880 * t)
+        n = round(v)
+        pcm.extend((n, n))
+    return pcm
+
+
+class MultipistePcmTest(unittest.TestCase):
+    def test_mix_and_peaks(self):
+        pcm = fixture()
+        report = poc.verify_audio(pcm)
+        self.assertEqual(report["frequency_hz"], [440, 880])
+        self.assertEqual(report["pcm_frames"], 288000)
+        self.assertLess(report["before"][1], .005)
+        self.assertGreater(report["during"][1], .025)
+        self.assertGreater(poc.peak_at(pcm, 90), poc.peak_at(pcm, 0))
+
+    def test_reject_missing_or_out_of_range_second_track(self):
+        for pcm in (fixture(second=False), fixture(outside=True)):
+            with self.assertRaises(RuntimeError):
+                poc.verify_audio(pcm)
+
+    def test_wav_validation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "short.wav"
+            with wave.open(str(path), "wb") as w:
+                w.setnchannels(2)
+                w.setsampwidth(2)
+                w.setframerate(48000)
+                w.writeframes(b"\0" * 400)
+            with self.assertRaises(RuntimeError):
+                poc.read_pcm(path)
