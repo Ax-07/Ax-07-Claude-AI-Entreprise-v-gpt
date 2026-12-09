@@ -213,3 +213,68 @@ class AutomationProposalTest(unittest.TestCase):
         self.assertFalse(session.prepare(model,[],self.assets))
         self.assertEqual(session.view["state"],"error")
         self.assertIsNone(session.pending)
+
+
+    def test_agent_request_and_reply(self):
+        import json
+        from ai_studio.studio import automation_agent_bridge as ab
+        request=ab.build_request(self.doc,self.assets,self.selected,0,"Zoom progressif",frame_ticks=self.frame)
+        self.assertIn("Zoom progressif",request.prompt)
+        self.assertNotIn("Superposition",request.prompt)
+        self.assertNotIn("filename",request.prompt)
+        self.assertIn(request.request_id,request.prompt)
+        reply=json.dumps({**self.plan,"request_id":request.request_id})
+        proposal=ab.prepare_reply(self.doc,self.assets,self.selected,0,request,reply,frame_ticks=self.frame)
+        self.assertEqual(ap.review(proposal),ap.review(self.prepare()))
+        for invalid in ("", "{}", "Texte libre", reply.replace(request.request_id,"0"*32),
+                        reply.replace('"schema": 1','"schema": 1, "schema": 1'),
+                        reply.replace('"schema": 1','"schema": NaN'),
+                        reply[:-1]+',"approved":true}',"x"*48001):
+            with self.subTest(invalid=invalid[:80]),self.assertRaises(StudioError):
+                ab.prepare_reply(self.doc,self.assets,self.selected,0,request,invalid,frame_ticks=self.frame)
+        with self.assertRaises(StudioError):
+            ab.prepare_reply(self.doc,self.assets,self.selected,1,request,reply,frame_ticks=self.frame)
+        empty=json.dumps({"schema":1,"request_id":request.request_id,"operations":[]})
+        self.assertIsNone(ab.prepare_reply(self.doc,self.assets,self.selected,0,request,empty,frame_ticks=self.frame))
+
+    def test_handoff_general_curve_and_replacement(self):
+        import json
+        model=poc["Timeline"](self.doc,self.assets,automation_enabled=True)
+        old={"interpolation":"hold","points":[{"offset":0,"value":35000},{"offset":2*poc["TICKS"],"value":45000}]}
+        model.set_envelope(self.cid,"scale",old)
+        session=poc["AutomationReview"]()
+        handoff=poc["AgentHandoff"]()
+        self.assertTrue(handoff.prepare(model,[self.cid],self.assets,"Remplace la courbe par un Bézier"))
+        request=handoff.request
+        new={"interpolation":"bezier","points":[
+            {"offset":0,"value":35000,"in_value":35000,"out_value":35000,"out_time":0},
+            {"offset":2*poc["TICKS"],"value":60000,"in_value":60000,"out_value":60000,"in_time":2000000000}]}
+        reply=json.dumps({"schema":1,"request_id":request.request_id,"operations":[
+            {"op":"replace_envelope","clip_id":self.cid,"parameter":"scale","curve":new}]})
+        before=model.document
+        revision=model.revision
+        self.assertFalse(handoff.receive(model,[self.cid],self.assets,"non JSON",session))
+        self.assertIs(handoff.request,request)
+        self.assertTrue(handoff.receive(model,[self.cid],self.assets,reply,session))
+        self.assertIsNone(handoff.request)
+        self.assertEqual(session.view["source"],"imported")
+        self.assertEqual(session.view["replaced"],1)
+        self.assertEqual(session.view["rows"][0]["before_curve"],old)
+        self.assertEqual(session.view["rows"][0]["curve"],new)
+        self.assertEqual(model.document,before)
+        self.assertEqual(model.revision,revision)
+        self.assertTrue(session.accept(model,[self.cid]))
+        self.assertEqual(model.revision,revision+1)
+        self.assertEqual(model.document["tracks"][0]["clips"][0]["automation"]["scale"],new)
+        model.undo()
+        self.assertEqual(model.document,before)
+
+    def test_handoff_stale_and_bounds(self):
+        model=poc["Timeline"](self.doc,self.assets,automation_enabled=True)
+        handoff=poc["AgentHandoff"]()
+        for instruction in ("","x"*1001,"bad\x00"):
+            self.assertFalse(handoff.prepare(model,self.selected,self.assets,instruction))
+            self.assertIsNone(handoff.request)
+        self.assertTrue(handoff.prepare(model,self.selected,self.assets,"Zoom"))
+        self.assertTrue(handoff.invalidate(model,[self.cid]))
+        self.assertIsNone(handoff.request)

@@ -27,7 +27,7 @@ ApplicationWindow {
                                       (upperVisible ? minimumMonitorHeight : 0)))
     visible: true
     color: "#10141c"
-    title: av ? "Command HQ | Studio natif — Lot 07G.2" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
+    title: av ? "Command HQ | Studio natif — Lot 07G.3" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
     readonly property real horizonTicks: editor ? editor.horizonTicks : 12*240000
     readonly property real horizonSeconds: horizonTicks/ticks
     readonly property int horizonFrames: Math.round(horizonTicks/frameTicks)
@@ -81,7 +81,7 @@ ApplicationWindow {
                                              y:[-100,100],volume:[0,100],gain_db:[-24,12]})
     readonly property var parameterDefaults: ({opacity:100,scale:100,x:0,y:0,volume:100,gain_db:0})
     readonly property int timelineHeight: 36 + laneHeight*trackCount
-    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !exportDialog.visible && !proposalDialog.visible && !renameDialog.visible && !monitorCanvas.dragging && !clipMenu.visible && !envelopeMenu.visible && !automationBusy
+    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !exportDialog.visible && !proposalDialog.visible && !agentDialog.visible && !renameDialog.visible && !monitorCanvas.dragging && !clipMenu.visible && !envelopeMenu.visible && !automationBusy
     readonly property real ticks: 240000
     readonly property int frameTicks: 8000
     property string gestureKind: ""
@@ -806,6 +806,102 @@ ApplicationWindow {
                         !videoParam.activeFocus && !audioParam.activeFocus;
                sequence: "B"; onActivated: root.pencilMode = !root.pencilMode }
     Dialog {
+        id: agentDialog
+        objectName: "agentInstructionDialog"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(root.width-48,720)
+        height: Math.min(root.height-48,620)
+        padding: 16
+        modal: true
+        popupType: Popup.Item
+        closePolicy: Popup.CloseOnEscape
+        background: Rectangle { radius: 8; color: "#202938"; border.color: "#50627e" }
+        header: Label { text: "Instruction de montage · passerelle texte"; color: "#e5eaf2"; font.pixelSize: 18; font.bold: true; padding: 16 }
+        contentItem: ColumnLayout {
+            spacing: 8
+            Label {
+                Layout.fillWidth: true
+                text: "MODE MANUEL · Aucun appel IA depuis le Studio"
+                color: "#f8c46b"; font.bold: true; wrapMode: Text.Wrap
+            }
+            Label {
+                Layout.fillWidth: true
+                text: "Prépare une demande pour une tâche texte bornée de Command HQ. Utilise son autorisation habituelle avant tout appel payant, puis colle ici la réponse JSON brute."
+                color: "#a9b9cf"; wrapMode: Text.Wrap
+            }
+            Label { text: "Instruction"; color: "#e5eaf2"; font.bold: true }
+            ScrollView {
+                Layout.fillWidth: true; Layout.preferredHeight: 96
+                TextArea {
+                    id: agentInstruction
+                    objectName: "agentInstruction"
+                    placeholderText: "Ex. : fais un zoom progressif de 35 % à 60 % sur le clip sélectionné."
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.Wrap
+                    color: "#e5eaf2"
+                    background: Rectangle { color: "#182230"; border.color: "#50627e"; radius: 4 }
+                    onTextChanged: {
+                        if (length>1000) text=text.slice(0,1000)
+                        if (editor && editor.handoffReady) editor.clearAgentRequest()
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Tool {
+                    objectName: "prepareAgentRequestButton"
+                    text: "Préparer la demande"
+                    enabled: agentInstruction.text.trim().length>0
+                    onClicked: {
+                        agentReply.text=""
+                        editor.prepareAgentRequest(agentInstruction.text)
+                    }
+                }
+                Tool { text: "Copier la demande"; enabled: !!editor && editor.handoffReady; onClicked: editor.copyAgentRequest() }
+                Item { Layout.fillWidth: true }
+                Label { text: agentInstruction.length+" / 1000"; color: "#a9b9cf" }
+            }
+            Label { text: "Réponse JSON de la tâche"; color: "#e5eaf2"; font.bold: true }
+            ScrollView {
+                Layout.fillWidth: true; Layout.fillHeight: true
+                TextArea {
+                    id: agentReply
+                    objectName: "agentReply"
+                    placeholderText: "Coller uniquement l’objet JSON retourné par la tâche."
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.Wrap
+                    color: "#e5eaf2"
+                    background: Rectangle { color: "#182230"; border.color: "#50627e"; radius: 4 }
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                text: agentReply.length>48000 ? "Réponse trop volumineuse (48 000 caractères maximum)" :
+                      editor ? editor.handoffMessage : ""
+                wrapMode: Text.Wrap; color: "#a9b9cf"
+            }
+        }
+        footer: RowLayout {
+            spacing: 8
+            Item { Layout.fillWidth: true }
+            Tool { text: "Fermer"; onClicked: agentDialog.close() }
+            Tool {
+                objectName: "verifyAgentReply"
+                text: "Vérifier la réponse"
+                enabled: !!editor && editor.handoffReady && agentReply.length>0 && agentReply.length<=48000
+                onClicked: {
+                    if(editor.receiveAgentReply(agentReply.text)){
+                        agentDialog.close()
+                        proposalDialog.open()
+                    }
+                }
+            }
+        }
+        onOpened: { agentInstruction.text=""; agentReply.text=""; agentInstruction.forceActiveFocus() }
+        onClosed: if(editor) editor.clearAgentRequest()
+    }
+    Dialog {
         id: proposalDialog
         objectName: "automationProposalDialog"
         parent: Overlay.overlay
@@ -826,7 +922,9 @@ ApplicationWindow {
             spacing: 10
             Label {
                 Layout.fillWidth: true
-                text: "SIMULATION LOCALE · Aucun agent IA connecté"
+                text: proposalDialog.review.source==="imported" ?
+                      "RÉPONSE IMPORTÉE · Origine non authentifiée · Aucun appel depuis le Studio" :
+                      "SIMULATION LOCALE · Aucun agent IA connecté"
                 color: "#f8c46b"; font.bold: true; wrapMode: Text.Wrap
             }
             Label {
@@ -839,7 +937,8 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 visible: proposalDialog.review.state === "ready"
                 text: "Révision "+proposalDialog.review.revision+" · "+proposalDialog.review.rows.length+
-                      " nouvelle(s) courbe(s)"+
+                      " courbe(s) proposée(s)"+
+                      (proposalDialog.review.replaced ? " · "+proposalDialog.review.replaced+" remplacement(s)" : "")+
                       (proposalDialog.review.skipped ? " · "+proposalDialog.review.skipped+" clip(s) inchangé(s)" : "")
                 color: "#a9b9cf"; wrapMode: Text.Wrap
             }
@@ -884,10 +983,11 @@ ApplicationWindow {
                         Label {
                             Layout.fillWidth: true
                             color: "#a9b9cf"; elide: Text.ElideRight
-                            text: "Avant : "+reviewCard.dataRow.before.toFixed(1)+reviewCard.unit+
-                                  "  |  Après : "+(reviewCard.dataRow.points[0].value/1000).toFixed(1)+" → "+
-                                  (reviewCard.dataRow.points[1].value/1000).toFixed(1)+reviewCard.unit+
-                                  " · 2 points linéaires"
+                            text: (reviewCard.dataRow.operation==="replace_envelope" ? "Remplacement · " : "Nouvelle courbe · ")+
+                                  "Avant : "+(reviewCard.dataRow.before_curve ? reviewCard.dataRow.before_curve.points.length+" points" :
+                                     reviewCard.dataRow.before.toFixed(1)+reviewCard.unit)+
+                                  "  |  Après : "+reviewCard.dataRow.points.length+" points · "+
+                                  ({linear:"Linéaire",hold:"Paliers",bezier:"Bézier",mixed:"Mixte"})[reviewCard.dataRow.curve.interpolation]
                         }
                         Canvas {
                             id: reviewPlot
@@ -908,17 +1008,40 @@ ApplicationWindow {
                                     let yy=4+(height-8)*i/4
                                     ctx.beginPath();ctx.moveTo(6,yy);ctx.lineTo(width-6,yy);ctx.stroke()
                                 }
-                                ctx.strokeStyle="#a9b9cf";ctx.lineWidth=1.5
-                                ctx.beginPath();ctx.moveTo(6,y(rowData.before));ctx.lineTo(width-6,y(rowData.before));ctx.stroke()
-                                let pts=rowData.points
-                                ctx.strokeStyle="#ffb05e";ctx.lineWidth=2
-                                ctx.beginPath();ctx.moveTo(6,y(pts[0].value/1000))
-                                for(let i=0;i<pts.length;i++) ctx.lineTo(x(pts[i].offset),y(pts[i].value/1000))
-                                ctx.lineTo(width-6,y(pts[pts.length-1].value/1000));ctx.stroke()
-                                ctx.fillStyle="#ffb05e"
-                                for(let i=0;i<pts.length;i++){
-                                    ctx.beginPath();ctx.arc(x(pts[i].offset),y(pts[i].value/1000),3,0,Math.PI*2);ctx.fill()
+                                function drawCurve(curve,color,lineWidth,marks) {
+                                    ctx.strokeStyle=color;ctx.lineWidth=lineWidth
+                                    ctx.beginPath()
+                                    if(!curve){
+                                        ctx.moveTo(6,y(rowData.before));ctx.lineTo(width-6,y(rowData.before))
+                                    } else {
+                                        let pts=curve.points
+                                        ctx.moveTo(6,y(pts[0].value/1000))
+                                        ctx.lineTo(x(pts[0].offset),y(pts[0].value/1000))
+                                        for(let i=1;i<pts.length;i++){
+                                            let a=pts[i-1],b=pts[i],span=b.offset-a.offset
+                                            let mode=Stroke.segmentMode(pts,curve.interpolation,i-1)
+                                            if(mode==="hold"){
+                                                ctx.lineTo(x(b.offset),y(a.value/1000))
+                                                ctx.lineTo(x(b.offset),y(b.value/1000))
+                                            }else if(mode==="bezier"){
+                                                ctx.bezierCurveTo(x(a.offset+span*Stroke.handleTime(a,"out_time")/Stroke.HANDLE_UNIT),
+                                                    y(a.out_value/1000),
+                                                    x(b.offset-span*Stroke.handleTime(b,"in_time")/Stroke.HANDLE_UNIT),
+                                                    y(b.in_value/1000),x(b.offset),y(b.value/1000))
+                                            }else ctx.lineTo(x(b.offset),y(b.value/1000))
+                                        }
+                                        ctx.lineTo(width-6,y(pts[pts.length-1].value/1000))
+                                    }
+                                    ctx.stroke()
+                                    if(marks && curve){
+                                        ctx.fillStyle=color
+                                        for(let point of curve.points){
+                                            ctx.beginPath();ctx.arc(x(point.offset),y(point.value/1000),3,0,Math.PI*2);ctx.fill()
+                                        }
+                                    }
                                 }
+                                drawCurve(rowData.before_curve,"#a9b9cf",1.5,false)
+                                drawCurve(rowData.curve,"#ffb05e",2,true)
                             }
                         }
                         RowLayout {
@@ -932,7 +1055,9 @@ ApplicationWindow {
             }
             Label {
                 Layout.fillWidth: true
-                text: "Aucune modification avant acceptation. Les courbes existantes sont conservées."
+                text: proposalDialog.review.replaced ?
+                      "Attention : les courbes signalées comme remplacées seront écrasées. Ctrl+Z permet d’annuler l’ensemble." :
+                      "Aucune modification avant acceptation. Les courbes existantes sont conservées."
                 color: "#a9b9cf"; wrapMode: Text.Wrap
             }
         }
@@ -949,11 +1074,14 @@ ApplicationWindow {
                 text: "Appliquer les courbes"
                 enabled: proposalDialog.review.state === "ready"
                 onClicked: {
+                    let rows=proposalDialog.review.rows
+                    let visual=rows.find(r=>root.videoParameters.indexOf(r.parameter)>=0)
+                    let audio=rows.find(r=>root.audioParameters.indexOf(r.parameter)>=0)
                     if(editor.acceptAutomationProposal()){
                         proposalDialog.close()
                         root.automationMode=true
-                        videoParam.currentIndex=1
-                        audioParam.currentIndex=0
+                        if(visual) videoParam.currentIndex=root.videoParameters.indexOf(visual.parameter)
+                        if(audio) audioParam.currentIndex=root.audioParameters.indexOf(audio.parameter)
                     }
                 }
             }
@@ -998,6 +1126,15 @@ ApplicationWindow {
             Layout.fillWidth: true
             Label { text: "Studio natif · Timeline interactive"; font.pixelSize: 24; color: "#e5eaf2"
                     Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight }
+            Tool {
+                objectName: "agentInstructionButton"
+                visible: !!editor && editor.automationAvailable
+                enabled: root.idleGesture && !!editor && editor.selectionCount>0
+                text: "Instruction IA"
+                onClicked: { editor.pausePreview(); agentDialog.open() }
+                ToolTip.visible: hovered
+                ToolTip.text: "Passerelle manuelle vers une tâche texte bornée · aucun appel automatique"
+            }
             Tool {
                 objectName: "automationProposalButton"
                 visible: !!editor && editor.automationAvailable

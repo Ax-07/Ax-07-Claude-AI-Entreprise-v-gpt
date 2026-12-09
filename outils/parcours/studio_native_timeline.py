@@ -19,6 +19,7 @@ from ai_studio.studio.models import TICKS, new_document, validate, require, labe
 from ai_studio.studio.effects import DEFAULTS, validate_effects
 from ai_studio.studio import automation_curves as ac
 from ai_studio.studio import automation_proposals as ap
+from ai_studio.studio import automation_agent_bridge as agent_bridge
 
 TRANSFORM = ('scale', 'x', 'y', 'opacity')
 TRANSFORM_DEFAULTS = {k: DEFAULTS[k] for k in TRANSFORM}
@@ -546,10 +547,10 @@ class Timeline:
 
 
 class AutomationReview:
-    """Cycle de vie local, volontairement limité au simulateur 07G.1."""
+    """Cycle de vie local : simulation ou réponse texte importée."""
     def __init__(self):
         self.pending = None
-        self._view = {"state":"idle","message":"","revision":-1,"rows":[],"skipped":0}
+        self.reset("idle","")
 
     @property
     def view(self):
@@ -557,7 +558,33 @@ class AutomationReview:
 
     def reset(self,state,message):
         self.pending = None
-        self._view = {"state":state,"message":message,"revision":-1,"rows":[],"skipped":0}
+        self._view = {"state":state,"message":message,"revision":-1,"rows":[],"skipped":0,
+                      "source":"","replaced":0}
+
+    def present(self,model,selection,assets,proposal,source):
+        self.reset("idle","")
+        model._validate(ap.candidate_document(proposal))
+        doc = model.document
+        index = {c["id"]:(track,c) for track in doc["tracks"] for c in track["clips"]}
+        rows = []
+        for change in ap.review(proposal):
+            track,clip = index[change["clip_id"]]
+            param = change["parameter"]
+            curve = change["after"]
+            lo,hi = ac.BOUNDS[param]
+            rows.append({"clip_id":clip["id"],"clip_name":assets[clip["asset_id"]]["filename"],
+                         "track_name":track["name"],"parameter":param,
+                         "duration":clip["duration"],"min":lo,"max":hi,
+                         "before":float(ac.effective_value(clip,param,0)),
+                         "before_curve":deepcopy(change["before"]),
+                         "curve":deepcopy(curve),"points":deepcopy(curve["points"]),
+                         "operation":change["operation"]})
+        self.pending = proposal
+        self._view = {"state":"ready","message":"Vérifie les courbes avant de les appliquer.",
+                      "revision":proposal.revision,"rows":rows,"source":source,
+                      "replaced":sum(row["operation"]=="replace_envelope" for row in rows),
+                      "skipped":len(selection)-len({row["clip_id"] for row in rows})}
+        return True
 
     def prepare(self,model,selection,assets):
         self.reset("idle","")
@@ -568,27 +595,7 @@ class AutomationReview:
                 self.reset("empty","Aucune nouvelle courbe possible sur cette sélection : courbe existante, limite ou clip trop court.")
                 return False
             proposal = model.prepare_automation_proposal(selection,plan)
-            doc = model.document
-            index = {c["id"]:(track,c) for track in doc["tracks"] for c in track["clips"]}
-            rows = []
-            for change in ap.review(proposal):
-                track,clip = index[change["clip_id"]]
-                param = change["parameter"]
-                curve = change["after"]
-                # La vue 07G.2 décrit exclusivement les rampes du simulateur.
-                require(change["before"] is None and curve["interpolation"] == "linear"
-                        and len(curve["points"]) == 2, "Type de revue non pris en charge")
-                lo,hi = ac.BOUNDS[param]
-                rows.append({"clip_id":clip["id"],"clip_name":assets[clip["asset_id"]]["filename"],
-                             "track_name":track["name"],"parameter":param,
-                             "duration":clip["duration"],"min":lo,"max":hi,
-                             "before":float(ac.effective_value(clip,param,0)),
-                             "points":deepcopy(curve["points"])})
-            self.pending = proposal
-            self._view = {"state":"ready","message":"Vérifie les nouvelles courbes avant de les appliquer.",
-                          "revision":proposal.revision,"rows":rows,
-                          "skipped":len(selection)-len({row["clip_id"] for row in rows})}
-            return True
+            return self.present(model,selection,assets,proposal,"demo")
         except ValueError as exc:
             self.reset("error",str(exc))
             return False
@@ -621,6 +628,50 @@ class AutomationReview:
         return True
 
 
+class AgentHandoff:
+    """Une demande à la fois, sans transport : le propriétaire transporte le texte."""
+    def __init__(self):
+        self.clear()
+
+    def clear(self,message=""):
+        self.request=None
+        self.message=message
+
+    def prepare(self,model,selection,assets,instruction):
+        self.clear()
+        try:
+            require(model.automation_enabled,"Automation non disponible")
+            self.request=agent_bridge.build_request(model.document,assets,selection,
+                                                      model.revision,instruction,frame_ticks=FRAME)
+            self.message="Demande prête à copier dans une tâche texte bornée."
+            return True
+        except ValueError as exc:
+            self.message=str(exc)
+            return False
+
+    def invalidate(self,model,selection):
+        if self.request is not None and (model.revision!=self.request.revision or
+                tuple(sorted(selection))!=self.request.selection):
+            self.clear("Montage ou sélection modifié : générer une nouvelle demande.")
+            return True
+        return False
+
+    def receive(self,model,selection,assets,text,review):
+        try:
+            require(self.request is not None,"Générer d'abord la demande")
+            proposal=agent_bridge.prepare_reply(model.document,assets,selection,model.revision,
+                                                self.request,text,frame_ticks=FRAME)
+            if proposal is None:
+                self.clear("La réponse ne contient aucune automation applicable.")
+                return False
+            review.present(model,selection,assets,proposal,"imported")
+            self.clear("Réponse validée")
+            return True
+        except ValueError as exc:
+            self.message=str(exc)
+            return False
+
+
 def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None):
     # v3 réservé aux fixtures ; le lanceur audiovisuel 07D sait rendre les enveloppes.
     from PySide6.QtCore import QObject, Property, Signal, Slot, QUrl, QTimer, QPoint, QPointF, Qt
@@ -640,6 +691,7 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
         monitorChanged = Signal()
         clipboardChanged = Signal()
         proposalChanged = Signal()
+        handoffChanged = Signal()
         def __init__(self):
             super().__init__()
             doc, self.assets = fixture()
@@ -656,6 +708,7 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
             self.av = None
             self.monitor_gesture = None
             self.automation_review = AutomationReview()
+            self.agent_handoff = AgentHandoff()
             self.changed.connect(self.invalidate_proposal)
             self.selectionChanged.connect(self.invalidate_proposal)
             self.inspectorChanged.connect(self.monitorChanged.emit)
@@ -679,6 +732,43 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
         def invalidate_proposal(self):
             if self.automation_review.invalidate(self.model,self.selection):
                 self.proposalChanged.emit()
+            if self.agent_handoff.invalidate(self.model,self.selection):
+                self.handoffChanged.emit()
+
+        @Property(bool,notify=handoffChanged)
+        def handoffReady(self):
+            return self.agent_handoff.request is not None
+
+        @Property(str,notify=handoffChanged)
+        def handoffMessage(self):
+            return self.agent_handoff.message
+
+        @Slot(str)
+        def prepareAgentRequest(self,instruction):
+            self.pausePreview()
+            self.automation_review.reset("idle","")
+            self.proposalChanged.emit()
+            self.agent_handoff.prepare(self.model,self.selection,self.assets,instruction)
+            self.handoffChanged.emit()
+
+        @Slot()
+        def copyAgentRequest(self):
+            if self.agent_handoff.request is not None:
+                QGuiApplication.clipboard().setText(self.agent_handoff.request.prompt)
+                self.agent_handoff.message="Demande copiée. Aucun envoi automatique."
+                self.handoffChanged.emit()
+
+        @Slot(str,result=bool)
+        def receiveAgentReply(self,text):
+            ok=self.agent_handoff.receive(self.model,self.selection,self.assets,text,self.automation_review)
+            self.handoffChanged.emit()
+            self.proposalChanged.emit()
+            return ok
+
+        @Slot()
+        def clearAgentRequest(self):
+            self.agent_handoff.clear()
+            self.handoffChanged.emit()
 
         @Slot()
         def prepareAutomationProposal(self):
@@ -1287,6 +1377,42 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
                             and "volume" in bridge.model.document["tracks"][2]["clips"][0]["automation"])
                         bridge.undo()
                         automation_checks["proposal_undo"] = bridge.model.document==baseline
+                        # Passerelle sans réseau : une réponse de fixture reproduit
+                        # le contrat texte attendu, puis le dialogue réel la valide.
+                        bridge.select(cid,False)
+                        baseline=bridge.model.document
+                        rev=bridge.revision
+                        agent_button=window.findChild(QQuickItem,"agentInstructionButton")
+                        agent_dialog=window.findChild(QObject,"agentInstructionDialog")
+                        require(agent_dialog is not None,"Dialogue instruction introuvable")
+                        click_item(agent_button)
+                        instruction=window.findChild(QQuickItem,"agentInstruction")
+                        reply_field=window.findChild(QQuickItem,"agentReply")
+                        require(instruction is not None and reply_field is not None,"Champs instruction introuvables")
+                        instruction.setProperty("text","Zoom progressif avec Bézier libre")
+                        click_item(window.findChild(QQuickItem,"prepareAgentRequestButton"))
+                        req=bridge.agent_handoff.request
+                        require(req is not None,"Demande texte non préparée")
+                        automation_checks["handoff_prepared"] = (agent_dialog.property("visible")
+                            and bridge.handoffReady and bridge.revision==rev and bridge.model.document==baseline)
+                        reply_field.setProperty("text","non JSON")
+                        click_item(window.findChild(QQuickItem,"verifyAgentReply"))
+                        automation_checks["handoff_invalid"] = (agent_dialog.property("visible")
+                            and bridge.handoffReady and bridge.model.document==baseline)
+                        curve={"interpolation":"bezier","points":[
+                            {"offset":0,"value":35000,"in_value":35000,"out_value":35000,"out_time":0},
+                            {"offset":2*TICKS,"value":60000,"in_value":60000,"out_value":60000,"in_time":2000000000}]}
+                        reply_field.setProperty("text",json.dumps({"schema":1,"request_id":req.request_id,
+                            "operations":[{"op":"set_envelope","clip_id":cid,"parameter":"scale","curve":curve}]}))
+                        click_item(window.findChild(QQuickItem,"verifyAgentReply"))
+                        automation_checks["handoff_review"] = (not agent_dialog.property("visible")
+                            and dialog.property("visible") and bridge.proposalReview["source"]=="imported"
+                            and bridge.model.document==baseline and bridge.revision==rev)
+                        click_item(window.findChild(QQuickItem,"acceptAutomationProposal"))
+                        automation_checks["handoff_apply"] = (bridge.revision==rev+1
+                            and bridge.model.document["tracks"][0]["clips"][0]["automation"]["scale"]==curve)
+                        bridge.undo()
+                        automation_checks["handoff_undo"] = bridge.model.document==baseline
                         passed = all(automation_checks.values())
                     except Exception as exc:
                         automation_checks["error"] = str(exc)

@@ -408,3 +408,42 @@ des courbes seulement. Aucun fournisseur réel, appel réseau, stockage
 de proposition en production ou activation v3 dans l'API.
 
 Smoke graphique isolé : clics réels sur le bouton de proposition, refus puis acceptation de deux clips et Undo. Smoke intégré : application par les slots, rendu de la révision résultante, Undo et restauration du moniteur. Ces tests Qt/MLT sont à exécuter sous Windows ; la CI Linux exécute les tests purs.
+
+
+## Lot 07G.3 — Passerelle texte vers les tâches IA bornées
+
+Le circuit Creative multimédia actuel reste simulation-only ; les tâches
+texte du moteur Command HQ disposent d'un parcours propriétaire séparé
+(selected_text_preview, confirmation exacte et plafond, BudgetGuard/R05,
+un seul appel sans outils). On ne crée pas de deuxième client réseau
+dans Qt, ni d'accès aux secrets, à SQLite ou aux identifiants fournisseur.
+
+Bouton « Instruction IA » : saisie d'une consigne (1000 caractères), création
+d'une demande locale à partir des clips sélectionnés (contexte minimal 07G.1),
+copie explicite dans le presse-papiers. Le propriétaire peut porter ce
+texte dans une tâche texte bornée existante, uniquement si ce mode a été
+activé et avec sa confirmation financière habituelle. Retour manuel :
+coller l'objet JSON brut de la réponse, puis Vérifier. Pas d'envoi automatique,
+pas de prétention à une connexion directe ni d'authentification de l'origine
+de la réponse importée. Aucun appel ni dépense déclenché par le Studio.
+La demande utilise un ID aléatoire local ; révision, empreinte du document,
+sélection et grille sont vérifiées avant préparation. Une réponse n'est
+jamais une approbation. JSON strict, champs exacts, doublons/NaN rejetés,
+limites 20 000 caractères demande (maxlength du formulaire de tâche texte)/48 000 réponse, pas de réparation
+automatique des réponses tronquées ou invalides. Une réponse vide d'opérations
+ne modifie rien. Demande invalidée si sélection/montage change ou dialogue fermé.
+La copie peut contenir des valeurs et identifiants de clips, à vérifier avant
+transmission externe. Aucun nom de média, chemin ou contenu du fichier.
+
+La revue 07G.2 est généralisée : courbes réelles avant/après, linéaire,
+paliers, Bézier libres et mixte, plusieurs points, signalement du remplacement
+explicite d'une courbe existante. Toute réponse importée passe par la
+validation 07G.1, puis acceptation humaine atomique distincte. Le bouton
+simulé antérieur reste indépendant. Tests de construction, réponse hostile,
+obsolescence, reprise après réponse invalide, revue d'un remplacement Bézier
+et Undo. Le raccordement automatique au serveur (authentification, requête
+exacte, autorisation financière, tâche/receipt, résultat révisionné) reste
+un lot d'intégration après ouverture contrôlée du transport natif. Aucun
+changement de production, de budget ou de configuration.
+
+Smoke isolé Qt enrichi : ouvrir Instruction IA, préparer une demande, vérifier le refus d'une réponse non JSON, injecter une réponse de fixture Bézier libre, ouvrir la revue, accepter puis Undo. Aucun appel réseau nécessaire. La recette manuelle du parcours propriétaire complet est distincte et ne doit être effectuée qu'avec une configuration fournisseur et un plafond explicitement autorisés ; mode texte sélectionné exclusif, pas d'activation automatique dans le Studio.
