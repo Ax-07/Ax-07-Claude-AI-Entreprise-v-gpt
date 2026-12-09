@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
 import QtQml.Models
 import "AutomationStroke.js" as Stroke
 
@@ -26,7 +27,7 @@ ApplicationWindow {
                                       (upperVisible ? minimumMonitorHeight : 0)))
     visible: true
     color: "#10141c"
-    title: av ? "Command HQ | Studio natif — Lot 07E.4" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
+    title: av ? "Command HQ | Studio natif — Lot 07F.3" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
     readonly property real horizonTicks: editor ? editor.horizonTicks : 12*240000
     readonly property real horizonSeconds: horizonTicks/ticks
     readonly property int horizonFrames: Math.round(horizonTicks/frameTicks)
@@ -80,7 +81,7 @@ ApplicationWindow {
                                              y:[-100,100],volume:[0,100],gain_db:[-24,12]})
     readonly property var parameterDefaults: ({opacity:100,scale:100,x:0,y:0,volume:100,gain_db:0})
     readonly property int timelineHeight: 36 + laneHeight*trackCount
-    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !renameDialog.visible && !monitorCanvas.dragging && !clipMenu.visible && !envelopeMenu.visible && !automationBusy
+    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !exportDialog.visible && !renameDialog.visible && !monitorCanvas.dragging && !clipMenu.visible && !envelopeMenu.visible && !automationBusy
     readonly property real ticks: 240000
     readonly property int frameTicks: 8000
     property string gestureKind: ""
@@ -804,6 +805,14 @@ ApplicationWindow {
     Shortcut { enabled: root.automationMode && root.idleGesture && !inspectorPanel.editingText &&
                         !videoParam.activeFocus && !audioParam.activeFocus;
                sequence: "B"; onActivated: root.pencilMode = !root.pencilMode }
+    FileDialog {
+        id: exportDialog
+        title: "Exporter le montage de démonstration (MP4 960×540, 30 i/s)"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["Vidéo MP4 (*.mp4)"]
+        defaultSuffix: "mp4"
+        onAccepted: if (exporter) exporter.start(selectedFile)
+    }
     Dialog {
         id: renameDialog
         property string trackId: ""
@@ -829,10 +838,49 @@ ApplicationWindow {
         anchors.fill: parent
         anchors.margins: 16
         spacing: 10
-        Label { id: studioTitle; text: "Studio natif · Timeline interactive"; font.pixelSize: 24; color: "#e5eaf2" }
-        Label { id: studioSubtitle; text: av ? "Fixtures locales · modèle v2/v3 candidat · aperçu MLT · export v3 non disponible" :
-                 editor && editor.automationAvailable ? "Lot 07C · édition des enveloppes v3 · sans rendu audiovisuel" :
-                 "Fixtures locales · modèle Command HQ v2 · montage sans moniteur vidéo (04A)"; color: "#a9b9cf" }
+        RowLayout {
+            id: studioTitle
+            Layout.fillWidth: true
+            Label { text: "Studio natif · Timeline interactive"; font.pixelSize: 24; color: "#e5eaf2" }
+            Item { Layout.fillWidth: true }
+            Label {
+                visible: !!exporter && exporter.busy
+                text: exporter ? exporter.phase+" · r"+exporter.revision : ""
+                color: "#a9b9cf"; elide: Text.ElideRight; Layout.maximumWidth: 200
+            }
+            ProgressBar {
+                visible: !!exporter && exporter.busy
+                from: 0; to: 100; value: exporter ? exporter.progress : 0
+                Layout.preferredWidth: 110
+            }
+            Tool {
+                visible: !!exporter && exporter.busy
+                text: "Annuler l'export"
+                onClicked: exporter.cancel()
+            }
+            Tool {
+                objectName: "exportButton"
+                visible: !!exporter
+                enabled: !!exporter && !exporter.busy && root.idleGesture && !!av && av.validImage
+                text: "Exporter MP4"
+                onClicked: exportDialog.open()
+            }
+        }
+        Label {
+            id: studioSubtitle
+            Layout.fillWidth: true
+            elide: Text.ElideRight
+            text: exporter && exporter.error ? exporter.error :
+                  exporter && exporter.resultPath ? "MP4 vérifié · révision "+exporter.revision+" · "+exporter.resultPath :
+                  exporter && exporter.phase==="Export annulé" ? "Export annulé · aucun fichier remis" :
+                  av ? "Fixtures locales · aperçu MLT · MP4 local 960×540 / 30 i/s · publication v3 désactivée" :
+                  editor && editor.automationAvailable ? "Lot 07C · édition des enveloppes v3 · sans rendu audiovisuel" :
+                  "Fixtures locales · modèle Command HQ v2 · montage sans moniteur vidéo (04A)"
+            color: exporter && exporter.error ? "#ff808e" : exporter && exporter.resultPath ? "#59e5ca" : "#a9b9cf"
+            ToolTip.visible: subtitleHover.hovered
+            ToolTip.text: text
+            HoverHandler { id: subtitleHover }
+        }
         RowLayout {
             id: upperWorkspace
             objectName: "upperWorkspace"

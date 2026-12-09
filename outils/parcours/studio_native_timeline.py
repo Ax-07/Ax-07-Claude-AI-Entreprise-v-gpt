@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import sys
 import time
+import tempfile
 import statistics
 import uuid
 
@@ -467,7 +468,7 @@ class Timeline:
         return True
 
 
-def gui(smoke=False, av_factory=None, automation_edit=False):
+def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None):
     # v3 réservé aux fixtures ; le lanceur audiovisuel 07D sait rendre les enveloppes.
     from PySide6.QtCore import QObject, Property, Signal, Slot, QUrl, QTimer, QPoint, QPointF, Qt
     from PySide6.QtGui import QGuiApplication
@@ -862,11 +863,15 @@ def gui(smoke=False, av_factory=None, automation_edit=False):
     if av_factory is not None:
         bridge.av = av_factory(bridge, engine, smoke)
     engine.rootContext().setContextProperty("av", bridge.av)
+    exporter = export_factory(bridge) if export_factory is not None else None
+    engine.rootContext().setContextProperty("exporter",exporter)
     passed = False
     head_checks = {}
     layout_checks = {}
     av_checks = {}
     automation_checks = {}
+    export_checks = {}
+    smoke_export_dir = tempfile.TemporaryDirectory(prefix="studio-export-smoke-") if smoke and exporter is not None else None
     try:
         engine.load(QUrl.fromLocalFile(str(Path(__file__).with_name("StudioTimelineEdit.qml"))))
         if not engine.rootObjects():
@@ -1126,7 +1131,7 @@ def gui(smoke=False, av_factory=None, automation_edit=False):
                     app.exit(0 if passed else 1)
                     return
                 # Attendre la dernière révision, puis exercer le transport.
-                deadline = time.monotonic() + 90
+                deadline = time.monotonic() + 180
                 draft_revision = -1
                 previous_preview_count = 0
                 phase = "ready"
@@ -1318,13 +1323,36 @@ def gui(smoke=False, av_factory=None, automation_edit=False):
                     elif phase == "automation_draft" and av.transform_delivered > previous_preview_count:
                         av_checks["automation_draft_no_edit"] = bridge.revision == draft_revision
                         bridge.endEnvelopePreview()
+                        if exporter is not None:
+                            target = Path(smoke_export_dir.name)/"snapshot.mp4"
+                            exporter.start(QUrl.fromLocalFile(str(target)))
+                            export_checks["started"] = exporter.busy and exporter.revision == bridge.revision
                         bridge.undo()
                         av_checks["automation_undo"] = bridge.model.document == baseline
                         window.setProperty("automationMode",False)
                         phase = "automation_restored"
                     elif phase == "automation_restored" and av.ready and av.active_revision == bridge.revision:
                         av_checks["automation_restored"] = av.shown == 105
-                        passed = all(av_checks.values())
+                        if exporter is not None:
+                            phase = "export_finished"
+                        else:
+                            passed = all(av_checks.values())
+                            app.exit(0 if passed else 1)
+                            return
+                    elif phase == "export_finished" and not exporter.busy:
+                        target = Path(smoke_export_dir.name)/"snapshot.mp4"
+                        export_checks["snapshot_verified"] = (target.is_file() and target.stat().st_size>0
+                            and exporter.progress==100 and not exporter.error
+                            and exporter.revision < bridge.revision)
+                        cancelled_target = Path(smoke_export_dir.name)/"cancelled.mp4"
+                        exporter.start(QUrl.fromLocalFile(str(cancelled_target)))
+                        export_checks["second_started"] = exporter.busy
+                        exporter.cancel()
+                        phase = "export_cancelled"
+                    elif phase == "export_cancelled" and not exporter.busy:
+                        export_checks["cancelled_without_file"] = (exporter.phase=="Export annulé"
+                            and not (Path(smoke_export_dir.name)/"cancelled.mp4").exists())
+                        passed = all(av_checks.values()) and all(export_checks.values())
                         app.exit(0 if passed else 1)
                         return
                     QTimer.singleShot(30, check_av)
@@ -1332,6 +1360,10 @@ def gui(smoke=False, av_factory=None, automation_edit=False):
             QTimer.singleShot(200, check)
         code = app.exec()
     finally:
+        if exporter is not None:
+            exporter.close()
+        if smoke_export_dir is not None:
+            smoke_export_dir.cleanup()
         if bridge.av is not None:
             bridge.av.close()
         delete(engine)
@@ -1340,7 +1372,8 @@ def gui(smoke=False, av_factory=None, automation_edit=False):
         print(json.dumps({"qml_smoke": "ok" if ok else "failed", "qml_warning_count": len(warnings),
                           "revision": bridge.revision, "row_updates": bridge.row_updates,
                           "playhead_checks": head_checks, "layout_checks": layout_checks,
-                          "av_checks": av_checks, "automation_checks": automation_checks, "warnings": warnings}, ensure_ascii=False))
+                          "av_checks": av_checks, "automation_checks": automation_checks,
+                          "export_checks": export_checks, "warnings": warnings}, ensure_ascii=False))
         return 0 if ok else 1
     print(json.dumps({"revision": bridge.revision, "row_updates": bridge.row_updates,
                       "commit_timing": gesture_report(bridge.commit_times),

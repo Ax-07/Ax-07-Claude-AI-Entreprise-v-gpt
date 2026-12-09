@@ -330,3 +330,10 @@ passage à l'échelle. Prochaine étape 07F.3 : export local du snapshot
 courant depuis l'interface native, hors thread GUI, destination choisie,
 progression/annulation et contrôle de résultat avant remise du fichier.
 Le format v3 reste interdit dans l'API et la publication de production.
+
+
+## Lot 07F.3 — Export MP4 local depuis le Studio
+
+Bouton Exporter MP4 dans l'en-tête (lanceur audiovisuel habituel), dialogue de destination locale, progression FFmpeg, annulation et résultat dans l'en-tête. Profil fixe 960×540/30 i/s H264/AAC ; durée du dernier clip (au plus 12 s), limite de 24 clips. Snapshot profond de la révision au lancement. Le montage peut évoluer ensuite sans modifier ce snapshot. Worker distinct du moteur MLT ; seules les quatre sources synthétiques immuables sont copiées dans un dossier privé. Compilation avec points d'annulation, FFmpeg surveillé par communicate avec délai et terminate/kill si nécessaire, vérification FFprobe des flux/durée/nombre d'images et décodage complet avec -xerror. Remise du MP4 vérifié via fichier temporaire sur volume cible et opération exclusive (rename Windows, link POSIX) ; refus d'écraser, même si la destination apparaît pendant le rendu. Annulation avant remise : pas de MP4 final. Après remise : succès, pas de suppression. Fermeture du Studio : annulation puis attente du worker avant destruction des sources. La progression d'encodage utilise le nombre d'images FFmpeg, les autres phases ont des jalons, pas une estimation du temps restant. Aucune ouverture automatique, aucune publication E1, aucun accès aux projets réels. Tests purs de snapshot, annulation, processus, destination et remise. Interface native et export utilisateur à qualifier sous Windows.
+
+La CI exécute aussi un export réel du worker avec la fixture analytique 07F.1 (snapshot modifié côté appelant après création), puis vérifie le MP4 et l'annulation après remise. Le smoke natif lance un export v3 pendant Undo, contrôle le résultat et annule un second export avant remise. Il ne teste pas le dialogue système de choix du fichier : recette manuelle Windows nécessaire.

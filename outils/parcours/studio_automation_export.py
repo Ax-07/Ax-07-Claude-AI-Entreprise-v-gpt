@@ -52,7 +52,7 @@ def video_tables(clip):
     return rows
 
 
-def audio_control(clip):
+def audio_control(clip, cancel_check=lambda: None):
     count=clip["duration"]//FRAME*SAMPLES
     fx=clip.get("effects",{})
     curves=clip.get("automation",{})
@@ -60,6 +60,8 @@ def audio_control(clip):
                native["sample_values"](curves.get("gain_db"),count,fx.get("gain_db",0)))
     result=array("f")
     for i,(v,g) in enumerate(values):
+        if i%2048 == 0:
+            cancel_check()
         alpha=v/100*10**(g/20)*native["fade_factor"](
             i,count,fx.get("audio_in",0)*RATE/TICKS,fx.get("audio_out",0)*RATE/TICKS)
         result.extend((alpha,alpha))
@@ -84,16 +86,17 @@ def ffmpeg(*args):
     return [tool("ffmpeg"),"-hide_banner","-loglevel","error","-nostdin",*args]
 
 
-def graph_option(path):
-    version=run([tool("ffmpeg"),"-version"],capture=True).decode("utf-8","replace")
+def graph_option(path,runner=run):
+    version=runner([tool("ffmpeg"),"-version"],capture=True).decode("utf-8","replace")
     major=re.search(r"ffmpeg version (?:n)?(\d+)",version)
     return ["-/filter_complex" if major and int(major[1])>=7 else "-filter_complex_script",str(path)]
 
 
-def compile_fixture(doc, folder):
+def compile_fixture(doc, folder, cancel_check=lambda: None, runner=run):
     """Graphe indépendant de MLT, à partir de la fixture validée.
     Les seules sources admises sont les quatre fichiers synthétiques connus.
     """
+    cancel_check()
     native["plan"](doc)
     clips={c["id"]:c for track in doc["tracks"] for c in track["clips"]}
     end=max((c["start"]+c["duration"] for c in clips.values()),default=0)//FRAME
@@ -106,6 +109,7 @@ def compile_fixture(doc, folder):
     previous="vbase0"
     index=1
     for n,(cid,segment,fx) in enumerate(native["visual_entries"](doc)):
+        cancel_check()
         name,start,source,count=segment
         rows=video_tables(clips[cid])
         mask=folder/f"alpha-{n}.raw"
@@ -140,7 +144,8 @@ def compile_fixture(doc, folder):
             continue
         for c in sorted(track["clips"],key=lambda item:item["start"]):
             control=folder/f"gain-{n}.raw"
-            control.write_bytes(audio_control(c))
+            cancel_check()
+            control.write_bytes(audio_control(c,cancel_check))
             args+=["-protocol_whitelist","file","-i",str(folder/native["FILES"][c["asset_id"]]),
                    "-f","f32le","-ar",str(RATE),"-ac","2","-i",str(control)]
             source=c["source_in"]//FRAME*SAMPLES
@@ -159,7 +164,7 @@ def compile_fixture(doc, folder):
     graph=folder/"export.ffgraph"
     graph.write_text(";\n".join(filters),encoding="ascii")
     output=folder/"automation.mp4"
-    args+=graph_option(graph)+["-map","[vout]","-map","[aout]","-t",duration,
+    args+=graph_option(graph,runner)+["-map","[vout]","-map","[aout]","-t",duration,
             "-c:v","libx264","-preset","veryfast","-crf","18","-threads","2","-pix_fmt","yuv420p",
             "-c:a","aac","-b:a","192k","-ar",str(RATE),"-ac","2","-movflags","+faststart",
             "-fs",str(MAX_OUTPUT),"-f","mp4",str(output)]
@@ -198,8 +203,8 @@ def read_frames(path,positions):
     return {n:raw[i*size:(i+1)*size] for i,n in enumerate(positions)}
 
 
-def verify_metadata(output,end):
-    info=json.loads(run([tool("ffprobe"),"-v","error","-show_streams","-show_format",
+def verify_metadata(output,end,runner=run):
+    info=json.loads(runner([tool("ffprobe"),"-v","error","-show_streams","-show_format",
                         "-of","json",str(output)],capture=True))
     video=[s for s in info["streams"] if s["codec_type"]=="video"]
     audio=[s for s in info["streams"] if s["codec_type"]=="audio"]

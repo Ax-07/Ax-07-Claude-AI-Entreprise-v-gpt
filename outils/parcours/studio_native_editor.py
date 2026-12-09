@@ -1160,8 +1160,9 @@ def main():
         if args.check:
             print(json.dumps(check(mlt, folder), ensure_ascii=False, indent=2))
             return 0
+        export_ui=runpy.run_path(str(HERE/"studio_native_export_job.py"))["make_export_controller"]
         return editor["gui"](args.smoke, lambda b,e,s: make_controller(b,e,s,mlt,folder),
-                             automation_edit=True)
+                             automation_edit=True, export_factory=lambda b:export_ui(b,folder))
 
 
 if __name__ == "__main__":
