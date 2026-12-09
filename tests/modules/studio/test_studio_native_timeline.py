@@ -84,3 +84,14 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(doc["tracks"][0]["clips"], [])
         self.assertEqual(doc["tracks"][1]["clips"][0]["id"], self.cid)
         poc.validate(doc, self.assets)
+
+
+    def test_drag_report_empty_and_summary(self):
+        self.assertIsNone(poc.gesture_report([]))
+        self.assertEqual(poc.gesture_report([2, 1, 3]),
+                         {"count": 3, "median_ms": 2, "max_ms": 3})
+
+    def test_trim_noop_does_not_create_history(self):
+        self.assertFalse(self.model.trim(self.cid, "left", 2*poc.TICKS, magnet=False))
+        self.assertFalse(self.model.trim(self.cid, "right", 4*poc.TICKS, magnet=False))
+        self.assertEqual(self.model.revision, 0)

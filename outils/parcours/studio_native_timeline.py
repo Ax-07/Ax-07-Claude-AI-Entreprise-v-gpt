@@ -6,6 +6,8 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import sys
+import time
+import statistics
 import uuid
 
 # -I exclut le dépôt du sys.path : ajouter uniquement la racine connue.
@@ -41,6 +43,14 @@ def fixture():
 def quantize(value, frame=FRAME):
     require(type(value) is int, "Temps entier requis")
     return max(0, ((value + frame//2)//frame)*frame)
+
+
+def gesture_report(samples):
+    if not samples:
+        return None
+    ordered = sorted(samples)
+    return {"count": len(ordered), "median_ms": round(statistics.median(ordered), 3),
+            "max_ms": round(ordered[-1], 3)}
 
 
 class Timeline:
@@ -206,6 +216,7 @@ def gui(smoke=False):
         changed = Signal()
         rowsChanged = Signal()
         headChanged = Signal()
+        selectionChanged = Signal()
         def __init__(self):
             super().__init__()
             doc, self.assets = fixture()
@@ -214,15 +225,25 @@ def gui(smoke=False):
             self.head = 0
             self.message = "Sélectionne un clip, puis déplace-le ou rogne ses bords."
             self.magnet = True
+            self._rows = self.build_rows()
+            self.row_updates = 0
+            self.commit_times = []
+            self.drag_reports = []
 
-        @Property("QVariantList", notify=rowsChanged)
-        def rows(self):
+        def build_rows(self):
             rows = self.model.document["tracks"]
             for t in rows:
                 for c in t["clips"]:
                     c["label"] = self.assets[c["asset_id"]]["filename"]
-                    c["selected"] = c["id"] in self.selection
             return rows
+
+        @Property("QVariantList", notify=rowsChanged)
+        def rows(self):
+            return self._rows
+
+        @Property("QVariantList", notify=selectionChanged)
+        def selectedIds(self):
+            return list(self.selection)
 
         @Property(int, notify=changed)
         def revision(self):
@@ -236,7 +257,7 @@ def gui(smoke=False):
         def status(self):
             return self.message
 
-        @Property(int, notify=changed)
+        @Property(int, notify=selectionChanged)
         def selectionCount(self):
             return len(self.selection)
 
@@ -249,18 +270,33 @@ def gui(smoke=False):
             return self.model.can_redo
 
         def apply(self, command):
+            start = time.perf_counter()
+            revision = self.model.revision
+            old_selection = list(self.selection)
             try:
                 command()
-                ids = {c["id"] for t in self.model.document["tracks"] for c in t["clips"]}
-                self.selection = [cid for cid in self.selection if cid in ids]
+                if self.model.revision != revision:
+                    self._rows = self.build_rows()
+                    ids = {c["id"] for t in self._rows for c in t["clips"]}
+                    self.selection = [cid for cid in self.selection if cid in ids]
+                    self.row_updates += 1
+                    self.rowsChanged.emit()
                 self.message = "Document valide · révision locale " + str(self.model.revision)
-                self.rowsChanged.emit()
             except ValueError as exc:
                 self.message = str(exc)
+            if self.selection != old_selection:
+                self.selectionChanged.emit()
             self.changed.emit()
+            self.commit_times.append((time.perf_counter() - start) * 1000)
+
+        @Slot(int, float, float)
+        def reportDrag(self, events, elapsed, max_gap):
+            self.drag_reports.append({"events": events, "elapsed_ms": round(elapsed, 2),
+                                      "max_event_gap_ms": round(max_gap, 2)})
 
         @Slot(str, bool)
         def select(self, cid, additive):
+            old = list(self.selection)
             if additive:
                 if cid in self.selection:
                     self.selection.remove(cid)
@@ -268,13 +304,15 @@ def gui(smoke=False):
                     self.selection.append(cid)
             elif cid not in self.selection or len(self.selection) != 1:
                 self.selection = [cid]
-            self.rowsChanged.emit()
-            self.changed.emit()
+            if self.selection != old:
+                self.selectionChanged.emit()
 
         @Slot(int)
         def seek(self, pos):
-            self.head = min(HORIZON, quantize(pos))
-            self.headChanged.emit()
+            next_head = min(HORIZON, quantize(pos))
+            if next_head != self.head:
+                self.head = next_head
+                self.headChanged.emit()
 
         @Slot(bool)
         def snapping(self, enabled):
@@ -332,11 +370,14 @@ def gui(smoke=False):
                 before = bridge.model.document
                 cid = before["tracks"][0]["clips"][0]["id"]
                 bridge.select(cid, False)
+                bridge.seek(FRAME)
+                bridge.seek(2*FRAME)
+                isolated = bridge.row_updates == 0
                 bridge.moveClip(cid, TICKS)
                 bridge.undo()
                 restored = bridge.model.document == before
                 bridge.redo()
-                passed = restored and bridge.revision == 3 and bridge.model.document != before
+                passed = isolated and restored and bridge.revision == 3 and bridge.model.document != before and bridge.row_updates == 3
                 app.exit(0 if passed else 1)
             QTimer.singleShot(200, check)
         code = app.exec()
@@ -345,8 +386,15 @@ def gui(smoke=False):
     if smoke:
         ok = passed and code == 0 and not warnings
         print(json.dumps({"qml_smoke": "ok" if ok else "failed", "qml_warning_count": len(warnings),
-                          "revision": bridge.revision, "warnings": warnings}, ensure_ascii=False))
+                          "revision": bridge.revision, "row_updates": bridge.row_updates, "warnings": warnings}, ensure_ascii=False))
         return 0 if ok else 1
+    print(json.dumps({"revision": bridge.revision, "row_updates": bridge.row_updates,
+                      "commit_timing": gesture_report(bridge.commit_times),
+                      "drag_count": len(bridge.drag_reports),
+                      "last_drag": bridge.drag_reports[-1] if bridge.drag_reports else None,
+                      "qml_warning_count": len(warnings),
+                      "scope": "Qt event intervals and synchronous commit; not display FPS"},
+                     ensure_ascii=False))
     return code
 
 
