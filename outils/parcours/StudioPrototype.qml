@@ -18,6 +18,25 @@ ApplicationWindow {
     palette.buttonText: "#e5eaf2"
     palette.highlight: "#789cff"
 
+    component TransportButton: Button {
+        id: control
+        implicitWidth: Math.max(44, label.implicitWidth + 24)
+        implicitHeight: 34
+        contentItem: Text {
+            id: label
+            text: control.text
+            color: control.enabled ? "#e5eaf2" : "#8492a8"
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+        background: Rectangle {
+            radius: 5
+            color: control.down ? "#41649e" : control.hovered ? "#35465f" : "#253044"
+            border.width: control.visualFocus ? 2 : 1
+            border.color: control.visualFocus ? "#a5b4fc" : "#50627e"
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 16
@@ -79,11 +98,11 @@ ApplicationWindow {
                     }
                     RowLayout {
                         Layout.alignment: Qt.AlignHCenter
-                        Button { text: "|◀"; onClicked: studio.seek(0) }
-                        Button { text: "−1"; onClicked: studio.seek(studio.frameIndex - 1) }
-                        Button { text: studio.playing ? "Pause" : "Lecture"; onClicked: studio.toggle() }
-                        Button { text: "+1"; onClicked: studio.seek(studio.frameIndex + 1) }
-                        Button { text: "▶|"; onClicked: studio.seek(179) }
+                        TransportButton { text: "|◀"; onClicked: studio.seek(0) }
+                        TransportButton { text: "−1"; onClicked: studio.seek(studio.frameIndex - 1) }
+                        TransportButton { text: studio.playing ? "Pause" : "Lecture"; onClicked: studio.toggle() }
+                        TransportButton { text: "+1"; onClicked: studio.seek(studio.frameIndex + 1) }
+                        TransportButton { text: "▶|"; onClicked: studio.seek(179) }
                         Label { text: (studio.frameIndex / 30).toFixed(3) + " s  |  #" + studio.frameIndex; color: "#e5eaf2" }
                     }
                 }

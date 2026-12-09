@@ -21,7 +21,9 @@ Adapter le chemin au dépôt local. Pour une qualification non interactive de la
 
 ## Qualification
 
-Le code est un candidat d'intégration, non encore exécuté avec MLT et PySide6 dans le PC propriétaire. Les deux bibliothèques ne sont pas présentes dans l'environnement de développement de l'assistant. Envoyer la sortie de --check et le résultat visuel de la fenêtre. Si un import de Qt Quick Controls ou le décodage échoue, relever le message ; ne pas modifier la venv de production.
+Première exécution Windows propriétaire confirmée par capture : moniteur MLT/QML affiché, timeline à deux clips, rapport --check visible (100 seeks, médiane 3,007 ms, p95 4,222 ms, 180 lectures en 0,282 s, 638,52 images/s). La sortie de vérification des dix images n'est pas entièrement visible mais le rapport est produit après cette vérification dans le script. Ce test MPEG-4 640×360 sans audio mesure seek/décodage/copie RGB, pas les images effectivement présentées, ni le GPU.
+
+Points ouverts : MLT signale des DLL de modules optionnels non chargées (ladspa, plus, qt6, resample, rnnoise, rtaudio, rubberband, sox). Le message peut concerner une dépendance transitive ; ne pas masquer les avertissements. Le catalogue UCRT64 liste des dépendances optionnelles : https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-mlt . Installer les paquets nécessaires avec pacman dans UCRT64 uniquement, après mise à jour complète si nécessaire ; relancer `melt -query consumers`, `melt -query filters`, `melt -query transitions` et vérifier les services requis avant composition et son. Ne pas copier de DLL depuis une autre distribution. Contraste des boutons de transport corrigé par composants QML à couleurs explicites et style Basic ; nouvelle recette Windows à effectuer. Aucune modification du profil de production.
 
 Prochaine étape après validation : élargir les fixtures à 1080p H.264, une composition vidéo à deux couches et audio, découpler le décodage du thread Qt, comparer les images/échantillons à FFmpeg. Libopenshot reste à qualifier séparément ; aucune décision définitive de moteur ni distribution.
 

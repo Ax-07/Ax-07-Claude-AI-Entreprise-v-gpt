@@ -122,6 +122,7 @@ def gui(montage, smoke=False):
     from PySide6.QtGui import QGuiApplication, QImage
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuick import QQuickImageProvider
+    from PySide6.QtQuickControls2 import QQuickStyle
 
     class Provider(QQuickImageProvider):
         def __init__(self):
@@ -221,6 +222,7 @@ def gui(montage, smoke=False):
                 self.changed.emit()
 
     app = QGuiApplication([sys.argv[0]])
+    QQuickStyle.setStyle('Basic')
     engine = QQmlApplicationEngine()
     provider = Provider()
     bridge = Bridge(provider)
