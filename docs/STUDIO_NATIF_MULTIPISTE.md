@@ -32,3 +32,10 @@ Aucune installation supplémentaire prévue si libx264, affine, mix, avformat et
 Les tests de CI sans MLT/Qt couvrent uniquement les calculs PCM et les fixtures de validation ; le graphe réel et QtMultimedia restent à tester sur Windows. Aucun changement de dépendances, du backend, du Studio React ni de main. Prochaine étape après recette : synchronisation physique, tests à résolution d'aperçu supérieure, sources longues, benchmark répété, puis étude de l'édition de clips et du mixage dynamique.
 
 Sources API MLT 7.42.0 : https://github.com/mltframework/mlt/blob/v7.42.0/src/mlt%2B%2B/MltTractor.h ; https://github.com/mltframework/mlt/blob/v7.42.0/src/modules/plus/transition_affine.yml ; https://github.com/mltframework/mlt/blob/v7.42.0/src/modules/core/transition_mix.c ; https://github.com/mltframework/mlt/blob/v7.42.0/src/swig/mlt.i .
+
+
+## Retour Windows et correctif du worker
+
+Le benchmark MLT a réussi sur le PC propriétaire : 50,94 images/s (sources H.264 1080p, aperçu 540p), 100 seeks, médiane 43,576 ms, p95 77,017 ms. Les sept images de référence et le mix PCM (288 000 échantillons par canal, fréquences conformes) sont validés. Ce n'est pas une mesure d'affichage ni de synchronisation physique.
+
+QtMultimedia manquait initialement ; le paquet UCRT64 mingw-w64-ucrt-x86_64-qt6-multimedia a permis de charger QAudioOutput et QMediaPlayer. Le smoke test a ensuite révélé une erreur Python : pending[1] désignait l'identifiant de génération, et non le Future. La demande devient un NamedTuple avec accès nommés, validation de génération et tests unitaires avec Future réel. Le timer traite les exceptions comme un état d'erreur, et le smoke test affiche le motif d'échec. Nouvelle validation Qt/MLT réelle nécessaire. Le message informatif Qt concernant FFmpeg 9.1 GPLv3+ n'est pas la cause du crash ; il est à inventorier pour la distribution.

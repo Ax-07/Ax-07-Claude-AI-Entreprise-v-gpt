@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 from array import array
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 import gc
 import json
 import math
@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 import wave
+from typing import NamedTuple
 
 FPS, TOTAL, RATE = 30, 180, 48000
 WIDTH, HEIGHT = 960, 540
@@ -247,6 +248,18 @@ class Graph:
                 "decode_composite_rgb_fps": round(TOTAL / elapsed, 2)}
 
 
+class PendingFrame(NamedTuple):
+    position: int
+    generation: int
+    future: Future
+
+    def ready(self):
+        return self.future.done()
+
+    def matches(self, generation, desired, playing):
+        return self.generation == generation and (playing or self.position == desired)
+
+
 class Worker:
     """Une seule demande vidéo en vol, graphe créé et détruit sur le worker."""
 
@@ -393,15 +406,16 @@ def gui(worker, folder, smoke):
         def tick(self):
             if self.error:
                 return
-            if self.playing_now:
-                self.desired = min(TOTAL - 1, self.player.position() * FPS // 1000)
-            if self.pending and self.pending[1].done():
-                pos, generation, future = self.pending
-                self.pending = None
-                try:
-                    raw = future.result()
-                    # Un seek plus récent invalide l'image en attente.
-                    if generation == self.generation and (self.playing_now or pos == self.desired):
+            try:
+                if self.playing_now:
+                    self.desired = min(TOTAL - 1, self.player.position() * FPS // 1000)
+                if self.pending is not None and self.pending.ready():
+                    pending = self.pending
+                    self.pending = None
+                    # Un seek plus récent invalide même un résultat déjà calculé.
+                    if pending.matches(self.generation, self.desired, self.playing_now):
+                        pos = pending.position
+                        raw = pending.future.result()
                         image = QImage(raw, WIDTH, HEIGHT, WIDTH * 3, QImage.Format.Format_RGB888).copy()
                         if image.isNull():
                             raise RuntimeError("Image Qt invalide")
@@ -414,13 +428,14 @@ def gui(worker, folder, smoke):
                         self.delivered += 1
                         self.level = peak_at(worker.pcm, pos)
                         self.changed.emit()
-                except Exception as exc:
-                    self.error = str(exc)
-                    self.playing_now = False
-                    self.player.stop()
-                    self.changed.emit()
-            if not self.pending and not self.error and (not self.serial or self.desired != self.pos):
-                self.pending = (self.desired, self.generation, worker.request(self.desired))
+                if self.pending is None and (not self.serial or self.desired != self.pos):
+                    self.pending = PendingFrame(self.desired, self.generation, worker.request(self.desired))
+            except Exception as exc:
+                self.error = f"Lecture vidéo : {exc}"
+                self.playing_now = False
+                self.timer.stop()
+                self.player.stop()
+                self.changed.emit()
 
         def stop(self):
             self.timer.stop()
@@ -450,6 +465,7 @@ def gui(worker, folder, smoke):
                 nonlocal smoke_result
                 if bridge.error or time.monotonic() > deadline:
                     app.exit(1)
+                    return
                 elif bridge.serial and bridge.player.isSeekable():
                     if bridge.desired != 90:
                         bridge.seek(90)
@@ -466,7 +482,8 @@ def gui(worker, folder, smoke):
     if smoke:
         ok = code == 0 and smoke_result and not warnings
         print(json.dumps({"qml_smoke": "ok" if ok else "failed",
-                          "qml_warning_count": len(warnings), "audio_seekable_during_test": smoke_result}))
+                          "qml_warning_count": len(warnings), "audio_seekable_during_test": smoke_result,
+                          "error": bridge.error or (None if smoke_result else "Délai ou fermeture avant validation")}))
         return 0 if ok else 1
     print(json.dumps({"delivered": bridge.delivered, "clock_skips": bridge.skipped,
                       "audio_position_delta_p95_ms": round(sorted(bridge.drifts)[math.ceil(.95 * len(bridge.drifts))-1], 2)

@@ -1,6 +1,7 @@
-"""Contrats PCM du POC 02, sans moteur MLT ni Qt."""
+"""Contrats PCM et demandes vidéo du POC 02, sans moteur MLT ni Qt."""
 import importlib.util
 from array import array
+from concurrent.futures import Future
 import math
 from pathlib import Path
 import tempfile
@@ -50,3 +51,29 @@ class MultipistePcmTest(unittest.TestCase):
                 w.writeframes(b"\0" * 400)
             with self.assertRaises(RuntimeError):
                 poc.read_pcm(path)
+
+
+class PendingFrameTest(unittest.TestCase):
+    def test_completion_checks_future_not_generation(self):
+        future = Future()
+        request = poc.PendingFrame(90, 3, future)
+        self.assertFalse(request.ready())
+        future.set_result(b"rgb")
+        self.assertTrue(request.ready())
+        self.assertEqual(request.future.result(), b"rgb")
+        self.assertTrue(request.matches(3, 90, False))
+
+    def test_seek_invalidates_old_generation_even_during_playback(self):
+        request = poc.PendingFrame(90, 3, Future())
+        self.assertFalse(request.matches(4, 90, True))
+        self.assertFalse(request.matches(4, 90, False))
+        self.assertFalse(request.matches(3, 91, False))
+        self.assertTrue(request.matches(3, 91, True))
+
+    def test_failed_future_is_completed_and_propagates_error(self):
+        future = Future()
+        request = poc.PendingFrame(10, 0, future)
+        future.set_exception(RuntimeError("decode failed"))
+        self.assertTrue(request.ready())
+        with self.assertRaisesRegex(RuntimeError, "decode failed"):
+            request.future.result()
