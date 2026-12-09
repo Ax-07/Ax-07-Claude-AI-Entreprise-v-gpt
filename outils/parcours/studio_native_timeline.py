@@ -1,0 +1,356 @@
+"""Lot 04A : édition locale de fixtures, sans moteur ni accès aux projets."""
+from __future__ import annotations
+
+import argparse
+from copy import deepcopy
+import json
+from pathlib import Path
+import sys
+import uuid
+
+# -I exclut le dépôt du sys.path : ajouter uniquement la racine connue.
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from ai_studio.studio.models import TICKS, new_document, validate, require
+
+HISTORY_LIMIT = 40
+FRAME = TICKS // 30
+HORIZON = 12 * TICKS
+SNAP_DISTANCE = 3 * FRAME
+
+
+def fixture():
+    doc = new_document("Montage de démonstration")
+    assets = {}
+    for i, (kind, name) in enumerate((
+        ("video", "Mire"), ("video", "Superposition"),
+        ("audio", "Tonalité 440 Hz"), ("audio", "Tonalité 880 Hz")
+    ), 1):
+        aid = f"{i:032x}"
+        assets[aid] = {"kind": kind, "duration_ticks": 6 * TICKS, "filename": name}
+        doc["asset_ids"].append(aid)
+        track = {"id": f"{10+i:032x}", "type": kind, "name": ("V" if kind == "video" else "A") + str((i-1)%2+1),
+                 "locked": False, "muted": False, "hidden": False, "clips": [
+                    {"id": f"{20+i:032x}", "asset_id": aid, "start": 2*TICKS if i%2 == 0 else 0,
+                     "source_in": 0, "duration": (2 if i%2 == 0 else 6)*TICKS}]}
+        doc["tracks"].append(track)
+    doc["tracks"] = [doc["tracks"][i] for i in (1, 0, 3, 2)]
+    return doc, assets
+
+
+def quantize(value, frame=FRAME):
+    require(type(value) is int, "Temps entier requis")
+    return max(0, ((value + frame//2)//frame)*frame)
+
+
+class Timeline:
+    """Snapshots validés, commandes atomiques et révision locale monotone."""
+
+    def __init__(self, doc, assets):
+        self._doc = deepcopy(doc)
+        self._assets = deepcopy(assets)
+        self._past, self._future = [], []
+        self.revision = 0
+        self._validate(self._doc)
+        # Ce POC refuse explicitement les documents hors de son périmètre.
+        require(doc["schema_version"] == 1 and doc["settings"]["fps_num"] == 30
+                and doc["settings"]["fps_den"] == 1, "POC : v1 à 30 i/s uniquement")
+        require(all(t["type"] in ("video", "audio") for t in doc["tracks"]),
+                "POC : pistes vidéo/audio uniquement")
+        require(all(a["kind"] in ("video", "audio") for a in assets.values()), "POC : médias vidéo/audio")
+
+    @property
+    def document(self):
+        return deepcopy(self._doc)
+
+    @property
+    def can_undo(self):
+        return bool(self._past)
+
+    @property
+    def can_redo(self):
+        return bool(self._future)
+
+    @property
+    def cache_identity(self):
+        return self.revision
+
+    def _validate(self, doc):
+        validate(doc, self._assets)
+        for t in doc["tracks"]:
+            end = 0
+            for c in sorted(t["clips"], key=lambda c: c["start"]):
+                require(c["start"] >= end, "Chevauchement sur cette piste")
+                require(all(c[k] % FRAME == 0 for k in ("start", "source_in", "duration")),
+                        "Clip non aligné sur une image")
+                end = c["start"] + c["duration"]
+                require(end <= HORIZON, "Limite du prototype : 12 secondes")
+
+    def _track(self, doc, tid):
+        t = next((t for t in doc["tracks"] if t["id"] == tid), None)
+        require(t is not None, "Piste introuvable")
+        require(not t["locked"], "Piste verrouillée")
+        return t
+
+    def _locate(self, doc, cid):
+        for t in doc["tracks"]:
+            for c in t["clips"]:
+                if c["id"] == cid:
+                    require(not t["locked"], "Piste verrouillée")
+                    return t, c
+        raise ValueError("Clip introuvable")
+
+    def _commit(self, doc):
+        require(not self._doc["archived"], "Projet archivé")
+        self._validate(doc)
+        if doc == self._doc:
+            return False
+        self._past.append(self._doc)
+        self._past = self._past[-HISTORY_LIMIT:]
+        self._doc = doc
+        self._future.clear()
+        self.revision += 1
+        return True
+
+    def snap(self, value, excluded=(), playhead=None, enabled=True):
+        target = quantize(value)
+        if not enabled:
+            return target
+        points = {0}
+        if playhead is not None:
+            points.add(quantize(playhead))
+        for t in self._doc["tracks"]:
+            for c in t["clips"]:
+                if c["id"] not in excluded:
+                    points.update((c["start"], c["start"]+c["duration"]))
+        nearest = min(points, key=lambda x: (abs(x-target), x))
+        return nearest if abs(nearest-target) <= SNAP_DISTANCE else target
+
+    def move(self, ids, delta, destination=None, *, magnet=True, playhead=None):
+        require(ids and len(ids) == len(set(ids)), "Sélection invalide")
+        require(type(delta) is int, "Déplacement entier requis")
+        doc = self.document
+        found = [self._locate(doc, cid) for cid in ids]
+        require(destination is None or len(found) == 1, "Changement de piste : un clip à la fois")
+        anchor = min(c["start"] for _, c in found)
+        shift = self.snap(anchor+delta, ids, playhead, magnet)-anchor
+        for t, c in found:
+            t["clips"].remove(c)
+        for t, c in found:
+            c["start"] += shift
+            dest = t if destination is None else self._track(doc, destination)
+            dest["clips"].append(c)
+        return self._commit(doc)
+
+    def trim(self, cid, edge, position, *, magnet=True, playhead=None):
+        doc = self.document
+        _, c = self._locate(doc, cid)
+        pos = self.snap(position, (cid,), playhead, magnet)
+        if edge == "left":
+            delta = pos-c["start"]
+            c["start"] = pos
+            c["source_in"] += delta
+            c["duration"] -= delta
+        elif edge == "right":
+            c["duration"] = pos-c["start"]
+        else:
+            raise ValueError("Bord inconnu")
+        return self._commit(doc)
+
+    def split(self, cid, position):
+        doc = self.document
+        t, c = self._locate(doc, cid)
+        pos = quantize(position)
+        delta = pos-c["start"]
+        require(0 < delta < c["duration"], "Place la tête à l'intérieur du clip")
+        right = {**c, "id": uuid.uuid4().hex, "start": pos,
+                 "source_in": c["source_in"]+delta, "duration": c["duration"]-delta}
+        c["duration"] = delta
+        t["clips"].append(right)
+        self._commit(doc)
+        return right["id"]
+
+    def delete(self, ids):
+        require(ids and len(ids) == len(set(ids)), "Sélection invalide")
+        doc = self.document
+        for cid in ids:
+            t, c = self._locate(doc, cid)
+            t["clips"].remove(c)
+        return self._commit(doc)
+
+    def undo(self):
+        if not self._past:
+            return False
+        self._future.append(self._doc)
+        self._doc = self._past.pop()
+        self.revision += 1
+        return True
+
+    def redo(self):
+        if not self._future:
+            return False
+        self._past.append(self._doc)
+        self._doc = self._future.pop()
+        self.revision += 1
+        return True
+
+
+def gui(smoke=False):
+    from PySide6.QtCore import QObject, Property, Signal, Slot, QUrl, QTimer
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtQml import QQmlApplicationEngine
+    from PySide6.QtQuickControls2 import QQuickStyle
+    from shiboken6 import delete
+
+    class Bridge(QObject):
+        changed = Signal()
+        rowsChanged = Signal()
+        headChanged = Signal()
+        def __init__(self):
+            super().__init__()
+            doc, self.assets = fixture()
+            self.model = Timeline(doc, self.assets)
+            self.selection = []
+            self.head = 0
+            self.message = "Sélectionne un clip, puis déplace-le ou rogne ses bords."
+            self.magnet = True
+
+        @Property("QVariantList", notify=rowsChanged)
+        def rows(self):
+            rows = self.model.document["tracks"]
+            for t in rows:
+                for c in t["clips"]:
+                    c["label"] = self.assets[c["asset_id"]]["filename"]
+                    c["selected"] = c["id"] in self.selection
+            return rows
+
+        @Property(int, notify=changed)
+        def revision(self):
+            return self.model.revision
+
+        @Property(int, notify=headChanged)
+        def playhead(self):
+            return self.head
+
+        @Property(str, notify=changed)
+        def status(self):
+            return self.message
+
+        @Property(int, notify=changed)
+        def selectionCount(self):
+            return len(self.selection)
+
+        @Property(bool, notify=changed)
+        def canUndo(self):
+            return self.model.can_undo
+
+        @Property(bool, notify=changed)
+        def canRedo(self):
+            return self.model.can_redo
+
+        def apply(self, command):
+            try:
+                command()
+                ids = {c["id"] for t in self.model.document["tracks"] for c in t["clips"]}
+                self.selection = [cid for cid in self.selection if cid in ids]
+                self.message = "Document valide · révision locale " + str(self.model.revision)
+                self.rowsChanged.emit()
+            except ValueError as exc:
+                self.message = str(exc)
+            self.changed.emit()
+
+        @Slot(str, bool)
+        def select(self, cid, additive):
+            if additive:
+                if cid in self.selection:
+                    self.selection.remove(cid)
+                else:
+                    self.selection.append(cid)
+            elif cid not in self.selection or len(self.selection) != 1:
+                self.selection = [cid]
+            self.rowsChanged.emit()
+            self.changed.emit()
+
+        @Slot(int)
+        def seek(self, pos):
+            self.head = min(HORIZON, quantize(pos))
+            self.headChanged.emit()
+
+        @Slot(bool)
+        def snapping(self, enabled):
+            self.magnet = enabled
+
+        @Slot(str, int)
+        def moveClip(self, cid, delta):
+            ids = self.selection if cid in self.selection else [cid]
+            self.apply(lambda: self.model.move(ids, delta, magnet=self.magnet, playhead=self.head))
+
+        @Slot(str, str, int)
+        def trimClip(self, cid, edge, pos):
+            self.apply(lambda: self.model.trim(cid, edge, pos, magnet=self.magnet, playhead=self.head))
+
+        @Slot(str)
+        def moveToTrack(self, tid):
+            if len(self.selection) == 1:
+                self.apply(lambda: self.model.move(self.selection, 0, tid, magnet=False))
+
+        @Slot()
+        def split(self):
+            if len(self.selection) == 1:
+                def action():
+                    self.selection = [self.model.split(self.selection[0], self.head)]
+                self.apply(action)
+
+        @Slot()
+        def remove(self):
+            if self.selection:
+                self.apply(lambda: self.model.delete(self.selection))
+
+        @Slot()
+        def undo(self):
+            self.apply(self.model.undo)
+
+        @Slot()
+        def redo(self):
+            self.apply(self.model.redo)
+
+    app = QGuiApplication([sys.argv[0]])
+    QQuickStyle.setStyle("Basic")
+    engine = QQmlApplicationEngine()
+    bridge = Bridge()
+    warnings = []
+    engine.warnings.connect(lambda errors: warnings.extend(e.toString() for e in errors))
+    engine.rootContext().setContextProperty("editor", bridge)
+    passed = False
+    try:
+        engine.load(QUrl.fromLocalFile(str(Path(__file__).with_name("StudioTimelineEdit.qml"))))
+        if not engine.rootObjects():
+            raise RuntimeError("Chargement QML impossible")
+        if smoke:
+            def check():
+                nonlocal passed
+                before = bridge.model.document
+                cid = before["tracks"][0]["clips"][0]["id"]
+                bridge.select(cid, False)
+                bridge.moveClip(cid, TICKS)
+                bridge.undo()
+                restored = bridge.model.document == before
+                bridge.redo()
+                passed = restored and bridge.revision == 3 and bridge.model.document != before
+                app.exit(0 if passed else 1)
+            QTimer.singleShot(200, check)
+        code = app.exec()
+    finally:
+        delete(engine)
+    if smoke:
+        ok = passed and code == 0 and not warnings
+        print(json.dumps({"qml_smoke": "ok" if ok else "failed", "qml_warning_count": len(warnings),
+                          "revision": bridge.revision, "warnings": warnings}, ensure_ascii=False))
+        return 0 if ok else 1
+    return code
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--smoke", action="store_true")
+    sys.exit(gui(parser.parse_args().smoke))

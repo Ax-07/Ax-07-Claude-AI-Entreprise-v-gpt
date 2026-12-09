@@ -1,0 +1,86 @@
+"""Contrats d'édition du lot 04A, sans Qt ni MLT."""
+import importlib.util
+from pathlib import Path
+import unittest
+
+spec = importlib.util.spec_from_file_location("native_timeline", Path(__file__).resolve().parents[3] / "outils/parcours/studio_native_timeline.py")
+poc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(poc)
+
+
+class TimelineTest(unittest.TestCase):
+    def setUp(self):
+        doc, self.assets = poc.fixture()
+        self.model = poc.Timeline(doc, self.assets)
+        self.doc = doc
+        self.top, self.base, self.a2, self.a1 = doc["tracks"]
+        self.cid = self.top["clips"][0]["id"]
+
+    def test_move_history_and_cache_revision(self):
+        self.model.move([self.cid], poc.TICKS, magnet=False)
+        self.assertEqual(self.model.document["tracks"][0]["clips"][0]["start"], 3*poc.TICKS)
+        self.assertEqual(self.model.cache_identity, 1)
+        self.model.undo()
+        self.assertEqual(self.model.document, self.doc)
+        self.assertEqual(self.model.cache_identity, 2)
+        self.model.redo()
+        self.assertEqual(self.model.cache_identity, 3)
+        self.model.undo()
+        self.model.delete([self.cid])
+        self.assertFalse(self.model.can_redo)
+
+    def test_invalid_move_is_atomic(self):
+        for dest in (self.base["id"], self.a1["id"]):
+            with self.assertRaises(ValueError):
+                self.model.move([self.cid], 0, dest)
+            self.assertEqual(self.model.document, self.doc)
+            self.assertEqual(self.model.revision, 0)
+            self.assertFalse(self.model.can_undo)
+
+    def test_trim_split_source_mapping(self):
+        self.model.trim(self.cid, "left", 3*poc.TICKS, magnet=False)
+        c = self.model.document["tracks"][0]["clips"][0]
+        self.assertEqual((c["start"], c["source_in"], c["duration"]), (3*poc.TICKS, poc.TICKS, poc.TICKS))
+        new = self.model.split(self.cid, 3*poc.TICKS+poc.FRAME)
+        right = next(c for c in self.model.document["tracks"][0]["clips"] if c["id"] == new)
+        self.assertEqual(right["source_in"], poc.TICKS+poc.FRAME)
+        poc.validate(self.model.document, self.assets)
+
+    def test_trim_rejects_source_overrun(self):
+        with self.assertRaises(ValueError):
+            self.model.trim(self.cid, "right", 10*poc.TICKS, magnet=False)
+        self.assertEqual(self.model.document, self.doc)
+
+    def test_group_move_preserves_offsets(self):
+        other = self.a2["clips"][0]["id"]
+        self.model.move([self.cid, other], poc.TICKS, magnet=False)
+        self.assertEqual([self.model.document["tracks"][i]["clips"][0]["start"] for i in (0, 2)], [3*poc.TICKS]*2)
+
+    def test_snap_and_noop(self):
+        self.assertEqual(self.model.snap(6*poc.TICKS+poc.FRAME), 6*poc.TICKS)
+        self.assertFalse(self.model.move([self.cid], 0, magnet=False))
+        self.assertEqual(self.model.revision, 0)
+
+    def test_locked_and_archived(self):
+        self.doc["tracks"][0]["locked"] = True
+        model = poc.Timeline(self.doc, self.assets)
+        with self.assertRaises(ValueError):
+            model.delete([self.cid])
+        self.doc["tracks"][0]["locked"] = False
+        self.doc["archived"] = True
+        model = poc.Timeline(self.doc, self.assets)
+        with self.assertRaises(ValueError):
+            model.delete([self.cid])
+
+    def test_snapshot_isolated(self):
+        snapshot = self.model.document
+        snapshot["tracks"].clear()
+        self.assertEqual(self.model.document, self.doc)
+
+    def test_move_to_compatible_empty_track(self):
+        self.model.delete([self.base["clips"][0]["id"]])
+        self.model.move([self.cid], 0, self.base["id"], magnet=False)
+        doc = self.model.document
+        self.assertEqual(doc["tracks"][0]["clips"], [])
+        self.assertEqual(doc["tracks"][1]["clips"][0]["id"], self.cid)
+        poc.validate(doc, self.assets)
