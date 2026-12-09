@@ -10,7 +10,7 @@ import {ApiError} from '@/api/agents';
 import {UncertainWriteError} from '@/api/owner-write';
 import {duration,trackTypes,TICKS,MAX_TIME,montageHref,equal,type Asset,type Project,type Doc,type Clip,type Track} from './model';
 import {trackLabels,compatible,editDoc,findClip,frame,snap,ticks,seconds,streamHref,clipLabel,points,type Edit} from './timeline';
-import Timeline from './Timeline';
+import Timeline from './TimelineView';
 import ExportPanel from './ExportPanel';
 import ArrangementPanel from './ArrangementPanel';
 import ProgramMonitor from './ProgramMonitor';

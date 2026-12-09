@@ -9,6 +9,10 @@ permanentes et les liens vers la ville. La parité complète n'est pas encore re
 
 Les 22 destinations principales disposent d'une route React ; la parité fonctionnelle reste incomplète. Les sections ci-dessous constituent un journal chronologique, et les limitations des anciens lots peuvent avoir été levées par les suivants. Voir [l'audit de parité et le plan de qualification](../docs/MIGRATION_REACT_PARITE.md) pour l'état de référence et les critères de bascule.
 
+## Compatibilité Windows
+
+Le composant de timeline porte le nom de fichier `TimelineView.tsx` pour éviter toute ambiguïté avec le module métier `timeline.ts` sur les systèmes de fichiers insensibles à la casse. Un test de collision des noms de modules et un job GitHub Actions Windows (pnpm gelé, tests, typage et build) complètent la CI Linux. Leur premier résultat reste à vérifier.
+
 ## Installation et essai (profil de démonstration isolé recommandé)
 
 Node 22.12+ (branche 22) ou 24+, **pnpm 11.29.0** (version épinglée dans `package.json`),

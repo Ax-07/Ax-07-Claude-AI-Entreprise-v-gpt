@@ -197,3 +197,30 @@ jobs:
           PYTHONPATH: tests
           PYTHONUTF8: '1'
         run: python -m unittest discover -s tests/modules/studio -p test_studio_publication_api.py -v
+  frontend-windows:
+    # Windows résout les noms de modules sans distinction de casse.
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Activer pnpm épinglé
+        run: |
+          corepack enable pnpm
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((pnpm --version) -ne '11.29.0') { throw 'Version pnpm inattendue' }
+      - name: Installer depuis le verrou
+        run: pnpm install --frozen-lockfile
+      - name: Tests unitaires
+        run: pnpm test
+      - name: Typage et build Windows
+        run: pnpm run build
