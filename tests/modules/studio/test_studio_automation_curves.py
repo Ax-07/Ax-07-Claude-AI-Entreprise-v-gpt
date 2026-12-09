@@ -177,3 +177,28 @@ class AutomationTest(unittest.TestCase):
             for t in range(0,duration+1,TICKS//20):
                 self.assertLessEqual(abs(ac.evaluate(sliced,t)-ac.evaluate(fx,t+start)),1)
         self.assertEqual(fx["points"][0]["out_value"],90000)
+
+
+    def test_mixed_segments_evaluation_and_slice(self):
+        points=[{"offset":i*TICKS,"value":v,"in_value":v,"out_value":v,"segment":mode}
+                for i,(v,mode) in enumerate(((0,"linear"),(60000,"hold"),(20000,"bezier"),(100000,"linear")))]
+        fx={"interpolation":"mixed","points":points}
+        doc=ac.replace_envelope(self.doc,self.assets,self.cid,"opacity",fx)
+        self.assertEqual(ac.effective_value(self.clip(doc),"opacity",TICKS//2),30)
+        self.assertEqual(ac.evaluate(fx,2*TICKS-1),60000)
+        self.assertEqual(ac.evaluate(fx,2*TICKS),20000)
+        self.assertEqual(ac.evaluate(fx,2*TICKS+TICKS//4),32500)
+        for start,duration in ((TICKS//2,2*TICKS),(TICKS+1,TICKS-1),(2*TICKS,TICKS),(-TICKS,5*TICKS)):
+            sliced=ac.slice_envelopes({"opacity":fx},4*TICKS,start,duration)["opacity"]
+            offsets=set(range(0,duration+1,TICKS//40))|{duration}
+            offsets|={p["offset"]-start for p in points if 0<=p["offset"]-start<=duration}
+            for offset in offsets:
+                self.assertLessEqual(abs(ac.evaluate(sliced,offset)-ac.evaluate(fx,start+offset)),1)
+        bad=deepcopy(fx)
+        bad["points"][0]["segment"]="mixed"
+        with self.assertRaises(StudioError):
+            ac.replace_envelope(self.doc,self.assets,self.cid,"opacity",bad)
+        bad=deepcopy(fx)
+        del bad["points"][1]["out_value"]
+        with self.assertRaises(StudioError):
+            ac.replace_envelope(self.doc,self.assets,self.cid,"opacity",bad)

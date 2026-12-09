@@ -184,3 +184,29 @@ inchangée. Tests de validation, subdivision, PCM et conversion JS.
 Export v3 toujours bloqué en production. Recette Windows nécessaire.
 
 --check vérifie aussi la courbe en S (alpha = t²(3−2t)) sur le composite MLT et le signal PCM, y compris les seeks inverses. Le smoke isolé ajoute le menu Bézier, le déplacement vertical de la première poignée, l'absence de mutation pendant le geste et les deux Undo. Les tests natifs restent à exécuter sur Windows.
+
+
+## Lot 07E.3 — Interpolation indépendante par segment
+
+Le candidat v3 accepte aussi interpolation=mixed. Chaque point porte
+in_value/out_value et segment (linear/hold/bezier), qui décrit l'intervalle
+jusqu'au point suivant ; le dernier segment est ignoré. Les formes uniformes
+existantes restent valides, sans migration automatique. Clic droit entre
+deux points : choix du segment à cette abscisse, trois modes, ou choix pour
+toute l'enveloppe. La première modification locale convertit en mixed ;
+les autres segments et leurs contrôles sont conservés. Une conversion
+locale vers Bézier initialise les deux contrôles à leurs extrémités.
+Poignées visibles uniquement sur les segments Bézier. Ajout d'un point :
+hérite du mode du segment traversé, avec nouvelles poignées à sa valeur
+(la forme peut changer). Suppression d'un point : le segment précédent
+conserve son mode ; les autres restent inchangés.
+
+Évaluation partagée par image et sample, subdivision des Bézier, maintien
+des modes lors des trims/splits et extensions constantes. Les discontinuités
+hold sont conservées aux points. Les nouveaux contrôles restent arrondis
+au millième. Crayon non disponible en mode mixed, sauf conversion explicite
+en mode uniforme linéaire/paliers. Les poignées restent verticales.
+Tests Python et JS pour évaluation, subdivision, validation, PCM et
+conversion locale. Pas d'activation de v3 pour l'export.
+
+--check inclut également une enveloppe mixte (rampe, maintien, Bézier et segment constant), comparée à une référence indépendante pour le composite et le PCM, y compris les seeks inverses. Le smoke isolé vérifie la conversion locale du deuxième segment par clic droit et Undo. Les tests graphiques et audiovisuels nécessitent Windows/MLT.

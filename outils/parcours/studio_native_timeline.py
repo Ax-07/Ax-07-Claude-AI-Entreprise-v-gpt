@@ -983,6 +983,27 @@ def gui(smoke=False, av_factory=None, automation_edit=False):
                         automation_checks["bezier_handle_undo"] = bridge.model.document["tracks"][0]["clips"][0] == clip
                         bridge.undo()
                         automation_checks["bezier_conversion_undo"] = bridge.model.document == baseline
+                        bridge.setEnvelope(cid,"opacity",json.dumps({"interpolation":"linear","points":[
+                            {"offset":0,"value":0},{"offset":TICKS,"value":70000},
+                            {"offset":2*TICKS,"value":100000}]}),bridge.revision)
+                        QTest.qWait(50)
+                        area = window.findChild(QQuickItem,"automationArea_"+cid)
+                        baseline = bridge.model.document
+                        rev = bridge.revision
+                        pos = area.mapToScene(QPointF(5+(area.width()-10)*.75,area.height()/2)).toPoint()
+                        QTest.mouseClick(window,Qt.MouseButton.RightButton,Qt.KeyboardModifier.NoModifier,pos)
+                        QTest.qWait(100)
+                        item = window.findChild(QQuickItem,"segmentBezier")
+                        require(item is not None and item.isVisible(),"Menu segment Bézier introuvable")
+                        pos = item.mapToScene(QPointF(item.width()/2,item.height()/2)).toPoint()
+                        QTest.mouseClick(window,Qt.MouseButton.LeftButton,Qt.KeyboardModifier.NoModifier,pos)
+                        QTest.qWait(50)
+                        fx = bridge.model.document["tracks"][0]["clips"][0]["automation"]["opacity"]
+                        automation_checks["mixed_local_commit"] = (bridge.revision == rev+1 and
+                            fx["interpolation"] == "mixed" and
+                            [p["segment"] for p in fx["points"][:2]] == ["linear","bezier"])
+                        bridge.undo()
+                        automation_checks["mixed_undo"] = bridge.model.document == baseline
                         passed = all(automation_checks.values())
                     except Exception as exc:
                         automation_checks["error"] = str(exc)

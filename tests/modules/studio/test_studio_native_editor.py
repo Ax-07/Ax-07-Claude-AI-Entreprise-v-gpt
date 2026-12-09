@@ -194,3 +194,11 @@ class EditorPlanTest(unittest.TestCase):
         samples=list(poc.sample_values(fx,6,0))
         for i,v in enumerate(samples):
             self.assertAlmostEqual(v,float(poc.ac.evaluate(fx,i*5)/poc.ac.UNIT))
+
+
+    def test_mixed_pcm_matches_contract(self):
+        fx={"interpolation":"mixed","points":[
+            {"offset":i*20,"value":v,"in_value":v,"out_value":v,"segment":mode}
+            for i,(v,mode) in enumerate(((0,"linear"),(60000,"hold"),(20000,"bezier"),(100000,"linear")))]}
+        for i,v in enumerate(poc.sample_values(fx,15,0)):
+            self.assertAlmostEqual(v,float(poc.ac.evaluate(fx,i*5)/poc.ac.UNIT))

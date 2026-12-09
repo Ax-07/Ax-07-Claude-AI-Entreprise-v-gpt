@@ -25,7 +25,7 @@ ApplicationWindow {
                                       (upperVisible ? minimumMonitorHeight : 0)))
     visible: true
     color: "#10141c"
-    title: av ? "Command HQ | Studio natif — Lot 07E.2" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
+    title: av ? "Command HQ | Studio natif — Lot 07E.3" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
     readonly property real horizonTicks: editor ? editor.horizonTicks : 12*240000
     readonly property real horizonSeconds: horizonTicks/ticks
     readonly property int horizonFrames: Math.round(horizonTicks/frameTicks)
@@ -379,7 +379,7 @@ ApplicationWindow {
         property var draft: null
         property int activePoint: -1
         property string activeControl: ""
-        readonly property var handles: interpolation==="bezier" ? Stroke.controlHandles(points) : []
+        readonly property var handles: Stroke.controlHandles(points,interpolation)
         property int expectedRevision: -1
         property bool livePreview: false
         property bool drawing: false
@@ -464,7 +464,7 @@ ApplicationWindow {
         Label {
             x: 5; y: 2; width: Math.max(0,parent.width-10)
             text: env.clipData.label+" · "+root.parameterNames[env.parameter]+(env.saved ? " ●" : "")+
-                  (env.interpolation === "hold" ? " · Paliers" : env.interpolation === "bezier" ? " · Bézier" : "")
+                  (env.interpolation === "hold" ? " · Paliers" : env.interpolation === "bezier" ? " · Bézier" : env.interpolation === "mixed" ? " · Mixte" : "")
             color: "#e5eaf2"; font.pixelSize: 11; elide: Text.ElideRight
         }
         Canvas {
@@ -498,19 +498,20 @@ ApplicationWindow {
                     ctx.moveTo(0,env.py(pts[0].value))
                     for (let i=0; i<pts.length; ++i) {
                         let x=env.px(pts[i].offset), y=env.py(pts[i].value)
-                        if (i && env.interpolation === "bezier") {
+                        let mode=i ? Stroke.segmentMode(pts,env.interpolation,i-1) : "linear"
+                        if (i && mode === "bezier") {
                             let a=pts[i-1], b=pts[i], span=b.offset-a.offset
                             ctx.bezierCurveTo(env.px(a.offset+span/3),env.py(a.out_value),
                                 env.px(b.offset-span/3),env.py(b.in_value),x,y)
                         } else {
-                            if (i && env.interpolation === "hold") ctx.lineTo(x,env.py(pts[i-1].value))
+                            if (i && mode === "hold") ctx.lineTo(x,env.py(pts[i-1].value))
                             ctx.lineTo(x,y)
                         }
                     }
                     ctx.lineTo(width,env.py(pts[pts.length-1].value))
                 }
                 ctx.stroke()
-                if(env.interpolation==="bezier") {
+                if(env.handles.length) {
                     for(let i=0;i<env.handles.length;i++){
                         let h=env.handles[i], p=pts[h.index]
                         let x=env.px(h.offset),y=env.py(h.value)
@@ -549,8 +550,8 @@ ApplicationWindow {
                 editor.select(env.clipData.id,false)
                 if (env.locked || mouse.button !== Qt.LeftButton) return
                 if (root.pencilMode) {
-                    if(env.interpolation==="bezier") {
-                        editor.rejectDrop("Bézier : utiliser les poignées ou choisir Linéaire avant le crayon")
+                    if(env.interpolation==="bezier" || env.interpolation==="mixed") {
+                        editor.rejectDrop("Courbe Bézier/mixte : utiliser les points ou choisir Linéaire avant le crayon")
                         return
                     }
                     editor.pausePreview()
@@ -615,8 +616,7 @@ ApplicationWindow {
                 let index=values.findIndex(p=>p.offset===point.offset)
                 if (index>=0) values[index]=Stroke.movePoint(values[index],point,env.interpolation,
                                                               env.bounds[0]*1000,env.bounds[1]*1000)
-                else if (values.length<64) values.push(env.interpolation==="bezier" ?
-                    {offset:point.offset,value:point.value,in_value:point.value,out_value:point.value} : point)
+                else if (values.length<64) values.push(Stroke.newPoint(values,env.interpolation,point))
                 else { editor.rejectDrop("64 points maximum par enveloppe"); return }
                 values.sort((a,b)=>a.offset-b.offset)
                 env.commit(values,env.interpolation,editor.revision)
@@ -624,7 +624,8 @@ ApplicationWindow {
             onClicked: function(mouse) {
                 if (env.locked || mouse.button!==Qt.RightButton || !root.idleGesture) return
                 envelopeMenu.openFor(env.clipData.id,env.parameter,env.clonePoints(),
-                                     env.interpolation,env.nearest(mouse.x,mouse.y),editor.revision)
+                                     env.interpolation,env.nearest(mouse.x,mouse.y),editor.revision,
+                                     Stroke.segmentAt(env.points,(mouse.x-5)/Math.max(1,plot.width-10)*env.clipData.duration))
             }
         }
         Label {
@@ -680,22 +681,46 @@ ApplicationWindow {
         property var points: []
         property string mode: "linear"
         property int hit: -1
+        property int segmentIndex: -1
+        readonly property string currentSegment: segmentIndex>=0 && segmentIndex<points.length-1 ?
+            Stroke.segmentMode(points,mode,segmentIndex) : ""
         property int revision: -1
-        function openFor(id,param,values,interpolation,index,rev) {
-            cid=id; parameter=param; points=values; mode=interpolation; hit=index; revision=rev
+        function openFor(id,param,values,interpolation,index,rev,segment) {
+            cid=id; parameter=param; points=values; mode=interpolation; hit=index; revision=rev; segmentIndex=segment
             popup()
         }
         function apply(values, interpolation) {
             editor.setEnvelope(cid,parameter,JSON.stringify(values.length ?
                 {interpolation:interpolation,points:Stroke.convertPoints(values,interpolation,mode)} : null),revision)
         }
-        DarkMenuItem { text: (envelopeMenu.mode==="linear" ? "✓  " : "")+"Linéaire"
+        function applySegment(target) {
+            let values=Stroke.changeSegment(points,mode,segmentIndex,target)
+            if(values) editor.setEnvelope(cid,parameter,JSON.stringify({interpolation:"mixed",points:values}),revision)
+        }
+        DarkMenuItem { text: "Segment "+(envelopeMenu.segmentIndex+1)+" · "+
+            (envelopeMenu.currentSegment==="hold" ? "paliers" : envelopeMenu.currentSegment==="bezier" ? "Bézier" : "linéaire")
+            visible: envelopeMenu.currentSegment!==""
+            enabled: false }
+        DarkMenuItem { text: "Segment : linéaire"; objectName: "segmentLinear"
+            visible: envelopeMenu.currentSegment!==""
+            enabled: envelopeMenu.currentSegment!=="" && envelopeMenu.currentSegment!=="linear"
+            onTriggered: envelopeMenu.applySegment("linear") }
+        DarkMenuItem { text: "Segment : par paliers"; objectName: "segmentHold"
+            visible: envelopeMenu.currentSegment!==""
+            enabled: envelopeMenu.currentSegment!=="" && envelopeMenu.currentSegment!=="hold"
+            onTriggered: envelopeMenu.applySegment("hold") }
+        DarkMenuItem { text: "Segment : Bézier"; objectName: "segmentBezier"
+            visible: envelopeMenu.currentSegment!==""
+            enabled: envelopeMenu.currentSegment!=="" && envelopeMenu.currentSegment!=="bezier"
+            onTriggered: envelopeMenu.applySegment("bezier") }
+        MenuSeparator { contentItem: Rectangle { implicitHeight: 1; color: "#50627e" } }
+        DarkMenuItem { text: (envelopeMenu.mode==="linear" ? "✓  " : "")+"Toute la courbe : linéaire"
             enabled: envelopeMenu.points.length>0 && envelopeMenu.mode!=="linear"
             onTriggered: envelopeMenu.apply(envelopeMenu.points,"linear") }
-        DarkMenuItem { objectName: "envelopeHold"; text: (envelopeMenu.mode==="hold" ? "✓  " : "")+"Par paliers"
+        DarkMenuItem { objectName: "envelopeHold"; text: (envelopeMenu.mode==="hold" ? "✓  " : "")+"Toute la courbe : paliers"
             enabled: envelopeMenu.points.length>0 && envelopeMenu.mode!=="hold"
             onTriggered: envelopeMenu.apply(envelopeMenu.points,"hold") }
-        DarkMenuItem { text: (envelopeMenu.mode==="bezier" ? "✓  " : "")+"Bézier"
+        DarkMenuItem { text: (envelopeMenu.mode==="bezier" ? "✓  " : "")+"Toute la courbe : Bézier"
             objectName: "envelopeBezier"
             enabled: envelopeMenu.points.length>1 && envelopeMenu.mode!=="bezier"
             onTriggered: envelopeMenu.apply(envelopeMenu.points,"bezier") }

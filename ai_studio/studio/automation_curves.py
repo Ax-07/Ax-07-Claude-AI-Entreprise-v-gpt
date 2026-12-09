@@ -39,15 +39,19 @@ def validate_envelopes(envelopes, duration, allowed):
     count = 0
     for param, curve in envelopes.items():
         fields(curve, ("interpolation", "points"))
-        require(curve["interpolation"] in ("linear", "hold", "bezier"), "Interpolation inconnue")
+        require(curve["interpolation"] in ("linear", "hold", "bezier", "mixed"), "Interpolation inconnue")
         points = curve["points"]
         require(isinstance(points, list) and 1 <= len(points) <= MAX_POINTS,
                 "Nombre de points invalide")
         lo, hi = BOUNDS[param]
         previous = -1
         for point in points:
-            bezier = curve["interpolation"] == "bezier"
-            fields(point, ("offset", "value", "in_value", "out_value") if bezier else ("offset", "value"))
+            mode = curve["interpolation"]
+            bezier = mode in ("bezier", "mixed")
+            keys = ("offset", "value", "in_value", "out_value") if bezier else ("offset", "value")
+            fields(point, keys + ("segment",) if mode == "mixed" else keys)
+            if mode == "mixed":
+                require(point["segment"] in ("linear", "hold", "bezier"), "Interpolation de segment inconnue")
             offset = integer(point["offset"], 0, duration)
             integer(point["value"], lo*UNIT, hi*UNIT)
             if bezier:
@@ -104,6 +108,11 @@ def cubic_slope(left, right, t):
     return 3*(s*s*(b-a)+2*s*t*(c-b)+t*t*(d-c))
 
 
+def segment_mode(curve, left):
+    """Le point gauche porte le mode du segment sortant en mode mixte."""
+    return left["segment"] if curve["interpolation"] == "mixed" else curve["interpolation"]
+
+
 def evaluate(curve, offset):
     """Retour exact en millièmes. Avant/après les points : maintien de la valeur."""
     points = curve["points"]
@@ -111,9 +120,10 @@ def evaluate(curve, offset):
         return Fraction(points[0]["value"])
     for left, right in zip(points, points[1:]):
         if offset < right["offset"]:
-            if curve["interpolation"] == "hold":
+            mode = segment_mode(curve,left)
+            if mode == "hold":
                 return Fraction(left["value"])
-            if curve["interpolation"] == "bezier":
+            if mode == "bezier":
                 return cubic(left,right,Fraction(offset-left["offset"],right["offset"]-left["offset"]))
             return Fraction(left["value"]) + Fraction(
                 (right["value"]-left["value"])*(offset-left["offset"]),
@@ -135,22 +145,31 @@ def slice_bezier(curve, start, end):
     """Restreindre chaque cubique par ses valeurs et dérivées aux limites.
     Équivalent à une subdivision de De Casteljau, avec arrondi final entier.
     """
+    mixed = curve["interpolation"] == "mixed"
     original = curve["points"]
     offsets = sorted({start,end} | {p["offset"] for p in original if start < p["offset"] < end})
     points = []
     for offset in offsets:
         v = round(evaluate(curve,offset))
-        points.append({"offset":offset-start,"value":v,"in_value":v,"out_value":v})
+        point = {"offset":offset-start,"value":v,"in_value":v,"out_value":v}
+        if mixed:
+            point["segment"] = "linear"
+        points.append(point)
     for i,(a,b) in enumerate(zip(offsets,offsets[1:])):
         for left,right in zip(original,original[1:]):
             if left["offset"] <= a < b <= right["offset"]:
+                mode = segment_mode(curve,left)
+                if mixed:
+                    points[i]["segment"] = mode
+                if mode != "bezier":
+                    break
                 span = right["offset"]-left["offset"]
                 ta,tb = Fraction(a-left["offset"],span),Fraction(b-left["offset"],span)
                 delta = (tb-ta)/3
                 points[i]["out_value"] = round(cubic(left,right,ta)+delta*cubic_slope(left,right,ta))
                 points[i+1]["in_value"] = round(cubic(left,right,tb)-delta*cubic_slope(left,right,tb))
                 break
-    return {"interpolation":"bezier","points":points}
+    return {"interpolation":curve["interpolation"],"points":points}
 
 
 def slice_envelopes(envelopes, old_duration, start, duration):
@@ -167,7 +186,7 @@ def slice_envelopes(envelopes, old_duration, start, duration):
     result = {}
     end = start+duration
     for param, curve in envelopes.items():
-        if curve["interpolation"] == "bezier":
+        if curve["interpolation"] in ("bezier","mixed"):
             result[param] = slice_bezier(curve,start,end)
             continue
         offsets = {start, end}

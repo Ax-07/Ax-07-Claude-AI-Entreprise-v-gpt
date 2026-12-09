@@ -60,26 +60,61 @@ function mergeStroke(original,stroke,mode,staticValue,duration,frame) {
 
 
 // Les poignées ont un temps fixé à 1/3 et 2/3, seule leur valeur varie.
+function segmentMode(points,mode,index) {
+    return mode==="mixed" ? points[index].segment : mode
+}
 function convertPoints(points,mode,oldMode) {
     return points.map(function(p,i) {
         var next={offset:p.offset,value:p.value}
-        if (mode==="bezier") {
-            next.in_value=oldMode==="bezier" ? p.in_value : p.value
-            next.out_value=oldMode==="bezier" ? p.out_value : p.value
+        if (mode==="bezier"||mode==="mixed") {
+            var controls=oldMode==="bezier"||oldMode==="mixed"
+            next.in_value=controls ? p.in_value : p.value
+            next.out_value=controls ? p.out_value : p.value
         }
+        if(mode==="mixed") next.segment=segmentMode(points,oldMode,i)
         return next
     })
 }
+// Le segment visé est déterminé par l'abscisse, pas par la distance à la courbe.
+function segmentAt(points,offset) {
+    for(var i=0;i+1<points.length;i++)
+        if(offset>=points[i].offset && offset<points[i+1].offset) return i
+    return -1
+}
+function changeSegment(points,mode,index,target) {
+    if(index<0||index>=points.length-1) return null
+    if(segmentMode(points,mode,index)===target) return null
+    var next=convertPoints(points,"mixed",mode)
+    next[index].segment=target
+    if(target==="bezier") {
+        next[index].out_value=next[index].value
+        next[index+1].in_value=next[index+1].value
+    }
+    return next
+}
+function newPoint(points,mode,point) {
+    if(mode!=="bezier"&&mode!=="mixed") return point
+    var next={offset:point.offset,value:point.value,in_value:point.value,out_value:point.value}
+    if(mode==="mixed") {
+        var index=segmentAt(points,point.offset)
+        next.segment=index>=0 ? points[index].segment : "linear"
+    }
+    return next
+}
 function movePoint(old,point,mode,lo,hi) {
-    if (mode!=="bezier") return point
+    if (mode!=="bezier"&&mode!=="mixed") return point
     var delta=point.value-old.value
     var clamp=function(v){return Math.max(lo,Math.min(hi,v))}
-    return {offset:point.offset,value:point.value,
-            in_value:clamp(old.in_value+delta),out_value:clamp(old.out_value+delta)}
+    var next={offset:point.offset,value:point.value,
+              in_value:clamp(old.in_value+delta),out_value:clamp(old.out_value+delta)}
+    if(mode==="mixed") next.segment=old.segment
+    return next
 }
-function controlHandles(points) {
+function controlHandles(points,mode) {
+    mode=mode||"bezier"
     var result=[]
     for(var i=1;i<points.length;i++){
+        if(segmentMode(points,mode,i-1)!=="bezier") continue
         var a=points[i-1],b=points[i],span=b.offset-a.offset
         result.push({index:i-1,key:"out_value",offset:a.offset+span/3,value:a.out_value})
         result.push({index:i,key:"in_value",offset:b.offset-span/3,value:b.in_value})

@@ -120,10 +120,11 @@ def sample_values(curve, count, default):
             i += 1
         left = points[i]
         value = left["value"]
-        if i+1 < len(points) and tick > left["offset"] and curve["interpolation"] != "hold":
+        mode = ac.segment_mode(curve,left)
+        if i+1 < len(points) and tick > left["offset"] and mode != "hold":
             right = points[i+1]
             ratio = (tick-left["offset"])/(right["offset"]-left["offset"])
-            if curve["interpolation"] == "bezier":
+            if mode == "bezier":
                 value = ac.cubic(left,right,ratio)
             else:
                 value += (right["value"]-value)*ratio
@@ -664,7 +665,37 @@ def check(mlt, folder):
         if abs(tone-expected)>.012:
             raise RuntimeError(f"Bézier audio incorrecte à {pos}")
         bezier_measurements.append({"frame":pos,"alpha":round(alpha,4),"tone_880":round(tone,5)})
-    del curved,full,background
+    del curved
+    mixed = {"interpolation":"mixed","points":[
+        {"offset":i*TICKS//2,"value":v,"in_value":v,"out_value":v,"segment":mode}
+        for i,(v,mode) in enumerate(((0,"linear"),(60000,"hold"),(20000,"bezier"),(100000,"linear"),(100000,"linear")))]}
+    automated.set_envelope(vid,"opacity",mixed)
+    automated.set_envelope(aud,"volume",mixed)
+    composite = Graph(mlt,folder,automated.document)
+    mixed_pcm = composite.pcm()
+    def expected_mixed(frame):
+        if frame < 15:
+            return .6*frame/15
+        if frame < 30:
+            return .6
+        if frame < 45:
+            t = (frame-30)/15
+            return .2+.8*t*t*(3-2*t)
+        return 1.0
+    mixed_measurements = []
+    for pos in (60,67,75,89,90,94,105,119,89,60):
+        alpha = expected_mixed(pos-60)
+        raw, fg, bg = composite.frame(pos), full.frame(pos), background.frame(pos)
+        for x,y in ((700,120),(720,140),(740,160)):
+            k=(y*WIDTH+x)*3
+            if max(abs(raw[k+c]-(fg[k+c]*alpha+bg[k+c]*(1-alpha))) for c in range(3))>24:
+                raise RuntimeError(f"Interpolation mixte vidéo incorrecte à {pos}")
+        tone=multi["tone"](mixed_pcm,880,pos,frames=1)
+        expected=multi["tone"](full_pcm,880,pos,frames=1)*expected_mixed(pos-60+.5)*10**(-6/20)
+        if abs(tone-expected)>.012:
+            raise RuntimeError(f"Interpolation mixte audio incorrecte à {pos}")
+        mixed_measurements.append({"frame":pos,"alpha":round(alpha,4),"tone_880":round(tone,5)})
+    del composite,full,background
     automated.set_envelope(vid,"opacity",None)
     automated.set_envelope(vid,"scale",curve((0,25000),(2*TICKS,75000)))
     automated.set_envelope(vid,"x",curve((0,28000),(TICKS,0),(2*TICKS,-28000)))
@@ -696,7 +727,7 @@ def check(mlt, folder):
             "clip_transform": True, "opacity_zero": True, "transient_transform": True,
             "rotation_reference_mae": rotation_errors, "fade_measurements": fade_measurements,
             "automation_measurements": automation_measurements, "automation_geometry": True,
-            "bezier_measurements": bezier_measurements,
+            "bezier_measurements": bezier_measurements, "mixed_measurements": mixed_measurements,
             "revision": timeline.revision,
             "scope": "synthetic MLT content and offline PCM, not physical AV sync"}
 

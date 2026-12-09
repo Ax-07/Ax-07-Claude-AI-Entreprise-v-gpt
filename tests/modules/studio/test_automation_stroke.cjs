@@ -53,3 +53,21 @@ test('conversion et poignées Bézier bornées',()=>{
     assert.deepEqual(plain(ctx.convertPoints(b,'hold','bezier')),source);
     assert.equal(b[0].out_value,900);
 });
+
+
+test('conversion locale sans changement des autres segments',()=>{
+    const source=[{offset:0,value:0},{offset:30,value:500},{offset:60,value:1000},{offset:90,value:0}];
+    const mixed=ctx.changeSegment(source,'linear',1,'hold');
+    assert.deepEqual(plain(mixed.map(p=>p.segment)),['linear','hold','linear','linear']);
+    const curved=ctx.changeSegment(mixed,'mixed',2,'bezier');
+    assert.deepEqual(plain(curved.map(p=>p.segment)),['linear','hold','bezier','linear']);
+    assert.equal(ctx.controlHandles(curved,'mixed').length,2);
+    assert.equal(ctx.controlHandles(curved,'mixed')[0].index,2);
+    assert.equal(ctx.segmentAt(curved,30),1);
+    assert.equal(ctx.segmentAt(curved,90),-1);
+    assert.equal(ctx.changeSegment(curved,'mixed',1,'hold'),null);
+    assert.deepEqual(plain(ctx.convertPoints(curved,'linear','mixed')),source);
+    assert.equal(ctx.newPoint(curved,'mixed',{offset:45,value:400}).segment,'hold');
+    assert.equal(ctx.movePoint(curved[1],{offset:31,value:600},'mixed',0,1000).segment,'hold');
+    assert.equal(mixed[2].segment,'linear');
+});
