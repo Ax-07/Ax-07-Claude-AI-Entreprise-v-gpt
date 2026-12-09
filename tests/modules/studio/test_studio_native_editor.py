@@ -109,3 +109,18 @@ class EditorPlanTest(unittest.TestCase):
         self.assertEqual(poc.rect_for(poc.visual_layers(self.model.document)[1][1]), "240 135 480 270 0.500000")
         self.model.undo()
         self.assertEqual(self.model.document, self.doc)
+
+
+    def test_transient_identity_never_crosses_gesture_or_revision(self):
+        a = (1, 2, "clip", 90, 50, 0, 0, 100)
+        self.assertTrue(poc.transient_matches(a, a))
+        self.assertFalse(poc.transient_matches(None, a))
+        self.assertFalse(poc.transient_matches((2, *a[1:]), a))
+        self.assertFalse(poc.transient_matches((a[0], 3, *a[2:]), a))
+        self.assertFalse(poc.transient_matches((*a[:-1], 0), a))
+
+    def test_visual_entries_keep_clip_identity(self):
+        cid = self.doc["tracks"][0]["clips"][0]["id"]
+        self.assertEqual(poc.visual_entries(self.doc)[1][0], cid)
+        new = self.model.split(cid, 3*poc.TICKS)
+        self.assertEqual([entry[0] for entry in poc.visual_entries(self.model.document)][1:], [cid, new])

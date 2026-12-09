@@ -47,7 +47,7 @@ def plan(doc):
     return result
 
 
-def visual_layers(doc):
+def visual_entries(doc):
     """Chaque clip devient une couche MLT bornée dans le temps, ordre des pistes conservé."""
     plan(doc)
     layers = []
@@ -55,12 +55,21 @@ def visual_layers(doc):
         if track["type"] != "video" or track["hidden"]:
             continue
         for c in sorted(track["clips"], key=lambda item: item["start"]):
-            layers.append(((FILES[c["asset_id"]], c["start"]//FRAME,
+            layers.append((c["id"], (FILES[c["asset_id"]], c["start"]//FRAME,
                             c["source_in"]//FRAME, c["duration"]//FRAME),
                            {**editor["TRANSFORM_DEFAULTS"], **c.get("effects", {})}))
     if len(layers) > 24:
         raise ValueError("POC : 24 clips vidéo visibles maximum")
     return layers
+
+
+def visual_layers(doc):
+    return [(segment, effects) for _, segment, effects in visual_entries(doc)]
+
+
+def transient_matches(active, request):
+    """Aucun résultat d'un ancien geste ou d'une ancienne révision."""
+    return active is not None and active == request
 
 
 def rect_for(effects):
@@ -127,7 +136,8 @@ class Graph:
         self.audio = mlt.Tractor(p)
         self.attach(self.video, self.playlist([(BLACK, 0, 0, TOTAL)]), 0, 2)
         self.attach(self.audio, self.playlist([(SILENCE, 0, 0, TOTAL)]), 0, 1)
-        for index, (segment, effects) in enumerate(visual_layers(doc), 1):
+        self.transforms = {}
+        for index, (cid, segment, effects) in enumerate(visual_entries(doc), 1):
             self.attach(self.video, self.playlist([segment]), index, 2)
             effect = self.transition("affine")
             effect.set("rect", rect_for(effects))
@@ -137,6 +147,7 @@ class Graph:
             effect.set("halign", "left")
             effect.set("valign", "top")
             self.video.plant_transition(effect, 0, index)
+            self.transforms[cid] = (effect, rect_for(effects), segment[1], segment[1]+segment[3])
         for index, segments in enumerate(layout["audio"], 1):
             self.attach(self.audio, self.playlist(segments), index, 1)
             mix = self.transition("mix")
@@ -194,6 +205,16 @@ class Graph:
         if len(raw) != WIDTH*HEIGHT*3:
             raise RuntimeError("Taille RGB incorrecte")
         return raw
+
+    def transient_frame(self, cid, pos, effects):
+        effect, original, start, end = self.transforms[cid]
+        if not start <= pos < end:
+            raise ValueError("Clip hors de la tête de lecture")
+        try:
+            effect.set("rect", rect_for(effects))
+            return self.frame(pos)
+        finally:
+            effect.set("rect", original)
 
     def pcm(self):
         path = self.folder/"edit-mix.wav"
@@ -273,6 +294,16 @@ def check(mlt, folder):
         return observed
 
     initial = test([(90, True, True), (150, False, False), (240, False, False)])
+    transient = Graph(mlt, folder, doc)
+    before = transient.frame(90)
+    preview = transient.transient_frame(vid, 90, dict(scale=50, x=0, y=0, opacity=100))
+    k = (270*WIDTH+480)*3
+    r,g,b = preview[k:k+3]
+    if preview == before or not (b > 170 and r < 65 and g < 65):
+        raise RuntimeError("Transformation temporaire non appliquée")
+    if transient.frame(90) != before:
+        raise RuntimeError("Transformation temporaire non restaurée")
+    del transient
     overwritten = editor["Timeline"](doc, assets)
     overwritten.move([vid], 0, base["id"], magnet=False, overwrite=True)
     overwrite_graph = Graph(mlt, folder, overwritten.document)
@@ -376,7 +407,7 @@ def check(mlt, folder):
             "expanded_tracks": expanded, "removed_empty_tracks": reduced,
             "reordered_video": True, "empty_timeline": True,
             "overwrite_video": True, "overwrite_audio": True,
-            "clip_transform": True, "opacity_zero": True, "revision": timeline.revision,
+            "clip_transform": True, "opacity_zero": True, "transient_transform": True, "revision": timeline.revision,
             "scope": "synthetic MLT content and offline PCM, not physical AV sync"}
 
 
@@ -450,6 +481,11 @@ def make_controller(bridge, engine, smoke, mlt, folder):
             self.scrub_requests = self.scrub_delivered = 0
             self.scrub_final_ms = []
             self.scrub_final_started = None
+            self.transform_epoch = 0
+            self.transform_target = None
+            self.transform_shown = None
+            self.transform_baseline = None
+            self.transform_delivered = 0
             self.elapsed_us = 0
             self.origin = 0
             self.peaks = []
@@ -490,7 +526,7 @@ def make_controller(bridge, engine, smoke, mlt, folder):
 
         @Property(bool, notify=changed)
         def ready(self):
-            return self.validImage and not self.scrubbing and not self.failure and self.sink is not None
+            return self.validImage and not self.scrubbing and self.transform_target is None and not self.failure and self.sink is not None
 
         @Property(bool, notify=changed)
         def playingOrPreparing(self):
@@ -506,6 +542,8 @@ def make_controller(bridge, engine, smoke, mlt, folder):
                 return self.failure
             if self.active_revision != self.wanted_revision:
                 return "Reconstruction MLT · révision "+str(self.wanted_revision)
+            if self.transform_target is not None:
+                return "Transformation interactive · aperçu temporaire"
             if self.scrubbing:
                 return f"Scrubbing · image {self.shown if self.visibleImage else '—'} / cible {self.desired}"
             if self.preparing:
@@ -516,7 +554,34 @@ def make_controller(bridge, engine, smoke, mlt, folder):
                 return "Audio PCM non compatible"
             return f"Révision {self.active_revision} · cache {len(self.cache)}/24 · sauts {self.skipped}"
 
+        def end_transform(self):
+            if self.transform_target is None:
+                return
+            self.transform_target = self.transform_shown = None
+            if self.transform_baseline is not None:
+                provider.image = self.transform_baseline
+                self.serial += 1
+            self.transform_baseline = None
+            self.changed.emit()
+
+        def begin_transform(self, cid, scale, x, y, opacity):
+            if not self.validImage or self.playingOrPreparing or self.scrubbing or self.failure:
+                return False
+            self.end_transform()
+            self.transform_epoch += 1
+            self.transform_baseline = provider.image
+            self.transform_target = (self.transform_epoch, self.wanted_revision, cid, self.desired, scale, x, y, opacity)
+            # L'image affichée correspond déjà aux valeurs initiales.
+            self.transform_shown = self.transform_target
+            self.changed.emit()
+            return True
+
+        def update_transform(self, scale, x, y, opacity):
+            if self.transform_target is not None:
+                self.transform_target = (*self.transform_target[:4], scale, x, y, opacity)
+
         def pause(self):
+            self.end_transform()
             self.playing = self.preparing = self.scrubbing = False
             self.scrub_final_started = None
             if self.sink is not None:
@@ -620,7 +685,9 @@ def make_controller(bridge, engine, smoke, mlt, folder):
             if self.pending is not None and self.pending[3].done():
                 kind, revision, pos, future, started = self.pending
                 self.pending = None
-                if not accept_result(self.wanted_revision, revision):
+                if not accept_result(self.wanted_revision, revision) or (
+                        kind == "transform" and (self.transform_target is None or
+                                                pos[:4] != self.transform_target[:4])):
                     self.discarded += 1
                 else:
                     value = future.result()
@@ -634,6 +701,21 @@ def make_controller(bridge, engine, smoke, mlt, folder):
                         self.rebuilds += 1
                         self.rebuild_ms.append((time.perf_counter()-started)*1000)
                         self.changed.emit()
+                    elif kind == "transform":
+                        # Un résultat intermédiaire du même geste est utile ; un
+                        # résultat d'un autre geste ou après relâchement est interdit.
+                        if (self.transform_target is not None
+                                and pos[:4] == self.transform_target[:4]):
+                            image = QImage(value, WIDTH, HEIGHT, WIDTH*3, QImage.Format.Format_RGB888).copy()
+                            if image.isNull():
+                                raise RuntimeError("Image temporaire Qt invalide")
+                            provider.image = image
+                            self.serial += 1
+                            self.transform_shown = pos
+                            self.transform_delivered += 1
+                            self.changed.emit()
+                        else:
+                            self.discarded += 1
                     else:
                         self.put(pos, value)
             if self.failure:
@@ -642,6 +724,15 @@ def make_controller(bridge, engine, smoke, mlt, folder):
                 if self.pending is None:
                     self.pending = ("build", self.wanted_revision, None,
                                     self.worker.pool.submit(self.worker.rebuild, self.snapshot), time.perf_counter())
+                return
+            if self.transform_target is not None:
+                request = self.transform_target
+                if self.pending is None and not transient_matches(self.transform_shown, request):
+                    _, revision, cid, pos, scale, x, y, opacity = request
+                    effects = dict(scale=scale, x=x, y=y, opacity=opacity)
+                    self.pending = ("transform", revision, request,
+                                    self.worker.pool.submit(self.worker.graph.transient_frame, cid, pos, effects),
+                                    time.perf_counter())
                 return
             if self.playing:
                 if self.sink.error() != QtAudio.Error.NoError:
@@ -695,6 +786,7 @@ def make_controller(bridge, engine, smoke, mlt, folder):
                     "rebuild_ms": [round(x, 2) for x in self.rebuild_ms],
                     "images_delivered": self.delivered, "clock_skips": self.skipped,
                     "audio_position_delta_p95_ms": multi["p95"](self.drifts),
+                    "transform_preview_images": self.transform_delivered,
                     "scrub_requests": self.scrub_requests, "scrub_images_delivered": self.scrub_delivered,
                     "scrub_release_to_exact_p95_ms": multi["p95"](self.scrub_final_ms),
                     "error": self.failure or None}

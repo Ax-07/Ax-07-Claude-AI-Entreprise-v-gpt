@@ -15,7 +15,7 @@ ApplicationWindow {
     readonly property int trackCount: editor ? editor.rows.length : 0
     readonly property int laneHeight: 72
     readonly property int timelineHeight: 36 + laneHeight*trackCount
-    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !renameDialog.visible && !transformDialog.visible
+    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !renameDialog.visible && !transformDialog.visible && !monitorCanvas.dragging
     readonly property real ticks: 240000
     readonly property int frameTicks: 8000
     property string gestureKind: ""
@@ -50,7 +50,7 @@ ApplicationWindow {
         return Math.min(12*ticks, quantize(Math.round((viewportX+scroll.contentX-headGrabOffset)/scalePx*ticks)))
     }
     function beginHead(viewportX, preserveOffset) {
-        if (!editor || gestureKind !== "" || rulerPreview >= 0) return
+        if (!editor || !idleGesture) return
         headGrabOffset = preserveOffset ? viewportX+scroll.contentX-headX : 0
         headPointerX = viewportX
         headHasMoved = false
@@ -79,7 +79,7 @@ ApplicationWindow {
         rulerPreview = -1
     }
     function stepHead(delta) {
-        if (!editor || rulerPreview >= 0 || gestureKind !== "") return
+        if (!editor || !idleGesture) return
         editor.seek(editor.playhead+delta)
         let x = editor.playhead/ticks*scalePx
         if (x < scroll.contentX)
@@ -287,6 +287,7 @@ ApplicationWindow {
     Shortcut { enabled: root.idleGesture && !zoomSlider.activeFocus; sequence: "Right"; onActivated: root.stepHead(root.frameTicks) }
     Shortcut { enabled: root.rulerPreview >= 0; sequence: "Escape"; onActivated: root.cancelHead() }
     Shortcut { enabled: root.gestureKind !== ""; sequence: "Escape"; onActivated: root.cancelGesture() }
+    Shortcut { enabled: monitorCanvas.dragging; sequence: "Escape"; onActivated: monitorCanvas.cancel() }
     Dialog {
         id: renameDialog
         property string trackId: ""
@@ -371,11 +372,130 @@ ApplicationWindow {
                     Layout.fillHeight: true
                     color: "#070a10"
                     Image {
+                        id: programImage
                         anchors.fill: parent
                         fillMode: Image.PreserveAspectFit
                         source: av && av.imageSerial > 0 && av.visibleImage ? "image://editpreview/" + av.imageSerial : ""
                         cache: false
                         asynchronous: false
+                    }
+                    Item {
+                        id: monitorCanvas
+                        objectName: "monitorCanvas"
+                        anchors.centerIn: parent
+                        width: programImage.paintedWidth
+                        height: programImage.paintedHeight
+                        clip: true
+                        property var selected: editor ? editor.inspector : ({})
+                        property bool dragging: false
+                        property bool resizing: false
+                        property string activeId: ""
+                        property int draftScale: 100
+                        property int draftX: 0
+                        property int draftY: 0
+                        property int draftOpacity: 100
+                        property real startMouseX: 0
+                        property real startMouseY: 0
+                        property int startScale: 100
+                        property int startX: 0
+                        property int startY: 0
+                        property real vectorX: 0
+                        property real vectorY: 0
+                        readonly property bool eligible: !!av && !!selected.id && !selected.locked &&
+                            !selected.hidden && root.displayedHead >= selected.start &&
+                            root.displayedHead < selected.start+selected.duration &&
+                            root.rulerPreview < 0 && !root.gestureKind &&
+                            !av.playingOrPreparing && av.validImage
+                        visible: dragging || eligible
+                        function clamp(n, low, high) {
+                            return Math.max(low, Math.min(high, Math.round(n)))
+                        }
+                        function begin(point, resize) {
+                            if (!eligible || !root.idleGesture || !width || !height) return
+                            if (!editor.beginMonitorTransform(selected.id)) return
+                            activeId = selected.id
+                            startScale = draftScale = selected.scale
+                            startX = draftX = selected.x
+                            startY = draftY = selected.y
+                            draftOpacity = selected.opacity
+                            startMouseX = point.x
+                            startMouseY = point.y
+                            vectorX = point.x-width*(0.5+startX/100)
+                            vectorY = point.y-height*(0.5+startY/100)
+                            resizing = resize
+                            dragging = true
+                        }
+                        function update(point) {
+                            if (!dragging) return
+                            if (resizing) {
+                                let denom = vectorX*vectorX+vectorY*vectorY
+                                let ratio = denom > 0 ? 1+((point.x-startMouseX)*vectorX+
+                                             (point.y-startMouseY)*vectorY)/denom : 1
+                                draftScale = clamp(startScale*ratio,25,200)
+                            } else {
+                                draftX = clamp(startX+(point.x-startMouseX)*100/width,-100,100)
+                                draftY = clamp(startY+(point.y-startMouseY)*100/height,-100,100)
+                            }
+                            editor.previewMonitorTransform(draftScale,draftX,draftY,draftOpacity)
+                        }
+                        function finish(point) {
+                            if (!dragging) return
+                            update(point)
+                            let cid = activeId
+                            dragging = false
+                            editor.setTransform(cid,draftScale,draftX,draftY,draftOpacity)
+                        }
+                        function cancel() {
+                            if (!dragging) return
+                            dragging = false
+                            editor.cancelMonitorTransform()
+                        }
+                        // Frame geometry follows the actual letterboxed image,
+                        // including the canonical proxy's even-pixel rounding.
+                        Rectangle {
+                            id: selectionFrame
+                            property int s: monitorCanvas.dragging ? monitorCanvas.draftScale : (monitorCanvas.selected.scale || 100)
+                            property int tx: monitorCanvas.dragging ? monitorCanvas.draftX : (monitorCanvas.selected.x || 0)
+                            property int ty: monitorCanvas.dragging ? monitorCanvas.draftY : (monitorCanvas.selected.y || 0)
+                            property int pixelW: Math.max(2, Math.floor(960*s/200)*2)
+                            property int pixelH: Math.max(2, Math.floor(540*s/200)*2)
+                            width: pixelW/960*monitorCanvas.width
+                            height: pixelH/540*monitorCanvas.height
+                            x: (Math.floor((960-pixelW)/2)+Math.round(960*tx/100))/960*monitorCanvas.width
+                            y: (Math.floor((540-pixelH)/2)+Math.round(540*ty/100))/540*monitorCanvas.height
+                            color: "transparent"
+                            border.color: "#f8c46b"
+                            border.width: 1
+                            MouseArea {
+                                objectName: "monitorMove"
+                                anchors.fill: parent
+                                cursorShape: Qt.SizeAllCursor
+                                onPressed: function(mouse) { monitorCanvas.begin(mapToItem(monitorCanvas,mouse.x,mouse.y),false) }
+                                onPositionChanged: function(mouse) { if (pressed) monitorCanvas.update(mapToItem(monitorCanvas,mouse.x,mouse.y)) }
+                                onReleased: function(mouse) { monitorCanvas.finish(mapToItem(monitorCanvas,mouse.x,mouse.y)) }
+                                onCanceled: monitorCanvas.cancel()
+                            }
+                            Repeater {
+                                model: 4
+                                delegate: Rectangle {
+                                    required property int index
+                                    width: 10; height: 10
+                                    x: (index%2 ? selectionFrame.width : 0)-width/2
+                                    y: (index>=2 ? selectionFrame.height : 0)-height/2
+                                    color: "#f8c46b"
+                                    border.color: "#10141c"
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        anchors.margins: -4
+                                        cursorShape: index===0 || index===3 ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor
+                                        onPressed: function(mouse) { monitorCanvas.begin(mapToItem(monitorCanvas,mouse.x,mouse.y),true) }
+                                        onPositionChanged: function(mouse) { if (pressed) monitorCanvas.update(mapToItem(monitorCanvas,mouse.x,mouse.y)) }
+                                        onReleased: function(mouse) { monitorCanvas.finish(mapToItem(monitorCanvas,mouse.x,mouse.y)) }
+                                        onCanceled: monitorCanvas.cancel()
+                                    }
+                                }
+                            }
+                        }
                     }
                     Label {
                         anchors.centerIn: parent
@@ -386,7 +506,8 @@ ApplicationWindow {
                 }
                 RowLayout {
                     Layout.alignment: Qt.AlignHCenter
-                    Tool { text: av && av.playingOrPreparing ? "Pause" : "Lecture"; enabled: !!av && (av.ready || av.playingOrPreparing); onClicked: av.toggle() }
+                    Tool { text: av && av.playingOrPreparing ? "Pause" : "Lecture"; enabled: root.idleGesture && !!av && (av.ready || av.playingOrPreparing); onClicked: av.toggle() }
+                    Label { text: monitorCanvas.eligible || monitorCanvas.dragging ? "Glisser le cadre · Coins : échelle" : "Sélectionner un clip à la tête de lecture"; color: "#a9b9cf" }
                     Label { text: "Crête PCM"; color: "#a9b9cf" }
                     Rectangle {
                         width: 140; height: 10; radius: 3; color: "#10141c"
@@ -396,18 +517,18 @@ ApplicationWindow {
             }
         }
         RowLayout {
-            Tool { text: "Annuler"; enabled: !!editor && editor.canUndo; onClicked: editor.undo() }
-            Tool { text: "Rétablir"; enabled: !!editor && editor.canRedo; onClicked: editor.redo() }
-            Tool { text: "Scinder"; enabled: !!editor && editor.selectionCount === 1; onClicked: editor.split() }
-            Tool { text: "Supprimer"; enabled: !!editor && editor.selectionCount > 0; onClicked: editor.remove() }
-            CheckBox { id: magnetBox; text: "Magnétisme"; checked: true; onToggled: if (editor) editor.snapping(checked) }
+            Tool { text: "Annuler"; enabled: root.idleGesture && !!editor && editor.canUndo; onClicked: editor.undo() }
+            Tool { text: "Rétablir"; enabled: root.idleGesture && !!editor && editor.canRedo; onClicked: editor.redo() }
+            Tool { text: "Scinder"; enabled: root.idleGesture && !!editor && editor.selectionCount === 1; onClicked: editor.split() }
+            Tool { text: "Supprimer"; enabled: root.idleGesture && !!editor && editor.selectionCount > 0; onClicked: editor.remove() }
+            CheckBox { id: magnetBox; text: "Magnétisme"; checked: true; enabled: root.idleGesture; onToggled: if (editor) editor.snapping(checked) }
             Label { text: "Zoom"; color: "#a9b9cf" }
-            Slider { id: zoomSlider; from: 50; to: 200; value: 90; enabled: root.rulerPreview < 0 && root.gestureKind === ""; onMoved: root.scalePx = value }
+            Slider { id: zoomSlider; from: 50; to: 200; value: 90; enabled: root.idleGesture; onMoved: root.scalePx = value }
             Item { Layout.fillWidth: true }
-            Tool { text: "|◀"; enabled: root.rulerPreview < 0 && root.gestureKind === ""; onClicked: root.stepHead(-12*root.ticks) }
-            Tool { text: "−1i"; enabled: root.rulerPreview < 0 && root.gestureKind === ""; onClicked: root.stepHead(-root.frameTicks) }
+            Tool { text: "|◀"; enabled: root.idleGesture; onClicked: root.stepHead(-12*root.ticks) }
+            Tool { text: "−1i"; enabled: root.idleGesture; onClicked: root.stepHead(-root.frameTicks) }
             Label { text: (root.displayedHead/root.ticks).toFixed(3) + " s · #" + Math.round(root.displayedHead/root.frameTicks); color: "#e5eaf2" }
-            Tool { text: "+1i"; enabled: root.rulerPreview < 0 && root.gestureKind === ""; onClicked: root.stepHead(root.frameTicks) }
+            Tool { text: "+1i"; enabled: root.idleGesture; onClicked: root.stepHead(root.frameTicks) }
         }
         Label { text: "Tête rouge : saisir la poignée ou la ligne · ←/→ : une image · Alt : saisir le clip sous la ligne"; color: "#a9b9cf"; wrapMode: Text.Wrap; Layout.fillWidth: true }
         RowLayout {

@@ -501,11 +501,32 @@ def gui(smoke=False, av_factory=None):
                 for clip in track["clips"]:
                     if clip["id"] == self.selection[0] and track["type"] == "video":
                         return {"id": clip["id"], "name": clip["label"], "locked": track["locked"],
+                                "hidden": track["hidden"], "start": clip["start"], "duration": clip["duration"],
                                 **TRANSFORM_DEFAULTS, **clip.get("effects", {})}
             return {}
 
+        @Slot(str, result=bool)
+        def beginMonitorTransform(self, cid):
+            item = self.inspector
+            if (self.av is None or item.get("id") != cid or item["locked"] or item["hidden"]
+                    or not item["start"] <= self.head < item["start"]+item["duration"]):
+                return False
+            return self.av.begin_transform(cid, *(item[k] for k in TRANSFORM))
+
+        @Slot(int, int, int, int)
+        def previewMonitorTransform(self, scale, x, y, opacity):
+            if self.av is not None:
+                self.av.update_transform(scale, x, y, opacity)
+
+        @Slot()
+        def cancelMonitorTransform(self):
+            if self.av is not None:
+                self.av.end_transform()
+
         @Slot(str, int, int, int, int)
         def setTransform(self, cid, scale, x, y, opacity):
+            if self.av is not None:
+                self.av.end_transform()
             self.apply(lambda: self.model.transform(cid, dict(scale=scale, x=x, y=y, opacity=opacity)))
 
         @Slot(str)
@@ -616,16 +637,20 @@ def gui(smoke=False, av_factory=None):
                     app.exit(0 if passed else 1)
                     return
                 # Attendre la dernière révision, puis exercer le transport.
-                deadline = time.monotonic() + 45
+                deadline = time.monotonic() + 60
                 phase = "ready"
                 held = False
+                monitor_end = None
+                baseline = None
+                expected_x = None
                 points = [ruler.mapToScene(QPointF(x, 15)).toPoint() for x in (90, 270, 90, 180)]
                 def check_av():
-                    nonlocal phase, passed, held
+                    nonlocal phase, passed, held, monitor_end, baseline, expected_x
                     av = bridge.av
                     if av.failure or time.monotonic() > deadline:
                         if held:
-                            QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, points[3])
+                            QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                                               monitor_end if monitor_end is not None else points[3])
                         av_checks["error"] = av.failure or "Délai aperçu : " + phase
                         passed = False
                         app.exit(1)
@@ -650,9 +675,38 @@ def gui(smoke=False, av_factory=None):
                     elif phase == "released" and av.ready and av.shown == 60:
                         av_checks["scrub_exact_release"] = bridge.head == 2*TICKS and not av.scrubbing
                         av_checks["scrub_no_edit"] = bridge.revision == 3 and bridge.row_updates == 3
+                        bridge.seek(105*FRAME)
+                        phase = "monitor_ready"
+                    elif phase == "monitor_ready" and av.ready and av.shown == 105:
+                        body = window.findChild(QQuickItem, "monitorMove")
+                        canvas = window.findChild(QQuickItem, "monitorCanvas")
+                        if body is None or canvas is None or not body.isVisible() or canvas.width() <= 0:
+                            av_checks["error"] = "Cadre de transformation introuvable"
+                            passed = False
+                            app.exit(1)
+                            return
+                        baseline = bridge.model.document
+                        start = body.mapToScene(QPointF(body.width()/2, body.height()/2)).toPoint()
+                        dx = max(8, round(canvas.width()/10))
+                        monitor_end = start - QPoint(dx, 0)
+                        expected_x = round(bridge.inspector["x"]-100*dx/canvas.width())
+                        QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start)
+                        held = True
+                        QTest.mouseMove(window, monitor_end)
+                        phase = "monitor_held"
+                    elif phase == "monitor_held" and av.transform_delivered > 0:
+                        av_checks["transform_live_no_edit"] = bridge.model.document == baseline and bridge.revision == 3
+                        QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, monitor_end)
+                        held = False
+                        av_checks["transform_commit"] = (bridge.revision == 4 and
+                                                          abs(bridge.inspector["x"]-expected_x) <= 1)
+                        bridge.undo()
+                        av_checks["transform_undo"] = bridge.model.document == baseline and bridge.revision == 5
+                        phase = "monitor_restored"
+                    elif phase == "monitor_restored" and av.ready and av.active_revision == 5:
                         av.toggle()
                         phase = "playing"
-                    elif phase == "playing" and av.playing and av.elapsed_us >= 200000 and av.shown > 60:
+                    elif phase == "playing" and av.playing and av.elapsed_us >= 200000 and av.shown > 105:
                         av_checks["playback"] = True
                         passed = all(av_checks.values())
                         app.exit(0 if passed else 1)
