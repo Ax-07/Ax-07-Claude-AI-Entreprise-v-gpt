@@ -29,6 +29,63 @@ ApplicationWindow {
     property int gestureEvents: 0
     property double gestureMaxGap: 0
     property int rulerPreview: -1
+    property real headPointerX: 0
+    property real headGrabOffset: 0
+    property bool headHasMoved: false
+    readonly property int displayedHead: rulerPreview >= 0 ? rulerPreview : (editor ? editor.playhead : 0)
+    readonly property real headX: displayedHead / ticks * scalePx
+
+    function headAt(viewportX) {
+        return Math.min(12*ticks, quantize(Math.round((viewportX+scroll.contentX-headGrabOffset)/scalePx*ticks)))
+    }
+    function beginHead(viewportX, preserveOffset) {
+        if (!editor || gestureKind !== "" || rulerPreview >= 0) return
+        headGrabOffset = preserveOffset ? viewportX+scroll.contentX-headX : 0
+        headPointerX = viewportX
+        headHasMoved = false
+        rulerPreview = headAt(viewportX)
+    }
+    function updateHead(viewportX) {
+        if (rulerPreview < 0) return
+        if (Math.abs(viewportX-headPointerX) > 0.1) headHasMoved = true
+        headPointerX = viewportX
+        rulerPreview = headAt(viewportX)
+    }
+    function endHead(viewportX) {
+        if (rulerPreview < 0) return
+        updateHead(viewportX)
+        let position = rulerPreview
+        editor.seek(position)
+        rulerPreview = -1
+    }
+    function cancelHead() {
+        rulerPreview = -1
+    }
+    function stepHead(delta) {
+        if (!editor || rulerPreview >= 0 || gestureKind !== "") return
+        editor.seek(editor.playhead+delta)
+        let x = editor.playhead/ticks*scalePx
+        if (x < scroll.contentX)
+            scroll.contentX = x
+        else if (x > scroll.contentX+scroll.width-16)
+            scroll.contentX = Math.min(Math.max(0, scroll.contentWidth-scroll.width),
+                                       Math.max(0, x-scroll.width+16))
+    }
+    Timer {
+        interval: 16
+        repeat: true
+        running: root.rulerPreview >= 0 && root.headHasMoved
+        onTriggered: {
+            let edge = 28
+            let speed = root.headPointerX < edge ? -Math.min(16, (edge-root.headPointerX)/2)
+                        : root.headPointerX > scroll.width-edge ? Math.min(16, (root.headPointerX-scroll.width+edge)/2) : 0
+            let nextX = Math.max(0, Math.min(Math.max(0, scroll.contentWidth-scroll.width), scroll.contentX+speed))
+            if (nextX !== scroll.contentX) {
+                scroll.contentX = nextX
+                root.updateHead(root.headPointerX)
+            }
+        }
+    }
 
     function quantize(value) {
         return Math.max(0, Math.floor((value + frameTicks/2)/frameTicks)*frameTicks)
@@ -137,6 +194,9 @@ ApplicationWindow {
     Shortcut { enabled: root.gestureKind === "" && root.rulerPreview < 0; sequence: "Ctrl+Z"; onActivated: if (editor) editor.undo() }
     Shortcut { enabled: root.gestureKind === "" && root.rulerPreview < 0; sequence: "Ctrl+Y"; onActivated: if (editor) editor.redo() }
     Shortcut { enabled: root.gestureKind === "" && root.rulerPreview < 0; sequence: "Delete"; onActivated: if (editor) editor.remove() }
+    Shortcut { enabled: root.gestureKind === "" && root.rulerPreview < 0 && !zoomSlider.activeFocus; sequence: "Left"; onActivated: root.stepHead(-root.frameTicks) }
+    Shortcut { enabled: root.gestureKind === "" && root.rulerPreview < 0 && !zoomSlider.activeFocus; sequence: "Right"; onActivated: root.stepHead(root.frameTicks) }
+    Shortcut { enabled: root.rulerPreview >= 0; sequence: "Escape"; onActivated: root.cancelHead() }
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 16
@@ -150,10 +210,14 @@ ApplicationWindow {
             Tool { text: "Supprimer"; enabled: !!editor && editor.selectionCount > 0; onClicked: editor.remove() }
             CheckBox { id: magnetBox; text: "Magnétisme"; checked: true; onToggled: if (editor) editor.snapping(checked) }
             Label { text: "Zoom"; color: "#a9b9cf" }
-            Slider { from: 50; to: 200; value: 90; onMoved: root.scalePx = value }
+            Slider { id: zoomSlider; from: 50; to: 200; value: 90; enabled: root.rulerPreview < 0 && root.gestureKind === ""; onMoved: root.scalePx = value }
             Item { Layout.fillWidth: true }
-            Label { text: editor ? ((root.rulerPreview >= 0 ? root.rulerPreview : editor.playhead) / root.ticks).toFixed(3) + " s" : ""; color: "#e5eaf2" }
+            Tool { text: "|◀"; enabled: root.rulerPreview < 0 && root.gestureKind === ""; onClicked: root.stepHead(-12*root.ticks) }
+            Tool { text: "−1i"; enabled: root.rulerPreview < 0 && root.gestureKind === ""; onClicked: root.stepHead(-root.frameTicks) }
+            Label { text: (root.displayedHead/root.ticks).toFixed(3) + " s · #" + Math.round(root.displayedHead/root.frameTicks); color: "#e5eaf2" }
+            Tool { text: "+1i"; enabled: root.rulerPreview < 0 && root.gestureKind === ""; onClicked: root.stepHead(root.frameTicks) }
         }
+        Label { text: "Tête rouge : saisir la poignée ou la ligne · ←/→ : une image · Alt : saisir le clip sous la ligne"; color: "#a9b9cf"; wrapMode: Text.Wrap; Layout.fillWidth: true }
         Label { text: "Ctrl + clic : sélection multiple · Glisser : déplacement · Bords : trim · Flèche piste : transfert"; color: "#a9b9cf" }
         RowLayout {
             Layout.fillWidth: true
@@ -185,6 +249,7 @@ ApplicationWindow {
             }
             Flickable {
                 id: scroll
+                objectName: "timelineViewport"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: 12 * root.scalePx
@@ -207,17 +272,12 @@ ApplicationWindow {
                     }
                     MouseArea {
                         anchors.fill: parent
-                        function preview(x) {
-                            root.rulerPreview = Math.min(12*root.ticks, root.quantize(Math.round(x/root.scalePx*root.ticks)))
-                        }
-                        onPressed: function(mouse) { preview(mouse.x) }
-                        onPositionChanged: function(mouse) { if (pressed) preview(mouse.x) }
-                        onReleased: function(mouse) {
-                            preview(mouse.x)
-                            editor.seek(root.rulerPreview)
-                            root.rulerPreview = -1
-                        }
-                        onCanceled: root.rulerPreview = -1
+                        objectName: "timelineRuler"
+                        cursorShape: Qt.PointingHandCursor
+                        onPressed: function(mouse) { root.beginHead(mapToItem(scroll, mouse.x, 0).x, false) }
+                        onPositionChanged: function(mouse) { if (pressed) root.updateHead(mapToItem(scroll, mouse.x, 0).x) }
+                        onReleased: function(mouse) { root.endHead(mapToItem(scroll, mouse.x, 0).x) }
+                        onCanceled: root.cancelHead()
                     }
                 }
                 Repeater {
@@ -232,7 +292,10 @@ ApplicationWindow {
                         border.color: "#303d50"
                         MouseArea {
                             anchors.fill: parent
-                            onClicked: function(mouse) { editor.seek(Math.round(mouse.x / root.scalePx * root.ticks)) }
+                            onPressed: function(mouse) { root.beginHead(mapToItem(scroll, mouse.x, 0).x, false) }
+                            onPositionChanged: function(mouse) { if (pressed) root.updateHead(mapToItem(scroll, mouse.x, 0).x) }
+                            onReleased: function(mouse) { root.endHead(mapToItem(scroll, mouse.x, 0).x) }
+                            onCanceled: root.cancelHead()
                         }
                         Repeater {
                             model: lane.modelData.clips
@@ -331,9 +394,62 @@ ApplicationWindow {
                         }
                     }
                 }
-                Rectangle {
-                    x: editor ? (root.rulerPreview >= 0 ? root.rulerPreview : editor.playhead) / root.ticks * root.scalePx : 0
-                    y: 0; width: 2; height: 324; color: "#ff808e"; z: 5
+                Item {
+                    id: head
+                    z: 6
+                    x: root.headX-15
+                    y: 0
+                    width: 31
+                    height: 324
+                    Rectangle {
+                        x: 14
+                        y: 29
+                        width: 3
+                        height: parent.height-y
+                        color: root.rulerPreview >= 0 ? "#ffb0b9" : "#ff808e"
+                    }
+                    Rectangle {
+                        x: 2
+                        width: 27
+                        height: 29
+                        radius: 5
+                        color: root.rulerPreview >= 0 ? "#ffb0b9" : "#ff808e"
+                        Label {
+                            anchors.centerIn: parent
+                            text: "▼"
+                            color: "#10141c"
+                            font.pixelSize: 15
+                        }
+                    }
+                    MouseArea {
+                        objectName: "playheadHandle"
+                        x: 0
+                        width: 31
+                        height: 36
+                        cursorShape: Qt.SizeHorCursor
+                        onPressed: function(mouse) { root.beginHead(mapToItem(scroll, mouse.x, 0).x, true) }
+                        onPositionChanged: function(mouse) { if (pressed) root.updateHead(mapToItem(scroll, mouse.x, 0).x) }
+                        onReleased: function(mouse) { root.endHead(mapToItem(scroll, mouse.x, 0).x) }
+                        onCanceled: root.cancelHead()
+                    }
+                    MouseArea {
+                        objectName: "playheadLine"
+                        x: 9
+                        y: 36
+                        width: 13
+                        height: parent.height-y
+                        cursorShape: Qt.SizeHorCursor
+                        onPressed: function(mouse) {
+                            if (mouse.modifiers & Qt.AltModifier) {
+                                mouse.accepted = false
+                                return
+                            }
+                            root.beginHead(mapToItem(scroll, mouse.x, 0).x, true)
+                        }
+                        onPositionChanged: function(mouse) { if (pressed) root.updateHead(mapToItem(scroll, mouse.x, 0).x) }
+                        onReleased: function(mouse) { root.endHead(mapToItem(scroll, mouse.x, 0).x) }
+                        onCanceled: root.cancelHead()
+                    }
                 }
             }
         }

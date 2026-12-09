@@ -206,9 +206,11 @@ class Timeline:
 
 
 def gui(smoke=False):
-    from PySide6.QtCore import QObject, Property, Signal, Slot, QUrl, QTimer
+    from PySide6.QtCore import QObject, Property, Signal, Slot, QUrl, QTimer, QPoint, QPointF, Qt
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtQml import QQmlApplicationEngine
+    from PySide6.QtQuick import QQuickItem
+    from PySide6.QtTest import QTest
     from PySide6.QtQuickControls2 import QQuickStyle
     from shiboken6 import delete
 
@@ -360,6 +362,7 @@ def gui(smoke=False):
     engine.warnings.connect(lambda errors: warnings.extend(e.toString() for e in errors))
     engine.rootContext().setContextProperty("editor", bridge)
     passed = False
+    head_checks = {}
     try:
         engine.load(QUrl.fromLocalFile(str(Path(__file__).with_name("StudioTimelineEdit.qml"))))
         if not engine.rootObjects():
@@ -370,14 +373,43 @@ def gui(smoke=False):
                 before = bridge.model.document
                 cid = before["tracks"][0]["clips"][0]["id"]
                 bridge.select(cid, False)
-                bridge.seek(FRAME)
+                bridge.seek(2*TICKS)
+                window = engine.rootObjects()[0]
+                handle = window.findChild(QQuickItem, "playheadHandle")
+                line = window.findChild(QQuickItem, "playheadLine")
+                ruler = window.findChild(QQuickItem, "timelineRuler")
+
+                def drag(item, x, y, dx):
+                    start = item.mapToScene(QPointF(x, y)).toPoint()
+                    end = start + QPoint(dx, 0)
+                    QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start)
+                    QTest.mouseMove(window, end)
+                    QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, end)
+
+                try:
+                    if handle is not None and line is not None and ruler is not None:
+                        # Echelle initiale : 90 px/s. Saisir hors centre
+                        # vérifie également la conservation du décalage.
+                        drag(handle, 19, 14, 90)
+                        head_checks["handle_drag"] = bridge.head == 3*TICKS
+                        drag(line, 6, 90, 90)
+                        head_checks["line_drag"] = bridge.head == 4*TICKS
+                        pos = ruler.mapToScene(QPointF(90, 15)).toPoint()
+                        QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos)
+                        head_checks["ruler_click"] = bridge.head == TICKS
+                    else:
+                        head_checks["items_found"] = False
+                except Exception as exc:
+                    head_checks["error"] = str(exc)
+                isolated = bridge.row_updates == 0 and bridge.revision == 0
                 bridge.seek(2*FRAME)
-                isolated = bridge.row_updates == 0
                 bridge.moveClip(cid, TICKS)
                 bridge.undo()
                 restored = bridge.model.document == before
                 bridge.redo()
-                passed = isolated and restored and bridge.revision == 3 and bridge.model.document != before and bridge.row_updates == 3
+                passed = (isolated and restored and bridge.revision == 3 and bridge.model.document != before
+                          and bridge.row_updates == 3 and len(head_checks) == 3
+                          and all(value is True for value in head_checks.values()))
                 app.exit(0 if passed else 1)
             QTimer.singleShot(200, check)
         code = app.exec()
@@ -386,7 +418,8 @@ def gui(smoke=False):
     if smoke:
         ok = passed and code == 0 and not warnings
         print(json.dumps({"qml_smoke": "ok" if ok else "failed", "qml_warning_count": len(warnings),
-                          "revision": bridge.revision, "row_updates": bridge.row_updates, "warnings": warnings}, ensure_ascii=False))
+                          "revision": bridge.revision, "row_updates": bridge.row_updates,
+                          "playhead_checks": head_checks, "warnings": warnings}, ensure_ascii=False))
         return 0 if ok else 1
     print(json.dumps({"revision": bridge.revision, "row_updates": bridge.row_updates,
                       "commit_timing": gesture_report(bridge.commit_times),
