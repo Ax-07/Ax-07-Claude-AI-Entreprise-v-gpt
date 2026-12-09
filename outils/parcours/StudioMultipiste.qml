@@ -44,7 +44,7 @@ ApplicationWindow {
             Layout.fillWidth: true
             Label { text: "Studio natif · Multipiste"; font.pixelSize: 24; font.bold: true; color: "#e5eaf2" }
             Item { Layout.fillWidth: true }
-            Label { text: "H.264 1080p → aperçu 540p / 30 i/s"; color: "#a9b9cf" }
+            Label { text: studio ? studio.mediaMode + " · aperçu 540p / 30 i/s" : "Aperçu 540p / 30 i/s"; color: "#a9b9cf" }
         }
         Label { text: "Fixtures locales · montage fixe · mix PCM préparé par MLT"; color: "#a9b9cf" }
         RowLayout {

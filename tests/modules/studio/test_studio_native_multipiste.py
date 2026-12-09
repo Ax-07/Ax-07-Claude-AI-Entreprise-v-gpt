@@ -93,3 +93,27 @@ class PcmClockTest(unittest.TestCase):
         self.assertEqual(poc.audio_clock_frame(90, 100000), 93)
         self.assertEqual(poc.audio_clock_frame(90, -1000), 90)
         self.assertEqual(poc.audio_clock_frame(90, 4000000), 179)
+
+
+class FrameCacheTest(unittest.TestCase):
+    def test_capacity_and_lru(self):
+        cache = poc.FrameCache(12)
+        for i in range(12):
+            cache.put(i, bytes([i]))
+        self.assertEqual(cache.get(0), b"\0")
+        cache.put(12, b"new")
+        self.assertIsNone(cache.get(1))
+        self.assertEqual(len(cache.frames), 12)
+
+    def test_prefetch_and_never_select_future(self):
+        cache = poc.FrameCache()
+        for i in (0, 1, 3, 5, 179):
+            cache.put(i, b"rgb")
+        self.assertEqual(cache.missing(0, 8), 2)
+        self.assertEqual(cache.latest(0, 4), 3)
+        self.assertIsNone(cache.latest(6, 8))
+        self.assertIsNone(cache.missing(179, 8))
+
+    def test_p95(self):
+        self.assertIsNone(poc.p95([]))
+        self.assertEqual(poc.p95(list(range(1, 101))), 95)

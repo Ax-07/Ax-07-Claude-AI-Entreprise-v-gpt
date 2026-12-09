@@ -48,3 +48,18 @@ Retour Windows : import QtMultimedia OK, mais smoke test expiré sans avertissem
 Le smoke test est désormais muet (volume zéro) et exige la première image, le seek à 90, une progression audio d'au moins 100 ms et une nouvelle image. Il expose phase, video_frame, images_delivered, audio_device_available, audio_format_supported, audio_processed_ms, audio_state, audio_error, qml_warning_count et error. Un succès indique une progression logicielle, pas une écoute ni une synchronisation physique. Les mesures précédentes et l'architecture QMediaPlayer décrite plus haut sont historiques ; les nouvelles mesures se réfèrent à QAudioSink. La lecture normale reste à volume réduit. Aucun changement de dépendances, de backend ou du POC 01.
 
 Référence : https://doc.qt.io/qtforpython-6/PySide6/QtMultimedia/QAudioSink.html .
+
+
+## Lot 03 — Fluidité et instrumentation
+
+Le propriétaire a signalé des lags malgré le smoke test réussi sur 562ad2d (4 images livrées, 106,625 ms audio traitées, aucun avertissement QML). La cause n'a pas été isolée. Candidat d'optimisation : proxies locaux H.264 960×540 all-intra (GOP=1), lecture séquentielle sans seek explicite si position contiguë, cache LRU RGB 24 images (~35,6 Mio hors allocations Qt/MLT), prélecture 12 images, tampon initial de 8 avant démarrage audio, une seule requête en vol. Le timer Qt devient précis à 5 ms, les crêtes PCM sont précalculées. Les images du montage fixe sont réutilisables après un seek ; aucune image future n'est affichée. Un futur montage modifiable devra ajouter une identité de révision au cache. Pas d'accélération GPU ni de zéro-copie implémentées.
+
+Recette UCRT64 :
+
+    python -I outils/parcours/studio_native_multipiste.py --check --original
+    python -I outils/parcours/studio_native_multipiste.py --check
+    python -I outils/parcours/studio_native_multipiste.py --playback-check --original
+    python -I outils/parcours/studio_native_multipiste.py --playback-check
+    python -I outils/parcours/studio_native_multipiste.py
+
+--check compare des seeks et une lecture séquentielle, contrôle sept images séquentielles contre les seeks, vérifie le mix. --playback-check effectue une lecture complète muette depuis zéro et rapporte la couverture des 180 images attendues, les frames non livrées, l'écart audio/image p95, les latences de demandes worker (incluant polling), les intervalles GUI p95 et le temps CPU du processus. La couverture comptabilise la première image déjà affichée, pas les rafraîchissements GPU ; pas de mesure RSS ni GPU, pas de synchro physique. Le statut ok indique que le scénario s'est terminé sans erreur, pas que les objectifs de fluidité sont atteints. Critères proposés pour cette fixture : moins de 1 % d'images non livrées, écart logiciel p95 <= 33,4 ms, aucune erreur. Comparer les deux modes sur le même PC ; l'original garde le nouveau scheduler, donc cette comparaison isole surtout l'effet proxy, pas l'intégralité des gains par rapport à 562ad2d. Les proxies et sources sont temporaires et synthétiques ; aucun export final ni média utilisateur modifié. Le cache ne constitue pas un budget mémoire global. Tests unitaires LRU et sélection ajoutés ; validation native requise.
