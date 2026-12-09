@@ -1,0 +1,191 @@
+"""Contrat candidat v3 des enveloppes de clip, isolé de l'API de production.
+
+Ne pas remplacer models.validate par validate_preview_document : le rendu et
+les consommateurs v2 ne savent pas encore traiter ces enveloppes.
+"""
+from copy import deepcopy
+from fractions import Fraction
+
+from .models import encode, fields, integer, require, validate, TICKS
+from .effects import DEFAULTS
+
+# Valeurs en millièmes de l'unité canonique (% ou dB), sans flottants JSON.
+UNIT = 1000
+MAX_POINTS = 64
+MAX_DOCUMENT_POINTS = 512
+BOUNDS = {
+    "opacity": (0, 100), "scale": (25, 200),
+    "x": (-100, 100), "y": (-100, 100),
+    "volume": (0, 100), "gain_db": (-24, 12),
+}
+VISUAL = frozenset(("opacity", "scale", "x", "y"))
+AUDIO = frozenset(("volume", "gain_db"))
+VISUAL_TRACKS = frozenset(("video", "image", "overlay"))
+AUDIO_TRACKS = frozenset(("audio", "music", "narration"))
+
+
+def allowed_parameters(track_kind, asset_kind):
+    if track_kind in VISUAL_TRACKS and asset_kind in ("video", "image"):
+        return VISUAL
+    if track_kind in AUDIO_TRACKS and asset_kind == "audio":
+        return AUDIO
+    return frozenset()
+
+
+def validate_envelopes(envelopes, duration, allowed):
+    """Temps relatif au clip, bornes inclusives, points strictement ordonnés."""
+    require(isinstance(envelopes, dict) and set(envelopes) <= set(allowed),
+            "Paramètre d'automation incompatible")
+    count = 0
+    for param, curve in envelopes.items():
+        fields(curve, ("interpolation", "points"))
+        require(curve["interpolation"] in ("linear", "hold"), "Interpolation inconnue")
+        points = curve["points"]
+        require(isinstance(points, list) and 1 <= len(points) <= MAX_POINTS,
+                "Nombre de points invalide")
+        lo, hi = BOUNDS[param]
+        previous = -1
+        for point in points:
+            fields(point, ("offset", "value"))
+            offset = integer(point["offset"], 0, duration)
+            integer(point["value"], lo*UNIT, hi*UNIT)
+            require(offset > previous, "Points non ordonnés ou en double")
+            previous = offset
+        count += len(points)
+    return count
+
+
+def validate_preview_document(doc, assets):
+    """Valide v3 explicitement, sans l'autoriser dans l'API existante."""
+    require(isinstance(doc, dict) and type(doc.get("schema_version")) is int
+            and doc["schema_version"] == 3, "Document candidat v3 requis")
+    raw = encode(doc)  # même limite JSON que la production, avant toute copie
+    base = deepcopy(doc)
+    base["schema_version"] = 2
+    # Retirer exclusivement le champ nouveau avant validation de tous les champs v2.
+    tracks = base.get("tracks")
+    require(isinstance(tracks, list), "Pistes invalides")
+    pending = []
+    for track in tracks:
+        require(isinstance(track, dict) and isinstance(track.get("clips"), list), "Piste invalide")
+        for clip in track["clips"]:
+            require(isinstance(clip, dict), "Clip invalide")
+            if "automation" in clip:
+                pending.append((track, clip, clip.pop("automation")))
+    validate(base, assets)
+    count = 0
+    for track, clip, envelopes in pending:
+        aid = clip["asset_id"]
+        allowed = allowed_parameters(track["type"], assets[aid]["kind"]) if aid is not None else frozenset()
+        require(bool(allowed), "Automation incompatible avec ce clip")
+        require(isinstance(envelopes, dict) and bool(envelopes), "Automation vide")
+        count += validate_envelopes(envelopes, clip["duration"], allowed)
+        require(count <= MAX_DOCUMENT_POINTS, "Trop de points d'automation dans le montage")
+    return raw
+
+
+def evaluate(curve, offset):
+    """Retour exact en millièmes. Avant/après les points : maintien de la valeur."""
+    points = curve["points"]
+    if offset <= points[0]["offset"]:
+        return Fraction(points[0]["value"])
+    for left, right in zip(points, points[1:]):
+        if offset < right["offset"]:
+            if curve["interpolation"] == "hold":
+                return Fraction(left["value"])
+            return Fraction(left["value"]) + Fraction(
+                (right["value"]-left["value"])*(offset-left["offset"]),
+                right["offset"]-left["offset"])
+    return Fraction(points[-1]["value"])
+
+
+def effective_value(clip, param, offset):
+    """Automation absolue prioritaire sur la valeur statique, en unité canonique."""
+    require(isinstance(param, str) and param in BOUNDS, "Paramètre d'automation inconnu")
+    integer(offset, 0, clip["duration"])
+    curve = clip.get("automation", {}).get(param)
+    if curve is None:
+        return Fraction(clip.get("effects", {}).get(param, DEFAULTS[param]))
+    return evaluate(curve, offset)/UNIT
+
+
+def slice_envelopes(envelopes, old_duration, start, duration):
+    """Rebase un intervalle local. Extension : prolongement de la valeur du bord.
+
+    Les nouveaux points aux limites sont arrondis au millième de l'unité.
+    Les points internes et le type d'interpolation restent inchangés.
+    Si une découpe dépasse les limites de points, le commit devra être refusé.
+    """
+    integer(old_duration, 1, 6*3600*TICKS)
+    integer(start, -6*3600*TICKS, 6*3600*TICKS)
+    integer(duration, 1, 6*3600*TICKS)
+    validate_envelopes(envelopes, old_duration, BOUNDS)
+    result = {}
+    end = start+duration
+    for param, curve in envelopes.items():
+        offsets = {start, end}
+        offsets.update(p["offset"] for p in curve["points"] if start < p["offset"] < end)
+        points = [{"offset": offset-start, "value": round(evaluate(curve, offset))}
+                  for offset in sorted(offsets)]
+        # Supprimer les points strictement redondants, sans changer l'enveloppe.
+        reduced = []
+        for point in points:
+            reduced.append(point)
+            while len(reduced) >= 3:
+                a,b,c = reduced[-3:]
+                redundant = (a["value"] == b["value"]) if curve["interpolation"] == "hold" else (
+                    (b["value"]-a["value"])*(c["offset"]-a["offset"]) ==
+                    (c["value"]-a["value"])*(b["offset"]-a["offset"]))
+                if not redundant:
+                    break
+                reduced.pop(-2)
+        result[param] = {"interpolation":curve["interpolation"], "points":reduced}
+    validate_envelopes(result, duration, BOUNDS)
+    return result
+
+
+def reframe_clip_automation(source, target):
+    """A appeler sur un fragment après trim/split/overwrite, pas lors d'un move.
+
+    Ne modifie ni source ni target. Le temps local de la nouvelle portion est
+    calculé à partir du décalage de source. Pour une image fixe, utiliser
+    slice_envelopes avec le delta local fourni par la commande d'édition.
+    """
+    result = deepcopy(target)
+    curves = source.get("automation", {})
+    if not curves:
+        result.pop("automation", None)
+        return result
+    delta = target["source_in"]-source["source_in"]
+    if (delta == 0 and target["duration"] == source["duration"]):
+        result["automation"] = deepcopy(curves)
+    else:
+        result["automation"] = slice_envelopes(curves, source["duration"], delta, target["duration"])
+    return result
+
+
+def replace_envelope(doc, assets, clip_id, parameter, curve):
+    """Commande pure atomique : ajoute/remplace/supprime une enveloppe.
+
+    Aucun accès à la DB, aux médias ou à l'export. Retourne un nouveau snapshot.
+    """
+    validate_preview_document(doc, assets)
+    result = deepcopy(doc)
+    for track in result["tracks"]:
+        for clip in track["clips"]:
+            if clip["id"] != clip_id:
+                continue
+            require(not result["archived"] and not track["locked"], "Projet ou piste verrouillé")
+            aid = clip["asset_id"]
+            allowed = allowed_parameters(track["type"], assets[aid]["kind"]) if aid is not None else frozenset()
+            require(isinstance(parameter, str) and parameter in allowed, "Paramètre d'automation incompatible")
+            envelopes = clip.setdefault("automation", {})
+            if curve is None:
+                envelopes.pop(parameter, None)
+            else:
+                envelopes[parameter] = deepcopy(curve)
+            if not envelopes:
+                clip.pop("automation", None)
+            validate_preview_document(result, assets)
+            return result
+    require(False, "Clip introuvable")
