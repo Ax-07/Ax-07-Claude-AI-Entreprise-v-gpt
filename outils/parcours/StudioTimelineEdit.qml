@@ -298,22 +298,82 @@ ApplicationWindow {
     Shortcut { enabled: root.idleGesture && !!editor && editor.canPaste; sequence: "Ctrl+V"; onActivated: editor.pasteSelection("", overwriteBox.checked) }
     Shortcut { enabled: root.idleGesture && !!editor && editor.selectionCount > 0; sequence: "Ctrl+D"; onActivated: editor.duplicateSelection(overwriteBox.checked) }
     Shortcut { enabled: root.idleGesture && !!editor && editor.canPasteProperties && editor.selectionCount > 0; sequence: "Ctrl+Shift+V"; onActivated: editor.pasteProperties() }
+    component DarkMenuItem: MenuItem {
+        id: menuControl
+        property string keyHint: ""
+        implicitHeight: 34
+        leftPadding: 12
+        rightPadding: 12
+        opacity: 1
+        contentItem: RowLayout {
+            spacing: 20
+            Text {
+                Layout.fillWidth: true
+                text: menuControl.text
+                font.pixelSize: 13
+                color: menuControl.enabled ? "#e5eaf2" : "#8998ad"
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+            }
+            Text {
+                visible: menuControl.keyHint !== ""
+                text: menuControl.keyHint
+                font.pixelSize: 12
+                color: menuControl.enabled ? "#b9c9df" : "#8998ad"
+                verticalAlignment: Text.AlignVCenter
+            }
+        }
+        background: Rectangle {
+            radius: 4
+            color: menuControl.enabled && (menuControl.highlighted || menuControl.hovered || menuControl.down)
+                   ? "#36547a" : "transparent"
+        }
+    }
     Menu {
         id: clipMenu
+        // Explicit item popup and colors: do not inherit Windows' light popup background.
+        popupType: Popup.Item
+        width: 340
+        padding: 5
+        spacing: 2
+        palette.window: "#202938"
+        palette.base: "#202938"
+        palette.text: "#e5eaf2"
+        palette.windowText: "#e5eaf2"
+        palette.button: "#253044"
+        palette.buttonText: "#e5eaf2"
+        palette.highlight: "#36547a"
+        palette.highlightedText: "#ffffff"
+        background: Rectangle {
+            color: "#202938"
+            border.color: "#50627e"
+            border.width: 1
+            radius: 7
+        }
         property string targetTrack: ""
         function openOn(tid) {
             targetTrack = tid
             popup()
         }
-        MenuItem { text: "Copier   Ctrl+C"; enabled: !!editor && editor.selectionCount > 0; onTriggered: editor.copySelection() }
-        MenuItem { text: "Couper   Ctrl+X"; enabled: !!editor && editor.selectionCount > 0; onTriggered: editor.cutSelection() }
-        MenuItem { text: "Coller à la tête   Ctrl+V"; enabled: !!editor && editor.canPaste; onTriggered: editor.pasteSelection("", overwriteBox.checked) }
-        MenuItem { text: "Coller à la tête sur cette piste"; enabled: !!editor && editor.canPaste && !!clipMenu.targetTrack; onTriggered: editor.pasteSelection(clipMenu.targetTrack, overwriteBox.checked) }
-        MenuItem { text: "Dupliquer   Ctrl+D"; enabled: !!editor && editor.selectionCount > 0; onTriggered: editor.duplicateSelection(overwriteBox.checked) }
-        MenuItem { text: "Coller les propriétés   Ctrl+Shift+V"; enabled: !!editor && editor.canPasteProperties && editor.selectionCount > 0; onTriggered: editor.pasteProperties() }
-        MenuSeparator {}
-        MenuItem { text: "Scinder"; enabled: !!editor && editor.selectionCount === 1; onTriggered: editor.split() }
-        MenuItem { text: "Supprimer"; enabled: !!editor && editor.selectionCount > 0; onTriggered: editor.remove() }
+        DarkMenuItem { text: "Copier"; keyHint: "Ctrl+C"; enabled: !!editor && editor.selectionCount > 0; onTriggered: editor.copySelection() }
+        DarkMenuItem { text: "Couper"; keyHint: "Ctrl+X"; enabled: !!editor && editor.selectionCount > 0; onTriggered: editor.cutSelection() }
+        DarkMenuItem { text: "Coller à la tête"; keyHint: "Ctrl+V"; enabled: !!editor && editor.canPaste; onTriggered: editor.pasteSelection("", overwriteBox.checked) }
+        DarkMenuItem { text: "Coller à la tête sur cette piste"; enabled: !!editor && editor.canPaste && !!clipMenu.targetTrack; onTriggered: editor.pasteSelection(clipMenu.targetTrack, overwriteBox.checked) }
+        DarkMenuItem { text: "Dupliquer"; keyHint: "Ctrl+D"; enabled: !!editor && editor.selectionCount > 0; onTriggered: editor.duplicateSelection(overwriteBox.checked) }
+        DarkMenuItem { text: "Coller les propriétés"; keyHint: "Ctrl+Shift+V"; enabled: !!editor && editor.canPasteProperties && editor.selectionCount > 0; onTriggered: editor.pasteProperties() }
+        MenuSeparator {
+            implicitHeight: 9
+            leftPadding: 7
+            rightPadding: 7
+            topPadding: 4
+            bottomPadding: 4
+            contentItem: Rectangle {
+                implicitHeight: 1
+                color: "#50627e"
+            }
+        }
+        DarkMenuItem { text: "Scinder"; enabled: !!editor && editor.selectionCount === 1; onTriggered: editor.split() }
+        DarkMenuItem { text: "Supprimer"; enabled: !!editor && editor.selectionCount > 0; onTriggered: editor.remove() }
     }
     Shortcut { enabled: root.idleGesture && !zoomSlider.activeFocus; sequence: "Left"; onActivated: root.stepHead(-root.frameTicks) }
     Shortcut { enabled: root.idleGesture && !zoomSlider.activeFocus; sequence: "Right"; onActivated: root.stepHead(root.frameTicks) }

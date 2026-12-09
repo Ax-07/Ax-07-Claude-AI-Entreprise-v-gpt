@@ -96,3 +96,8 @@ Presse-papiers interne au prototype, instantané indépendant des clips, sans co
 Recette Windows : sélectionner V2, Ctrl+D (copie de 4 à 6 s), Ctrl+Z ; Ctrl+C, tête à 4 s, Ctrl+V ; Ctrl+X puis Ctrl+V ; copier V2 et sélectionner V1, Ctrl+Shift+V ; clic droit zone vide de piste compatible ; Alt+glisser (original intact), avec/sans Écrasement ; vérifier le refus sur piste verrouillée et Ctrl+Z/Y. Tests unitaires de snapshots, groupe, écrasement, propriétés, collisions, limites et pistes. Pas de changement MLT, backend ni dépendances.
 
 Le smoke intégré vérifie aussi le bridge copie sans révision, duplication et undo, coupe, collage avec conservation des propriétés, double undo et retour à un aperçu de la révision restaurée. Les raccourcis clavier, le menu et Alt+glisser restent en recette manuelle.
+
+
+### Lot 06C.1 — Contraste du menu contextuel
+
+Retour capture Windows : fond blanc et texte clair illisible avec le style Basic. Menu contextuel rendu en Popup.Item, fond sombre explicite, composant DarkMenuItem avec couleurs distinctes pour texte actif/inactif, survol/sélection, raccourcis alignés à droite et séparateur contrasté. Actions et conditions enabled inchangées. Qt 6.12 du POC prend en charge Popup.Item. Vérification visuelle Windows nécessaire : clic droit sans puis avec presse-papiers, survol et navigation clavier. Aucun changement de modèle, moteur ou dépendances.
