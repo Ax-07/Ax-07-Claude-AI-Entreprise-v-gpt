@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 import wave
+from unittest.mock import Mock, patch
 
 SCRIPT = Path(__file__).resolve().parents[3] / "outils/parcours/studio_native_multipiste.py"
 spec = importlib.util.spec_from_file_location("studio_native_multipiste", SCRIPT)
@@ -117,3 +118,41 @@ class FrameCacheTest(unittest.TestCase):
     def test_p95(self):
         self.assertIsNone(poc.p95([]))
         self.assertEqual(poc.p95(list(range(1, 101))), 95)
+
+
+class ExplicitFrameAccessTest(unittest.TestCase):
+    def test_every_request_seeks_even_when_contiguous(self):
+        graph = poc.Graph.__new__(poc.Graph)
+        graph.mlt = Mock()
+        graph.video = Mock()
+        frame = graph.video.get_frame.return_value
+        frame.is_valid.return_value = True
+        frame.get_image.return_value = b"abc"
+        with patch.object(poc, "WIDTH", 1), patch.object(poc, "HEIGHT", 1):
+            for pos in (58, 59, 60, 59, 0):
+                self.assertEqual(graph.frame(pos), b"abc")
+        self.assertEqual([c.args[0] for c in graph.video.seek.call_args_list],
+                         [58, 59, 60, 59, 0])
+
+    def test_benchmark_checks_all_positions_in_two_orders(self):
+        graph = poc.Graph.__new__(poc.Graph)
+        graph.proxies = True
+        graph.check_video = Mock(return_value=[0, 59, 60, 75, 119, 120, 179])
+        graph.frame = Mock(side_effect=lambda pos: pos.to_bytes(2, "little"))
+        report = graph.benchmark()
+        self.assertEqual(report["frame_identity_checks"], 180)
+        self.assertEqual(report["frame_access"], "explicit_seek")
+        self.assertEqual(graph.frame.call_count, 100 + 180 + 180)
+
+    def test_benchmark_rejects_order_dependent_frame(self):
+        graph = poc.Graph.__new__(poc.Graph)
+        graph.proxies = True
+        graph.check_video = Mock(return_value=[59])
+        count = 0
+        def read(pos):
+            nonlocal count
+            count += 1
+            return bytes([pos, int(count > 280 and pos == 59)])
+        graph.frame = Mock(side_effect=read)
+        with self.assertRaisesRegex(RuntimeError, "Image 59 différente"):
+            graph.benchmark()

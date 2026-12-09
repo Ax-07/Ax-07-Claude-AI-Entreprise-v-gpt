@@ -6,6 +6,7 @@ from array import array
 from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
 import gc
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -115,7 +116,6 @@ class Graph:
     def __init__(self, mlt, folder, proxies=True):
         self.mlt, self.folder = mlt, folder
         self.proxies = proxies
-        self.next_video = None
         self.repo = mlt.Factory().init(None)
         p = self.profile = mlt.Profile()
         p.set_explicit(1)
@@ -192,23 +192,19 @@ class Graph:
         if tractor.get_length() != TOTAL:
             raise RuntimeError("Durée du graphe incorrecte")
 
-    def frame(self, pos, service=None, sequential=False):
+    def frame(self, pos, service=None):
         if not 0 <= pos < TOTAL:
             raise ValueError("Position hors timeline")
-        own_video = service is None
-        service = self.video if own_video else service
-        if not (own_video and sequential and self.next_video == pos):
-            service.seek(pos)
-        if own_video:
-            self.next_video = None
+        service = self.video if service is None else service
+        # Le chemin sans seek explicite a échoué à l'image 59 sous Windows.
+        # Ne jamais supposer que le curseur interne du graphe a avancé.
+        service.seek(pos)
         frame = service.get_frame()
         if not frame or not frame.is_valid():
             raise RuntimeError("Image MLT indisponible")
         raw = bytes(frame.get_image(self.mlt.mlt_image_rgb, WIDTH, HEIGHT))
         if len(raw) != WIDTH * HEIGHT * 3:
             raise RuntimeError("Taille RGB incorrecte")
-        if own_video:
-            self.next_video = pos + 1
         return raw
 
     def render_audio(self):
@@ -269,27 +265,33 @@ class Graph:
             start = time.perf_counter()
             self.frame(pos)
             samples.append((time.perf_counter() - start) * 1000)
-        start = time.perf_counter()
+        # Deux parcours de toutes les images avec le même chemin que le worker.
+        # Les empreintes sont calculées hors du chronométrage de décodage.
+        expected = {}
+        elapsed = 0.0
         for pos in range(TOTAL):
-            self.frame(pos)
-        seek_elapsed = time.perf_counter() - start
-        # Comparer la lecture séquentielle réelle à des seeks explicites.
-        expected = {pos: self.frame(pos) for pos in positions}
-        self.next_video = None
-        start = time.perf_counter()
-        for pos in range(TOTAL):
-            raw = self.frame(pos, sequential=True)
-            if pos in expected and raw != expected[pos]:
-                raise RuntimeError(f"Lecture séquentielle différente à {pos}")
-        elapsed = time.perf_counter() - start
+            start = time.perf_counter()
+            raw = self.frame(pos)
+            elapsed += time.perf_counter() - start
+            expected[pos] = hashlib.sha256(raw).digest()
+        order = list(range(TOTAL))
+        rng.shuffle(order)
+        for pos in order:
+            actual = hashlib.sha256(self.frame(pos)).digest()
+            if actual != expected[pos]:
+                raise RuntimeError(f"Image {pos} différente après seek explicite "
+                                   f"(ordre croissant vs aléatoire ; "
+                                   f"{expected[pos].hex()[:16]} != {actual.hex()[:16]})")
         return {"source": "H264 1920x1080 CFR 30",
                 "media": "proxy H264 960x540 all-intra" if self.proxies else "original H264 1080p",
                 "preview": [WIDTH, HEIGHT],
                 "verified_video_frames": positions, "seek_samples": 100,
                 "seek_median_ms": round(statistics.median(samples), 3),
                 "seek_p95_ms": round(sorted(samples)[94], 3),
-                "seek_each_frame_fps": round(TOTAL / seek_elapsed, 2),
-                "decode_composite_rgb_fps": round(TOTAL / elapsed, 2)}
+                "seek_each_frame_fps": round(TOTAL / elapsed, 2),
+                "decode_composite_rgb_fps": round(TOTAL / elapsed, 2),
+                "frame_identity_checks": TOTAL,
+                "frame_access": "explicit_seek"}
 
 
 class PendingFrame(NamedTuple):
@@ -356,7 +358,7 @@ class Worker:
         return self.graph.render_audio()
 
     def request(self, pos):
-        return self.pool.submit(self.graph.frame, pos, sequential=True)
+        return self.pool.submit(self.graph.frame, pos)
 
     def close(self):
         def release():
