@@ -627,6 +627,18 @@ def make_handler(cfg, demo_path=None, *, creative_demo=False):
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
+            # Découverte minimale du transport Studio, après authentification.
+            # Aucun accès DB, fournisseur, tâche ou réservation.
+            if path == "/api/selected-text/transport":
+                if cfg.get("runtime", "selected_text_enabled", default=False) is not True:
+                    return self._send(404, {"error": "Mode individuel requis"})
+                if (method != "GET" or url.query or self.headers.get("Transfer-Encoding") is not None
+                        or (self.headers.get_all("Content-Length") or []) not in ([], ["0"])):
+                    return self._send(400, {"error": "Découverte en lecture seule"})
+                from .agents import ROLES
+                return self._send(200, {"schema": 1, "mode": "selected_text",
+                                        "agents": [{"id": role.name, "title": role.title}
+                                                   for role in ROLES.values()]})
             # Mode de première utilisation : frontières locales explicites.
             # Placer le refus avant les ports natifs susceptibles d'avoir des effets.
             if cfg.get("runtime", "selected_text_enabled", default=False) is True:

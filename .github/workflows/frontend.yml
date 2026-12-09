@@ -223,6 +223,7 @@ jobs:
         run: |
           python -m unittest discover -s tests/integration -p test_selected_mode.py -v
           python -m unittest discover -s tests/integration -p test_selected_text_consent.py -v
+          python -m unittest discover -s tests/integration -p test_studio_agent_local_transport.py -v
           python -m unittest discover -s tests/sauvegardes -p test_schema_migrations.py -v
       - name: Studio natif (crayon automation JS sans Qt)
         working-directory: .

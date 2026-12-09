@@ -479,3 +479,39 @@ ni appel réel. Avant le prochain sous-lot : qualifier la CI, puis adapter
 le transport local authentifié sans secret fournisseur dans Qt, avec
 aperçu exact du coût, confirmation distincte et résultat révisionné.
 Le mode individuel reste exclusif ; pas d'activation v3 en production.
+
+
+## Lot 07G.4.2 — Connexion locale authentifiée (lecture seule)
+
+CI du lot 07G.4.1 : 48424337422 réussie. Le Studio réutilise le bootstrap
+propriétaire existant (120 secondes, usage unique), sans lire la clé
+maîtresse, la configuration, les secrets fournisseur ou SQLite. Dans le
+dialogue Instruction IA, ouvrir Connexion serveur. Démarrer le serveur
+individuel (runtime.selected_text_enabled=true, python -m ai_studio
+serveur), puis dans un autre terminal du projet demander un nouveau lien
+avec python -m ai_studio lien. Coller uniquement l'URL dans le champ
+masqué et Connecter. Ne pas ouvrir ce lien dans le navigateur, ni le
+partager. La connexion remplace la session navigateur précédente ; un
+nouveau lien consommé dans le navigateur révoquera à son tour celle du
+Studio. Seule l'URL canonique http://127.0.0.1:PORT/?cle=... est acceptée.
+
+Client HTTP direct, sans proxy ni redirection suivie ; seuls l'échange
+303 attendu et GET /api/selected-text/transport sont utilisés. Cookie
+propriétaire par port validé et conservé en mémoire, jamais écrit en
+configuration ou affiché. Découverte authentifiée, mode individuel
+obligatoire, réponse fermée limitée au schéma et aux IDs/titres d'agents.
+Pas d'accès DB dans cette route. Aucun prompt, création de tâche, appel
+fournisseur, réservation, publication ou modification du montage.
+Connexion et vérification sur un worker séparé de Qt ; pas de reconnexion
+automatique. L'état affiché correspond à la dernière vérification, pas
+à une surveillance permanente. Oublier la session efface la référence
+locale, sans révocation serveur ; arrêt du serveur ou rotation révoquent
+la session. La passerelle manuelle 07G.3 reste utilisable.
+
+Tests sur le vrai serveur loopback et profil temporaire : mode fermé,
+authentification, usage unique, rotation, liste minimale, refus des
+liens hors contrat et des redirections, absence de tâche/dépense.
+CI Linux sans Qt ; recette graphique Windows à effectuer. Le sous-lot
+suivant ajoute la création de tâche et la revue de consentement distincte,
+puis récupération de la réponse. Aucune activation du format v3 en
+production ni coexistence nouvelle avec le moteur autonome.

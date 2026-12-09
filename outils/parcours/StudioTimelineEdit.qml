@@ -81,7 +81,7 @@ ApplicationWindow {
                                              y:[-100,100],volume:[0,100],gain_db:[-24,12]})
     readonly property var parameterDefaults: ({opacity:100,scale:100,x:0,y:0,volume:100,gain_db:0})
     readonly property int timelineHeight: 36 + laneHeight*trackCount
-    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !exportDialog.visible && !proposalDialog.visible && !agentDialog.visible && !renameDialog.visible && !monitorCanvas.dragging && !clipMenu.visible && !envelopeMenu.visible && !automationBusy
+    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !exportDialog.visible && !proposalDialog.visible && !agentDialog.visible && !agentTransportDialog.visible && !renameDialog.visible && !monitorCanvas.dragging && !clipMenu.visible && !envelopeMenu.visible && !automationBusy
     readonly property real ticks: 240000
     readonly property int frameTicks: 8000
     property string gestureKind: ""
@@ -830,6 +830,19 @@ ApplicationWindow {
                 text: "Prépare une demande pour une tâche texte bornée de Command HQ. Utilise son autorisation habituelle avant tout appel payant, puis colle ici la réponse JSON brute."
                 color: "#a9b9cf"; wrapMode: Text.Wrap
             }
+            RowLayout {
+                Layout.fillWidth: true
+                Tool {
+                    objectName: "agentTransportButton"
+                    text: "Connexion serveur"
+                    onClicked: agentTransportDialog.open()
+                }
+                Label {
+                    Layout.fillWidth: true; elide: Text.ElideRight
+                    text: editor ? editor.transportMessage : ""
+                    color: editor && editor.transportConnected ? "#9de2b3" : "#a9b9cf"
+                }
+            }
             Label { text: "Instruction"; color: "#e5eaf2"; font.bold: true }
             ScrollView {
                 Layout.fillWidth: true; Layout.preferredHeight: 96
@@ -900,6 +913,80 @@ ApplicationWindow {
         }
         onOpened: { agentInstruction.text=""; agentReply.text=""; agentInstruction.forceActiveFocus() }
         onClosed: if(editor) editor.clearAgentRequest()
+    }
+    Dialog {
+        id: agentTransportDialog
+        objectName: "agentTransportDialog"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(root.width-48,640)
+        height: Math.min(root.height-48,430)
+        padding: 16
+        modal: true
+        popupType: Popup.Item
+        closePolicy: Popup.NoAutoClose
+        background: Rectangle { radius: 8; color: "#202938"; border.color: "#50627e" }
+        header: Label { text: "Connexion locale à Command HQ"; color: "#e5eaf2"; font.pixelSize: 18; font.bold: true; padding: 16 }
+        contentItem: ColumnLayout {
+            spacing: 10
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: "Démarre le serveur en mode individuel. Dans un autre terminal du projet, exécute python -m ai_studio lien. Colle uniquement le lien local à usage unique."
+                color: "#e5eaf2"
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: "La connexion ouvre une session propriétaire et révoque la session navigateur précédente. Aucun envoi de consigne, aucune tâche ni dépense."
+                color: "#f8c46b"
+            }
+            TextField {
+                id: agentLoginLink
+                objectName: "agentLoginLink"
+                Layout.fillWidth: true
+                enabled: !!editor && !editor.transportBusy && !editor.transportConnected
+                echoMode: TextInput.Password
+                maximumLength: 256
+                placeholderText: "Lien http://127.0.0.1:…/?cle=…"
+                color: "#e5eaf2"
+                background: Rectangle { color: "#182230"; border.color: "#50627e"; radius: 4 }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Tool {
+                    objectName: "connectAgentTransport"
+                    text: "Connecter"
+                    enabled: !!editor && !editor.transportBusy && !editor.transportConnected && agentLoginLink.length>0
+                    onClicked: { editor.connectAgentTransport(agentLoginLink.text); agentLoginLink.clear() }
+                }
+                Tool {
+                    text: "Vérifier la session"
+                    enabled: !!editor && editor.transportConnected && !editor.transportBusy
+                    onClicked: editor.checkAgentTransport()
+                }
+                Tool {
+                    text: "Oublier la session"
+                    enabled: !!editor && editor.transportConnected && !editor.transportBusy
+                    onClicked: editor.forgetAgentTransport()
+                }
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: editor ? editor.transportMessage : ""
+                color: editor && editor.transportConnected ? "#9de2b3" : "#a9b9cf"
+                font.bold: true
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: editor && editor.transportConnected ? "Agents disponibles : "+editor.transportAgents.map(function(a){return a.id}).join(" · ") : ""
+                color: "#a9b9cf"
+            }
+            Item { Layout.fillHeight: true }
+        }
+        footer: RowLayout {
+            Item { Layout.fillWidth: true }
+            Tool { text: "Fermer"; enabled: !!editor && !editor.transportBusy; onClicked: agentTransportDialog.close() }
+        }
+        onClosed: agentLoginLink.clear()
     }
     Dialog {
         id: proposalDialog

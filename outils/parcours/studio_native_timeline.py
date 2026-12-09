@@ -20,6 +20,7 @@ from ai_studio.studio.effects import DEFAULTS, validate_effects
 from ai_studio.studio import automation_curves as ac
 from ai_studio.studio import automation_proposals as ap
 from ai_studio.studio import automation_agent_bridge as agent_bridge
+from ai_studio.studio import agent_local_transport
 
 TRANSFORM = ('scale', 'x', 'y', 'opacity')
 TRANSFORM_DEFAULTS = {k: DEFAULTS[k] for k in TRANSFORM}
@@ -681,6 +682,7 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
     from PySide6.QtTest import QTest
     from PySide6.QtQuickControls2 import QQuickStyle
     from shiboken6 import delete
+    from concurrent.futures import ThreadPoolExecutor
 
     class Bridge(QObject):
         changed = Signal()
@@ -692,6 +694,7 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
         clipboardChanged = Signal()
         proposalChanged = Signal()
         handoffChanged = Signal()
+        transportChanged = Signal()
         def __init__(self):
             super().__init__()
             doc, self.assets = fixture()
@@ -709,6 +712,13 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
             self.monitor_gesture = None
             self.automation_review = AutomationReview()
             self.agent_handoff = AgentHandoff()
+            self._agent_session = None
+            self._transport_future = None
+            self._transport_message = "Non connecté · aucun appel IA."
+            self._transport_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="studio-local-session")
+            self._transport_timer = QTimer(self)
+            self._transport_timer.setInterval(50)
+            self._transport_timer.timeout.connect(self._finish_transport)
             self.changed.connect(self.invalidate_proposal)
             self.selectionChanged.connect(self.invalidate_proposal)
             self.inspectorChanged.connect(self.monitorChanged.emit)
@@ -734,6 +744,78 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
                 self.proposalChanged.emit()
             if self.agent_handoff.invalidate(self.model,self.selection):
                 self.handoffChanged.emit()
+
+        @Property(bool,notify=transportChanged)
+        def transportBusy(self):
+            return self._transport_future is not None
+
+        @Property(bool,notify=transportChanged)
+        def transportConnected(self):
+            return self._agent_session is not None
+
+        @Property(str,notify=transportChanged)
+        def transportMessage(self):
+            return self._transport_message
+
+        @Property("QVariantList",notify=transportChanged)
+        def transportAgents(self):
+            return ([{"id": aid, "title": title} for aid,title in self._agent_session.agents]
+                    if self._agent_session is not None else [])
+
+        def _start_transport(self, action, *args):
+            if self.transportBusy or not automation_edit:
+                return
+            self._agent_session = None
+            self._transport_message = "Vérification du serveur local…"
+            self._transport_future = self._transport_executor.submit(action,*args)
+            self._transport_timer.start()
+            self.transportChanged.emit()
+
+        def _finish_transport(self):
+            future = self._transport_future
+            if future is None or not future.done():
+                return
+            self._transport_timer.stop()
+            self._transport_future = None
+            try:
+                self._agent_session = future.result()
+                self._transport_message = ("Session vérifiée · %d agents · aucun appel IA."
+                                           % len(self._agent_session.agents))
+            except agent_local_transport.TransportError as exc:
+                self._transport_message = str(exc)
+            except Exception:
+                self._transport_message = "Connexion locale impossible."
+            self.transportChanged.emit()
+
+        @Slot(str)
+        def connectAgentTransport(self, link):
+            if self.transportBusy or self.transportConnected or not automation_edit:
+                return
+            try:
+                agent_local_transport.parse_link(link)
+            except agent_local_transport.TransportError as exc:
+                self._transport_message = str(exc)
+                self.transportChanged.emit()
+                return
+            self._start_transport(agent_local_transport.connect,link)
+
+        @Slot()
+        def checkAgentTransport(self):
+            if self._agent_session is not None and not self.transportBusy:
+                self._start_transport(self._agent_session.check)
+
+        @Slot()
+        def forgetAgentTransport(self):
+            if not self.transportBusy:
+                self._agent_session = None
+                self._transport_message = "Session oubliée dans le Studio."
+                self.transportChanged.emit()
+
+        def closeAgentTransport(self):
+            self._transport_timer.stop()
+            self._transport_executor.shutdown(wait=True,cancel_futures=True)
+            self._transport_future = None
+            self._agent_session = None
 
         @Property(bool,notify=handoffChanged)
         def handoffReady(self):
@@ -1818,6 +1900,7 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
             QTimer.singleShot(200, check)
         code = app.exec()
     finally:
+        bridge.closeAgentTransport()
         if exporter is not None:
             exporter.close()
         if smoke_export_dir is not None:
