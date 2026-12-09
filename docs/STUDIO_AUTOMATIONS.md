@@ -242,3 +242,39 @@ la fluidité native restent à mesurer sous Windows. Export v3 toujours
 bloqué en production.
 
 Le --check ajoute une courbe libre dont l'abscisse vaut t², avec référence analytique indépendante, mesures MLT/PCM, seeks inverses et free_bezier_rebuild_ms (construction du graphe et mix PCM, pas une mesure de FPS). Le smoke isolé vérifie désormais un geste diagonal sur la poignée, point principal intact et Undo. Les tests natifs ne sont pas exécutés à distance.
+
+
+## Lot 07F.1 — Export FFmpeg de qualification isolé
+
+Lanceur : `python -I outils/parcours/studio_automation_export.py --check`.
+Option `--output automation-test.mp4` pour conserver le MP4 vérifié, sans
+écraser un fichier existant. FFmpeg/FFprobe requis ; pas de Qt ni MLT.
+Ce lanceur génère exclusivement les quatre fixtures habituelles et travaille
+dans un répertoire temporaire, sans DB, API, job E1, publication ou projet
+utilisateur. La production continue de refuser v3.
+
+Les valeurs canoniques sont évaluées à l'image (30 i/s) ou à l'échantillon
+(48 kHz). FFmpeg reçoit des tables numériques bornées, des masques alpha
+2x2 8 bits par image et des coefficients PCM float32 stéréo. Les expressions
+de scale/overlay sont des arbres équilibrés d'entiers ; aucun code fourni
+par l'utilisateur. FFmpeg réalise l'alpha, la rotation statique, l'échelle
+dynamique, le placement, le mix par amultiply et l'encodage H264/AAC.
+Fondus multiplicatifs ; piste cachée vidéo / piste audio muette respectées.
+Graphe en fichier privé (évite les limites de ligne de commande Windows).
+Limitations : 960x540, 30 i/s, 12 s max, 24 clips, sources synthétiques
+16:9 et WAV, pas de texte ni audio embarqué. Alpha quantifié à 8 bits,
+arrondis et sous-échantillonnage chroma ; pas d'identité bit à bit avec MLT.
+Le limiteur audio suit la convention de l'export E1, contrairement au rejet
+d'écrêtage du POC MLT ; parité pour signaux sans saturation uniquement.
+
+Le montage de test automatise opacité/échelle/X/Y/volume/gain avec Bézier
+libres, rampes et fondus. Le check décode le MP4, contrôle les métadonnées,
+compare couleurs à l'image de fond et à la référence analytique, vérifie
+les bords animés et les tonalités PCM décodées. Mesure de compilation et
+encodage, hors génération des sources et vérification. CI pure + FFmpeg.
+Le prochain sous-lot doit qualifier les cas mixtes, rotations, coupes,
+saturation et durées plus longues, intégrer au pipeline E1 sous contrôle
+de droits et révisions avant toute activation v3. Les agents suivront
+avec commandes structurées validées.
+
+Essai de faisabilité indépendant sous Linux FFmpeg 7.1.5 : même famille de filtres, même fixture 6 s et enveloppes analytiques. Sept images contrôlées, erreur RGB maximale 8/255, tonalité 880 Hz dans la tolérance 0,014, 288 768 échantillons par canal après décodage AAC, MP4 1 193 247 octets. Ce n'est pas l'exécution du lanceur commité ni une comparaison pixel à pixel avec MLT. La CI et Windows doivent qualifier ce dernier.

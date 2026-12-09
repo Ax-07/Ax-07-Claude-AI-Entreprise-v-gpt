@@ -215,6 +215,12 @@ jobs:
       - name: Studio natif (crayon automation JS sans Qt)
         working-directory: .
         run: node --test tests/modules/studio/test_automation_stroke.cjs
+      - name: Studio natif (compilateur export automation isolé)
+        working-directory: .
+        run: python -m unittest discover -s tests/modules/studio -p test_studio_automation_export.py -v
+      - name: Studio natif (rendu FFmpeg synthétique des automations)
+        working-directory: .
+        run: python -I outils/parcours/studio_automation_export.py --check
   frontend-windows:
     # Windows résout les noms de modules sans distinction de casse.
     runs-on: windows-latest
