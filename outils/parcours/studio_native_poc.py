@@ -5,6 +5,7 @@ import argparse
 import gc
 import hashlib
 import json
+import os
 from pathlib import Path
 import random
 import shutil
@@ -18,6 +19,21 @@ WIDTH, HEIGHT, FPS = 640, 360, 30
 CLIP_FRAMES = 90
 TOTAL = 2 * CLIP_FRAMES
 SOURCE_IN = 30
+
+
+def isolate_audio_plugins(folder: Path) -> None:
+    """Pas de découverte des plugins audio tiers dans ce processus expérimental."""
+    empty = folder / "empty-audio-plugins"
+    empty.mkdir()
+    # MLT 7.42: liste de noms de modules sans extension, séparés par ':'.
+    # Le module LADSPA héberge aussi les scanners LV2/VST2.
+    denied = [name for name in os.environ.get("MLT_REPOSITORY_DENY", "").split(":") if name]
+    if "libmltladspa" not in denied:
+        denied.append("libmltladspa")
+    os.environ["MLT_REPOSITORY_DENY"] = ":".join(denied)
+    # Un chemin explicitement vide de plugins empêche les chemins de recherche par défaut.
+    for key in ("VST_PATH", "LADSPA_PATH", "LV2_PATH"):
+        os.environ[key] = empty.as_posix()
 
 
 def fixtures(folder: Path) -> list[Path]:
@@ -254,9 +270,11 @@ def main():
     mode.add_argument("--check", action="store_true", help="Contrôle des coupes et mesure RGB sans interface")
     mode.add_argument("--smoke", action="store_true", help="Charge QML, cherche image 90 et ferme")
     args = parser.parse_args()
-    import mlt7 as mlt
     with tempfile.TemporaryDirectory(prefix="studio-native-poc-", ignore_cleanup_errors=True) as temp:
-        paths = fixtures(Path(temp))
+        folder = Path(temp)
+        isolate_audio_plugins(folder)
+        import mlt7 as mlt
+        paths = fixtures(folder)
         montage = Montage(mlt, paths)
         try:
             if args.check:

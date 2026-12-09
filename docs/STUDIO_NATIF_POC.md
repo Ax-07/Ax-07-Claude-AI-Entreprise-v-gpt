@@ -11,6 +11,16 @@ Depuis MSYS2 UCRT64 (pas PowerShell, pas la venv), se placer dans le dépôt :
 
 Adapter le chemin au dépôt local. Pour une qualification non interactive de la fenêtre, ajouter --smoke (chargement QML, recherche image 90, fermeture).
 
+## Isolation des plugins audio tiers
+
+Le propriétaire a confirmé que la fenêtre d'autorisation Korg Legacy Collection ne s'ouvre plus avec `MLT_REPOSITORY_DENY=libmltladspa`. Le code MLT 7.42.0 initialise un scanner VST2 (si compilé avec cette option) dans le module LADSPA/JACK, et charge les DLL découvertes pour interroger leurs descripteurs. C'est l'explication probable de l'incident, pas une preuve de l'identité exacte de la DLL Korg chargée.
+
+Le prototype applique désormais, avant l'import MLT et pour tous ses modes, une exclusion obligatoire de `libmltladspa` (sans écraser les autres exclusions) ainsi que des chemins VST_PATH, LADSPA_PATH et LV2_PATH vers un dossier temporaire vide. Ces réglages ne concernent que son processus et ses enfants ; ni le registre Windows, ni les plugins installés, ni leurs licences ne sont modifiés. Le module LADSPA/LV2/VST2 est indisponible dans ce prototype. Les fonctions natives nécessaires au mixage de base seront qualifiées séparément. Ceci n'est pas une sandbox générale de tous les modules MLT : pas de gestionnaire de plugins tiers ni de découverte sur demande à ce stade. Une future prise en charge nécessitera consentement, liste autorisée et processus d'analyse isolé.
+
+La commande de lancement habituelle ne nécessite plus de préfixe. Test de régression sans moteur réel dans la CI ; nouvelle validation Windows avec MLT nécessaire.
+
+Sources : https://github.com/mltframework/mlt/blob/v7.42.0/src/modules/jackrack/plugin_mgr.c ; https://github.com/mltframework/mlt/blob/v7.42.0/src/framework/mlt_repository.c .
+
 ## Périmètre exact
 
 - Deux vidéos MPEG-4 CFR 640×360 à 30 i/s générées localement par FFmpeg dans un dossier temporaire ; aucun son, aucun accès au profil ou à la médiathèque.
