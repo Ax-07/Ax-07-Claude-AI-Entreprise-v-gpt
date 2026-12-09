@@ -73,3 +73,36 @@ brouillons locaux et undo, 07D MLT et PCM évaluant les mêmes enveloppes,
 07E crayon/interpolations, 07F export FFmpeg et génération structurée IA,
 puis activation explicite de v3 après tests de parité. Ne jamais ignorer une
 automation inconnue dans une publication.
+
+
+## Lot 07C — Édition graphique des enveloppes (mode isolé)
+
+Lancement : `python -I outils/parcours/studio_native_timeline.py --automation-edit`.
+Smoke graphique : même commande avec `--smoke`. Le lanceur audiovisuel
+studio_native_editor.py reste v2, refuse v3 et ne présente pas le bouton
+Automation. Aucun rendu statique trompeur pendant l'édition de v3.
+
+Touche A ou bouton Automation : pistes agrandies, sélection de paramètre
+vidéo et audio dans la barre (commune aux clips de chaque famille), ligne
+orange statique en l'absence de points. Double-clic dans un clip : créer
+un point ou remplacer celui du même instant ; glisser un point : temps et
+valeur, sans dépasser les voisins ; clic droit sur un point : supprimer,
+dernier point supprimé = retour à la valeur statique. Escape annule le
+geste. Temps quantifié à l'image, valeur en millièmes. Brouillon QML local,
+une commande par relâchement, révision attendue, Undo/Redo. Pas de mutation
+pendant le drag. En mode Automation, les corps/poignées de montage et
+la saisie verticale de la tête sont neutralisés pour éviter les conflits ;
+la règle temporelle reste utilisable. Delete global désactivé dans ce
+mode. Repassez en mode montage avec A pour trim/déplacement.
+Interpolation linéaire par défaut ; hold déjà représenté si présent dans
+le modèle, choix d'interpolation et crayon à venir.
+
+Timeline opt-in valide le candidat v3, promotion à la première courbe,
+préserve v3 aux commandes suivantes, copie profonde et reframe aux
+trim/split/overwrite, copie de propriétés avec enveloppes adaptées à la
+durée. Les modèles v2 et le backend restent inchangés. Quatre nouveaux
+tests de modèle et smoke QtTest de création/drag/undo/redo. Aucun test
+natif réalisé dans l'environnement de développement distant. Le rendu
+MLT/PCM et export FFmpeg sont toujours à faire (07D/07F).
+
+Le mode dédié ouvre directement l'affichage Automation ; A permet de revenir à l'édition de montage puis aux courbes. Les sélecteurs de paramètres sont communs par famille de pistes pour ce premier lot.

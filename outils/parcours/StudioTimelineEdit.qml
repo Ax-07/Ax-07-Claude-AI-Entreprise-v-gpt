@@ -24,7 +24,7 @@ ApplicationWindow {
                                       (upperVisible ? minimumMonitorHeight : 0)))
     visible: true
     color: "#10141c"
-    title: av ? "Command HQ | Studio natif — Lot 04B" : "Command HQ | Studio natif — Lot 04A"
+    title: av ? "Command HQ | Studio natif — Lot 04B" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
     readonly property real horizonTicks: editor ? editor.horizonTicks : 12*240000
     readonly property real horizonSeconds: horizonTicks/ticks
     readonly property int horizonFrames: Math.round(horizonTicks/frameTicks)
@@ -65,9 +65,19 @@ ApplicationWindow {
                                               time*scalePx-anchor))
     }
     readonly property int trackCount: editor ? editor.rows.length : 0
-    readonly property int laneHeight: 72
+    property bool automationMode: !!editor && editor.automationAvailable
+    property bool automationBusy: false
+    signal cancelAutomation()
+    readonly property int laneHeight: automationMode ? 108 : 72
+    readonly property var videoParameters: ["opacity","scale","x","y"]
+    readonly property var audioParameters: ["volume","gain_db"]
+    readonly property var parameterNames: ({opacity:"Opacité",scale:"Échelle",x:"Position X",y:"Position Y",
+                                             volume:"Volume",gain_db:"Gain (dB)"})
+    readonly property var parameterBounds: ({opacity:[0,100],scale:[25,200],x:[-100,100],
+                                             y:[-100,100],volume:[0,100],gain_db:[-24,12]})
+    readonly property var parameterDefaults: ({opacity:100,scale:100,x:0,y:0,volume:100,gain_db:0})
     readonly property int timelineHeight: 36 + laneHeight*trackCount
-    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !renameDialog.visible && !monitorCanvas.dragging && !clipMenu.visible
+    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !renameDialog.visible && !monitorCanvas.dragging && !clipMenu.visible && !automationBusy
     readonly property real ticks: 240000
     readonly property int frameTicks: 8000
     property string gestureKind: ""
@@ -349,12 +359,185 @@ ApplicationWindow {
     }
     Shortcut { enabled: root.idleGesture && !inspectorPanel.editingText; sequence: "Ctrl+Z"; onActivated: if (editor) editor.undo() }
     Shortcut { enabled: root.idleGesture && !inspectorPanel.editingText; sequence: "Ctrl+Y"; onActivated: if (editor) editor.redo() }
-    Shortcut { enabled: root.idleGesture && !inspectorPanel.editingText; sequence: "Delete"; onActivated: if (editor) editor.remove() }
+    Shortcut { enabled: root.idleGesture && !root.automationMode && !inspectorPanel.editingText; sequence: "Delete"; onActivated: if (editor) editor.remove() }
     Shortcut { enabled: root.idleGesture && !inspectorPanel.editingText && !!editor && editor.selectionCount > 0; sequence: "Ctrl+C"; onActivated: editor.copySelection() }
     Shortcut { enabled: root.idleGesture && !inspectorPanel.editingText && !!editor && editor.selectionCount > 0; sequence: "Ctrl+X"; onActivated: editor.cutSelection() }
     Shortcut { enabled: root.idleGesture && !inspectorPanel.editingText && !!editor && editor.canPaste; sequence: "Ctrl+V"; onActivated: editor.pasteSelection("", overwriteBox.checked) }
     Shortcut { enabled: root.idleGesture && !inspectorPanel.editingText && !!editor && editor.selectionCount > 0; sequence: "Ctrl+D"; onActivated: editor.duplicateSelection(overwriteBox.checked) }
     Shortcut { enabled: root.idleGesture && !inspectorPanel.editingText && !!editor && editor.canPasteProperties && editor.selectionCount > 0; sequence: "Ctrl+Shift+V"; onActivated: editor.pasteProperties() }
+    component ClipEnvelope: Item {
+        id: env
+        required property var clipData
+        required property string parameter
+        required property bool locked
+        readonly property var bounds: root.parameterBounds[parameter] || [0,100]
+        readonly property var saved: (clipData.automation || ({}))[parameter] || null
+        readonly property int staticValue: Math.round(((clipData.effects || ({}))[parameter] === undefined ?
+            root.parameterDefaults[parameter] : clipData.effects[parameter])*1000)
+        property var draft: null
+        property int activePoint: -1
+        property int expectedRevision: -1
+        property bool moved: false
+        property real pressX: 0
+        property real pressY: 0
+        readonly property var points: draft !== null ? draft : (saved ? saved.points : [])
+        readonly property string interpolation: saved ? saved.interpolation : "linear"
+        function clonePoints() {
+            let result = []
+            for (let i=0; i<points.length; ++i)
+                result.push({offset:points[i].offset,value:points[i].value})
+            return result
+        }
+        function px(offset) { return 5+Math.max(1,plot.width-10)*offset/clipData.duration }
+        function py(value) {
+            return 5+Math.max(1,plot.height-10)*(1-(value/1000-bounds[0])/(bounds[1]-bounds[0]))
+        }
+        function at(x,y) {
+            let offset = Math.max(0,Math.min(clipData.duration,
+                Math.round((x-5)/Math.max(1,plot.width-10)*clipData.duration/root.frameTicks)*root.frameTicks))
+            let value = Math.max(bounds[0]*1000,Math.min(bounds[1]*1000,
+                Math.round((bounds[1]-(y-5)/Math.max(1,plot.height-10)*(bounds[1]-bounds[0]))*1000)))
+            return {offset:offset,value:value}
+        }
+        function nearest(x,y) {
+            let best = -1, distance = 9*9
+            for (let i=0; i<points.length; ++i) {
+                let dx = x-px(points[i].offset), dy = y-py(points[i].value)
+                let n = dx*dx+dy*dy
+                if (n <= distance) { distance=n; best=i }
+            }
+            return best
+        }
+        function commit(values, mode, revision) {
+            editor.setEnvelope(clipData.id,parameter,JSON.stringify(values.length ?
+                {interpolation:mode,points:values} : null),revision)
+        }
+        function cancel() {
+            if (activePoint < 0) return
+            activePoint = -1
+            draft = null
+            root.automationBusy = false
+        }
+        Connections {
+            target: root
+            function onCancelAutomation() { env.cancel() }
+        }
+        Component.onDestruction: if (activePoint >= 0) root.automationBusy = false
+        Label {
+            x: 5; y: 2; width: Math.max(0,parent.width-10)
+            text: env.clipData.label+" · "+root.parameterNames[env.parameter]+(env.saved ? " ●" : "")
+            color: "#e5eaf2"; font.pixelSize: 11; elide: Text.ElideRight
+        }
+        Canvas {
+            id: plot
+            x: 0; y: 19; width: parent.width; height: Math.max(1,parent.height-y)
+            onWidthChanged: requestPaint()
+            onHeightChanged: requestPaint()
+            onPaint: {
+                let ctx = getContext("2d")
+                ctx.clearRect(0,0,width,height)
+                ctx.strokeStyle = "rgba(255,255,255,0.14)"
+                ctx.lineWidth = 1
+                for (let i=0; i<=4; ++i) {
+                    let y = 5+(height-10)*i/4
+                    ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(width,y); ctx.stroke()
+                }
+                let pts = env.points
+                ctx.strokeStyle = env.locked ? "#a9b9cf" : "#ffb05e"
+                ctx.lineWidth = 2
+                ctx.beginPath()
+                if (!pts.length) {
+                    ctx.moveTo(0,env.py(env.staticValue)); ctx.lineTo(width,env.py(env.staticValue))
+                } else {
+                    ctx.moveTo(0,env.py(pts[0].value))
+                    for (let i=0; i<pts.length; ++i) {
+                        let x=env.px(pts[i].offset), y=env.py(pts[i].value)
+                        if (i && env.interpolation === "hold") ctx.lineTo(x,env.py(pts[i-1].value))
+                        ctx.lineTo(x,y)
+                    }
+                    ctx.lineTo(width,env.py(pts[pts.length-1].value))
+                }
+                ctx.stroke()
+                for (let i=0; i<pts.length; ++i) {
+                    ctx.fillStyle = i===env.activePoint ? "#ffffff" : "#ffb05e"
+                    ctx.beginPath(); ctx.arc(env.px(pts[i].offset),env.py(pts[i].value),4,0,Math.PI*2); ctx.fill()
+                }
+            }
+        }
+        onPointsChanged: if (plot) plot.requestPaint()
+        onStaticValueChanged: if (plot) plot.requestPaint()
+        onBoundsChanged: if (plot) plot.requestPaint()
+        onInterpolationChanged: if (plot) plot.requestPaint()
+        onActivePointChanged: if (plot) plot.requestPaint()
+        MouseArea {
+            id: automationArea
+            objectName: "automationArea_"+env.clipData.id
+            anchors.fill: plot
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            hoverEnabled: true
+            cursorShape: env.locked ? Qt.ForbiddenCursor : Qt.CrossCursor
+            onPressed: function(mouse) {
+                if (!root.idleGesture) return
+                root.contentItem.forceActiveFocus()
+                editor.select(env.clipData.id,false)
+                if (env.locked || mouse.button !== Qt.LeftButton) return
+                let index = env.nearest(mouse.x,mouse.y)
+                if (index < 0) return
+                env.draft = env.clonePoints()
+                env.activePoint = index
+                env.expectedRevision = editor.revision
+                env.moved = false
+                env.pressX = mouse.x; env.pressY = mouse.y
+                root.automationBusy = true
+            }
+            onPositionChanged: function(mouse) {
+                if (!pressed || env.activePoint < 0) return
+                if (!env.moved && Math.abs(mouse.x-env.pressX)<3 && Math.abs(mouse.y-env.pressY)<3) return
+                env.moved = true
+                let values=env.clonePoints(), i=env.activePoint, point=env.at(mouse.x,mouse.y)
+                let lo=i ? values[i-1].offset+root.frameTicks : 0
+                let hi=i+1<values.length ? values[i+1].offset-root.frameTicks : env.clipData.duration
+                point.offset=Math.max(lo,Math.min(hi,point.offset))
+                values[i]=point
+                env.draft=values
+            }
+            onReleased: function(mouse) {
+                if (env.activePoint<0) return
+                let values=env.clonePoints(), changed=env.moved, rev=env.expectedRevision, mode=env.interpolation
+                env.cancel()
+                if (changed) env.commit(values,mode,rev)
+            }
+            onCanceled: env.cancel()
+            onDoubleClicked: function(mouse) {
+                if (env.locked || mouse.button !== Qt.LeftButton) return
+                env.cancel()
+                if (!root.idleGesture) return
+                let point=env.at(mouse.x,mouse.y), values=env.clonePoints()
+                let index=values.findIndex(p=>p.offset===point.offset)
+                if (index>=0) values[index]=point
+                else if (values.length<64) values.push(point)
+                else { editor.rejectDrop("64 points maximum par enveloppe"); return }
+                values.sort((a,b)=>a.offset-b.offset)
+                env.commit(values,env.interpolation,editor.revision)
+            }
+            onClicked: function(mouse) {
+                if (env.locked || mouse.button!==Qt.RightButton || !root.idleGesture) return
+                let index=env.nearest(mouse.x,mouse.y)
+                if (index<0) return
+                let values=env.clonePoints()
+                values.splice(index,1)
+                env.commit(values,env.interpolation,editor.revision)
+            }
+        }
+        Label {
+            visible: env.activePoint>=0
+            x: 5; y: 19
+            text: env.activePoint>=0 ? (env.points[env.activePoint].offset/root.ticks).toFixed(3)+" s · "+
+                  (env.points[env.activePoint].value/1000).toFixed(1) : ""
+            color: "#ffffff"; font.pixelSize: 11
+        }
+    }
+
     component DarkMenuItem: MenuItem {
         id: menuControl
         property string keyHint: ""
@@ -437,6 +620,10 @@ ApplicationWindow {
     Shortcut { enabled: root.rulerPreview >= 0; sequence: "Escape"; onActivated: root.cancelHead() }
     Shortcut { enabled: root.gestureKind !== ""; sequence: "Escape"; onActivated: root.cancelGesture() }
     Shortcut { enabled: monitorCanvas.dragging; sequence: "Escape"; onActivated: monitorCanvas.cancel() }
+    Shortcut { enabled: root.automationBusy; sequence: "Escape"; onActivated: root.cancelAutomation() }
+    Shortcut { enabled: !!editor && editor.automationAvailable && root.idleGesture &&
+                        !inspectorPanel.editingText && !videoParam.activeFocus && !audioParam.activeFocus;
+               sequence: "A"; onActivated: root.automationMode = !root.automationMode }
     Dialog {
         id: renameDialog
         property string trackId: ""
@@ -463,7 +650,9 @@ ApplicationWindow {
         anchors.margins: 16
         spacing: 10
         Label { id: studioTitle; text: "Studio natif · Timeline interactive"; font.pixelSize: 24; color: "#e5eaf2" }
-        Label { id: studioSubtitle; text: av ? "Fixtures locales · modèle Command HQ v2 · aperçu MLT révisionné" : "Fixtures locales · modèle Command HQ v2 · montage sans moniteur vidéo (04A)"; color: "#a9b9cf" }
+        Label { id: studioSubtitle; text: av ? "Fixtures locales · modèle Command HQ v2 · aperçu MLT révisionné" :
+                 editor && editor.automationAvailable ? "Lot 07C · édition des enveloppes v3 · sans rendu audiovisuel" :
+                 "Fixtures locales · modèle Command HQ v2 · montage sans moniteur vidéo (04A)"; color: "#a9b9cf" }
         RowLayout {
             id: upperWorkspace
             objectName: "upperWorkspace"
@@ -993,7 +1182,41 @@ ApplicationWindow {
             Item { Layout.fillWidth: true }
             Label { text: "L : verrou · V/M : visibilité / sourdine"; color: "#a9b9cf" }
         }
-        Label { id: editHelp; text: "Ctrl + clic : sélection multiple · Alt + glisser : copie · Clic droit : édition · Ctrl+C / X / V / D"; color: "#a9b9cf"; wrapMode: Text.Wrap; Layout.fillWidth: true }
+        RowLayout {
+            id: editHelp
+            Layout.fillWidth: true
+            Tool {
+                visible: !!editor && editor.automationAvailable
+                text: root.automationMode ? "Automation ✓ (A)" : "Automation (A)"
+                enabled: root.idleGesture
+                onClicked: root.automationMode = !root.automationMode
+            }
+            Label { visible: root.automationMode; text: "Vidéo"; color: "#a9b9cf" }
+            ComboBox {
+                id: videoParam
+                visible: root.automationMode
+                enabled: root.idleGesture
+                model: ["Opacité","Échelle","Position X","Position Y"]
+                Layout.preferredWidth: 120
+                palette.window: "#202938"; palette.base: "#202938"
+                popup.background: Rectangle { color: "#202938"; border.color: "#50627e" }
+            }
+            Label { visible: root.automationMode; text: "Audio"; color: "#a9b9cf" }
+            ComboBox {
+                id: audioParam
+                visible: root.automationMode
+                enabled: root.idleGesture
+                model: ["Volume","Gain (dB)"]
+                Layout.preferredWidth: 110
+                palette.window: "#202938"; palette.base: "#202938"
+                popup.background: Rectangle { color: "#202938"; border.color: "#50627e" }
+            }
+            Label {
+                text: root.automationMode ? "Double-clic : point · Glisser : modifier · Clic droit : supprimer" :
+                    "Ctrl + clic : sélection multiple · Alt + glisser : copie · Clic droit : édition · Ctrl+C / X / V / D"
+                color: "#a9b9cf"; wrapMode: Text.Wrap; Layout.fillWidth: true
+            }
+        }
         RowLayout {
             id: timelineWorkspace
             objectName: "timelineWorkspace"
@@ -1175,7 +1398,7 @@ ApplicationWindow {
                                 required property var modelData
                                 x: modelData.start / root.ticks * root.scalePx
                                 width: Math.max(2, modelData.duration / root.ticks * root.scalePx)
-                                y: 8; height: 56; radius: 4
+                                y: 8; height: root.laneHeight-16; radius: 4
                                 color: lane.modelData.locked ? "#515666" :
                                        lane.modelData.hidden || lane.modelData.muted ? "#394858" :
                                        lane.modelData.type === "video" ? "#365f9a" : "#28634f"
@@ -1195,6 +1418,7 @@ ApplicationWindow {
                                 border.color: selected ? "#f8c46b" : "#65849f"
                                 clip: true
                                 Label {
+                                    visible: !root.automationMode
                                     anchors.centerIn: parent
                                     width: Math.max(0, parent.width - 18)
                                     horizontalAlignment: Text.AlignHCenter
@@ -1205,6 +1429,7 @@ ApplicationWindow {
                                 MouseArea {
                                     anchors.fill: parent
                                     acceptedButtons: Qt.RightButton
+                                    enabled: !root.automationMode
                                     z: 3
                                     onClicked: function(mouse) {
                                         if (!root.idleGesture) return
@@ -1215,7 +1440,7 @@ ApplicationWindow {
                                 MouseArea {
                                     id: body
                                     objectName: "clipBody_" + clipBox.modelData.id
-                                    enabled: !lane.modelData.locked
+                                    enabled: !root.automationMode && !lane.modelData.locked
                                     anchors.fill: parent
                                     anchors.leftMargin: Math.min(7, parent.width/3)
                                     anchors.rightMargin: Math.min(7, parent.width/3)
@@ -1238,8 +1463,22 @@ ApplicationWindow {
                                     onCanceled: root.cancelGesture()
                                     cursorShape: Qt.SizeAllCursor
                                 }
+                                Loader {
+                                    id: envelopeLoader
+                                    active: root.automationMode
+                                    anchors.fill: parent
+                                    z: 4
+                                    sourceComponent: Component {
+                                        ClipEnvelope {
+                                            clipData: clipBox.modelData
+                                            locked: lane.modelData.locked
+                                            parameter: lane.modelData.type === "video" ?
+                                                root.videoParameters[videoParam.currentIndex] : root.audioParameters[audioParam.currentIndex]
+                                        }
+                                    }
+                                }
                                 Repeater {
-                                    model: ["left", "right"]
+                                    model: root.automationMode ? [] : ["left", "right"]
                                     delegate: Rectangle {
                                         id: grip
                                         required property string modelData
@@ -1250,7 +1489,7 @@ ApplicationWindow {
                                         opacity: 0.8
                                         MouseArea {
                                             anchors.fill: parent
-                                            enabled: !lane.modelData.locked
+                                            enabled: !root.automationMode && !lane.modelData.locked
                                             cursorShape: Qt.SizeHorCursor
                                             onPressed: function(mouse) {
                                                 let pos = mapToItem(scroll.contentItem, mouse.x, mouse.y)
@@ -1282,7 +1521,7 @@ ApplicationWindow {
                         x: root.ghostStart(modelData)/root.ticks*root.scalePx
                         y: 44 + root.ghostLane(modelData)*root.laneHeight
                         width: Math.max(2, root.ghostDuration(modelData)/root.ticks*root.scalePx)
-                        height: 56
+                        height: root.laneHeight-16
                         radius: 4
                         z: 4
                         color: modelData.type === "video" ? "#4879b4" : "#347f65"
@@ -1340,6 +1579,7 @@ ApplicationWindow {
                     }
                     MouseArea {
                         objectName: "playheadLine"
+                        enabled: !root.automationMode
                         x: 9
                         y: 36
                         width: 13

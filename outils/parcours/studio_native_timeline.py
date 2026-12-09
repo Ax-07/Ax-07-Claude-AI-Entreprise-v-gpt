@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from ai_studio.studio.models import TICKS, new_document, validate, require, label
 from ai_studio.studio.effects import DEFAULTS, validate_effects
+from ai_studio.studio import automation_curves as ac
 
 TRANSFORM = ('scale', 'x', 'y', 'opacity')
 TRANSFORM_DEFAULTS = {k: DEFAULTS[k] for k in TRANSFORM}
@@ -88,15 +89,16 @@ def fit_fades(clip, *, keep_in=True, keep_out=True):
 class Timeline:
     """Snapshots validés, commandes atomiques et révision locale monotone."""
 
-    def __init__(self, doc, assets):
+    def __init__(self, doc, assets, *, automation_enabled=False):
+        self.automation_enabled = automation_enabled
         self._doc = deepcopy(doc)
         self._assets = deepcopy(assets)
         self._past, self._future = [], []
         self.revision = 0
         self._validate(self._doc)
         # Ce POC refuse explicitement les documents hors de son périmètre.
-        require(doc["schema_version"] in (1, 2) and doc["settings"]["fps_num"] == 30
-                and doc["settings"]["fps_den"] == 1, "POC : v1/v2 à 30 i/s uniquement")
+        require(doc["settings"]["fps_num"] == 30 and doc["settings"]["fps_den"] == 1,
+                "POC : 30 i/s uniquement")
         require(all(t["type"] in ("video", "audio") for t in doc["tracks"]),
                 "POC : pistes vidéo/audio uniquement")
         require(all(a["kind"] in ("video", "audio") for a in assets.values()), "POC : médias vidéo/audio")
@@ -118,7 +120,10 @@ class Timeline:
         return self.revision
 
     def _validate(self, doc):
-        validate(doc, self._assets)
+        if self.automation_enabled and doc.get("schema_version") == 3:
+            ac.validate_preview_document(doc, self._assets)
+        else:
+            validate(doc, self._assets)
         require(len(doc["tracks"]) <= MAX_TRACKS, "POC : huit pistes maximum")
         require(sum(len(t["clips"]) for t in doc["tracks"] if t["type"] == "video" and not t["hidden"]) <= 24,
                 "POC : 24 clips vidéo visibles maximum")
@@ -130,6 +135,8 @@ class Timeline:
                         | set(FADE_KEYS[t["type"]])), "POC : transformations statiques et fondus uniquement")
                 require(all(c.get("effects", {}).get(k,0)%FRAME == 0 for k in FADE_KEYS[t["type"]]),
                         "Fondu non aligné sur une image")
+                require(all(point["offset"]%FRAME == 0 for curve in c.get("automation", {}).values()
+                            for point in curve["points"]), "Point non aligné sur une image")
                 require(c["start"] >= end, "Chevauchement sur cette piste")
                 require(all(c[k] % FRAME == 0 for k in ("start", "source_in", "duration")),
                         "Clip non aligné sur une image")
@@ -270,11 +277,13 @@ class Timeline:
                 continue
             left = a < start
             if left:
-                result.append(fit_fades({**clip, "duration": start-a}, keep_out=False))
+                result.append(ac.reframe_clip_automation(clip, fit_fades(
+                    {**clip, "duration": start-a}, keep_out=False)))
             if b > end:
-                result.append(fit_fades({**clip, "id": uuid.uuid4().hex if left else clip["id"],
-                               "start": end, "source_in": clip["source_in"]+end-a,
-                               "duration": b-end}, keep_in=False))
+                result.append(ac.reframe_clip_automation(clip, fit_fades(
+                    {**clip, "id": uuid.uuid4().hex if left else clip["id"],
+                     "start": end, "source_in": clip["source_in"]+end-a,
+                     "duration": b-end}, keep_in=False)))
         return result
 
     def copy_clips(self, ids):
@@ -318,8 +327,11 @@ class Timeline:
                     dest["clips"] = self.overwrite_interval(dest["clips"], a, b)
                 dest["clips"].append(c)
             dest["clips"].sort(key=lambda c: c["start"])
-        if any(c.get("effects") for _, _, c in copied):
-            doc["schema_version"] = 2
+        if any(c.get("automation") for _, _, c in copied):
+            require(self.automation_enabled, "Automation non disponible dans ce mode")
+            doc["schema_version"] = 3
+        elif any(c.get("effects") for _, _, c in copied):
+            doc["schema_version"] = max(doc["schema_version"], 2)
         self._commit(doc)
         return ids
 
@@ -340,10 +352,29 @@ class Timeline:
             if source.get("effects"):
                 clip["effects"] = deepcopy(source["effects"])
                 fit_fades(clip)
-                doc["schema_version"] = 2
+                doc["schema_version"] = max(doc["schema_version"], 2)
             else:
                 clip.pop("effects", None)
+            if source.get("automation"):
+                require(self.automation_enabled, "Automation non disponible dans ce mode")
+                clip["automation"] = ac.slice_envelopes(source["automation"], source["duration"],
+                                                        0, clip["duration"])
+                doc["schema_version"] = 3
+            else:
+                clip.pop("automation", None)
         return self._commit(doc)
+
+    def set_envelope(self, cid, parameter, curve):
+        require(self.automation_enabled, "Automation non disponible dans ce mode")
+        doc = self.document
+        # Supprimer une courbe absente ne doit pas migrer le document.
+        _, clip = self._locate(doc, cid)
+        require(not doc["archived"], "Projet archivé")
+        require(isinstance(parameter,str) and parameter in ac.BOUNDS, "Paramètre inconnu")
+        if curve is None and parameter not in clip.get("automation", {}):
+            return False
+        doc["schema_version"] = 3
+        return self._commit(ac.replace_envelope(doc, self._assets, cid, parameter, curve))
 
     def transform(self, cid, effects):
         doc = self.document
@@ -353,7 +384,7 @@ class Timeline:
                 "Propriétés de transformation invalides")
         effects = {"rotation": clip.get("effects", {}).get("rotation", 0), **effects}
         validate_effects(effects, clip["duration"], "video")
-        doc["schema_version"] = 2
+        doc["schema_version"] = max(doc["schema_version"], 2)
         preserved = {k: v for k,v in clip.get("effects", {}).items() if k in FADE_KEYS["video"]}
         clip["effects"] = {**preserved, **{k: v for k, v in effects.items() if v != VISUAL_DEFAULTS[k]}}
         if not clip["effects"]:
@@ -369,7 +400,7 @@ class Timeline:
         a,b = FADE_KEYS[track["type"]]
         effects = {**clip.get("effects", {}), a:incoming, b:outgoing}
         validate_effects(effects, clip["duration"], track["type"])
-        doc["schema_version"] = 2
+        doc["schema_version"] = max(doc["schema_version"], 2)
         clip["effects"] = {k:v for k,v in effects.items() if v != DEFAULTS[k]}
         if not clip["effects"]:
             del clip["effects"]
@@ -377,7 +408,8 @@ class Timeline:
 
     def trim(self, cid, edge, position, *, magnet=True, playhead=None):
         doc = self.document
-        _, c = self._locate(doc, cid)
+        track, c = self._locate(doc, cid)
+        original = deepcopy(c)
         pos = self.snap(position, (cid,), playhead, magnet)
         if edge == "left":
             delta = pos-c["start"]
@@ -389,6 +421,8 @@ class Timeline:
         else:
             raise ValueError("Bord inconnu")
         fit_fades(c)
+        if original.get("automation"):
+            track["clips"][track["clips"].index(c)] = ac.reframe_clip_automation(original, c)
         return self._commit(doc)
 
     def split(self, cid, position):
@@ -399,10 +433,12 @@ class Timeline:
         require(0 < delta < c["duration"], "Place la tête à l'intérieur du clip")
         right = {**c, "id": uuid.uuid4().hex, "start": pos,
                  "source_in": c["source_in"]+delta, "duration": c["duration"]-delta}
+        original = deepcopy(c)
         c["duration"] = delta
         fit_fades(c, keep_out=False)
         fit_fades(right, keep_in=False)
-        t["clips"].append(right)
+        t["clips"][t["clips"].index(c)] = ac.reframe_clip_automation(original, c)
+        t["clips"].append(ac.reframe_clip_automation(original, right))
         self._commit(doc)
         return right["id"]
 
@@ -431,7 +467,8 @@ class Timeline:
         return True
 
 
-def gui(smoke=False, av_factory=None):
+def gui(smoke=False, av_factory=None, automation_edit=False):
+    require(not automation_edit or av_factory is None, "Lot 07C : édition sans rendu audiovisuel")
     from PySide6.QtCore import QObject, Property, Signal, Slot, QUrl, QTimer, QPoint, QPointF, Qt
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtQml import QQmlApplicationEngine
@@ -450,7 +487,7 @@ def gui(smoke=False, av_factory=None):
         def __init__(self):
             super().__init__()
             doc, self.assets = fixture()
-            self.model = Timeline(doc, self.assets)
+            self.model = Timeline(doc, self.assets, automation_enabled=automation_edit)
             self.selection = []
             self.clipboard = []
             self.head = 0
@@ -468,6 +505,18 @@ def gui(smoke=False, av_factory=None):
                 for c in t["clips"]:
                     c["label"] = self.assets[c["asset_id"]]["filename"]
             return rows
+
+        @Property(bool, constant=True)
+        def automationAvailable(self):
+            return automation_edit
+
+        @Slot(str, str, str, int)
+        def setEnvelope(self, cid, parameter, payload, expected_revision):
+            def action():
+                require(self.model.revision == expected_revision, "Courbe obsolète")
+                require(len(payload) <= 12000, "Courbe trop volumineuse")
+                self.model.set_envelope(cid, parameter, json.loads(payload))
+            self.apply(action)
 
         @Property("QVariantList", notify=rowsChanged)
         def rows(self):
@@ -778,6 +827,7 @@ def gui(smoke=False, av_factory=None):
     head_checks = {}
     layout_checks = {}
     av_checks = {}
+    automation_checks = {}
     try:
         engine.load(QUrl.fromLocalFile(str(Path(__file__).with_name("StudioTimelineEdit.qml"))))
         if not engine.rootObjects():
@@ -790,6 +840,47 @@ def gui(smoke=False, av_factory=None):
                 bridge.select(cid, False)
                 bridge.seek(2*TICKS)
                 window = engine.rootObjects()[0]
+                if automation_edit:
+                    try:
+                        window.setProperty("automationMode", True)
+                        bridge.seek(0)
+                        QTest.qWait(80)
+                        area = window.findChild(QQuickItem, "automationArea_"+cid)
+                        require(area is not None and area.isVisible(), "Zone d'automation introuvable")
+                        pos = area.mapToScene(QPointF(area.width()/2, area.height()/2)).toPoint()
+                        QTest.mouseDClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos)
+                        QTest.qWait(50)
+                        clip = bridge.model.document["tracks"][0]["clips"][0]
+                        points = clip.get("automation", {}).get("opacity", {}).get("points", [])
+                        automation_checks["point_created"] = len(points) == 1 and bridge.revision == 1
+                        require(bool(points), "Point non créé")
+                        area = window.findChild(QQuickItem, "automationArea_"+cid)
+                        # Rechercher le point réel après quantification sur la grille.
+                        point = points[0]
+                        x = 5+(area.width()-10)*point["offset"]/clip["duration"]
+                        y = 5+(area.height()-10)*(1-point["value"]/100000)
+                        start = area.mapToScene(QPointF(x,y)).toPoint()
+                        end = start+QPoint(12,-10)
+                        QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start)
+                        QTest.mouseMove(window, end)
+                        QTest.qWait(40)
+                        automation_checks["draft_no_edit"] = bridge.revision == 1
+                        QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, end)
+                        QTest.qWait(50)
+                        new = bridge.model.document["tracks"][0]["clips"][0]["automation"]["opacity"]["points"][0]
+                        automation_checks["drag_commit"] = bridge.revision == 2 and new != point
+                        bridge.undo()
+                        automation_checks["undo_drag"] = bridge.model.document["tracks"][0]["clips"][0] == clip
+                        bridge.undo()
+                        automation_checks["undo_create"] = bridge.model.document == before
+                        bridge.redo()
+                        automation_checks["redo_create"] = bridge.model.document["tracks"][0]["clips"][0] == clip
+                        passed = all(automation_checks.values())
+                    except Exception as exc:
+                        automation_checks["error"] = str(exc)
+                        passed = False
+                    app.exit(0 if passed else 1)
+                    return
                 viewport = window.findChild(QQuickItem, "timelineViewport")
                 upper = window.findChild(QQuickItem, "upperWorkspace")
                 divider = window.findChild(QQuickItem, "workspaceDividerDrag")
@@ -1057,7 +1148,7 @@ def gui(smoke=False, av_factory=None):
         print(json.dumps({"qml_smoke": "ok" if ok else "failed", "qml_warning_count": len(warnings),
                           "revision": bridge.revision, "row_updates": bridge.row_updates,
                           "playhead_checks": head_checks, "layout_checks": layout_checks,
-                          "av_checks": av_checks, "warnings": warnings}, ensure_ascii=False))
+                          "av_checks": av_checks, "automation_checks": automation_checks, "warnings": warnings}, ensure_ascii=False))
         return 0 if ok else 1
     print(json.dumps({"revision": bridge.revision, "row_updates": bridge.row_updates,
                       "commit_timing": gesture_report(bridge.commit_times),
@@ -1073,4 +1164,6 @@ def gui(smoke=False, av_factory=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--smoke", action="store_true")
-    sys.exit(gui(parser.parse_args().smoke))
+    parser.add_argument("--automation-edit", action="store_true", help="Lot 07C : édition des enveloppes sans rendu")
+    args = parser.parse_args()
+    sys.exit(gui(args.smoke, automation_edit=args.automation_edit))

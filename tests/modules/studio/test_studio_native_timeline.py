@@ -386,3 +386,58 @@ class TimelineTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.model.set_fades(cid,0,0)
         self.assertEqual(self.model.document,before)
+
+
+    def test_automation_opt_in_and_history(self):
+        curve = {"interpolation":"linear","points":[{"offset":0,"value":0},{"offset":2*poc.TICKS,"value":100000}]}
+        with self.assertRaises(ValueError):
+            self.model.set_envelope(self.cid,"opacity",curve)
+        model = poc.Timeline(self.doc,self.assets,automation_enabled=True)
+        model.set_envelope(self.cid,"opacity",curve)
+        snapshot = model.document
+        self.assertEqual(snapshot["schema_version"],3)
+        with self.assertRaises(ValueError):
+            poc.Timeline(snapshot,self.assets)
+        model.undo()
+        self.assertEqual(model.document,self.doc)
+        model.redo()
+        self.assertEqual(model.document,snapshot)
+
+    def test_automation_move_split_duplicate_and_trim(self):
+        model = poc.Timeline(self.doc,self.assets,automation_enabled=True)
+        curve = {"interpolation":"linear","points":[{"offset":0,"value":0},{"offset":2*poc.TICKS,"value":100000}]}
+        model.set_envelope(self.cid,"opacity",curve)
+        model.move([self.cid],poc.TICKS,magnet=False)
+        new = model.duplicate_clips([self.cid])[0]
+        self.assertEqual(model.document["tracks"][0]["clips"][1]["automation"]["opacity"],curve)
+        model.delete([new])
+        right = model.split(self.cid,4*poc.TICKS)
+        left,right_clip = model.document["tracks"][0]["clips"]
+        self.assertEqual(right_clip["id"],right)
+        self.assertEqual(poc.ac.effective_value(left,"opacity",poc.TICKS),50)
+        self.assertEqual(poc.ac.effective_value(right_clip,"opacity",0),50)
+        model.trim(right,"left",4*poc.TICKS+poc.TICKS//2,magnet=False)
+        self.assertEqual(poc.ac.effective_value(model.document["tracks"][0]["clips"][1],"opacity",0),75)
+
+    def test_automation_overwrite_preserves_boundaries_and_schema(self):
+        model = poc.Timeline(self.doc,self.assets,automation_enabled=True)
+        bid=self.base["clips"][0]["id"]
+        curve={"interpolation":"linear","points":[{"offset":0,"value":0},{"offset":6*poc.TICKS,"value":60000}]}
+        model.set_envelope(bid,"opacity",curve)
+        model.move([self.cid],0,self.base["id"],magnet=False,overwrite=True)
+        left,_,right=model.document["tracks"][1]["clips"]
+        self.assertEqual(poc.ac.effective_value(left,"opacity",2*poc.TICKS),20)
+        self.assertEqual(poc.ac.effective_value(right,"opacity",0),40)
+        model.transform(self.cid,dict(scale=50,x=0,y=0,opacity=100))
+        self.assertEqual(model.document["schema_version"],3)
+
+    def test_automation_lock_and_frame_alignment(self):
+        model=poc.Timeline(self.doc,self.assets,automation_enabled=True)
+        bad={"interpolation":"linear","points":[{"offset":1,"value":0}]}
+        with self.assertRaises(ValueError):
+            model.set_envelope(self.cid,"opacity",bad)
+        model.toggle_track(self.top["id"],"locked")
+        before=model.document
+        with self.assertRaises(ValueError):
+            model.set_envelope(self.cid,"opacity",{"interpolation":"linear","points":[{"offset":0,"value":0}]})
+        self.assertEqual(model.document,before)
