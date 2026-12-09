@@ -435,6 +435,10 @@ def gui(smoke=False, av_factory=None):
         def revision(self):
             return self.model.revision
 
+        @Property(int, constant=True)
+        def horizonTicks(self):
+            return HORIZON
+
         @Property(int, notify=headChanged)
         def playhead(self):
             return self.head
@@ -760,6 +764,30 @@ def gui(smoke=False, av_factory=None):
                         QTest.qWait(80)
                     else:
                         layout_checks["divider_preserves_timeline"] = False
+                fit_button = window.findChild(QQuickItem, "timelineFit")
+                zoom_button = window.findChild(QQuickItem, "timelineZoomIn")
+                def click_item(item):
+                    pos = item.mapToScene(QPointF(item.width()/2, item.height()/2)).toPoint()
+                    QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos)
+                    QTest.qWait(30)
+                if viewport is not None and fit_button is not None and zoom_button is not None:
+                    click_item(fit_button)
+                    fit_scale = float(window.property("scalePx"))
+                    layout_checks["zoom_fit_width"] = abs(viewport.property("contentWidth")-viewport.width()) <= 1
+                    fit_major = window.property("rulerMajorFrames")
+                    head_local = 2*fit_scale - viewport.property("contentX")
+                    for _ in range(4):
+                        click_item(zoom_button)
+                    zoom_scale = float(window.property("scalePx"))
+                    layout_checks["zoom_finer_ruler"] = (zoom_scale > fit_scale and
+                        window.property("rulerMajorFrames") < fit_major and
+                        viewport.property("contentWidth") > viewport.width())
+                    layout_checks["zoom_head_anchor"] = abs(2*zoom_scale-viewport.property("contentX")-head_local) <= 2
+                    click_item(fit_button)
+                    layout_checks["zoom_no_edit"] = bridge.head == 2*TICKS and bridge.revision == 0
+                else:
+                    layout_checks["zoom_controls_found"] = False
+                pixels_per_second = float(window.property("scalePx"))
                 handle = window.findChild(QQuickItem, "playheadHandle")
                 line = window.findChild(QQuickItem, "playheadLine")
                 ruler = window.findChild(QQuickItem, "timelineRuler")
@@ -773,13 +801,13 @@ def gui(smoke=False, av_factory=None):
 
                 try:
                     if handle is not None and line is not None and ruler is not None:
-                        # Echelle initiale : 90 px/s. Saisir hors centre
+                        # Echelle ajustée à la fenêtre. Saisir hors centre
                         # vérifie également la conservation du décalage.
-                        drag(handle, 19, 14, 90)
+                        drag(handle, 19, 14, round(pixels_per_second))
                         head_checks["handle_drag"] = bridge.head == 3*TICKS
-                        drag(line, 6, 90, 90)
+                        drag(line, 6, 90, round(pixels_per_second))
                         head_checks["line_drag"] = bridge.head == 4*TICKS
-                        pos = ruler.mapToScene(QPointF(90, 15)).toPoint()
+                        pos = ruler.mapToScene(QPointF(pixels_per_second, 15)).toPoint()
                         QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos)
                         head_checks["ruler_click"] = bridge.head == TICKS
                     else:
@@ -806,7 +834,7 @@ def gui(smoke=False, av_factory=None):
                 monitor_end = None
                 baseline = None
                 expected_x = None
-                points = [ruler.mapToScene(QPointF(x, 15)).toPoint() for x in (90, 270, 90, 180)]
+                points = [ruler.mapToScene(QPointF(x*pixels_per_second, 15)).toPoint() for x in (1, 3, 1, 2)]
                 def check_av():
                     nonlocal phase, passed, held, monitor_end, baseline, expected_x
                     av = bridge.av

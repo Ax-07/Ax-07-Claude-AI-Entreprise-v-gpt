@@ -25,7 +25,45 @@ ApplicationWindow {
     visible: true
     color: "#10141c"
     title: av ? "Command HQ | Studio natif — Lot 04B" : "Command HQ | Studio natif — Lot 04A"
-    property real scalePx: 90
+    readonly property real horizonTicks: editor ? editor.horizonTicks : 12*240000
+    readonly property real horizonSeconds: horizonTicks/ticks
+    readonly property int horizonFrames: Math.round(horizonTicks/frameTicks)
+    property real requestedScalePx: 90
+    property bool fitMode: true
+    readonly property real fitScale: Math.max(1, scroll.width/horizonSeconds)
+    readonly property real maximumScale: Math.max(900, fitScale)
+    readonly property real scalePx: fitMode ? fitScale : Math.max(fitScale, Math.min(maximumScale, requestedScalePx))
+    readonly property int rulerMajorFrames: majorStep(scalePx)
+    readonly property int rulerMinorFrames: minorStep(scalePx, rulerMajorFrames)
+
+    function majorStep(px) {
+        let steps = [1,2,3,5,6,10,15,30,60,90,120,180,360]
+        for (let i=0; i<steps.length; ++i)
+            if (steps[i]*px/30 >= 82) return steps[i]
+        return 360
+    }
+    function minorStep(px, major) {
+        let steps = [1,2,3,5,6,10,15,30,60,90,120,180,360]
+        for (let i=0; i<steps.length; ++i)
+            if (major%steps[i] === 0 && steps[i]*px/30 >= 8) return steps[i]
+        return major
+    }
+    function rulerLabel(frame) {
+        let sec = Math.floor(frame/30)
+        let rest = frame%30
+        return rest === 0 ? sec+" s" : sec+"s "+(rest<10?"0":"")+rest+"i"
+    }
+    function setZoom(px) {
+        if (!idleGesture) return
+        let headLocal = headX-scroll.contentX
+        let anchor = headLocal >= 0 && headLocal <= scroll.width ? headLocal : scroll.width/2
+        let time = (scroll.contentX+anchor)/scalePx
+        let next = Math.max(fitScale, Math.min(maximumScale, px))
+        requestedScalePx = next
+        fitMode = next <= fitScale+0.001
+        scroll.contentX = Math.max(0, Math.min(Math.max(0,horizonSeconds*scalePx-scroll.width),
+                                              time*scalePx-anchor))
+    }
     readonly property int trackCount: editor ? editor.rows.length : 0
     readonly property int laneHeight: 72
     readonly property int timelineHeight: 36 + laneHeight*trackCount
@@ -62,7 +100,7 @@ ApplicationWindow {
     readonly property real headX: displayedHead / ticks * scalePx
 
     function headAt(viewportX) {
-        return Math.min(12*ticks, quantize(Math.round((viewportX+scroll.contentX-headGrabOffset)/scalePx*ticks)))
+        return Math.min(horizonTicks, quantize(Math.round((viewportX+scroll.contentX-headGrabOffset)/scalePx*ticks)))
     }
     function beginHead(viewportX, preserveOffset) {
         if (!editor || !idleGesture) return
@@ -221,7 +259,7 @@ ApplicationWindow {
                 let row = gestureRows[single ? gestureLane : c.lane]
                 let start = c.start+gestureShift
                 let end = start+c.duration
-                if (start < 0 || end > 12*ticks) {
+                if (start < 0 || end > horizonTicks) {
                     gestureError = "Montage hors limites"
                     return
                 }
@@ -789,14 +827,35 @@ ApplicationWindow {
             Tool { text: "Supprimer"; enabled: root.idleGesture && !!editor && editor.selectionCount > 0; onClicked: editor.remove() }
             CheckBox { id: magnetBox; text: "Magnétisme"; checked: true; enabled: root.idleGesture; onToggled: if (editor) editor.snapping(checked) }
             Label { text: "Zoom"; color: "#a9b9cf" }
-            Slider { id: zoomSlider; from: 50; to: 200; value: 90; enabled: root.idleGesture; onMoved: root.scalePx = value }
+            Tool {
+                text: "−"; objectName: "timelineZoomOut"
+                enabled: root.idleGesture && root.scalePx > root.fitScale+0.001
+                onClicked: root.setZoom(root.scalePx/1.5)
+            }
+            Slider {
+                id: zoomSlider
+                from: root.fitScale; to: root.maximumScale; value: root.scalePx
+                Layout.preferredWidth: 110; Layout.minimumWidth: 60
+                enabled: root.idleGesture && to > from
+                onMoved: root.setZoom(value)
+            }
+            Tool {
+                text: "+"; objectName: "timelineZoomIn"
+                enabled: root.idleGesture && root.scalePx < root.maximumScale-0.001
+                onClicked: root.setZoom(root.scalePx*1.5)
+            }
+            Tool {
+                text: "Ajuster"; objectName: "timelineFit"
+                enabled: root.idleGesture
+                onClicked: root.setZoom(root.fitScale)
+            }
             Item { Layout.fillWidth: true }
-            Tool { text: "|◀"; enabled: root.idleGesture; onClicked: root.stepHead(-12*root.ticks) }
+            Tool { text: "|◀"; enabled: root.idleGesture; onClicked: root.stepHead(-root.horizonTicks) }
             Tool { text: "−1i"; enabled: root.idleGesture; onClicked: root.stepHead(-root.frameTicks) }
             Label { text: (root.displayedHead/root.ticks).toFixed(3) + " s · #" + Math.round(root.displayedHead/root.frameTicks); color: "#e5eaf2" }
             Tool { text: "+1i"; enabled: root.idleGesture; onClicked: root.stepHead(root.frameTicks) }
         }
-        Label { id: headHelp; text: "Tête rouge : saisir la poignée ou la ligne · ←/→ : une image · Alt : saisir le clip sous la ligne"; color: "#a9b9cf"; wrapMode: Text.Wrap; Layout.fillWidth: true }
+        Label { id: headHelp; text: "Tête rouge : saisir la poignée ou la ligne · ←/→ : une image · Alt : saisir le clip sous la ligne · Projet test : "+root.horizonSeconds+" s"; color: "#a9b9cf"; wrapMode: Text.Wrap; Layout.fillWidth: true }
         RowLayout {
             id: trackBar
             Tool { text: "+ Vidéo"; enabled: root.idleGesture && root.trackCount < 8; onClicked: editor.addTrack("video") }
@@ -914,23 +973,38 @@ ApplicationWindow {
                 objectName: "timelineViewport"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                contentWidth: 12 * root.scalePx
+                contentWidth: Math.max(width, root.horizonSeconds * root.scalePx)
                 contentHeight: root.timelineHeight
                 clip: true
                 interactive: false
-                ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AlwaysOn }
+                ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                 Rectangle {
                     width: scroll.contentWidth; height: 36
                     color: "#202938"
                     Repeater {
-                        model: 13
-                        delegate: Label {
+                        model: Math.floor(root.horizonFrames/root.rulerMinorFrames)+1
+                        delegate: Item {
+                            id: tickMark
                             required property int index
-                            x: index * root.scalePx + 4
-                            y: 8
-                            text: index + " s"
-                            color: "#a9b9cf"
+                            readonly property int frame: index*root.rulerMinorFrames
+                            readonly property bool major: frame%root.rulerMajorFrames === 0
+                            x: Math.min(scroll.contentWidth-1,frame*root.scalePx/30)
+                            width: 1
+                            height: 36
+                            Rectangle {
+                                anchors.bottom: parent.bottom
+                                width: 1
+                                height: tickMark.major ? 11 : 5
+                                color: tickMark.major ? "#a9b9cf" : "#52627a"
+                            }
+                            Label {
+                                visible: tickMark.major
+                                text: root.rulerLabel(tickMark.frame)
+                                x: tickMark.frame === root.horizonFrames ? -implicitWidth-4 : 4
+                                y: 4
+                                color: "#a9b9cf"
+                            }
                         }
                     }
                     MouseArea {
