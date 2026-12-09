@@ -140,3 +140,31 @@ class EditorPlanTest(unittest.TestCase):
         self.model.transform(cid, dict(scale=50,x=0,y=0,opacity=100,rotation=90))
         self.model.transform(cid, dict(scale=60,x=10,y=0,opacity=100))
         self.assertEqual(poc.visual_entries(self.model.document)[1][2]["rotation"], 90)
+
+
+    def test_fade_envelope(self):
+        for pos,expected in ((0,0),(15,.5),(30,1),(45,.5),(59,1/30),(60,0)):
+            self.assertAlmostEqual(poc.fade_factor(pos,60,30,30),expected)
+        self.assertEqual(poc.fade_factor(0,60,0,0),1)
+        self.assertEqual(poc.rect_for(dict(scale=100,x=0,y=0,opacity=50),.5),"0 0 960 540 0.250000")
+
+    def test_audio_fade_pcm_source_offset(self):
+        import tempfile
+        import wave
+        from array import array
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            count = poc.SAMPLES*3
+            with wave.open(str(folder/"a.wav"),"wb") as w:
+                w.setnchannels(2)
+                w.setsampwidth(2)
+                w.setframerate(poc.RATE)
+                w.writeframes(array("h",[1000, -1000]*poc.SAMPLES+[2000,-2000]*(count-poc.SAMPLES)).tobytes())
+            seg = poc.faded_audio_segment(folder,("a.wav",10,1,2),{"audio_in":poc.FRAME,"audio_out":poc.FRAME})
+            self.assertEqual(seg[1:],(10,0,2))
+            with wave.open(str(folder/seg[0]),"rb") as w:
+                data = array("h",w.readframes(w.getnframes()))
+            self.assertEqual(len(data),4*poc.SAMPLES)
+            self.assertEqual(data[:2],array("h",[0,0]))
+            self.assertEqual(data[poc.SAMPLES:poc.SAMPLES+2],array("h",[1000,-1000]))
+            self.assertEqual(data[2*poc.SAMPLES:2*poc.SAMPLES+2],array("h",[2000,-2000]))

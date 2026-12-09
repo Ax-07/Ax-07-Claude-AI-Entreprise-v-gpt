@@ -340,3 +340,49 @@ class TimelineTest(unittest.TestCase):
         self.assertEqual(next(c for c in self.model.document["tracks"][0]["clips"] if c["id"] == new)["effects"]["rotation"], 90)
         self.model.transform(new, poc.VISUAL_DEFAULTS)
         self.assertNotIn("effects", next(c for c in self.model.document["tracks"][0]["clips"] if c["id"] == new))
+
+
+    def test_fades_validate_and_transform_preserves(self):
+        self.model.set_fades(self.cid,poc.TICKS,poc.TICKS)
+        self.model.transform(self.cid,dict(scale=50,x=0,y=0,opacity=100))
+        fx = self.model.document["tracks"][0]["clips"][0]["effects"]
+        self.assertEqual((fx["video_in"],fx["video_out"]),(poc.TICKS,poc.TICKS))
+        before = self.model.document
+        for a,b in ((poc.TICKS,2*poc.TICKS),(1,0),(-poc.FRAME,0)):
+            with self.assertRaises(ValueError):
+                self.model.set_fades(self.cid,a,b)
+            self.assertEqual(self.model.document,before)
+
+    def test_fades_split_preserves_outer_edges(self):
+        self.model.set_fades(self.cid,poc.TICKS,poc.TICKS)
+        before = self.model.document
+        self.model.split(self.cid,3*poc.TICKS)
+        left,right = self.model.document["tracks"][0]["clips"]
+        self.assertEqual(left["effects"]["video_in"],poc.TICKS)
+        self.assertNotIn("video_out",left["effects"])
+        self.assertEqual(right["effects"]["video_out"],poc.TICKS)
+        self.assertNotIn("video_in",right["effects"])
+        self.model.undo()
+        self.assertEqual(self.model.document,before)
+
+    def test_audio_fade_trim_and_overwrite(self):
+        aid = self.a1["clips"][0]["id"]
+        self.model.set_fades(aid,2*poc.TICKS,2*poc.TICKS)
+        self.model.trim(aid,"right",3*poc.TICKS,magnet=False)
+        fx = self.model.document["tracks"][3]["clips"][0]["effects"]
+        self.assertEqual(fx["audio_in"]+fx["audio_out"],3*poc.TICKS)
+        self.model.undo()
+        self.model.move([self.a2["clips"][0]["id"]],0,self.a1["id"],magnet=False,overwrite=True)
+        left,_,right = self.model.document["tracks"][3]["clips"]
+        self.assertEqual(left["effects"],{"audio_in":2*poc.TICKS})
+        self.assertEqual(right["effects"],{"audio_out":2*poc.TICKS})
+
+    def test_fades_copy_and_lock(self):
+        self.model.set_fades(self.cid,poc.FRAME,2*poc.FRAME)
+        cid = self.model.duplicate_clips([self.cid])[0]
+        self.assertEqual(next(c for c in self.model.document["tracks"][0]["clips"] if c["id"]==cid)["effects"]["video_out"],2*poc.FRAME)
+        self.model.toggle_track(self.top["id"],"locked")
+        before = self.model.document
+        with self.assertRaises(ValueError):
+            self.model.set_fades(cid,0,0)
+        self.assertEqual(self.model.document,before)

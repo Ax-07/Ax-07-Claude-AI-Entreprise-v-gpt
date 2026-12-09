@@ -527,7 +527,7 @@ ApplicationWindow {
                         property int startY: 0
                         property real vectorX: 0
                         property real vectorY: 0
-                        readonly property bool eligible: !!av && !!selected.id && !selected.locked &&
+                        readonly property bool eligible: !!av && !!selected.id && selected.kind === "video" && !selected.locked &&
                             !selected.hidden && root.displayedHead >= selected.start &&
                             root.displayedHead < selected.start+selected.duration &&
                             root.rulerPreview < 0 && !root.gestureKind &&
@@ -730,16 +730,25 @@ ApplicationWindow {
                 property var selected: editor ? editor.inspector : ({})
                 property string clipId: ""
                 readonly property bool editableClip: !!selected.id && !selected.locked
-                readonly property bool dirty: !!clipId && clipId === selected.id &&
+                property bool fadeTab: false
+                readonly property bool showFades: fadeTab || selected.kind === "audio"
+                readonly property bool fadeValid: fadeInField.value+fadeOutField.value <= Math.floor((selected.duration || 0)/root.frameTicks)
+                readonly property bool fadeDirty: !!clipId && clipId === selected.id &&
+                    (fadeInField.value !== selected.fadeInFrames || fadeOutField.value !== selected.fadeOutFrames)
+                readonly property bool dirty: showFades ? fadeDirty : (!!clipId && clipId === selected.id &&
                     (scaleField.value !== selected.scale || xField.value !== selected.x ||
                      yField.value !== selected.y || opacityField.value !== selected.opacity ||
-                     [0,90,180,270][rotationField.currentIndex] !== selected.rotation)
+                     [0,90,180,270][rotationField.currentIndex] !== selected.rotation))
                 readonly property bool editingText: visible && (scaleField.activeFocus || xField.activeFocus ||
                     yField.activeFocus || opacityField.activeFocus || rotationField.activeFocus ||
-                    rotationField.popup.visible)
+                    rotationField.popup.visible || fadeInField.activeFocus || fadeOutField.activeFocus)
                 function reload() {
                     let item = editor ? editor.inspector : ({})
+                    if (clipId !== (item.id || "")) fadeTab = item.kind === "audio"
                     clipId = item.id || ""
+                    fadeInField.to = fadeOutField.to = Math.floor((item.duration || 0)/root.frameTicks)
+                    fadeInField.value = item.fadeInFrames || 0
+                    fadeOutField.value = item.fadeOutFrames || 0
                     scaleField.value = item.id ? item.scale : 100
                     xField.value = item.id ? item.x : 0
                     yField.value = item.id ? item.y : 0
@@ -748,7 +757,9 @@ ApplicationWindow {
                 }
                 function applyDraft() {
                     if (!editableClip || !dirty || !root.idleGesture || clipId !== selected.id) return
-                    editor.setVisualTransform(clipId, scaleField.value, xField.value, yField.value,
+                    if (showFades) {
+                        if (fadeValid) editor.setFades(clipId,fadeInField.value,fadeOutField.value)
+                    } else editor.setVisualTransform(clipId, scaleField.value, xField.value, yField.value,
                                               opacityField.value, [0,90,180,270][rotationField.currentIndex])
                 }
                 Component.onCompleted: reload()
@@ -763,18 +774,24 @@ ApplicationWindow {
                     RowLayout {
                         Label { text: "INSPECTEUR"; color: "#a9b9cf"; font.bold: true }
                         Item { Layout.fillWidth: true }
+                        Tool { text: inspectorPanel.showFades ? "Image" : "Fondus"; objectName: "inspectorFadeTab"
+                            visible: inspectorPanel.selected.kind === "video"
+                            enabled: root.idleGesture
+                            Layout.preferredHeight: 24
+                            onClicked: inspectorPanel.fadeTab = !inspectorPanel.fadeTab }
+
                         Tool { text: "×"; Layout.preferredWidth: 27; Layout.preferredHeight: 24; onClicked: root.inspectorOpen = false }
                     }
                     Label {
                         Layout.fillWidth: true
                         text: inspectorPanel.selected.id ? inspectorPanel.selected.name +
-                              (inspectorPanel.selected.locked ? " · Verrouillé" : "") : "Sélectionner un clip vidéo"
+                              (inspectorPanel.selected.locked ? " · Verrouillé" : "") : "Sélectionner un clip"
                         color: "#e5eaf2"
                         font.bold: true
                         elide: Text.ElideRight
                     }
                     GridLayout {
-                        visible: !!inspectorPanel.selected.id
+                        visible: !!inspectorPanel.selected.id && !inspectorPanel.showFades
                         enabled: inspectorPanel.editableClip && root.idleGesture
                         columns: 2
                         Layout.fillWidth: true
@@ -821,11 +838,36 @@ ApplicationWindow {
                     popup.background: Rectangle { color: "#202938"; border.color: "#50627e"; radius: 4 }
                 }
                     }
+                    GridLayout {
+                        visible: !!inspectorPanel.selected.id && inspectorPanel.showFades
+                        enabled: inspectorPanel.editableClip && root.idleGesture
+                        columns: 2
+                        Layout.fillWidth: true
+                        Label { text: "Entrée (images)"; color: "#e5eaf2" }
+                        SpinBox { id: fadeInField; objectName: "fadeInField"; from: 0
+                            to: 0
+                            editable: true; Layout.fillWidth: true }
+                        Label { text: "Sortie (images)"; color: "#e5eaf2" }
+                        SpinBox { id: fadeOutField; objectName: "fadeOutField"; from: 0
+                            to: 0
+                            editable: true; Layout.fillWidth: true }
+                        Label {
+                            Layout.columnSpan: 2; Layout.fillWidth: true
+                            text: "Entrée : "+(fadeInField.value/30).toFixed(2)+" s · Sortie : "+(fadeOutField.value/30).toFixed(2)+" s"
+                            color: "#a9b9cf"; wrapMode: Text.Wrap
+                        }
+                        Label {
+                            Layout.columnSpan: 2; Layout.fillWidth: true
+                            text: inspectorPanel.fadeValid ? "30 images = 1 seconde" : "Fondus plus longs que le clip"
+                            color: inspectorPanel.fadeValid ? "#a9b9cf" : "#ff808e"
+                            wrapMode: Text.Wrap
+                        }
+                    }
                     Item { Layout.fillHeight: true }
                     Label {
                         Layout.fillWidth: true
                         text: !inspectorPanel.selected.id ? "Les propriétés apparaissent ici." :
-                              inspectorPanel.dirty ? "Modifications à appliquer" : "Position en % du cadre · centre = 0"
+                              inspectorPanel.dirty ? "Modifications à appliquer" : inspectorPanel.showFades ? "Fondus linéaires" : "Position en % du cadre · centre = 0"
                         color: inspectorPanel.dirty ? "#f8c46b" : "#a9b9cf"
                         font.pixelSize: 11
                         elide: Text.ElideRight
@@ -838,6 +880,11 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             Layout.preferredHeight: 28
                             onClicked: {
+                                if (inspectorPanel.showFades) {
+                                    fadeInField.value = 0
+                                    fadeOutField.value = 0
+                                    return
+                                }
                                 scaleField.value = 100
                                 xField.value = 0
                                 yField.value = 0
@@ -848,7 +895,8 @@ ApplicationWindow {
                         Tool {
                             text: "Appliquer"
                             objectName: "inspectorApply"
-                            enabled: inspectorPanel.editableClip && inspectorPanel.dirty && root.idleGesture
+                            enabled: inspectorPanel.editableClip && inspectorPanel.dirty && root.idleGesture &&
+                                     (!inspectorPanel.showFades || inspectorPanel.fadeValid)
                             Layout.fillWidth: true
                             Layout.preferredHeight: 28
                             onClicked: inspectorPanel.applyDraft()

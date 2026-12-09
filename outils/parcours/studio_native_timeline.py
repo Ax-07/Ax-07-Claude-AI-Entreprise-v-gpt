@@ -19,6 +19,7 @@ from ai_studio.studio.effects import DEFAULTS, validate_effects
 TRANSFORM = ('scale', 'x', 'y', 'opacity')
 TRANSFORM_DEFAULTS = {k: DEFAULTS[k] for k in TRANSFORM}
 VISUAL_DEFAULTS = {**TRANSFORM_DEFAULTS, 'rotation': DEFAULTS['rotation']}
+FADE_KEYS = {"video": ("video_in", "video_out"), "audio": ("audio_in", "audio_out")}
 
 HISTORY_LIMIT = 40
 MAX_TRACKS = 8
@@ -62,6 +63,28 @@ def gesture_report(samples):
             "max_ms": round(ordered[-1], 3)}
 
 
+def fit_fades(clip, *, keep_in=True, keep_out=True):
+    """Conserver les fondus des bords originaux ; borner aux images restantes."""
+    effects = dict(clip.get("effects", {}))
+    for a,b in FADE_KEYS.values():
+        incoming = effects.get(a, 0)//FRAME if keep_in else 0
+        outgoing = effects.get(b, 0)//FRAME if keep_out else 0
+        count = max(0, clip["duration"]//FRAME)
+        if incoming+outgoing > count:
+            incoming = incoming*count//(incoming+outgoing)
+            outgoing = count-incoming
+        for key, value in ((a,incoming),(b,outgoing)):
+            if value:
+                effects[key] = value*FRAME
+            else:
+                effects.pop(key,None)
+    if effects:
+        clip["effects"] = effects
+    else:
+        clip.pop("effects", None)
+    return clip
+
+
 class Timeline:
     """Snapshots validés, commandes atomiques et révision locale monotone."""
 
@@ -100,10 +123,13 @@ class Timeline:
         require(sum(len(t["clips"]) for t in doc["tracks"] if t["type"] == "video" and not t["hidden"]) <= 24,
                 "POC : 24 clips vidéo visibles maximum")
         for t in doc["tracks"]:
+            require(t["type"] in FADE_KEYS, "POC : pistes vidéo/audio uniquement")
             end = 0
             for c in sorted(t["clips"], key=lambda c: c["start"]):
-                require(set(c.get("effects", {})) <= (set(VISUAL_DEFAULTS) if t["type"] == "video" else set()),
-                        "POC : seules les transformations statiques vidéo sont prises en charge")
+                require(set(c.get("effects", {})) <= ((set(VISUAL_DEFAULTS) if t["type"] == "video" else set())
+                        | set(FADE_KEYS[t["type"]])), "POC : transformations statiques et fondus uniquement")
+                require(all(c.get("effects", {}).get(k,0)%FRAME == 0 for k in FADE_KEYS[t["type"]]),
+                        "Fondu non aligné sur une image")
                 require(c["start"] >= end, "Chevauchement sur cette piste")
                 require(all(c[k] % FRAME == 0 for k in ("start", "source_in", "duration")),
                         "Clip non aligné sur une image")
@@ -244,11 +270,11 @@ class Timeline:
                 continue
             left = a < start
             if left:
-                result.append({**clip, "duration": start-a})
+                result.append(fit_fades({**clip, "duration": start-a}, keep_out=False))
             if b > end:
-                result.append({**clip, "id": uuid.uuid4().hex if left else clip["id"],
+                result.append(fit_fades({**clip, "id": uuid.uuid4().hex if left else clip["id"],
                                "start": end, "source_in": clip["source_in"]+end-a,
-                               "duration": b-end})
+                               "duration": b-end}, keep_in=False))
         return result
 
     def copy_clips(self, ids):
@@ -313,6 +339,7 @@ class Timeline:
             require(track["type"] == kind, "Piste incompatible")
             if source.get("effects"):
                 clip["effects"] = deepcopy(source["effects"])
+                fit_fades(clip)
                 doc["schema_version"] = 2
             else:
                 clip.pop("effects", None)
@@ -327,7 +354,23 @@ class Timeline:
         effects = {"rotation": clip.get("effects", {}).get("rotation", 0), **effects}
         validate_effects(effects, clip["duration"], "video")
         doc["schema_version"] = 2
-        clip["effects"] = {k: v for k, v in effects.items() if v != VISUAL_DEFAULTS[k]}
+        preserved = {k: v for k,v in clip.get("effects", {}).items() if k in FADE_KEYS["video"]}
+        clip["effects"] = {**preserved, **{k: v for k, v in effects.items() if v != VISUAL_DEFAULTS[k]}}
+        if not clip["effects"]:
+            del clip["effects"]
+        return self._commit(doc)
+
+    def set_fades(self, cid, incoming, outgoing):
+        doc = self.document
+        track, clip = self._locate(doc, cid)
+        require(type(incoming) is int and type(outgoing) is int and
+                incoming >= 0 and outgoing >= 0 and incoming%FRAME == 0 and outgoing%FRAME == 0,
+                "Fondus : durée entière en images requise")
+        a,b = FADE_KEYS[track["type"]]
+        effects = {**clip.get("effects", {}), a:incoming, b:outgoing}
+        validate_effects(effects, clip["duration"], track["type"])
+        doc["schema_version"] = 2
+        clip["effects"] = {k:v for k,v in effects.items() if v != DEFAULTS[k]}
         if not clip["effects"]:
             del clip["effects"]
         return self._commit(doc)
@@ -345,6 +388,7 @@ class Timeline:
             c["duration"] = pos-c["start"]
         else:
             raise ValueError("Bord inconnu")
+        fit_fades(c)
         return self._commit(doc)
 
     def split(self, cid, position):
@@ -356,6 +400,8 @@ class Timeline:
         right = {**c, "id": uuid.uuid4().hex, "start": pos,
                  "source_in": c["source_in"]+delta, "duration": c["duration"]-delta}
         c["duration"] = delta
+        fit_fades(c, keep_out=False)
+        fit_fades(right, keep_in=False)
         t["clips"].append(right)
         self._commit(doc)
         return right["id"]
@@ -629,16 +675,20 @@ def gui(smoke=False, av_factory=None):
                 return {}
             for track in self._rows:
                 for clip in track["clips"]:
-                    if clip["id"] == self.selection[0] and track["type"] == "video":
+                    if clip["id"] == self.selection[0]:
+                        kind = track["type"]
+                        a,b = FADE_KEYS[kind]
+                        fx = clip.get("effects", {})
                         return {"id": clip["id"], "name": clip["label"], "locked": track["locked"],
-                                "hidden": track["hidden"], "start": clip["start"], "duration": clip["duration"],
-                                **VISUAL_DEFAULTS, **clip.get("effects", {})}
+                                "kind": kind, "hidden": track["hidden"], "start": clip["start"], "duration": clip["duration"],
+                                "fadeInFrames": fx.get(a,0)//FRAME, "fadeOutFrames": fx.get(b,0)//FRAME,
+                                **VISUAL_DEFAULTS, **fx}
             return {}
 
         @Slot(str, result=bool)
         def beginMonitorTransform(self, cid):
             item = self.inspector
-            if (self.av is None or item.get("id") != cid or item["locked"] or item["hidden"]
+            if (self.av is None or item.get("id") != cid or item.get("kind") != "video" or item["locked"] or item["hidden"]
                     or not item["start"] <= self.head < item["start"]+item["duration"]):
                 return False
             return self.av.begin_transform(cid, *(item[k] for k in TRANSFORM))
@@ -665,6 +715,10 @@ def gui(smoke=False, av_factory=None):
                 self.av.end_transform()
             self.apply(lambda: self.model.transform(cid, dict(scale=scale, x=x, y=y,
                                                               opacity=opacity, rotation=rotation)))
+
+        @Slot(str, int, int)
+        def setFades(self, cid, incoming_frames, outgoing_frames):
+            self.apply(lambda: self.model.set_fades(cid, incoming_frames*FRAME, outgoing_frames*FRAME))
 
         @Slot(str)
         def resetTransform(self, cid):

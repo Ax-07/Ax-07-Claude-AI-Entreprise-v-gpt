@@ -5,6 +5,7 @@ import argparse
 from array import array
 from concurrent.futures import ThreadPoolExecutor
 import gc
+from itertools import chain
 import json
 from pathlib import Path
 import runpy
@@ -14,6 +15,7 @@ import sys
 import tempfile
 import time
 import wave
+import uuid
 
 HERE = Path(__file__).resolve().parent
 editor = runpy.run_path(str(HERE / "studio_native_timeline.py"))
@@ -88,9 +90,63 @@ def fitted_rect(effects):
     return x, y, w, h
 
 
-def rect_for(effects):
+def fade_factor(position, duration, incoming, outgoing):
+    """Enveloppe linéaire en unités homogènes (images ou échantillons)."""
+    return max(0.0, min(1.0, position/incoming if incoming else 1.0,
+                        (duration-position)/outgoing if outgoing else 1.0))
+
+
+def rect_for(effects, alpha=1.0):
     x, y, w, h = fitted_rect(effects)
-    return f"{x} {y} {w} {h} {effects['opacity']/100:.6f}"
+    return f"{x} {y} {w} {h} {effects['opacity']/100*alpha:.6f}"
+
+
+def faded_audio_segment(folder, segment, effects):
+    name, start, source_in, duration = segment
+    incoming = effects.get("audio_in",0)//FRAME*SAMPLES
+    outgoing = effects.get("audio_out",0)//FRAME*SAMPLES
+    if not incoming and not outgoing:
+        return segment
+    if name not in ("a.wav","b.wav"):
+        raise ValueError("Source audio invalide")
+    count = duration*SAMPLES
+    with wave.open(str(folder/name),"rb") as w:
+        if (w.getframerate(),w.getnchannels(),w.getsampwidth()) != (RATE,2,2):
+            raise RuntimeError("Format audio fixture inattendu")
+        w.setpos(source_in*SAMPLES)
+        pcm = array("h",w.readframes(count))
+    if len(pcm) != 2*count:
+        raise RuntimeError("Source audio trop courte")
+    if sys.byteorder != "little":
+        pcm.byteswap()
+    # Appliquer seulement les échantillons des deux rampes.
+    for i in chain(range(incoming), range(count-outgoing,count)):
+        alpha = fade_factor(i,count,incoming,outgoing)
+        pcm[2*i] = round(pcm[2*i]*alpha)
+        pcm[2*i+1] = round(pcm[2*i+1]*alpha)
+    if sys.byteorder != "little":
+        pcm.byteswap()
+    target = folder/f"fade-{uuid.uuid4().hex}.wav"
+    with wave.open(str(target),"wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(pcm.tobytes())
+    return target.name,start,0,duration
+
+
+def audio_layers(doc, folder):
+    result = []
+    for track in reversed(doc["tracks"]):
+        if track["type"] != "audio":
+            continue
+        segments = []
+        if not track["muted"]:
+            for c in sorted(track["clips"],key=lambda c:c["start"]):
+                segment = (FILES[c["asset_id"]], c["start"]//FRAME, c["source_in"]//FRAME, c["duration"]//FRAME)
+                segments.append(faded_audio_segment(folder,segment,c.get("effects",{})))
+        result.append(segments)
+    return result
 
 
 def rotation_proxy(folder, name, rotation):
@@ -175,6 +231,7 @@ class Graph:
         self.attach(self.video, self.playlist([(BLACK, 0, 0, TOTAL)]), 0, 2)
         self.attach(self.audio, self.playlist([(SILENCE, 0, 0, TOTAL)]), 0, 1)
         self.transforms = {}
+        self.fading = {}
         for index, (cid, segment, effects) in enumerate(visual_entries(doc), 1):
             rotated = rotation_proxy(folder, segment[0], effects["rotation"])
             self.attach(self.video, self.playlist([(rotated, *segment[1:])]), index, 2)
@@ -186,8 +243,10 @@ class Graph:
             effect.set("halign", "left")
             effect.set("valign", "top")
             self.video.plant_transition(effect, 0, index)
-            self.transforms[cid] = (effect, rect_for(effects), segment[1], segment[1]+segment[3], effects["rotation"])
-        for index, segments in enumerate(layout["audio"], 1):
+            self.transforms[cid] = (effect, dict(effects), segment[1], segment[1]+segment[3])
+            if effects.get("video_in",0) or effects.get("video_out",0):
+                self.fading[cid] = self.transforms[cid]
+        for index, segments in enumerate(audio_layers(doc, folder), 1):
             self.attach(self.audio, self.playlist(segments), index, 1)
             mix = self.transition("mix")
             mix.set("sum", 1)
@@ -233,9 +292,17 @@ class Graph:
         self.refs.append(effect)
         return effect
 
-    def frame(self, pos):
+    @staticmethod
+    def alpha_at(pos, effects, start, end):
+        return fade_factor(pos-start,end-start,effects.get("video_in",0)/FRAME,
+                           effects.get("video_out",0)/FRAME)
+
+    def frame(self, pos, override=None):
         if not 0 <= pos < TOTAL:
             raise ValueError("Image hors timeline")
+        for cid,(effect, fx, start,end) in self.fading.items():
+            if start <= pos < end and (override is None or cid != override[0]):
+                effect.set("rect",rect_for(fx,self.alpha_at(pos,fx,start,end)))
         self.video.seek(pos)
         frame = self.video.get_frame()
         if not frame or not frame.is_valid():
@@ -246,14 +313,15 @@ class Graph:
         return raw
 
     def transient_frame(self, cid, pos, effects):
-        effect, original, start, end, rotation = self.transforms[cid]
+        effect, original, start, end = self.transforms[cid]
         if not start <= pos < end:
             raise ValueError("Clip hors de la tête de lecture")
+        alpha = self.alpha_at(pos,original,start,end)
         try:
-            effect.set("rect", rect_for({**effects, "rotation": rotation}))
-            return self.frame(pos)
+            effect.set("rect", rect_for({**original, **effects},alpha))
+            return self.frame(pos, override=(cid,))
         finally:
-            effect.set("rect", original)
+            effect.set("rect", rect_for(original,alpha))
 
     def pcm(self):
         path = self.folder/"edit-mix.wav"
@@ -333,6 +401,36 @@ def check(mlt, folder):
         return observed
 
     initial = test([(90, True, True), (150, False, False), (240, False, False)])
+    fade_model = editor["Timeline"](doc, assets)
+    fade_model.set_fades(vid,TICKS,TICKS)
+    fade_model.set_fades(aud,TICKS,TICKS)
+    faded = Graph(mlt,folder,fade_model.document)
+    full = Graph(mlt,folder,doc)
+    base_only = editor["Timeline"](doc,assets)
+    base_only.toggle_track(top["id"],"hidden")
+    background = Graph(mlt,folder,base_only.document)
+    pcm = faded.pcm()
+    full_pcm = full.pcm()
+    fade_measurements = []
+    # Comparaison au mélange attendu sur une zone intérieure de l'incrustation.
+    for pos in (60,75,90,105,119,75,60):
+        alpha = fade_factor(pos-60,60,30,30)
+        raw, fg, bg = faded.frame(pos), full.frame(pos), background.frame(pos)
+        for x,y in ((700,120),(720,140),(740,160)):
+            k = (y*WIDTH+x)*3
+            if max(abs(raw[k+c]-(fg[k+c]*alpha+bg[k+c]*(1-alpha))) for c in range(3)) > 24:
+                raise RuntimeError(f"Fondu vidéo incorrect à {pos}")
+        tone = multi["tone"](pcm,880,pos,frames=1)
+        reference_tone = multi["tone"](full_pcm,880,pos,frames=1)
+        expected = reference_tone*fade_factor(pos-60+0.5,60,30,30)
+        if abs(tone-expected) > .012:
+            raise RuntimeError(f"Fondu audio incorrect à {pos}: {tone} vs {expected}")
+        fade_measurements.append({"frame":pos,"alpha":round(alpha,4),"tone_880":round(tone,5)})
+    before = faded.frame(75)
+    faded.transient_frame(vid,75,dict(scale=50,x=0,y=0,opacity=100))
+    if faded.frame(75) != before:
+        raise RuntimeError("Fondu perdu après transformation temporaire")
+    del faded,full,background
     transient = Graph(mlt, folder, doc)
     before = transient.frame(90)
     preview = transient.transient_frame(vid, 90, dict(scale=50, x=0, y=0, opacity=100))
@@ -479,7 +577,7 @@ def check(mlt, folder):
             "reordered_video": True, "empty_timeline": True,
             "overwrite_video": True, "overwrite_audio": True,
             "clip_transform": True, "opacity_zero": True, "transient_transform": True,
-            "rotation_reference_mae": rotation_errors, "revision": timeline.revision,
+            "rotation_reference_mae": rotation_errors, "fade_measurements": fade_measurements, "revision": timeline.revision,
             "scope": "synthetic MLT content and offline PCM, not physical AV sync"}
 
 
@@ -498,6 +596,9 @@ class Worker:
             self.generated = True
         self.graph = None
         gc.collect()
+        # Le graphe précédent est libéré avant d'effacer ses sources PCM temporaires.
+        for path in self.folder.glob("fade-*.wav"):
+            path.unlink()
         self.graph = Graph(self.mlt, self.folder, doc)
         pcm = self.graph.pcm()
         return pcm.tobytes(), [multi["peak_at"](pcm, i) for i in range(TOTAL)]
