@@ -250,6 +250,73 @@ class Timeline:
                                "duration": b-end})
         return result
 
+    def copy_clips(self, ids):
+        require(ids and len(ids) == len(set(ids)), "Sélection invalide")
+        found = [(t, c) for t in self._doc["tracks"] for c in t["clips"] if c["id"] in ids]
+        require(len(found) == len(ids), "Clip introuvable")
+        return [(t["id"], t["type"], deepcopy(c)) for t, c in found]
+
+    def paste_clips(self, copied, position, destination=None, *, overwrite=False, protect_ids=()):
+        """Snapshot local ; collage atomique à partir de la première position."""
+        require(copied, "Presse-papiers vide")
+        doc = self.document
+        require(destination is None or len({tid for tid, _, _ in copied}) == 1,
+                "Collage sur une autre piste : sélection d'une seule piste")
+        anchor = min(c["start"] for _, _, c in copied)
+        shift = quantize(position)-anchor
+        incoming = {}
+        ids = []
+        for tid, kind, source in copied:
+            dest = self._track(doc, destination or tid)
+            require(dest["type"] == kind, "Piste incompatible")
+            clip = deepcopy(source)
+            clip["id"] = uuid.uuid4().hex
+            clip["start"] += shift
+            require(0 <= clip["start"] and clip["start"]+clip["duration"] <= HORIZON,
+                    "Montage hors limites")
+            incoming.setdefault(dest["id"], []).append(clip)
+            ids.append(clip["id"])
+        for tid, clips in incoming.items():
+            dest = self._track(doc, tid)
+            clips.sort(key=lambda c: c["start"])
+            for left, right in zip(clips, clips[1:]):
+                require(left["start"]+left["duration"] <= right["start"],
+                        "Chevauchement entre les copies")
+            for c in clips:
+                a, b = c["start"], c["start"]+c["duration"]
+                require(not any(o["id"] in protect_ids and a < o["start"]+o["duration"]
+                                and o["start"] < b for o in dest["clips"]),
+                        "La copie recouvrirait son original")
+                if overwrite:
+                    dest["clips"] = self.overwrite_interval(dest["clips"], a, b)
+                dest["clips"].append(c)
+            dest["clips"].sort(key=lambda c: c["start"])
+        if any(c.get("effects") for _, _, c in copied):
+            doc["schema_version"] = 2
+        self._commit(doc)
+        return ids
+
+    def duplicate_clips(self, ids, *, overwrite=False):
+        copied = self.copy_clips(ids)
+        end = max(c["start"]+c["duration"] for _, _, c in copied)
+        return self.paste_clips(copied, end, overwrite=overwrite, protect_ids=ids)
+
+    def paste_properties(self, copied, ids):
+        require(len(copied) == 1, "Copier un seul clip pour coller ses propriétés")
+        require(ids and len(ids) == len(set(ids)), "Sélection invalide")
+        _, kind, source = copied[0]
+        require(kind == "video", "Propriétés vidéo uniquement")
+        doc = self.document
+        for cid in ids:
+            track, clip = self._locate(doc, cid)
+            require(track["type"] == kind, "Piste incompatible")
+            if source.get("effects"):
+                clip["effects"] = deepcopy(source["effects"])
+                doc["schema_version"] = 2
+            else:
+                clip.pop("effects", None)
+        return self._commit(doc)
+
     def transform(self, cid, effects):
         doc = self.document
         track, clip = self._locate(doc, cid)
@@ -331,11 +398,13 @@ def gui(smoke=False, av_factory=None):
         headChanged = Signal()
         selectionChanged = Signal()
         inspectorChanged = Signal()
+        clipboardChanged = Signal()
         def __init__(self):
             super().__init__()
             doc, self.assets = fixture()
             self.model = Timeline(doc, self.assets)
             self.selection = []
+            self.clipboard = []
             self.head = 0
             self.message = "Sélectionne un clip, puis déplace-le ou rogne ses bords."
             self.magnet = True
@@ -477,6 +546,61 @@ def gui(smoke=False, av_factory=None):
                                 magnet=self.magnet and delta != 0,
                                 playhead=self.head, overwrite=overwrite)
                 self.selection = list(ids)
+            self.apply(action)
+
+        @Property(bool, notify=clipboardChanged)
+        def canPaste(self):
+            return bool(self.clipboard)
+
+        @Property(bool, notify=clipboardChanged)
+        def canPasteProperties(self):
+            return len(self.clipboard) == 1 and self.clipboard[0][1] == "video"
+
+        @Slot()
+        def copySelection(self):
+            try:
+                self.clipboard = self.model.copy_clips(self.selection)
+                self.clipboardChanged.emit()
+                self.message = f"{len(self.clipboard)} clip(s) copié(s)"
+            except ValueError as exc:
+                self.message = str(exc)
+            self.changed.emit()
+
+        @Slot()
+        def cutSelection(self):
+            def action():
+                copied = self.model.copy_clips(self.selection)
+                self.model.delete(self.selection)
+                self.clipboard = copied
+                self.clipboardChanged.emit()
+            self.apply(action)
+
+        @Slot(str, bool)
+        def pasteSelection(self, destination, overwrite):
+            def action():
+                self.selection = self.model.paste_clips(self.clipboard, self.head,
+                                                        destination or None, overwrite=overwrite)
+            self.apply(action)
+
+        @Slot(bool)
+        def duplicateSelection(self, overwrite):
+            def action():
+                self.selection = self.model.duplicate_clips(self.selection, overwrite=overwrite)
+            self.apply(action)
+
+        @Slot()
+        def pasteProperties(self):
+            self.apply(lambda: self.model.paste_properties(self.clipboard, self.selection))
+
+        @Slot(str, int, str, bool)
+        def copyDrop(self, cid, delta, destination, overwrite):
+            ids = self.selection if cid in self.selection else [cid]
+            def action():
+                copied = self.model.copy_clips(ids)
+                anchor = min(c["start"] for _, _, c in copied)
+                pos = anchor if delta == 0 else self.model.snap(anchor+delta, (), self.head, self.magnet)
+                self.selection = self.model.paste_clips(copied, pos, destination or None,
+                                                        overwrite=overwrite, protect_ids=ids)
             self.apply(action)
 
         @Slot(str)
@@ -708,6 +832,37 @@ def gui(smoke=False, av_factory=None):
                         phase = "playing"
                     elif phase == "playing" and av.playing and av.elapsed_us >= 200000 and av.shown > 105:
                         av_checks["playback"] = True
+                        av.pause()
+                        bridge.select(cid, False)
+                        before_copy = bridge.model.document
+                        copy_revision = bridge.revision
+                        bridge.copySelection()
+                        av_checks["copy_no_edit"] = bridge.canPaste and bridge.revision == copy_revision
+                        bridge.duplicateSelection(False)
+                        av_checks["duplicate_commit"] = (bridge.revision == copy_revision+1 and
+                                                         len(bridge.selection) == 1 and bridge.selection[0] != cid)
+                        bridge.undo()
+                        av_checks["duplicate_undo"] = bridge.model.document == before_copy
+                        bridge.select(cid, False)
+                        bridge.cutSelection()
+                        av_checks["cut_commit"] = (bridge.revision == copy_revision+3 and
+                                                   not bridge.selection and bridge.canPaste)
+                        bridge.seek(3*TICKS)
+                        bridge.pasteSelection("", False)
+                        pasted = next((c for track in bridge.model.document["tracks"]
+                                       for c in track["clips"] if c["id"] in bridge.selection), None)
+                        source = bridge.clipboard[0][2]
+                        av_checks["paste_commit"] = (pasted is not None and bridge.revision == copy_revision+4
+                                                    and pasted["start"] == 3*TICKS and
+                                                    pasted["asset_id"] == source["asset_id"] and
+                                                    pasted.get("effects") == source.get("effects"))
+                        bridge.undo()
+                        bridge.undo()
+                        av_checks["clipboard_undo"] = bridge.model.document == before_copy
+                        bridge.seek(105*FRAME)
+                        phase = "clipboard_restored"
+                    elif phase == "clipboard_restored" and av.ready and av.active_revision == bridge.revision:
+                        av_checks["clipboard_preview_restored"] = av.shown == 105
                         passed = all(av_checks.values())
                         app.exit(0 if passed else 1)
                         return

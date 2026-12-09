@@ -242,3 +242,86 @@ class TimelineTest(unittest.TestCase):
         self.model.toggle_track(self.top["id"], "locked")
         with self.assertRaises(ValueError):
             self.model.transform(self.cid, poc.TRANSFORM_DEFAULTS)
+
+
+    def test_copy_snapshot_and_paste_preserve_properties_without_new_asset(self):
+        snapshot = self.model.copy_clips([self.cid])
+        self.model.transform(self.cid, dict(scale=50, x=0, y=0, opacity=100))
+        copies = self.model.paste_clips(snapshot, 4*poc.TICKS)
+        doc = self.model.document
+        self.assertEqual(doc["asset_ids"], self.doc["asset_ids"])
+        original, copied = doc["tracks"][0]["clips"]
+        self.assertEqual(copied["id"], copies[0])
+        self.assertNotEqual(copied["id"], original["id"])
+        self.assertEqual(copied["effects"], self.top["clips"][0]["effects"])
+        self.assertEqual(copied["source_in"], original["source_in"])
+        self.assertEqual(copied["duration"], original["duration"])
+        self.assertEqual(copied["start"], 4*poc.TICKS)
+
+    def test_duplicate_group_relative_offsets_and_history(self):
+        aud = self.a2["clips"][0]["id"]
+        ids = self.model.duplicate_clips([self.cid, aud])
+        doc = self.model.document
+        copies = [c for t in doc["tracks"] for c in t["clips"] if c["id"] in ids]
+        self.assertEqual(len(copies), 2)
+        self.assertTrue(all(c["start"] == 4*poc.TICKS for c in copies))
+        self.assertEqual(self.model.revision, 1)
+        self.model.undo()
+        self.assertEqual(self.model.document, self.doc)
+        self.model.redo()
+        self.assertEqual(self.model.document, doc)
+
+    def test_cut_snapshot_and_paste_other_track(self):
+        snapshot = self.model.copy_clips([self.cid])
+        self.model.delete([self.cid])
+        self.model.paste_clips(snapshot, 2*poc.TICKS, self.base["id"], overwrite=True)
+        doc = self.model.document
+        self.assertEqual(doc["tracks"][0]["clips"], [])
+        self.assertEqual([c["start"] for c in doc["tracks"][1]["clips"]], [0,2*poc.TICKS,4*poc.TICKS])
+        self.assertEqual(doc["tracks"][1]["clips"][1]["effects"], self.top["clips"][0]["effects"])
+
+    def test_copy_protects_original_and_rejects_collision(self):
+        copied = self.model.copy_clips([self.cid])
+        for pos, target, overwrite, protect in (
+            (2*poc.TICKS, None, True, [self.cid]),
+            (2*poc.TICKS, self.base["id"], False, []),
+            (2*poc.TICKS, self.a1["id"], True, []),
+            (11*poc.TICKS, None, True, [])):
+            with self.assertRaises(ValueError):
+                self.model.paste_clips(copied, pos, target, overwrite=overwrite, protect_ids=protect)
+            self.assertEqual(self.model.document, self.doc)
+            self.assertEqual(self.model.revision, 0)
+
+    def test_paste_properties_only_and_reset(self):
+        copied = self.model.copy_clips([self.cid])
+        dest = self.base["clips"][0]["id"]
+        self.model.paste_properties(copied, [dest])
+        result = self.model.document["tracks"][1]["clips"][0]
+        self.assertEqual(result, {**self.base["clips"][0], "effects": self.top["clips"][0]["effects"]})
+        self.model.paste_properties(self.model.copy_clips([dest]), [self.cid])
+        self.model.undo()  # last operation no-op, undo the property paste
+        self.assertEqual(self.model.document, self.doc)
+
+    def test_paste_locked_or_missing_track_is_atomic(self):
+        copied = self.model.copy_clips([self.cid])
+        self.model.toggle_track(self.top["id"], "locked")
+        before = self.model.document
+        for target in (None, "f"*32):
+            with self.assertRaises(ValueError):
+                self.model.paste_clips(copied, 4*poc.TICKS, target, overwrite=True)
+            self.assertEqual(self.model.document, before)
+
+    def test_copy_group_different_tracks_rejects_single_destination(self):
+        copied = self.model.copy_clips([self.cid, self.a2["clips"][0]["id"]])
+        with self.assertRaises(ValueError):
+            self.model.paste_clips(copied, 4*poc.TICKS, self.base["id"], overwrite=True)
+        self.assertEqual(self.model.document, self.doc)
+
+
+    def test_paste_group_preserves_different_offsets(self):
+        aid = self.a2["clips"][0]["id"]
+        self.model.move([aid], poc.TICKS, magnet=False)
+        copied = self.model.copy_clips([self.cid, aid])
+        result = self.model.paste_clips(copied, 6*poc.TICKS)
+        clips = {c["id"]: c for track in self.model.document["tracks"] for c in track["clips"]}
+        self.assertEqual([clips[cid]["start"] for cid in result], [6*poc.TICKS, 7*poc.TICKS])

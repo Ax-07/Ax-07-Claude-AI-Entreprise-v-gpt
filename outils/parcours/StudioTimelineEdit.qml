@@ -15,7 +15,7 @@ ApplicationWindow {
     readonly property int trackCount: editor ? editor.rows.length : 0
     readonly property int laneHeight: 72
     readonly property int timelineHeight: 36 + laneHeight*trackCount
-    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !renameDialog.visible && !transformDialog.visible && !monitorCanvas.dragging
+    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !renameDialog.visible && !transformDialog.visible && !monitorCanvas.dragging && !clipMenu.visible
     readonly property real ticks: 240000
     readonly property int frameTicks: 8000
     property string gestureKind: ""
@@ -28,6 +28,7 @@ ApplicationWindow {
     property string gestureDestination: ""
     property string gestureError: ""
     property bool gestureOverwrite: false
+    property bool gestureCopy: false
     property int gestureOverlapCount: 0
     property var gestureRows: []
     property int gestureAnchor: 0
@@ -122,11 +123,12 @@ ApplicationWindow {
         }
         return distance <= 3*frameTicks ? nearest : target
     }
-    function beginGesture(kind, cid, x, y) {
+    function beginGesture(kind, cid, x, y, copy) {
         if (!idleGesture) return
         editor.pausePreview()
         let rows = editor.rows
         let ids = kind === "move" && editor.selectedIds.indexOf(cid) >= 0 ? editor.selectedIds : [cid]
+        copy = kind === "move" && !!copy
         let clips = []
         let points = [0, editor.playhead]
         for (let i=0; i<rows.length; ++i) {
@@ -135,7 +137,7 @@ ApplicationWindow {
                 if (ids.indexOf(c.id) >= 0)
                     clips.push({id:c.id, start:c.start, duration:c.duration, lane:i,
                                 label:c.label, type:rows[i].type})
-                else points.push(c.start, c.start+c.duration)
+                if (copy || ids.indexOf(c.id) < 0) points.push(c.start, c.start+c.duration)
             }
         }
         if (!clips.length) return
@@ -153,7 +155,8 @@ ApplicationWindow {
         gestureDestination = ""
         gestureError = ""
         gestureOverlapCount = 0
-        gestureOverwrite = kind === "move" && clips.length === 1 && overwriteBox.checked
+        gestureCopy = copy
+        gestureOverwrite = kind === "move" && (copy || clips.length === 1) && overwriteBox.checked
         gestureAnchor = kind === "move" ? clips.reduce((n, c) => Math.min(n, c.start), clips[0].start)
                         : clips[0].start + (kind === "right" ? clips[0].duration : 0)
         gestureRaw = kind === "move" ? 0 : gestureAnchor
@@ -206,7 +209,12 @@ ApplicationWindow {
                     gestureError = "Montage hors limites"
                     return
                 }
-                let overlaps = row.clips.filter(o => ids.indexOf(o.id) < 0 && start < o.start+o.duration && o.start < end)
+                let overlaps = row.clips.filter(o => (gestureCopy || ids.indexOf(o.id) < 0) &&
+                                                start < o.start+o.duration && o.start < end)
+                if (gestureCopy && overlaps.some(o => ids.indexOf(o.id) >= 0)) {
+                    gestureError = "La copie recouvrirait son original"
+                    return
+                }
                 if (overlaps.length) {
                     if (!gestureOverwrite) {
                         gestureError = "Chevauchement sur cette piste"
@@ -225,19 +233,21 @@ ApplicationWindow {
         gestureError = ""
         gestureOverlapCount = 0
         gestureOverwrite = false
+        gestureCopy = false
         gestureMoved = false
     }
     function finishGesture(x, y, additive) {
         if (!gestureKind) return
         updateGesture(x, y)
         let kind = gestureKind, cid = gestureId, raw = gestureRaw, moved = gestureMoved
-        let destination = gestureDestination, error = gestureError, overwrite = gestureOverwrite
+        let destination = gestureDestination, error = gestureError, overwrite = gestureOverwrite, copy = gestureCopy
         let events = gestureEvents, elapsed = Date.now()-gestureStartTime, gap = gestureMaxGap
         cancelGesture()
         if (moved) {
             editor.reportDrag(events, elapsed, gap)
             if (kind === "move") {
                 if (error) editor.rejectDrop(error)
+                else if (copy) editor.copyDrop(cid, raw, destination, overwrite)
                 else editor.dropClip(cid, raw, destination, overwrite)
             } else editor.trimClip(cid, kind, raw)
         } else if (kind === "move") editor.select(cid, additive)
@@ -283,6 +293,28 @@ ApplicationWindow {
     Shortcut { enabled: root.idleGesture; sequence: "Ctrl+Z"; onActivated: if (editor) editor.undo() }
     Shortcut { enabled: root.idleGesture; sequence: "Ctrl+Y"; onActivated: if (editor) editor.redo() }
     Shortcut { enabled: root.idleGesture; sequence: "Delete"; onActivated: if (editor) editor.remove() }
+    Shortcut { enabled: root.idleGesture && !!editor && editor.selectionCount > 0; sequence: "Ctrl+C"; onActivated: editor.copySelection() }
+    Shortcut { enabled: root.idleGesture && !!editor && editor.selectionCount > 0; sequence: "Ctrl+X"; onActivated: editor.cutSelection() }
+    Shortcut { enabled: root.idleGesture && !!editor && editor.canPaste; sequence: "Ctrl+V"; onActivated: editor.pasteSelection("", overwriteBox.checked) }
+    Shortcut { enabled: root.idleGesture && !!editor && editor.selectionCount > 0; sequence: "Ctrl+D"; onActivated: editor.duplicateSelection(overwriteBox.checked) }
+    Shortcut { enabled: root.idleGesture && !!editor && editor.canPasteProperties && editor.selectionCount > 0; sequence: "Ctrl+Shift+V"; onActivated: editor.pasteProperties() }
+    Menu {
+        id: clipMenu
+        property string targetTrack: ""
+        function openOn(tid) {
+            targetTrack = tid
+            popup()
+        }
+        MenuItem { text: "Copier   Ctrl+C"; enabled: !!editor && editor.selectionCount > 0; onTriggered: editor.copySelection() }
+        MenuItem { text: "Couper   Ctrl+X"; enabled: !!editor && editor.selectionCount > 0; onTriggered: editor.cutSelection() }
+        MenuItem { text: "Coller à la tête   Ctrl+V"; enabled: !!editor && editor.canPaste; onTriggered: editor.pasteSelection("", overwriteBox.checked) }
+        MenuItem { text: "Coller à la tête sur cette piste"; enabled: !!editor && editor.canPaste && !!clipMenu.targetTrack; onTriggered: editor.pasteSelection(clipMenu.targetTrack, overwriteBox.checked) }
+        MenuItem { text: "Dupliquer   Ctrl+D"; enabled: !!editor && editor.selectionCount > 0; onTriggered: editor.duplicateSelection(overwriteBox.checked) }
+        MenuItem { text: "Coller les propriétés   Ctrl+Shift+V"; enabled: !!editor && editor.canPasteProperties && editor.selectionCount > 0; onTriggered: editor.pasteProperties() }
+        MenuSeparator {}
+        MenuItem { text: "Scinder"; enabled: !!editor && editor.selectionCount === 1; onTriggered: editor.split() }
+        MenuItem { text: "Supprimer"; enabled: !!editor && editor.selectionCount > 0; onTriggered: editor.remove() }
+    }
     Shortcut { enabled: root.idleGesture && !zoomSlider.activeFocus; sequence: "Left"; onActivated: root.stepHead(-root.frameTicks) }
     Shortcut { enabled: root.idleGesture && !zoomSlider.activeFocus; sequence: "Right"; onActivated: root.stepHead(root.frameTicks) }
     Shortcut { enabled: root.rulerPreview >= 0; sequence: "Escape"; onActivated: root.cancelHead() }
@@ -544,7 +576,7 @@ ApplicationWindow {
             Item { Layout.fillWidth: true }
             Label { text: "L : verrou · V/M : visibilité / sourdine"; color: "#a9b9cf" }
         }
-        Label { text: "Ctrl + clic : sélection multiple · Glisser : déplacement horizontal / vertical · Bords : trim"; color: "#a9b9cf" }
+        Label { text: "Ctrl + clic : sélection multiple · Alt + glisser : copie · Clic droit : édition · Ctrl+C / X / V / D"; color: "#a9b9cf"; wrapMode: Text.Wrap; Layout.fillWidth: true }
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -687,7 +719,15 @@ ApplicationWindow {
                         border.color: dropTarget ? (root.gestureError ? "#ff808e" : root.gestureOverlapCount ? "#f8c46b" : "#74d5a5") : "#303d50"
                         MouseArea {
                             anchors.fill: parent
-                            onPressed: function(mouse) { root.beginHead(mapToItem(scroll, mouse.x, 0).x, false) }
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onPressed: function(mouse) {
+                                if (mouse.button === Qt.LeftButton)
+                                    root.beginHead(mapToItem(scroll, mouse.x, 0).x, false)
+                            }
+                            onClicked: function(mouse) {
+                                if (mouse.button === Qt.RightButton && root.idleGesture)
+                                    clipMenu.openOn(lane.modelData.id)
+                            }
                             onPositionChanged: function(mouse) { if (pressed) root.updateHead(mapToItem(scroll, mouse.x, 0).x) }
                             onReleased: function(mouse) { root.endHead(mapToItem(scroll, mouse.x, 0).x) }
                             onCanceled: root.cancelHead()
@@ -714,7 +754,7 @@ ApplicationWindow {
                                     border.color: "#f8c46b"
                                     opacity: 0.8
                                 }
-                                opacity: root.gestureMoved && root.gestureClips.some(c => c.id === modelData.id) ? 0.3 : 1
+                                opacity: root.gestureMoved && !root.gestureCopy && root.gestureClips.some(c => c.id === modelData.id) ? 0.3 : 1
                                 border.width: selected ? 2 : 1
                                 border.color: selected ? "#f8c46b" : "#65849f"
                                 clip: true
@@ -727,6 +767,16 @@ ApplicationWindow {
                                     color: "white"
                                 }
                                 MouseArea {
+                                    anchors.fill: parent
+                                    acceptedButtons: Qt.RightButton
+                                    z: 3
+                                    onClicked: function(mouse) {
+                                        if (!root.idleGesture) return
+                                        if (!clipBox.selected) editor.select(clipBox.modelData.id, false)
+                                        clipMenu.openOn(lane.modelData.id)
+                                    }
+                                }
+                                MouseArea {
                                     id: body
                                     objectName: "clipBody_" + clipBox.modelData.id
                                     enabled: !lane.modelData.locked
@@ -737,7 +787,7 @@ ApplicationWindow {
                                     onPressed: function(mouse) {
                                         multi = (mouse.modifiers & Qt.ControlModifier) !== 0
                                         let pos = mapToItem(scroll.contentItem, mouse.x, mouse.y)
-                                        root.beginGesture("move", clipBox.modelData.id, pos.x, pos.y)
+                                        root.beginGesture("move", clipBox.modelData.id, pos.x, pos.y, (mouse.modifiers & Qt.AltModifier) !== 0)
                                     }
                                     onPositionChanged: function(mouse) {
                                         if (pressed) {
@@ -768,7 +818,7 @@ ApplicationWindow {
                                             cursorShape: Qt.SizeHorCursor
                                             onPressed: function(mouse) {
                                                 let pos = mapToItem(scroll.contentItem, mouse.x, mouse.y)
-                                                root.beginGesture(grip.modelData, clipBox.modelData.id, pos.x, pos.y)
+                                                root.beginGesture(grip.modelData, clipBox.modelData.id, pos.x, pos.y, false)
                                             }
                                             onPositionChanged: function(mouse) {
                                                 if (pressed) {
@@ -876,7 +926,7 @@ ApplicationWindow {
         Label {
             text: root.gestureError || (root.gestureOverlapCount > 0 ?
                   "Écrasement : " + root.gestureOverlapCount + " clip(s) rogné(s) ou remplacé(s), sans décalage" :
-                  (editor ? editor.status : ""))
+                  root.gestureCopy && root.gestureMoved ? "Copie · relâcher pour dupliquer" : (editor ? editor.status : ""))
             color: root.gestureError ? "#ff808e" : root.gestureOverlapCount > 0 ? "#f8c46b" : "#e5eaf2"
             Layout.fillWidth: true; wrapMode: Text.Wrap
         }
