@@ -248,6 +248,9 @@ def run_task(cfg, db, llm, guard, task, *, text_only=False, confirmation=None) -
         return "skipped"
     if current["execution_scope"] != "legacy":      # ancien mode documentaire isolé (retiré, ADR-019) : inerte
         return "skipped"
+    individual_only = current["selected_text_only"] == 1
+    if individual_only and (not text_only or confirmation is None):
+        return "skipped"
     from contextlib import ExitStack
     from .process_lock import task_gate, execution_mode_gate, MaintenanceBusy
     with ExitStack() as stack:
@@ -257,7 +260,8 @@ def run_task(cfg, db, llm, guard, task, *, text_only=False, confirmation=None) -
             stack.enter_context(task_gate(cfg.db_path))
         except MaintenanceBusy:
             return "skipped"
-        claimed = db.claim_task(task["id"], task["attempts"])
+        claimed = (db.claim_task(task["id"], task["attempts"], selected_text=True)
+                   if individual_only else db.claim_task(task["id"], task["attempts"]))
         if claimed is None:
             return "skipped"
         # Le corps historique utilise le nombre d'essais AVANT cette acquisition

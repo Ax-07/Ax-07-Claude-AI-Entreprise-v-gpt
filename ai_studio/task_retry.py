@@ -18,6 +18,8 @@ def retry_legacy(cfg, db, task_id=None):
             row = db.task(task_id)
             if row is not None and row["execution_scope"] != "legacy":
                 raise RetryRefused("Tâche de l'ancien mode documentaire isolé (retiré) : relance impossible.")
+            if row is not None and row["selected_text_only"] == 1:
+                return 0
             # Une tâche individuelle déjà engagée reste exclue définitivement de ce port.
             # Préserver le contrat historique : zéro tâche modifiée, même si son coût
             # est incertain.
@@ -28,7 +30,7 @@ def retry_legacy(cfg, db, task_id=None):
                     "SELECT 1 FROM budget_reservations WHERE task_id=?", (task_id,)):
                 raise RetryRefused("Dépense non résolue : réconciliation préalable requise.")
         sql = ("UPDATE tasks SET status='pending', attempts=0 WHERE status IN ('failed','blocked') "
-               "AND execution_scope='legacy' "
+               "AND execution_scope='legacy' AND selected_text_only=0 "
                "AND NOT EXISTS (SELECT 1 FROM budget_operations o WHERE o.task_id=tasks.id "
                "AND (o.operation_key LIKE 'selected-text:v1:%' OR o.state IN ('active','uncertain'))) "
                "AND NOT EXISTS (SELECT 1 FROM budget_reservations r WHERE r.task_id=tasks.id)")

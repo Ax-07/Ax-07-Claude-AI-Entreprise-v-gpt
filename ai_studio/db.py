@@ -15,7 +15,7 @@ DEPENDENCIES_READY = (
     " OR COALESCE(p.outcome,'') NOT IN ('completed','verified')"
     " OR p.objective_id IS NOT tasks.objective_id OR p.order_ref IS NOT tasks.order_ref"
     # Une tâche de l'ancien mode documentaire isolé (retiré, ADR-019) ne satisfait jamais un prérequis.
-    " OR p.execution_scope IS NOT 'legacy'))"
+    " OR p.execution_scope IS NOT 'legacy' OR p.selected_text_only IS NOT 0))"
 )
 
 # Activités de l'entreprise (modèle divisionnel avec services partagés). Les tâches sans activité sont « transverses ».
@@ -309,7 +309,7 @@ class DB:
                 schema.enable_wal(self.conn)
             schema.migrate(self.conn, schema.STUDIO_MIGRATIONS, (self._baseline_r09, self._task_dependencies_v1, self._task_execution_scope_v1,
                                                                     self._crm_opposition_v3, self._support_tickets_v5,
-                                                                    self._marketing_campaigns_v6))
+                                                                    self._marketing_campaigns_v6, self._selected_text_scope_v7))
             # R05 : adoption métier permanente, distincte du versionnement.
             self._adopt_missing_budget_reservations()
             from .module_witness import verify_open
@@ -428,6 +428,28 @@ class DB:
         from .marketing_campaigns import install
         install(conn)
 
+    def _selected_text_scope_v7(self, conn):
+        # Une tâche individuelle ne doit jamais entrer dans la file autonome,
+        # même si elle n'a pas encore réservé de budget. Migration additive.
+        conn.execute("ALTER TABLE tasks ADD COLUMN selected_text_only INTEGER NOT NULL DEFAULT 0 "
+                     "CHECK(selected_text_only IN (0,1))")
+        # Reprise des créations identifiables du port historique.
+        # Aucun classement par titre, consigne ou état de la tâche.
+        conn.execute("UPDATE tasks SET selected_text_only=1 WHERE execution_scope='legacy' "
+                     "AND created_by='owner' AND depth=0 AND parent_id IS NULL "
+                     "AND objective_id IS NULL AND order_ref IS NULL AND activity IS NULL "
+                     "AND EXISTS (SELECT 1 FROM events e WHERE e.task_id=tasks.id "
+                     "AND e.agent='proprietaire' AND e.kind='task' "
+                     "AND e.message='Tâche textuelle #' || tasks.id || ' créée')")
+        schema.execute_script(conn, """
+            CREATE TRIGGER task_selected_text_scope_immutable
+            BEFORE UPDATE OF selected_text_only ON tasks
+            WHEN NEW.selected_text_only IS NOT OLD.selected_text_only
+            BEGIN
+                SELECT RAISE(ABORT, 'périmètre individuel immuable');
+            END;
+        """)
+
     def _migrate(self):
         # Historique figé de la version 1 : ne pas ajouter de nouvelles étapes ici.
         for table, col, ddl in self.MIGRATIONS:
@@ -521,7 +543,12 @@ class DB:
     def add_task(self, title: str, agent: str, description: str = "", priority: int = 3,
                  parent_id: int | None = None, objective_id: int | None = None,
                  created_by: str = "owner", depth: int = 0, order_ref: int | None = None,
-                 depends_on: list[int] | None = None) -> int:
+                 depends_on: list[int] | None = None, *, selected_text_only: bool = False) -> int:
+        if type(selected_text_only) is not bool:
+            raise ValueError("Périmètre individuel invalide.")
+        if selected_text_only and (created_by != "owner" or depth != 0 or parent_id is not None
+                                   or objective_id is not None or order_ref is not None or depends_on):
+            raise ValueError("Une tâche individuelle doit rester autonome et propriétaire.")
         t = iso()
         activity = None
         if parent_id is not None:          # une sous-tâche reste rattachée à la même mission, commande et activité
@@ -535,10 +562,10 @@ class DB:
             activity = o[0] if o else None
         if activity is None and order_ref is not None:
             activity = "services"
-        sql = ("INSERT INTO tasks(title, description, agent, priority, parent_id, objective_id, created_by, depth, created_at, updated_at, order_ref, activity)"
-               " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+        sql = ("INSERT INTO tasks(title, description, agent, priority, parent_id, objective_id, created_by, depth, created_at, updated_at, order_ref, activity, selected_text_only)"
+               " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)")
         params = (title, description, agent, max(1, min(5, int(priority))), parent_id, objective_id,
-                  created_by, depth, t, t, order_ref, activity)
+                  created_by, depth, t, t, order_ref, activity, int(selected_text_only))
         if depends_on is None or depends_on == []:
             return self.run(sql, params)
         if (type(depends_on) is not list or not 1 <= len(depends_on) <= 20
@@ -568,7 +595,7 @@ class DB:
         rows = self.q(
             "SELECT d.task_id,d.prerequisite_id,p.status,p.outcome,"
             " (p.id IS NOT NULL AND p.objective_id IS t.objective_id AND p.order_ref IS t.order_ref) AS same_scope,"
-            " (p.execution_scope IS 'legacy') AS proof_present"
+            " (p.execution_scope IS 'legacy' AND p.selected_text_only IS 0) AS proof_present"
             " FROM task_dependencies d JOIN tasks t ON t.id=d.task_id LEFT JOIN tasks p ON p.id=d.prerequisite_id"
             f" WHERE d.task_id IN ({marks}) ORDER BY d.task_id,d.prerequisite_id", tuple(ids))
         groups = {}
@@ -590,12 +617,14 @@ class DB:
         cols = ", ".join(f"{k}=?" for k in fields)
         self.run(f"UPDATE tasks SET {cols} WHERE id=?", (*fields.values(), task_id))
 
-    def claim_task(self, task_id: int, expected_attempts: int):
+    def claim_task(self, task_id: int, expected_attempts: int, *, selected_text: bool = False):
         """Acquisition atomique ; retourne la ligne fraîche du gagnant, sinon None.
 
         La sélection n'est qu'une proposition. Aucun appel modèle ni effet métier
         ne doit précéder la transition conditionnelle et sa validation durable.
         """
+        if type(selected_text) is not bool:
+            raise ValueError("Périmètre d'acquisition invalide.")
         if self.conn.in_transaction:
             raise RuntimeError("Acquisition de tâche dans une transaction ouverte refusée.")
         self.conn.execute("BEGIN IMMEDIATE")
@@ -603,10 +632,11 @@ class DB:
             cur = self.conn.execute(
                 "UPDATE tasks SET status='running', attempts=attempts+1, updated_at=? "
                 "WHERE id=? AND status='pending' AND attempts=?"
+                " AND (selected_text_only=0 OR ?=1)"
                 " AND NOT EXISTS (SELECT 1 FROM objectives o WHERE o.id=tasks.objective_id AND o.status='archived')"
                 " AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.rowid=tasks.order_ref AND s.owner_check='archived')"
                 + DEPENDENCIES_READY,
-                (iso(), task_id, expected_attempts))
+                (iso(), task_id, expected_attempts, int(selected_text)))
             row = self.task(task_id) if cur.rowcount == 1 else None
             if row is not None and row["agent"] == "juridique":
                 # Une pause budgétaire peut restituer le compteur attempts.
@@ -624,7 +654,7 @@ class DB:
 
     def next_tasks(self, limit: int):
         # Les tâches de l'ancien mode documentaire isolé (retiré, ADR-019) restent en base, inertes.
-        scope = " AND execution_scope='legacy'"
+        scope = " AND execution_scope='legacy' AND selected_text_only=0"
         return self.q("SELECT * FROM tasks WHERE status='pending'"
                       " AND NOT EXISTS (SELECT 1 FROM objectives o WHERE o.id=tasks.objective_id AND o.status='archived')"
                       " AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.rowid=tasks.order_ref AND s.owner_check='archived')"

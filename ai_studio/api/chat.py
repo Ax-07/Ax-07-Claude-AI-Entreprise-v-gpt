@@ -35,7 +35,7 @@ def _create_selected_text(cfg, db, body):
     agent, title, description = body["agent"], body["title"].strip(), body["description"].strip()
     if agent not in ROLES or not 1 <= len(title) <= 200 or not 1 <= len(description) <= 20000:
         raise ApiError(400, "Agent, titre ou consigne invalide")
-    tid = db.add_task(title, agent, description, created_by="owner")
+    tid = db.add_task(title, agent, description, created_by="owner", selected_text_only=True)
     db.log("proprietaire", "task", f"Tâche textuelle #{tid} créée", tid)
     return task_detail(cfg, db, tid)
 

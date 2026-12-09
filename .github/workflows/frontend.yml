@@ -215,6 +215,15 @@ jobs:
       - name: Studio (propositions d'automation candidates et acceptation atomique)
         working-directory: .
         run: python -m unittest discover -s tests/modules/studio -p test_studio_automation_proposals.py -v
+      - name: Tâches individuelles (isolation, consentement et migration SQLite)
+        working-directory: .
+        env:
+          PYTHONPATH: tests
+          PYTHONUTF8: '1'
+        run: |
+          python -m unittest discover -s tests/integration -p test_selected_mode.py -v
+          python -m unittest discover -s tests/integration -p test_selected_text_consent.py -v
+          python -m unittest discover -s tests/sauvegardes -p test_schema_migrations.py -v
       - name: Studio natif (crayon automation JS sans Qt)
         working-directory: .
         run: node --test tests/modules/studio/test_automation_stroke.cjs

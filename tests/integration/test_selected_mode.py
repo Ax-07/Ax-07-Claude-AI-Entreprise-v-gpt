@@ -25,11 +25,54 @@ class SelectedModeHTTPTest(ServerBase):
             status, row, _ = self.req("POST", "/api/tasks", body, self.headers)
             self.assertEqual(status, 200)
         self.assertEqual(row["created_by"], "owner")
+        self.assertEqual(row["selected_text_only"], 1)
         self.assertEqual(row["status"], "pending")
         self.assertIsNone(row["objective_id"])
         self.assertIsNone(row["order_ref"])
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM tasks")[0], 1)
         self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations")[0], 0)
+
+    def test_individual_task_cannot_escape_after_mode_switch(self):
+        import os
+        import sqlite3
+        from ai_studio.llm import BudgetGuard
+        from ai_studio.task_retry import retry_legacy
+        self.cfg.data["provider"] = "anthropic"
+        with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "fixture-only"}):
+            body = {"agent": "data", "title": "Automation", "description": "Fixture"}
+            status, row, _ = self.req("POST", "/api/tasks", body, self.headers)
+            self.assertEqual(status, 200)
+            tid = row["id"]
+            ordinary = self.db.add_task("Ordinaire", "data")
+            fake = FakeLLM([[{"type": "text", "text": "Résultat borné"}]])
+            self.cfg.data["runtime"]["selected_text_enabled"] = False
+            self.assertEqual([t["id"] for t in self.db.next_tasks(20)], [ordinary])
+            self.assertIsNone(self.db.claim_task(tid, 0))
+            guard = BudgetGuard(self.cfg, self.db)
+            self.assertEqual(run_task(self.cfg, self.db, fake, guard, self.db.task(tid)), "skipped")
+            self.assertEqual(Studio(self.cfg, self.db, fake).run_selected_text(tid), "skipped")
+            self.assertEqual(fake.calls, [])
+            self.assertEqual(self.db.task(tid)["attempts"], 0)
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.db.set_task(tid, selected_text_only=0)
+            self.db.conn.rollback()
+            self.db.set_task(tid, status="blocked")
+            self.assertEqual(retry_legacy(self.cfg, self.db, tid), 0)
+            self.assertEqual(retry_legacy(self.cfg, self.db), 0)
+            self.assertEqual(self.db.task(tid)["status"], "blocked")
+            # Remise en attente de fixture seulement ; le port historique la refuse.
+            self.db.set_task(tid, status="pending")
+            self.cfg.data["runtime"]["selected_text_enabled"] = True
+            plan = self.req("GET", f"/api/tasks/{tid}")[1]["selected_text_preview"]
+            consent = {"confirm": True, "digest": plan["confirmation_digest"], "max_micros": 50000}
+            with patch("ai_studio.llm.make_llm", return_value=fake):
+                code, result, _ = self.req("POST", f"/api/tasks/{tid}/execute-text", consent, self.headers)
+                self.assertEqual(code, 200)
+                self.assertEqual(result["task"]["result"], "Résultat borné")
+                self.assertEqual(self.req("POST", f"/api/tasks/{tid}/execute-text", consent, self.headers)[0], 409)
+            self.assertEqual(len(fake.calls), 1)
+            self.assertEqual(fake.calls[0]["tools"], [])
+            self.assertEqual(self.db.task(ordinary)["status"], "pending")
 
     def test_reject_other_effect_routes_before_native_dispatch(self):
         tid = self.db.add_task("Ancienne tâche", "data")

@@ -447,3 +447,35 @@ un lot d'intégration après ouverture contrôlée du transport natif. Aucun
 changement de production, de budget ou de configuration.
 
 Smoke isolé Qt enrichi : ouvrir Instruction IA, préparer une demande, vérifier le refus d'une réponse non JSON, injecter une réponse de fixture Bézier libre, ouvrir la revue, accepter puis Undo. Aucun appel réseau nécessaire. La recette manuelle du parcours propriétaire complet est distincte et ne doit être effectuée qu'avec une configuration fournisseur et un plafond explicitement autorisés ; mode texte sélectionné exclusif, pas d'activation automatique dans le Studio.
+
+
+## Lot 07G.4.1 — Périmètre durable avant le transport natif
+
+Recette Windows 07G.3 : captures utilisateur montrant la revue d'une courbe
+Bézier à deux points, puis son application (révision 0 → 1). Le contrôle
+visuel du zoom, les raccourcis Undo/Redo et la provenance fournisseur
+ne sont pas démontrés par ces deux captures. CI 48362496808 réussie.
+
+Avant d'ajouter la création automatique depuis Qt, correction du socle
+individuel : une tâche enregistrée par /api/tasks pouvait encore être
+pending sans réservation R05 lorsque le propriétaire réactivait le moteur
+général. La migration additive SQLite v7 ajoute selected_text_only (0/1,
+immuable), fixé atomiquement à 1 par cette route. Les anciennes créations
+identifiables par l'événement propriétaire exact sont reprises ; aucune
+déduction à partir du titre ou du prompt. Les anciennes lignes sans preuve
+de création ne sont pas reclassées. Aucun changement de contenu ni de coût.
+
+Le planificateur, l'acquisition SQL ordinaire, le runner général, les
+prérequis et la relance historique refusent désormais ces tâches. Leur
+acquisition individuelle exige la confirmation existante ; les contrôles
+BudgetGuard/R05, le mode exclusif et la revalidation après claim restent
+en place. Les tâches générales historiques conservent leur comportement.
+Tests de changement de mode, refus de mutation de périmètre, refus de
+relance, exécution autorisée avec fournisseur fictif, non-rejeu et
+migration. CI dédiée étendue aux tests du mode sélectionné.
+
+Ce sous-lot ne crée ni transport réseau dans le Studio, ni bouton nouveau,
+ni appel réel. Avant le prochain sous-lot : qualifier la CI, puis adapter
+le transport local authentifié sans secret fournisseur dans Qt, avec
+aperçu exact du coût, confirmation distincte et résultat révisionné.
+Le mode individuel reste exclusif ; pas d'activation v3 en production.

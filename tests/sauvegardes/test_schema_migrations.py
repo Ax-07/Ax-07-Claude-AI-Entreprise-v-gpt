@@ -54,6 +54,24 @@ class SchemaMigrationTest(unittest.TestCase):
         self.assertIsNone(db.one("SELECT activity FROM tasks")[0])
         self.assertEqual(db.one("SELECT COUNT(*) FROM _hq_schema_migrations")[0], len(schema.STUDIO_MIGRATIONS))
 
+    def test_individual_scope_backfills_only_proven_historical_creations(self):
+        con = self.raw()
+        con.executescript(SCHEMA)
+        for title in ("Ancienne tâche individuelle", "Tâche ordinaire"):
+            con.execute("INSERT INTO tasks(title,agent,created_at,updated_at) VALUES (?,'data','2025','2025')", (title,))
+        con.execute("INSERT INTO events(ts,agent,kind,message,task_id) VALUES "
+                    "('2025','proprietaire','task','Tâche textuelle #1 créée',1)")
+        con.commit()
+        con.close()
+        db = self.open_db()
+        self.assertEqual([tuple(r) for r in db.q("SELECT id,selected_text_only FROM tasks ORDER BY id")], [(1,1),(2,0)])
+        self.assertEqual([r["id"] for r in db.next_tasks(10)], [2])
+        self.assertIsNone(db.claim_task(1, 0))
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.set_task(1, selected_text_only=0)
+        db.conn.rollback()
+        self.assertEqual(db.task(1)["selected_text_only"], 1)
+
     def test_engine_migrates_legacy_once_and_keeps_states(self):
         path = ai.root(self.cfg) / "engine.sqlite"
         con = self.raw(path)
