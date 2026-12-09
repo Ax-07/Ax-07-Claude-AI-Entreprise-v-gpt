@@ -77,3 +77,19 @@ class PendingFrameTest(unittest.TestCase):
         self.assertTrue(request.ready())
         with self.assertRaisesRegex(RuntimeError, "decode failed"):
             request.future.result()
+
+
+class PcmClockTest(unittest.TestCase):
+    def test_seek_offsets_are_exact_stereo_int16(self):
+        self.assertEqual(poc.pcm_offset(0), 0)
+        self.assertEqual(poc.pcm_offset(90), 576000)
+        self.assertEqual(poc.pcm_offset(179), 1145600)
+        for pos in (-1, 180):
+            with self.assertRaises(ValueError):
+                poc.pcm_offset(pos)
+
+    def test_audio_clock_is_relative_to_seek_and_bounded(self):
+        self.assertEqual(poc.audio_clock_frame(90, 0), 90)
+        self.assertEqual(poc.audio_clock_frame(90, 100000), 93)
+        self.assertEqual(poc.audio_clock_frame(90, -1000), 90)
+        self.assertEqual(poc.audio_clock_frame(90, 4000000), 179)

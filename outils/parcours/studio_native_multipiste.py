@@ -55,6 +55,17 @@ def read_pcm(path):
     return pcm
 
 
+def pcm_offset(frame):
+    """Octet du premier échantillon stéréo Int16 de l'image demandée."""
+    if not 0 <= frame < TOTAL:
+        raise ValueError("Position PCM hors timeline")
+    return frame * SAMPLES * 4
+
+
+def audio_clock_frame(origin, processed_us):
+    return min(TOTAL - 1, origin + max(0, processed_us) * FPS // 1_000_000)
+
+
 def peak_at(pcm, frame):
     start = frame * SAMPLES * 2
     chunk = pcm[start:start + SAMPLES * 2]
@@ -291,9 +302,9 @@ class Worker:
 
 
 def gui(worker, folder, smoke):
-    from PySide6.QtCore import QObject, Property, QTimer, QUrl, Signal, Slot
+    from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QObject, Property, QTimer, QUrl, Signal, Slot
     from PySide6.QtGui import QGuiApplication, QImage
-    from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+    from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QMediaDevices, QtAudio
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuick import QQuickImageProvider
     from PySide6.QtQuickControls2 import QQuickStyle
@@ -324,14 +335,27 @@ def gui(worker, folder, smoke):
             self.delivered = self.skipped = 0
             self.drifts = []
             self.level = 0.0
-            self.player = QMediaPlayer(self)
-            self.output = QAudioOutput(self)
-            self.output.setVolume(.18)
-            self.player.setAudioOutput(self.output)
-            self.player.errorOccurred.connect(self.audio_error)
-            self.player.mediaStatusChanged.connect(self.media_status)
-            self.player.seekableChanged.connect(lambda _: self.changed.emit())
-            self.player.setSource(QUrl.fromLocalFile(str(folder / "mix.wav")))
+            self.audio_origin = 0
+            self.audio_elapsed_us = 0
+            self.audio_format = QAudioFormat()
+            self.audio_format.setSampleRate(RATE)
+            self.audio_format.setChannelCount(2)
+            self.audio_format.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+            device = QMediaDevices.defaultAudioOutput()
+            self.device_available = not device.isNull()
+            self.format_supported = self.device_available and device.isFormatSupported(self.audio_format)
+            self.buffer = QBuffer(self)
+            self.buffer.setData(QByteArray(worker.pcm.tobytes()))
+            if not self.buffer.open(QIODevice.OpenModeFlag.ReadOnly):
+                raise RuntimeError("Ouverture du tampon PCM impossible")
+            self.sink = None
+            if self.format_supported:
+                self.sink = QAudioSink(device, self.audio_format, self)
+                self.sink.setVolume(0.0 if smoke else .18)
+                self.sink.setBufferSize(RATE * 4 // 10)
+            self.audio_problem = ("" if self.format_supported else
+                                  "Sortie audio absente" if not self.device_available else
+                                  "Sortie incompatible PCM 48 kHz stéréo Int16")
             self.timer = QTimer(self)
             self.timer.setInterval(8)
             self.timer.timeout.connect(self.tick)
@@ -355,11 +379,11 @@ def gui(worker, folder, smoke):
 
         @Property(bool, notify=changed)
         def ready(self):
-            return self.serial > 0 and not self.error and self.player.isSeekable()
+            return self.serial > 0 and not self.error and self.sink is not None
 
         @Property(str, notify=changed)
         def status(self):
-            return self.error or (f"Images livrées : {self.delivered} | Sauts : {self.skipped}" +
+            return self.error or self.audio_problem or (f"Images livrées : {self.delivered} | Sauts : {self.skipped}" +
                                   (f" | Écart position audio / image : {self.drifts[-1]:.0f} ms"
                                    if self.drifts else " | Prêt si audio chargé"))
 
@@ -367,48 +391,74 @@ def gui(worker, folder, smoke):
         def waveform(self):
             return [peak_at(worker.pcm, i) for i in range(TOTAL)]
 
-        def audio_error(self, error, message):
-            self.error = "Audio Qt : " + message
+        def halt_audio(self):
             self.playing_now = False
-            self.player.stop()
-            self.changed.emit()
+            if self.sink is not None:
+                self.sink.reset()
 
-        def media_status(self, status):
-            if status == QMediaPlayer.MediaStatus.EndOfMedia:
-                self.playing_now = False
-                self.desired = TOTAL - 1
+        def audio_position_ms(self):
+            return self.audio_origin * 1000 / FPS + self.audio_elapsed_us / 1000
+
+        def start_audio(self):
+            if not self.ready:
+                return
+            self.halt_audio()
+            if self.desired == TOTAL - 1:
+                self.desired = 0
+            self.generation += 1
+            self.audio_origin = self.desired
+            self.audio_elapsed_us = 0
+            if not self.buffer.seek(pcm_offset(self.audio_origin)):
+                raise RuntimeError("Recherche PCM impossible")
+            self.sink.start(self.buffer)
+            if self.sink.error() != QtAudio.Error.NoError:
+                raise RuntimeError("Ouverture audio : " + self.sink.error().name)
+            self.playing_now = True
+
+        def fail(self, exc):
+            self.error = str(exc)
+            self.timer.stop()
+            self.halt_audio()
             self.changed.emit()
 
         @Slot(int)
         def seek(self, pos):
             self.generation += 1
-            self.playing_now = False
-            self.player.pause()
+            self.halt_audio()
             self.desired = max(0, min(TOTAL - 1, pos))
-            self.player.setPosition(round(self.desired * 1000 / FPS))
             self.changed.emit()
 
         @Slot()
         def toggle(self):
             if not self.ready:
                 return
-            if self.playing_now:
-                self.playing_now = False
-                self.player.pause()
-            else:
-                if self.desired == TOTAL - 1:
-                    self.desired = 0
-                self.player.setPosition(round(self.desired * 1000 / FPS))
-                self.playing_now = True
-                self.player.play()
-            self.changed.emit()
+            try:
+                if self.playing_now:
+                    self.audio_elapsed_us = self.sink.processedUSecs()
+                    self.desired = audio_clock_frame(self.audio_origin, self.audio_elapsed_us)
+                    self.halt_audio()
+                    self.generation += 1
+                else:
+                    self.start_audio()
+                self.changed.emit()
+            except Exception as exc:
+                self.fail(exc)
 
         def tick(self):
             if self.error:
                 return
             try:
                 if self.playing_now:
-                    self.desired = min(TOTAL - 1, self.player.position() * FPS // 1000)
+                    if self.sink.error() != QtAudio.Error.NoError:
+                        raise RuntimeError("Sortie audio : " + self.sink.error().name)
+                    self.audio_elapsed_us = self.sink.processedUSecs()
+                    self.desired = audio_clock_frame(self.audio_origin, self.audio_elapsed_us)
+                    if self.sink.state() == QtAudio.State.IdleState and self.buffer.atEnd():
+                        self.desired = TOTAL - 1
+                        self.halt_audio()
+                        self.changed.emit()
+                    elif self.sink.state() == QtAudio.State.StoppedState:
+                        raise RuntimeError("Sortie audio arrêtée prématurément")
                 if self.pending is not None and self.pending.ready():
                     pending = self.pending
                     self.pending = None
@@ -421,7 +471,7 @@ def gui(worker, folder, smoke):
                             raise RuntimeError("Image Qt invalide")
                         if self.playing_now:
                             self.skipped += max(0, pos - self.pos - 1)
-                            self.drifts.append(abs(self.player.position() - pos * 1000 / FPS))
+                            self.drifts.append(abs(self.audio_position_ms() - pos * 1000 / FPS))
                         self.provider.image = image
                         self.pos = pos
                         self.serial += 1
@@ -431,17 +481,12 @@ def gui(worker, folder, smoke):
                 if self.pending is None and (not self.serial or self.desired != self.pos):
                     self.pending = PendingFrame(self.desired, self.generation, worker.request(self.desired))
             except Exception as exc:
-                self.error = f"Lecture vidéo : {exc}"
-                self.playing_now = False
-                self.timer.stop()
-                self.player.stop()
-                self.changed.emit()
+                self.fail(f"Lecture audio/vidéo : {exc}")
 
         def stop(self):
             self.timer.stop()
-            self.playing_now = False
-            self.player.stop()
-            self.player.setSource(QUrl())
+            self.halt_audio()
+            self.buffer.close()
 
     app = QGuiApplication([sys.argv[0]])
     QQuickStyle.setStyle("Basic")
@@ -455,40 +500,63 @@ def gui(worker, folder, smoke):
     engine.addImageProvider("preview", provider)
     engine.rootContext().setContextProperty("studio", bridge)
     smoke_result = False
+    phase = "first_frame"
+    reason = None
+    observed = {}
     try:
         engine.load(QUrl.fromLocalFile(str(Path(__file__).with_name("StudioMultipiste.qml").resolve())))
         if not engine.rootObjects():
             raise RuntimeError("Chargement QML impossible")
         if smoke:
-            deadline = time.monotonic() + 10
+            deadline = time.monotonic() + 15
             def check():
-                nonlocal smoke_result
+                nonlocal smoke_result, phase, reason
                 if bridge.error or time.monotonic() > deadline:
+                    reason = bridge.error or "Délai : " + phase
                     app.exit(1)
                     return
-                elif bridge.serial and bridge.player.isSeekable():
-                    if bridge.desired != 90:
-                        bridge.seek(90)
-                    elif bridge.pos == 90:
-                        smoke_result = True
-                        app.exit(0)
-                if not smoke_result and not bridge.error and time.monotonic() <= deadline:
-                    QTimer.singleShot(50, check)
+                if phase == "first_frame" and bridge.serial:
+                    bridge.seek(90)
+                    phase = "video_seek"
+                elif phase == "video_seek" and bridge.pos == 90:
+                    if bridge.audio_problem:
+                        reason = bridge.audio_problem
+                        app.exit(1)
+                        return
+                    bridge.toggle()  # Volume nul uniquement pendant le smoke test.
+                    phase = "audio_clock"
+                elif phase == "audio_clock" and bridge.audio_elapsed_us >= 100_000 and bridge.pos > 90:
+                    smoke_result = True
+                    phase = "complete"
+                    app.exit(0)
+                    return
+                QTimer.singleShot(50, check)
             QTimer.singleShot(50, check)
         code = app.exec()
     finally:
+        observed = {
+            "phase": phase,
+            "video_frame": bridge.pos,
+            "images_delivered": bridge.delivered,
+            "audio_device_available": bridge.device_available,
+            "audio_format_supported": bridge.format_supported,
+            "audio_processed_ms": round(bridge.audio_elapsed_us / 1000, 3),
+            "audio_state": bridge.sink.state().name if bridge.sink is not None else None,
+            "audio_error": bridge.sink.error().name if bridge.sink is not None else None,
+        }
         bridge.stop()
         delete(engine)
     if smoke:
         ok = code == 0 and smoke_result and not warnings
         print(json.dumps({"qml_smoke": "ok" if ok else "failed",
-                          "qml_warning_count": len(warnings), "audio_seekable_during_test": smoke_result,
-                          "error": bridge.error or (None if smoke_result else "Délai ou fermeture avant validation")}))
+                          "qml_warning_count": len(warnings), **observed,
+                          "error": reason or bridge.error or (None if smoke_result else "Fermeture avant validation")},
+                         ensure_ascii=False))
         return 0 if ok else 1
     print(json.dumps({"delivered": bridge.delivered, "clock_skips": bridge.skipped,
                       "audio_position_delta_p95_ms": round(sorted(bridge.drifts)[math.ceil(.95 * len(bridge.drifts))-1], 2)
                       if bridge.drifts else None,
-                      "scope": "Qt reported audio position vs delivered image, not physical AV sync"}))
+                      "scope": "QAudioSink processed audio vs delivered image, not physical AV sync"}))
     return code
 
 
