@@ -278,3 +278,58 @@ class AutomationProposalTest(unittest.TestCase):
         self.assertTrue(handoff.prepare(model,self.selected,self.assets,"Zoom"))
         self.assertTrue(handoff.invalidate(model,[self.cid]))
         self.assertIsNone(handoff.request)
+
+
+    def test_agent_missing_unused_endpoint_handles_only(self):
+        import json
+        from ai_studio.studio import automation_agent_bridge as ab
+        from ai_studio.studio import automation_curves as ac
+        model=poc["Timeline"](self.doc,self.assets,automation_enabled=True)
+        session=poc["AutomationReview"]()
+        handoff=poc["AgentHandoff"]()
+        self.assertTrue(handoff.prepare(model,[self.cid],self.assets,"Zoom doux"))
+        request=handoff.request
+        duration=2*poc["TICKS"]
+        curve={"interpolation":"bezier","points":[
+            {"offset":0,"value":35000,"out_value":35000},
+            {"offset":duration,"value":60000,"in_value":60000}]}
+        payload={"schema":1,"request_id":request.request_id,"operations":[
+            {"op":"set_envelope","clip_id":self.cid,"parameter":"scale","curve":curve}]}
+        reply=json.dumps(payload)
+        # Missing active control points must not be fabricated.
+        for point,key in ((0,"out_value"),(1,"in_value")):
+            bad=deepcopy(payload)
+            del bad["operations"][0]["curve"]["points"][point][key]
+            self.assertFalse(handoff.receive(model,[self.cid],self.assets,json.dumps(bad),session,source="server"))
+            self.assertIn(key+" manquant",handoff.message)
+            self.assertIs(handoff.request,request)
+            self.assertIsNone(session.pending)
+        # Invalid supplied values, unknown fields and stale IDs remain rejected.
+        for key,value in (("in_value",None),("in_value",999999),("surplus",0)):
+            bad=deepcopy(payload)
+            bad["operations"][0]["curve"]["points"][0][key]=value
+            with self.assertRaises(StudioError):
+                ab.prepare_reply(self.doc,self.assets,[self.cid],0,request,json.dumps(bad),frame_ticks=self.frame)
+        bad=deepcopy(payload)
+        bad["request_id"]="f"*32
+        self.assertFalse(handoff.receive(model,[self.cid],self.assets,json.dumps(bad),session,source="server"))
+        self.assertTrue(handoff.receive(model,[self.cid],self.assets,reply,session,source="server"))
+        self.assertEqual(session.view["source"],"server")
+        self.assertIn("2 poignée(s)",session.view["message"])
+        self.assertEqual(model.document,self.doc)
+        self.assertEqual(model.revision,0)
+        fixed=session.view["rows"][0]["curve"]
+        expected=deepcopy(curve)
+        expected["points"][0]["in_value"]=35000
+        expected["points"][1]["out_value"]=60000
+        self.assertEqual(fixed,expected)
+        for t in (0,duration//4,duration//2,3*duration//4,duration):
+            self.assertEqual(ac.evaluate(fixed,t),ac.evaluate(curve,t))
+        self.assertTrue(session.accept(model,[self.cid]))
+        self.assertEqual(model.revision,1)
+        model.undo()
+        self.assertEqual(model.document,self.doc)
+        model.redo()
+        self.assertEqual(model.document["tracks"][0]["clips"][0]["automation"]["scale"],fixed)
+        self.assertNotIn("in_value",curve["points"][0])
+        self.assertNotIn("out_value",curve["points"][1])

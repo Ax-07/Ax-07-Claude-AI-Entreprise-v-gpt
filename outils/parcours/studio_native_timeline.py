@@ -657,15 +657,19 @@ class AgentHandoff:
             return True
         return False
 
-    def receive(self,model,selection,assets,text,review):
+    def receive(self,model,selection,assets,text,review,*,source="imported"):
         try:
             require(self.request is not None,"Générer d'abord la demande")
+            normalizations=[]
             proposal=agent_bridge.prepare_reply(model.document,assets,selection,model.revision,
-                                                self.request,text,frame_ticks=FRAME)
+                                                self.request,text,frame_ticks=FRAME,normalizations=normalizations)
             if proposal is None:
                 self.clear("La réponse ne contient aucune automation applicable.")
                 return False
-            review.present(model,selection,assets,proposal,"imported")
+            review.present(model,selection,assets,proposal,source)
+            if normalizations and normalizations[0]:
+                review._view["message"] += (" · %d poignée(s) d'extrémité inutilisée(s) complétée(s) "
+                                            "sans modifier la courbe." % normalizations[0])
             self.clear("Réponse validée")
             return True
         except ValueError as exc:
@@ -873,7 +877,8 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
                     "cost":str(rec.cost_usd) if rec and bound else "",
                     "credential":bool(rec and bound and rec.credential_present),
                     "canExecute":bool(rec and bound and rec.can_execute and self._task_preview_verified and not self._task_executed),
-                    "canCopy":bool(rec and bound and rec.result_ready)}
+                    "canCopy":bool(rec and bound and rec.result_ready),
+                    "canReview":bool(rec and bound and rec.result_ready and self._task_preview_verified)}
 
         def _start_task(self, action, fn, *args, **kwargs):
             self._task_action = action
@@ -958,6 +963,28 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
                 QGuiApplication.clipboard().setText(rec.result)
                 self._task_message = "Résultat copié. Colle-le dans Réponse JSON et vérifie-le."
                 self.taskChanged.emit()
+
+        @Slot(result=bool)
+        def reviewAgentTaskResult(self):
+            rec = self._task_record
+            req = self._current_task_request()
+            if (self.taskBusy or self.transportBusy or not self._task_preview_verified
+                    or rec is None or req is None or req is not self._task_request
+                    or not rec.result_ready or rec.intent.request_id != req.request_id
+                    or rec.intent.prompt != req.prompt):
+                return False
+            ok = self.agent_handoff.receive(self.model,self.selection,self.assets,rec.result,
+                                            self.automation_review,source="server")
+            if self.agent_handoff.request is None:
+                message = self.agent_handoff.message
+                self._reset_task()
+                self._task_message = message
+            elif not ok:
+                self._task_message = self.agent_handoff.message
+            self.taskChanged.emit()
+            self.handoffChanged.emit()
+            self.proposalChanged.emit()
+            return ok
 
         @Property(bool,notify=handoffChanged)
         def handoffReady(self):

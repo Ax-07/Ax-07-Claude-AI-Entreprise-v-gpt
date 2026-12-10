@@ -554,3 +554,37 @@ aperçu, consentement, non-rejeu, refus sur modification de consigne et
 plafond insuffisant. Tests d'unités monétaires et transport incertain.
 CI et vérification graphique Windows requises. Mode individuel toujours
 exclusif ; aucun changement du schéma v3 de production.
+
+
+## Lot 07G.4.4 — Revue directe du résultat et extrémités Bézier
+
+CI 07G.4.3 (48530905505) réussie. Recette Windows : tâche #102
+créée et exécutée, réponse copiée depuis la tâche, refus initial du
+validateur (in_value du premier point et out_value du dernier absents),
+puis JSON complété manuellement accepté par l'utilisateur.
+
+Le bouton « Vérifier le résultat » transmet directement le résultat
+done/answered borné de la tâche liée à la demande actuelle à la même
+validation révisionnée que l'import manuel. Aucun nouveau transport
+ni appel fournisseur. Les résultats obsolètes, partiels ou non vérifiés
+ne sont pas admissibles. La revue identifie la source serveur locale,
+sans certifier la provenance du fournisseur ou la qualité du contenu.
+Le montage reste inchangé tant que le propriétaire n'accepte pas.
+Copier JSON et import manuel restent disponibles en secours.
+
+Le contrat de prompt donne un exemple complet Bézier. Lors de l'import,
+seuls in_value du premier point et out_value du dernier, si absents,
+peuvent être complétés avec value. Ces ordonnées ne participent à aucun
+segment. La revue indique le nombre de compléments. Aucune valeur
+présente, poignée active, interpolation, durée ni sélection n'est
+corrigée. Le validateur normal reste intégralement obligatoire.
+Un champ actif absent reçoit un diagnostic avec opération et point.
+Tests de non-régression : refus de poignées actives absentes, valeurs
+invalides, champs supplémentaires, mauvaise demande, égalité de la
+courbe évaluée, absence de mutation avant acceptation et undo/redo.
+Titre du Studio mis à jour ; aperçu JSON de la consigne indenté sans
+changer le prompt transmis ni son empreinte.
+
+CI et recette graphique du bouton direct restent à qualifier. Aucune
+activation du format v3 en production, aucun changement budgétaire,
+aucune dépendance supplémentaire.

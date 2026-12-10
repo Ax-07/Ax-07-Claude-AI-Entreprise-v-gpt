@@ -26,7 +26,12 @@ si la demande utilisateur demande explicitement de remplacer cette courbe.
 curve contient interpolation et points. Interpolation linear, hold, bezier ou mixed.
 Chaque point contient offset (ticks relatifs au clip, multiple de frame_ticks)
 et value (millièmes de l'unité, voir min/max).
-Pour bezier/mixed, ajouter in_value et out_value, dans les mêmes bornes ;
+Pour bezier/mixed, chaque point DOIT contenir offset, value, in_value et out_value,
+même au premier et dernier point. Pour les poignées inutilisées aux extrémités,
+reprendre value. Exemple de curve pour un clip de 480000 ticks (adapter à la
+durée, à la grille et aux bornes réelles, ne pas recopier aveuglément) :
+{"interpolation":"bezier","points":[{"offset":0,"value":35000,"in_value":35000,"out_value":35000},{"offset":480000,"value":60000,"in_value":60000,"out_value":60000}]}.
+Ce Bézier à deux points produit une accélération puis un ralentissement doux ;
 in_time/out_time facultatifs, distances temporelles relatives à l'extrémité
 du segment en 3 000 000 000 unités (défaut 1 000 000 000), somme des
 poignées d'un segment <= 3 000 000 000. En mixed, chaque point porte aussi
@@ -99,7 +104,36 @@ def parse_reply(text,request):
     return {"schema":1,"operations":payload["operations"]}
 
 
-def prepare_reply(doc,assets,selected,revision,request,text,*,frame_ticks):
+def _complete_unused_handles(plan):
+    """Complète seulement les deux ordonnées sans effet sur la courbe.
+
+    Le premier in_value et le dernier out_value ne participent à aucun
+    segment. Ne jamais inventer une poignée utilisée, ni changer une
+    valeur fournie, un mode, un temps, un clip ou un paramètre.
+    Le validateur normal reste obligatoire après cette projection.
+    """
+    repairs = 0
+    for index, operation in enumerate(plan["operations"], 1):
+        curve = operation.get("curve") if isinstance(operation,dict) else None
+        if not isinstance(curve,dict) or curve.get("interpolation") not in ("bezier","mixed"):
+            continue
+        points = curve.get("points")
+        if not isinstance(points,list) or not points:
+            continue
+        for i,point in enumerate(points):
+            if not isinstance(point,dict):
+                continue
+            for key,unused in (("in_value",i==0),("out_value",i==len(points)-1)):
+                if key in point:
+                    continue
+                require(unused and type(point.get("value")) is int,
+                        f"Opération {index}, point {i+1} : {key} manquant.")
+                point[key] = point["value"]
+                repairs += 1
+    return repairs
+
+
+def prepare_reply(doc,assets,selected,revision,request,text,*,frame_ticks,normalizations=None):
     require(isinstance(request,Request),"Demande inconnue")
     require(type(revision) is int and revision==request.revision and _digest(doc)==request.base_digest,
             "Demande obsolète : le montage a changé")
@@ -111,4 +145,8 @@ def prepare_reply(doc,assets,selected,revision,request,text,*,frame_ticks):
     plan=parse_reply(text,request)
     if not plan["operations"]:
         return None
-    return ap.prepare(doc,assets,selected,revision,plan,frame_ticks=frame_ticks)
+    repairs = _complete_unused_handles(plan)
+    proposal = ap.prepare(doc,assets,selected,revision,plan,frame_ticks=frame_ticks)
+    if normalizations is not None:
+        normalizations.append(repairs)
+    return proposal

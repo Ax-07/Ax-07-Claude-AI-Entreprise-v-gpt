@@ -27,7 +27,7 @@ ApplicationWindow {
                                       (upperVisible ? minimumMonitorHeight : 0)))
     visible: true
     color: "#10141c"
-    title: av ? "Command HQ | Studio natif — Lot 07G.3" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
+    title: av ? "Command HQ | Studio natif — Lot 07G.4.4" : editor && editor.automationAvailable ? "Command HQ | Automations — Lot 07C" : "Command HQ | Studio natif — Lot 04A"
     readonly property real horizonTicks: editor ? editor.horizonTicks : 12*240000
     readonly property real horizonSeconds: horizonTicks/ticks
     readonly property int horizonFrames: Math.round(horizonTicks/frameTicks)
@@ -1043,7 +1043,15 @@ ApplicationWindow {
             ScrollView {
                 Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 75
                 TextArea {
-                    text: agentTaskDialog.task.prompt || ""
+                    text: {
+                        // Présentation uniquement : le texte transmis et son empreinte restent exacts.
+                        const raw = agentTaskDialog.task.prompt || ""
+                        const split = raw.lastIndexOf("\n\n")
+                        if (split < 0) return raw
+                        try {
+                            return raw.slice(0,split)+"\n\n"+JSON.stringify(JSON.parse(raw.slice(split+2)),null,2)
+                        } catch(e) { return raw }
+                    }
                     readOnly: true
                     textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
@@ -1105,9 +1113,21 @@ ApplicationWindow {
                 onClicked: { taskConsent.checked=false; taskBudget.clear(); editor.refreshAgentTask() }
             }
             Tool {
-                text: "Copier le résultat"
+                text: "Copier JSON"
                 enabled: !!editor && !editor.taskBusy && !!agentTaskDialog.task.canCopy
                 onClicked: editor.copyAgentTaskResult()
+            }
+            Tool {
+                objectName: "reviewAgentTaskResultButton"
+                text: "Vérifier le résultat"
+                enabled: !!editor && !editor.taskBusy && !editor.transportBusy && !!agentTaskDialog.task.canReview
+                onClicked: {
+                    if (editor.reviewAgentTaskResult()) {
+                        agentTaskDialog.close()
+                        agentDialog.close()
+                        proposalDialog.open()
+                    }
+                }
             }
             Item { Layout.fillWidth: true }
             Tool { text: "Fermer"; enabled: !!editor && !editor.taskBusy; onClicked: agentTaskDialog.close() }
@@ -1153,7 +1173,9 @@ ApplicationWindow {
             spacing: 10
             Label {
                 Layout.fillWidth: true
-                text: proposalDialog.review.source==="imported" ?
+                text: proposalDialog.review.source==="server" ?
+                      "RÉPONSE DU SERVEUR LOCAL · Contenu IA à vérifier" :
+                      proposalDialog.review.source==="imported" ?
                       "RÉPONSE IMPORTÉE · Origine non authentifiée · Aucun appel depuis le Studio" :
                       "SIMULATION LOCALE · Aucun agent IA connecté"
                 color: "#f8c46b"; font.bold: true; wrapMode: Text.Wrap
