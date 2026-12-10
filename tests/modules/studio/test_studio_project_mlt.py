@@ -1,0 +1,107 @@
+"""08A.2.3 : grille exacte, plan fermé et contrat des coupes MLT."""
+from copy import deepcopy
+from pathlib import Path
+import unittest
+from ai_studio.studio import project_mlt as pm
+from ai_studio.studio.models import TICKS, StudioError, new_document
+
+
+class PlanTest(unittest.TestCase):
+    def setUp(self):
+        doc=new_document("Montage")
+        doc["settings"]["fps_num"]=25
+        self.step=TICKS//25
+        self.aid="a"*32
+        doc["asset_ids"]=[self.aid]
+        self.clip={"id":"b"*32,"asset_id":self.aid,"start":5*self.step,
+                   "source_in":10*self.step,"duration":25*self.step}
+        self.track={"id":"c"*32,"type":"video","name":"V1","locked":False,
+                    "hidden":False,"muted":False,"clips":[self.clip]}
+        doc["tracks"]=[self.track]
+        self.snap={"schema":1,"id":"d"*32,"revision":1,"document":doc,
+                   "assets":{self.aid:{"kind":"video","filename":"x.mp4","duration_ticks":20*TICKS}}}
+
+    def test_exact_grid_and_horizon(self):
+        self.clip["start"]=20*TICKS
+        result=pm.plan(self.snap)
+        self.assertEqual(result["total"],525)
+        self.assertEqual(result["segments"],[{"asset_id":self.aid,"start":500,"source_in":10,"duration":25}])
+        self.assertEqual((result["width"],result["height"]),(960,540))
+        self.assertEqual(pm.samples(result),[0,262,499,500,524])
+        self.snap["document"]["settings"].update(width=1080,height=1920)
+        self.assertEqual(pm.profile(self.snap["document"]["settings"]),(288,512))
+        self.snap["document"]["settings"].update(fps_num=30000,fps_den=1001)
+        self.clip.update(start=8008,source_in=16016,duration=24024)
+        self.assertEqual(pm.plan(self.snap)["total"],4)
+
+    def test_reject_unsupported(self):
+        self.clip["start"]+=1
+        with self.assertRaises(StudioError):
+            pm.plan(self.snap)
+        self.clip["start"]-=1
+        second=deepcopy(self.clip)
+        second["id"]="e"*32
+        self.track["clips"].append(second)
+        with self.assertRaisesRegex(StudioError,"Superpositions"):
+            pm.plan(self.snap)
+        self.track["clips"].pop()
+        self.snap["document"]["schema_version"]=2
+        self.clip["effects"]={"scale":50}
+        with self.assertRaisesRegex(StudioError,"Effets"):
+            pm.plan(self.snap)
+        self.clip.pop("effects")
+        self.track["hidden"]=True
+        with self.assertRaisesRegex(StudioError,"clips vidéo visibles"):
+            pm.plan(self.snap)
+        self.track["clips"].clear()
+        self.assertIsNone(pm.plan(self.snap))
+
+    def test_proxy_contract(self):
+        layout=pm.plan(self.snap)
+        proxy={"kind":"video","fps_num":25,"fps_den":1,"frames":100,"width":320,"height":180,
+               "path":Path(self.aid+".mp4")}
+        pm.validate_sources(layout,{self.aid:proxy})
+        for change in ({"frames":34},{"height":200},{"fps_num":30},{"path":Path("other.mp4")}):
+            with self.assertRaises(StudioError):
+                pm.validate_sources(layout,{self.aid:{**proxy,**change}})
+
+    def test_graph_inclusive_cuts_and_blanks(self):
+        class Profile:
+            def __getattr__(self,key):
+                return lambda *args:None
+        class Factory:
+            def init(self,_):
+                return object()
+        class Producer:
+            def __init__(self,*args):
+                self.args=args
+            def is_valid(self):
+                return True
+            def get_length(self):
+                return 100
+            def set(self,*args):
+                pass
+        class Playlist:
+            def __init__(self,p):
+                self.calls=[]
+                self.length=0
+            def blank(self,n):
+                self.calls.append(("blank",n))
+                self.length+=n+1
+            def append(self,source,a,b):
+                self.calls.append(("cut",a,b))
+                self.length+=b-a+1
+                return 0
+            def get_length(self):
+                return self.length
+        class MLT:
+            pass
+        MLT.Profile=Profile
+        MLT.Factory=Factory
+        MLT.Producer=Producer
+        MLT.Playlist=Playlist
+        layout=pm.plan(self.snap)
+        layout["total"]=40
+        graph=pm.Graph(MLT,layout,Path("."))
+        self.assertEqual(graph.playlist.calls,[("blank",4),("cut",10,34),("blank",9)])
+        self.assertEqual(graph.playlist.get_length(),40)

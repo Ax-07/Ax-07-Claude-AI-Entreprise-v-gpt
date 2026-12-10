@@ -1,4 +1,4 @@
-"""08A.2.2 : navigateur Qt et qualification locale des proxies."""
+"""08A.2.3 : navigateur Qt, qualification des proxies et aperçu MLT muet."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sys
@@ -8,16 +8,16 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from ai_studio.studio import project_local_transport as transport
 from ai_studio.studio import project_media_transport as media_transport
-from ai_studio.studio import project_proxies
+from ai_studio.studio import project_proxies, project_mlt
 from ai_studio.studio.models import TICKS
 from ai_studio.studio.native_projects import PAGE
 
 
 def main():
     from PySide6.QtCore import Qt, QTimer
-    from PySide6.QtGui import QColor, QBrush, QPen
+    from PySide6.QtGui import QColor, QBrush, QPen, QImage, QPixmap
     from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,
-        QPushButton,QTreeWidget,QTreeWidgetItem,QSplitter,QGraphicsScene,QGraphicsView,QHeaderView)
+        QPushButton,QTreeWidget,QTreeWidgetItem,QSplitter,QGraphicsScene,QGraphicsView,QHeaderView,QComboBox,QDialog)
 
     app=QApplication([sys.argv[0]])
     app.setStyle("Fusion")
@@ -33,7 +33,7 @@ def main():
     class Window(QWidget):
         def __init__(self):
             super().__init__()
-            self.setWindowTitle("Command HQ | Studio natif — Lot 08A.2.2")
+            self.setWindowTitle("Command HQ | Studio natif — Lot 08A.2.3")
             self.resize(1160,760)
             self.session=None
             self.page=None
@@ -95,9 +95,11 @@ def main():
             media_controls=QHBoxLayout()
             self.verify_media=QPushButton("Vérifier les médias")
             self.proxy_button=QPushButton("Tester les proxies")
+            self.preview_button=QPushButton("Aperçu MLT (muet)")
             self.cancel_button=QPushButton("Annuler")
             media_controls.addWidget(self.verify_media)
             media_controls.addWidget(self.proxy_button)
+            media_controls.addWidget(self.preview_button)
             media_controls.addWidget(self.cancel_button)
             media_controls.addStretch(1)
             rv.addLayout(media_controls)
@@ -117,7 +119,7 @@ def main():
             split.addWidget(right)
             split.setSizes([350,800])
             layout.addWidget(split,1)
-            footer=QLabel("Qualification des proxies uniquement · aucune lecture MLT, édition, sauvegarde, export ou IA · 240 000 ticks/s")
+            footer=QLabel("Aperçu MLT par images, sans son · aucune édition, sauvegarde, export ou IA · 240 000 ticks/s")
             footer.setWordWrap(True)
             layout.addWidget(footer)
             self.login.clicked.connect(self.connect_server)
@@ -130,6 +132,7 @@ def main():
             self.open.clicked.connect(self.open_project)
             self.verify_media.clicked.connect(self.check_media)
             self.proxy_button.clicked.connect(self.check_proxies)
+            self.preview_button.clicked.connect(self.check_preview)
             self.cancel_button.clicked.connect(self.cancel_check)
             self.catalog.itemSelectionChanged.connect(self.controls)
             self.catalog.itemDoubleClicked.connect(lambda *_: self.open_project())
@@ -148,7 +151,8 @@ def main():
             self.open.setEnabled(not busy and connected and bool(self.catalog.selectedItems()))
             self.verify_media.setEnabled(not busy and connected and self.snapshot is not None)
             self.proxy_button.setEnabled(not busy and connected and self.snapshot is not None)
-            self.cancel_button.setEnabled(busy and self.action in ("media","proxy") and self.cancel_media is not None
+            self.preview_button.setEnabled(not busy and connected and self.snapshot is not None)
+            self.cancel_button.setEnabled(busy and self.action in ("media","proxy","preview") and self.cancel_media is not None
                                           and not self.cancel_media.is_set())
 
         def start(self,action,fn,*args):
@@ -212,8 +216,49 @@ def main():
             self.media_report.setText("Qualification FFmpeg : copies, conversion et contrôle des proxies…")
             self.start("proxy",project_proxies.verify_proxies,self.session,self.snapshot,self.cancel_media)
 
+        def check_preview(self):
+            if self.future is not None or self.session is None or self.snapshot is None:
+                return
+            self.cancel_media=Event()
+            self.media_report.setText("Préparation des proxies et décodage MLT des images…")
+            self.start("preview",project_mlt.preview,self.session,self.snapshot,self.cancel_media)
+
+        def show_preview(self,result):
+            dialog=QDialog(self)
+            dialog.setWindowTitle("Moniteur MLT · aperçu muet par images")
+            dialog.resize(780,520)
+            layout=QVBoxLayout(dialog)
+            note=QLabel(f"Révision {result['revision']} · {result['width']} × {result['height']} · "
+                        f"{result['fps_num']}/{result['fps_den']} i/s · {result['total']} images du montage. "
+                        "Aperçu échantillonné : pas de lecture continue, pas de son.")
+            note.setWordWrap(True)
+            layout.addWidget(note)
+            frame_selector=QComboBox()
+            picture=QLabel()
+            picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            picture.setMinimumSize(320,180)
+            layout.addWidget(picture,1)
+            layout.addWidget(frame_selector)
+            for pos,_ in result["frames"]:
+                seconds=pos*result["fps_den"]/result["fps_num"]
+                frame_selector.addItem(f"Image {pos} · {seconds:.3f} s")
+            def display(index):
+                if not 0<=index<len(result["frames"]):
+                    return
+                raw=result["frames"][index][1]
+                width,height=result["width"],result["height"]
+                image=QImage(raw,width,height,width*3,QImage.Format.Format_RGB888).copy()
+                picture.setPixmap(QPixmap.fromImage(image).scaled(680,380,
+                    Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation))
+            frame_selector.currentIndexChanged.connect(display)
+            close=QPushButton("Fermer")
+            close.clicked.connect(dialog.accept)
+            layout.addWidget(close)
+            display(0)
+            dialog.exec()
+
         def cancel_check(self):
-            if self.action in ("media","proxy") and self.cancel_media is not None:
+            if self.action in ("media","proxy","preview") and self.cancel_media is not None:
                 self.cancel_media.set()
                 self.media_report.setText("Annulation demandée ; libération des ressources en cours.")
                 self.controls()
@@ -246,6 +291,15 @@ def main():
                             f"{counts['audio']} audio, {counts['image']} image · {result['bytes']/1048576:.2f} Mio · "
                             f"révision {result['revision']}. Fichiers temporaires supprimés.")
                     self.status.setText("Qualification locale · aucune modification du projet.")
+                elif action=="preview":
+                    if self.cancel_media is not None and self.cancel_media.is_set():
+                        self.media_report.setText("Aperçu annulé.")
+                    elif not result["frames"]:
+                        self.media_report.setText("Projet vide : aucune image à afficher.")
+                    else:
+                        self.media_report.setText(f"{len(result['frames'])} image(s) MLT décodée(s) · révision {result['revision']}.")
+                        self.show_preview(result)
+                    self.status.setText("Aperçu muet · aucune modification du projet.")
                 elif action=="connect":
                     self.session,result=result
                     self.show_page(result)
@@ -254,14 +308,14 @@ def main():
                 else:
                     self.show_snapshot(result)
             except ValueError as exc:
-                if action in ("media","proxy"):
+                if action in ("media","proxy","preview"):
                     self.media_report.setText("Vérification refusée : "+str(exc))
                     self.status.setText("Recharge le projet ou reconnecte la session si nécessaire.")
                 else:
                     self.disconnect()
                     self.status.setText("Lecture refusée : "+str(exc))
             except Exception:
-                if action in ("media","proxy"):
+                if action in ("media","proxy","preview"):
                     self.media_report.setText("Vérification interrompue ; résultat non confirmé.")
                     self.status.setText("Recharge le projet ou reconnecte la session si nécessaire.")
                 else:
@@ -320,7 +374,7 @@ def main():
 
         def closeEvent(self,event):
             if self.future is not None:
-                if self.action in ("media","proxy"):
+                if self.action in ("media","proxy","preview"):
                     self.cancel_check()
                 self.status.setText("Opération en cours ; fermeture disponible après libération des ressources.")
                 event.ignore()

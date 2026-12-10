@@ -1,0 +1,171 @@
+"""08A.2.3 : contrat de montage vidéo réel, première qualification MLT."""
+from fractions import Fraction
+from math import gcd
+from pathlib import Path
+import importlib.util
+import json
+import sys
+import tempfile
+import time
+
+from .models import TICKS, ident, require
+from .effects import DEFAULTS, VISUAL
+from .project_local_transport import _snapshot
+from .project_media_transport import manifest, _check
+from .project_proxies import prepared_proxies, run
+
+MAX_DURATION=300*TICKS
+MAX_CLIPS=24
+MAX_FRAMES=8
+
+
+def profile(settings):
+    w,h=settings["width"],settings["height"]
+    divisor=gcd(w,h)
+    a,b=w//divisor,h//divisor
+    factor=min(w//a,h//b,960//a,540//b)
+    if a*factor%2 or b*factor%2:
+        factor-=1
+    require(factor>0,"Ratio du projet non qualifié pour le moniteur")
+    return a*factor,b*factor
+
+
+def plan(snapshot):
+    _snapshot(snapshot,ident(snapshot["id"]))
+    doc=snapshot["document"]
+    fps=Fraction(doc["settings"]["fps_num"],doc["settings"]["fps_den"])
+    tick=Fraction(TICKS,1)/fps
+    require(tick.denominator==1,"Cadence non alignable")
+    step=int(tick)
+    end=max((c["start"]+c["duration"] for t in doc["tracks"] for c in t["clips"]),default=0)
+    require(end<=MAX_DURATION,"Aperçu limité à 300 secondes")
+    if not end:
+        return None
+    require(end%step==0,"Fin du montage hors grille image")
+    width,height=profile(doc["settings"])
+    segments=[]
+    for track in doc["tracks"]:
+        if track["hidden"]:
+            continue
+        for c in track["clips"]:
+            aid=c["asset_id"]
+            require(aid is not None,"Texte et sous-titres non qualifiés")
+            kind=snapshot["assets"][aid]["kind"]
+            if kind=="audio":
+                continue # Moniteur explicitement muet.
+            require(kind=="video","Images fixes non qualifiées dans MLT")
+            require(all(c.get("effects",{}).get(k,DEFAULTS[k])==DEFAULTS[k] for k in VISUAL),
+                    "Effets vidéo non qualifiés dans cet aperçu")
+            require(all(c[k]%step==0 for k in ("start","source_in","duration")),
+                    "Clip hors grille image")
+            segments.append({"asset_id":aid,"start":c["start"]//step,
+                             "source_in":c["source_in"]//step,"duration":c["duration"]//step})
+    require(0<len(segments)<=MAX_CLIPS,"Aperçu : 1 à 24 clips vidéo visibles")
+    segments.sort(key=lambda c:c["start"])
+    cursor=0
+    for c in segments:
+        require(c["start"]>=cursor,"Superpositions vidéo non qualifiées")
+        cursor=c["start"]+c["duration"]
+    return {"width":width,"height":height,"fps_num":fps.numerator,"fps_den":fps.denominator,
+            "total":end//step,"segments":segments}
+
+
+def samples(layout):
+    total=layout["total"]
+    positions={0,total//2,total-1}
+    for c in layout["segments"]:
+        positions.update((c["start"],c["start"]+c["duration"]-1))
+        if c["start"]:
+            positions.add(c["start"]-1)
+        if c["start"]+c["duration"]<total:
+            positions.add(c["start"]+c["duration"])
+    ordered=sorted(positions)
+    if len(ordered)>MAX_FRAMES:
+        ordered=[ordered[i*(len(ordered)-1)//(MAX_FRAMES-1)] for i in range(MAX_FRAMES)]
+    return ordered
+
+
+def validate_sources(layout,proxies):
+    for c in layout["segments"]:
+        aid=c["asset_id"]
+        p=proxies.get(aid)
+        require(p is not None and p["kind"]=="video" and
+                (p["fps_num"],p["fps_den"])==(layout["fps_num"],layout["fps_den"]) and
+                p["frames"]>=c["source_in"]+c["duration"],"Proxy vidéo hors contrat")
+        require(p["width"]*layout["height"]==p["height"]*layout["width"],
+                "Ratio source différent du projet : cadrage non qualifié")
+        require(p["path"].name==aid+".mp4","Nom interne de proxy divergent")
+
+
+class Graph:
+    """Playlist MLT réelle à coupes exactes, avec silence et noir dans les trous."""
+    def __init__(self,mlt,layout,folder):
+        self.mlt=mlt
+        self.layout=layout
+        self.repository=mlt.Factory().init(None)
+        p=self.profile=mlt.Profile()
+        p.set_explicit(1)
+        p.set_width(layout["width"])
+        p.set_height(layout["height"])
+        p.set_frame_rate(layout["fps_num"],layout["fps_den"])
+        p.set_progressive(1)
+        p.set_sample_aspect(1,1)
+        divisor=gcd(layout["width"],layout["height"])
+        p.set_display_aspect(layout["width"]//divisor,layout["height"]//divisor)
+        p.set_colorspace(709)
+        self.playlist=mlt.Playlist(p)
+        self.refs=[]
+        cursor=0
+        for c in layout["segments"]:
+            if c["start"]>cursor:
+                self.playlist.blank(c["start"]-cursor-1)
+            path=folder/(c["asset_id"]+".mp4")
+            source=mlt.Producer(p,"avformat",path.as_posix())
+            require(source.is_valid() and source.get_length()>=c["source_in"]+c["duration"],
+                    "Source MLT indisponible ou trop courte")
+            source.set("audio_index",-1)
+            require(self.playlist.append(source,c["source_in"],c["source_in"]+c["duration"]-1)==0,
+                    "Coupe MLT refusée")
+            self.refs.append(source)
+            cursor=c["start"]+c["duration"]
+        if cursor<layout["total"]:
+            self.playlist.blank(layout["total"]-cursor-1)
+        require(self.playlist.get_length()==layout["total"],"Durée MLT divergente")
+
+    def frame(self,pos):
+        require(type(pos) is int and 0<=pos<self.layout["total"],"Image hors timeline")
+        self.playlist.seek(pos)
+        frame=self.playlist.get_frame()
+        require(frame is not None and frame.is_valid(),"Image MLT indisponible")
+        w,h=self.layout["width"],self.layout["height"]
+        raw=bytes(frame.get_image(self.mlt.mlt_image_rgb,w,h))
+        require(len(raw)==w*h*3,"Taille RGB divergente")
+        return raw
+
+
+def preview(session,snapshot,cancel=None):
+    layout=plan(snapshot)
+    first=manifest(session,snapshot)
+    if layout is None:
+        return {"revision":snapshot["revision"],"frames":[]}
+    require(importlib.util.find_spec("mlt7") is not None,"MLT 7 requis dans le Python UCRT64")
+    script=Path(__file__).resolve().parents[2]/"outils"/"parcours"/"studio_real_mlt.py"
+    with prepared_proxies(session,snapshot,cancel=cancel) as proxies, tempfile.TemporaryDirectory(prefix="studio-real-mlt-") as directory:
+        validate_sources(layout,proxies)
+        folder=Path(directory)
+        proxy_root=next(iter(proxies.values()))["path"].parent
+        require(all(p["path"].parent==proxy_root for p in proxies.values()),"Dossier proxy divergent")
+        (folder/"plan.json").write_text(json.dumps(layout),encoding="utf-8")
+        deadline=time.monotonic()+90
+        run([sys.executable,"-I",str(script),"--render",str(folder),str(proxy_root)],cancel,deadline)
+        frames=[]
+        size=layout["width"]*layout["height"]*3
+        for pos in samples(layout):
+            _check(cancel,deadline)
+            path=folder/f"frame-{pos}.rgb"
+            require(path.is_file() and path.stat().st_size==size,"Image de recette absente ou tronquée")
+            frames.append((pos,path.read_bytes()))
+        require(manifest(session,snapshot)==first,"Projet modifié pendant l'aperçu")
+        _check(cancel,deadline)
+        return {"revision":snapshot["revision"],"width":layout["width"],"height":layout["height"],
+                "fps_num":layout["fps_num"],"fps_den":layout["fps_den"],"total":layout["total"],"frames":frames}

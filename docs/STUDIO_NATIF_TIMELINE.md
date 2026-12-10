@@ -252,3 +252,38 @@ Tests synthétiques FFmpeg réels en CI Linux : vidéo 25 i/s avec audio,
 cadence fractionnaire, audio indépendant, image alpha, bornes de clip,
 quotas, annulation, changement de révision et nettoyage. Recette Windows
 sur projet non vide à effectuer. Le lanceur de démonstration est inchangé.
+
+
+## Lot 08A.2.3 — Première qualification MLT des projets réels
+
+CI 08A.2.2 48547130738 réussie ; retour Windows favorable, qualification
+sur projet non vide non démontrée. Le navigateur --projects propose
+« Aperçu MLT (muet) ». Le plan validé utilise la durée réelle du montage
+(jusqu'à 300 secondes), sa cadence rationnelle et un moniteur de
+proportions identiques borné à 960×540. Les coupes utilisent la grille
+exacte des images, les intervalles sont convertis en bornes inclusives
+MLT. Les pistes vidéo visibles sans chevauchement ni effets visuels
+non neutres sont qualifiées, jusqu'à 24 clips. Les pistes masquées
+sont omises, les pistes audio ignorées volontairement (aucun son).
+Images fixes, textes, superpositions, cadrage source différent et
+temps non alignés sont refusés ; un projet audio seul est refusé.
+Le projet vide produit un message sans lancer MLT.
+
+MLT 7 s'exécute dans un processus enfant supervisé, avec isolation
+des plugins audio existante et uniquement les proxies locaux vérifiés.
+Une playlist avec trous et coupes est construite, puis un maximum
+de huit images réparties sur les points significatifs est décodé.
+L'UI affiche les images par sélection, ce n'est pas encore un lecteur
+continu ni une validation A/V. Taille RGB et durée MLT vérifiées ;
+manifeste relu avant remise des images. Proxies et images temporaires
+nettoyés, aucune sauvegarde, aucun appel IA. Le plan du POC existant
+reste inchangé.
+
+CI : tests du plan et d'un double de MLT, sans bindings natifs.
+Recette native indépendante des projets vides (UCRT64) :
+    python -I outils/parcours/studio_real_mlt.py --check
+Deux vidéos synthétiques rouges/bleues, coupes avec source_in non nul,
+trous noirs, 110 images à 25 i/s. La recette MLT réelle reste à
+exécuter sous Windows ; aucune assertion de parité pixel/son avant.
+Le lot 08A.2.4 étendra la lecture et la synchronisation, ainsi que
+les cas de composition non encore qualifiés.
