@@ -182,3 +182,37 @@ effacent la vue et nécessitent une nouvelle connexion.
 Le lanceur sans --projects conserve la démonstration 07G.4.
 Aucune activation v3, sauvegarde, import, IA ou export dans 08A.1.
 Tests HTTP locaux et fixtures ; CI et recette Windows à confirmer.
+
+
+## Lot 08A.2.1 — Préparation des médias réels avant décodage
+
+Recette 08A.1 sous Windows : connexion et ouverture d'un projet v1 vide
+confirmées, CI 48543918964 réussie. La vue non vide reste à qualifier.
+
+Le bouton « Vérifier les médias » du lanceur --projects récupère le
+manifeste des seuls médias placés (même masqués/muets) pour la révision
+courante, puis les copie dans un dossier temporaire dédié. Le serveur
+réutilise le stream propriétaire et son contrôle SHA-256, identité de
+fichier et exclusion Creative. Aucun chemin ou secret renvoyé. Un média
+non placé est refusé par la route projet. Le contrôle révision est fait
+avant chaque transfert et le manifeste est relu à la fin ; ces lectures
+ne constituent pas une transaction distribuée atomique ni une révocation
+instantanée des octets déjà transmis. Le client ne réutilise pas de cache.
+
+Limites de qualification : 32 médias, 512 Mio cumulés, 256 Mio par
+média, cible de délai 180 s (vérifiée entre lectures, socket 10 s) ;
+annulation coopérative. HTTP loopback sans redirection ; en-têtes,
+taille et SHA-256 vérifiés avant remise au consommateur. Les noms
+locaux sont construits avec ID et extension autorisés, pas le nom
+distant. Le contexte nettoie les copies lors de sa sortie normale
+ou en cas d'erreur ; un arrêt brutal du processus peut laisser des
+fichiers temporaires. La recette graphique ne conserve pas les copies.
+Aucun décodage, proxy, export, édition ni appel fournisseur ; les
+licences ne sont pas modifiées et la lecture ne confère aucun droit
+de publication. Projet vide : message explicite, zéro transfert média.
+
+Tests HTTP sur profil temporaire : média placé et non placé, empreinte
+et corruption, annulation, révision concurrente, nettoyage et projet
+vide. CI et recette Windows à confirmer. Étape suivante : qualifier les
+proxies locaux et le moteur MLT sur ces sources vérifiées, avec refus
+explicite des formats ou effets non supportés.

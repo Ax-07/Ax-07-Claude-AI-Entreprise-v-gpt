@@ -91,3 +91,86 @@ class NativeProjectTransportTest(ServerBase):
                     {**snap,"document":{**snap["document"],"schema_version":3}}]:
             with self.assertRaises(StudioError):
                 transport._snapshot(bad,p["id"])
+
+
+    def media_fixture(self):
+        store=Store(self.cfg)
+        with patch.object(media,"probe",return_value=("audio",6*TICKS,None,None,"pcm_s16le")):
+            used=media.import_stream(self.cfg,store,io.BytesIO(b"media-test"),"son.wav",10)
+            unused=media.import_stream(self.cfg,store,io.BytesIO(b"unused"),"autre.wav",6)
+        project=store.create("Montage")
+        doc=deepcopy(project["document"])
+        doc["asset_ids"]=[used["id"],unused["id"]]
+        doc["tracks"]=[{"id":"a"*32,"type":"audio","name":"Audio","locked":False,"muted":False,
+                        "hidden":False,"clips":[{"id":"b"*32,"asset_id":used["id"],
+                        "start":0,"source_in":0,"duration":2*TICKS}]}]
+        store.change(project["id"],project["revision"],"save",doc)
+        session,_=transport.connect(self.link())
+        return store,session,session.project(project["id"]),used,unused
+
+    def test_revision_media_manifest_and_temporary_copy(self):
+        from ai_studio.studio import project_media_transport as mt
+        store,session,snap,used,unused=self.media_fixture()
+        before=store.get(snap["id"])
+        rev=snap["revision"]
+        path=f"{transport.PREFIX}/{snap['id']}/media"
+        self.assertEqual(self.req("GET",path+f"?revision={rev}",session=False)[0],401)
+        self.assertEqual(session.media_manifest(snap)["media"],{
+            used["id"]:{"size":10,"suffix":".wav","sha256":used["sha256"]}})
+        # Accès direct propriétaire à un média non placé : la route de projet le refuse.
+        import http.client
+        conn=http.client.HTTPConnection("127.0.0.1",session.port,timeout=5)
+        try:
+            conn.request("GET",path+f"/{unused['id']}?revision={rev}",headers={"Cookie":session._cookie})
+            self.assertEqual(conn.getresponse().status,404)
+        finally:
+            conn.close()
+        with mt.prepared_media(session,snap) as paths:
+            self.assertEqual(set(paths),{used["id"]})
+            copied=paths[used["id"]]
+            self.assertEqual(copied.name,used["id"]+".wav")
+            self.assertEqual(copied.read_bytes(),b"media-test")
+            folder=copied.parent
+        self.assertFalse(folder.exists())
+        self.assertEqual(mt.verify_media(session,snap),{"count":1,"bytes":10,"revision":rev})
+        self.assertEqual(store.get(snap["id"]),before)
+
+    def test_media_corruption_cancellation_and_stale_revision(self):
+        from threading import Event
+        from ai_studio.studio import project_media_transport as mt
+        store,session,snap,used,_=self.media_fixture()
+        cancel=Event()
+        cancel.set()
+        with self.assertRaisesRegex(mt.TransportError,"annulée"):
+            mt.verify_media(session,snap,cancel)
+        blob=store.blobs/(used["sha256"]+".wav")
+        blob.write_bytes(b"0123456789")
+        with self.assertRaises(mt.TransportError):
+            mt.verify_media(session,snap)
+        blob.write_bytes(b"media-test")
+        old=deepcopy(snap["document"])
+        old["name"]="Autre révision"
+        store.change(snap["id"],snap["revision"],"save",old)
+        with self.assertRaisesRegex(mt.TransportError,"Projet modifié"):
+            mt.verify_media(session,snap)
+
+    def test_empty_manifest_and_recheck_after_transfer(self):
+        from ai_studio.studio import project_media_transport as mt
+        store,session,snap,used,_=self.media_fixture()
+        original=mt._download
+        copies=[]
+        def changed(*args,**kwargs):
+            result=original(*args,**kwargs)
+            copies.append(result)
+            doc=deepcopy(snap["document"])
+            doc["name"]="Révision concurrente"
+            store.change(snap["id"],snap["revision"],"save",doc)
+            return result
+        with patch.object(mt,"_download",side_effect=changed):
+            with self.assertRaises(mt.TransportError):
+                mt.verify_media(session,snap)
+        self.assertEqual(len(copies),1)
+        self.assertFalse(copies[0].parent.exists())
+        empty=store.create("Vide")
+        self.assertEqual(mt.verify_media(session,session.project(empty["id"])),
+                         {"count":0,"bytes":0,"revision":1})

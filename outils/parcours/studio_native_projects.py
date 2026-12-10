@@ -1,11 +1,13 @@
-"""08A.1 : navigateur Qt des projets du serveur normal, sans lecture des médias."""
+"""08A.2.1 : navigateur Qt et qualification des copies média, sans décodeur."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sys
+from threading import Event
 
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from ai_studio.studio import project_local_transport as transport
+from ai_studio.studio import project_media_transport as media_transport
 from ai_studio.studio.models import TICKS
 from ai_studio.studio.native_projects import PAGE
 
@@ -30,13 +32,14 @@ def main():
     class Window(QWidget):
         def __init__(self):
             super().__init__()
-            self.setWindowTitle("Command HQ | Studio natif — Lot 08A.1")
+            self.setWindowTitle("Command HQ | Studio natif — Lot 08A.2.1")
             self.resize(1160,760)
             self.session=None
             self.page=None
             self.snapshot=None
             self.future=None
             self.action=None
+            self.cancel_media=None
             self.pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="studio-project-read")
             self.timer=QTimer(self)
             self.timer.setInterval(50)
@@ -88,6 +91,17 @@ def main():
             self.detail.setTextFormat(Qt.TextFormat.PlainText)
             self.detail.setWordWrap(True)
             rv.addWidget(self.detail)
+            media_controls=QHBoxLayout()
+            self.verify_media=QPushButton("Vérifier les médias")
+            self.cancel_button=QPushButton("Annuler la vérification")
+            media_controls.addWidget(self.verify_media)
+            media_controls.addWidget(self.cancel_button)
+            media_controls.addStretch(1)
+            rv.addLayout(media_controls)
+            self.media_report=QLabel("Aucune copie préparée.")
+            self.media_report.setTextFormat(Qt.TextFormat.PlainText)
+            self.media_report.setWordWrap(True)
+            rv.addWidget(self.media_report)
             self.scene=QGraphicsScene(self)
             self.timeline=QGraphicsView(self.scene)
             self.timeline.setMinimumHeight(190)
@@ -111,6 +125,8 @@ def main():
             self.next.clicked.connect(lambda: self.load_page(self.page["offset"]+PAGE))
             self.refresh.clicked.connect(lambda: self.load_page(self.page["offset"] if self.page else 0))
             self.open.clicked.connect(self.open_project)
+            self.verify_media.clicked.connect(self.check_media)
+            self.cancel_button.clicked.connect(self.cancel_check)
             self.catalog.itemSelectionChanged.connect(self.controls)
             self.catalog.itemDoubleClicked.connect(lambda *_: self.open_project())
             self.controls()
@@ -126,6 +142,9 @@ def main():
             self.next.setEnabled(not busy and connected and bool(self.page and self.page["more"]))
             self.refresh.setEnabled(not busy and connected)
             self.open.setEnabled(not busy and connected and bool(self.catalog.selectedItems()))
+            self.verify_media.setEnabled(not busy and connected and self.snapshot is not None)
+            self.cancel_button.setEnabled(busy and self.action=="media" and self.cancel_media is not None
+                                          and not self.cancel_media.is_set())
 
         def start(self,action,fn,*args):
             if self.future is not None:
@@ -145,6 +164,7 @@ def main():
 
         def clear_snapshot(self):
             self.snapshot=None
+            self.media_report.setText("Aucune copie préparée.")
             self.tracks.clear()
             self.scene.clear()
             self.detail.setText("Sélectionne un projet du catalogue.")
@@ -173,6 +193,19 @@ def main():
             self.clear_snapshot()
             self.start("project",self.session.project,pid)
 
+        def check_media(self):
+            if self.future is not None or self.session is None or self.snapshot is None:
+                return
+            self.cancel_media=Event()
+            self.media_report.setText("Vérification des fichiers référencés, sans décodage…")
+            self.start("media",media_transport.verify_media,self.session,self.snapshot,self.cancel_media)
+
+        def cancel_check(self):
+            if self.action=="media" and self.cancel_media is not None:
+                self.cancel_media.set()
+                self.media_report.setText("Annulation demandée ; fermeture du transfert en cours.")
+                self.controls()
+
         def finish(self):
             if self.future is None or not self.future.done():
                 return
@@ -182,20 +215,38 @@ def main():
             self.action=None
             try:
                 result=future.result()
-                if action=="connect":
+                if action=="media":
+                    if self.cancel_media is not None and self.cancel_media.is_set():
+                        self.media_report.setText("Vérification annulée. Aucune copie conservée.")
+                    elif result["count"]==0:
+                        self.media_report.setText("Projet sans média placé : aucun fichier à vérifier.")
+                    else:
+                        self.media_report.setText(f"{result['count']} média(s) vérifié(s) · {result['bytes']/1048576:.2f} Mio · révision {result['revision']}. Copies temporaires supprimées.")
+                    self.status.setText("Lecture seule · aucune modification du projet.")
+                elif action=="connect":
                     self.session,result=result
-                    action="page"
-                if action=="page":
+                    self.show_page(result)
+                elif action=="page":
                     self.show_page(result)
                 else:
                     self.show_snapshot(result)
             except ValueError as exc:
-                self.disconnect()
-                self.status.setText("Lecture refusée : "+str(exc))
+                if action=="media":
+                    self.media_report.setText("Vérification refusée : "+str(exc))
+                    self.status.setText("Recharge le projet ou reconnecte la session si nécessaire.")
+                else:
+                    self.disconnect()
+                    self.status.setText("Lecture refusée : "+str(exc))
             except Exception:
-                self.disconnect()
-                self.status.setText("Lecture impossible. Reconnecte le Studio.")
-            self.controls()
+                if action=="media":
+                    self.media_report.setText("Vérification interrompue ; résultat non confirmé.")
+                    self.status.setText("Recharge le projet ou reconnecte la session si nécessaire.")
+                else:
+                    self.disconnect()
+                    self.status.setText("Lecture impossible. Reconnecte le Studio.")
+            finally:
+                self.cancel_media=None
+                self.controls()
 
         def show_page(self,page):
             self.page=page
@@ -246,7 +297,9 @@ def main():
 
         def closeEvent(self,event):
             if self.future is not None:
-                self.status.setText("Lecture en cours : attends sa fin avant de fermer.")
+                if self.action=="media":
+                    self.cancel_check()
+                self.status.setText("Opération en cours ; fermeture disponible après libération des ressources.")
                 event.ignore()
                 return
             self.timer.stop()

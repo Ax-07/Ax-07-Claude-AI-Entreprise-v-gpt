@@ -2,7 +2,7 @@
 import json
 import re
 
-from .models import ident, integer, label, require, validate, encode, MAX_TIME
+from .models import ident, integer, label, require, validate, MAX_TIME, Conflict
 from .provenance import require_no_creative_use
 
 PAGE = 50
@@ -42,3 +42,42 @@ def snapshot(store, pid):
             assets[aid] = {"kind":a["kind"],"duration_ticks":integer(a["duration_ticks"],0,MAX_TIME),
                            "filename":label(a["filename"],255)}
         return {"schema":1,"id":pid,"revision":current["revision"],"document":doc,"assets":assets}
+
+
+def media_manifest(store, pid, revision):
+    """Médias effectivement placés, liés à la révision courante (lecture seule)."""
+    from .stream import MIME, MAX_BYTES
+    ident(pid)
+    require(isinstance(revision,str) and re.fullmatch(r"[1-9][0-9]{0,18}",revision),
+            "Révision de média invalide")
+    expected = integer(int(revision),1,2**63-1)
+    with store.transaction() as conn:
+        current = store.current(conn,pid)
+        if current["revision"] != expected:
+            raise Conflict("Projet modifié : recharge la révision")
+        doc = current["document"]
+        assets = store.assets(conn)
+        validate(doc,assets)
+        require_no_creative_use(conn,doc["asset_ids"])
+        used = sorted({c["asset_id"] for t in doc["tracks"] for c in t["clips"]
+                       if c["asset_id"] is not None})
+        result = {}
+        for aid in used:
+            row = assets[aid]
+            sha, suffix = row["sha256"], row["suffix"]
+            require(isinstance(sha,str) and re.fullmatch(r"[a-f0-9]{64}",sha)
+                    and suffix in MIME,"Catalogue de médias invalide")
+            result[aid] = {"sha256":sha,"suffix":suffix,
+                           "size":integer(row["size"],1,MAX_BYTES)}
+        return {"schema":1,"id":pid,"revision":expected,"media":result}
+
+
+def serve_project_media(handler,store,pid,revision,aid):
+    from .stream import serve
+    from .models import Missing
+    manifest = media_manifest(store,pid,revision)
+    if ident(aid) not in manifest["media"]:
+        raise Missing("Média absent de cette révision")
+    # Même port propriétaire et même vérification de l'identité du blob.
+    # Le client recontrôle aussi la révision après le transfert.
+    return serve(handler,store,aid)

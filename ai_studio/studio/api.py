@@ -57,6 +57,12 @@ def _handle(handler, cfg, db, method, parts, q):
             if len(parts) == 2 and parts[0] == "native-projects":
                 from .native_projects import snapshot
                 return handler._send(200, snapshot(store, parts[1]))
+            if len(parts) == 3 and parts[0] == "native-projects" and parts[2] == "media":
+                from .native_projects import media_manifest
+                return handler._send(200, media_manifest(store, parts[1], q("revision")))
+            if len(parts) == 4 and parts[0] == "native-projects" and parts[2] == "media":
+                from .native_projects import serve_project_media
+                return serve_project_media(handler, store, parts[1], q("revision"), parts[3])
             if parts and parts[0]=="arrangements":
                 from .arrangement.api import get
                 return get(handler,store,parts)

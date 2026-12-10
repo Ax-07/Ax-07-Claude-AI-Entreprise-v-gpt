@@ -1,4 +1,4 @@
-"""Client natif de consultation : GET fermé, aucun accès disque ou fournisseur."""
+"""Client natif de consultation : GET fermé, aucun accès au profil ou fournisseur."""
 from dataclasses import dataclass, field
 import http.client
 import json
@@ -33,6 +33,8 @@ def _read(session, path):
             raise TransportError("Session refusée ou mode individuel actif. Utilise le serveur normal.")
         if response.status == 404:
             raise TransportError("Projet introuvable ou serveur à mettre à jour.")
+        if response.status == 409:
+            raise TransportError("Projet modifié : recharge la révision.")
         if (response.status != 200 or len(raw)>MAX_RESPONSE
                 or not (response.getheader("Content-Type") or "").startswith("application/json")):
             raise TransportError("Consultation refusée ou réponse hors limites.")
@@ -92,6 +94,10 @@ class ProjectSession:
     def project(self,pid):
         ident(pid)
         return _snapshot(_read(self,PREFIX+"/"+pid),pid)
+
+    def media_manifest(self,snapshot):
+        from .project_media_transport import manifest
+        return manifest(self,snapshot)
 
 
 def connect(link):
