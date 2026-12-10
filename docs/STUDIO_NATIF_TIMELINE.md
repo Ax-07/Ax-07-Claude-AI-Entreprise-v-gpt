@@ -216,3 +216,39 @@ et corruption, annulation, révision concurrente, nettoyage et projet
 vide. CI et recette Windows à confirmer. Étape suivante : qualifier les
 proxies locaux et le moteur MLT sur ces sources vérifiées, avec refus
 explicite des formats ou effets non supportés.
+
+
+## Lot 08A.2.2 — Qualification locale des proxies FFmpeg
+
+CI 08A.2.1 48545839292 réussie, retour utilisateur favorable. Le test
+Windows d'un projet non vide n'est pas documenté par une capture.
+
+Le bouton « Tester les proxies » du navigateur --projects vérifie
+les sources associées à la révision, puis les convertit dans un
+second dossier temporaire. Pas d'écriture du montage ni de l'original.
+Formats : H.264 tout-intra YUV420p en MP4, cadence rationnelle du projet,
+cadre ajusté dans 960×540 (sans étirement intentionnel), audio vidéo
+AAC stéréo 48 kHz si présent ; audio indépendant WAV PCM s16le stéréo
+48 kHz ; image PNG RGBA. Les sources à pixels non carrés et flux
+multiples sont refusées. HDR, colorimétrie, alpha vidéo et synchronisation
+audio vidéo ne sont pas qualifiés. Les sources compatibles peuvent être
+refusées si la conversion ne couvre pas les bornes des clips.
+La cadence et les dimensions sont contrôlées par FFprobe, la longueur
+PCM par wave, les durées comparées au catalogue. Ce contrôle n'est
+pas encore une preuve de parité pixel/son avec le rendu E1.
+
+Limites provisoires : 120 s par source temporelle, 300 s cumulées,
+32 médias / 512 Mio d'originaux (08A.2.1), 512 Mio de proxies ;
+conversion limitée à 300 s hors préparation des copies, annulation
+coopérative avec superviseur FFmpeg existant. Demuxers explicitement
+autorisés, protocole fichier local, références externes MOV désactivées.
+Aucune clé/API, URL source, commande utilisateur ou chemin serveur.
+Le manifeste est revérifié après conversion ; les copies et proxies
+sont supprimés à la sortie du contexte, sauf interruption brutale.
+Les formats incompatibles échouent sans substitution. Pas de cache
+persistant. Les fichiers ne sont pas encore remis au moniteur MLT.
+
+Tests synthétiques FFmpeg réels en CI Linux : vidéo 25 i/s avec audio,
+cadence fractionnaire, audio indépendant, image alpha, bornes de clip,
+quotas, annulation, changement de révision et nettoyage. Recette Windows
+sur projet non vide à effectuer. Le lanceur de démonstration est inchangé.

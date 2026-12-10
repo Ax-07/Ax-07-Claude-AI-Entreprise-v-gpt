@@ -1,4 +1,4 @@
-"""08A.2.1 : navigateur Qt et qualification des copies média, sans décodeur."""
+"""08A.2.2 : navigateur Qt et qualification locale des proxies."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sys
@@ -8,6 +8,7 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from ai_studio.studio import project_local_transport as transport
 from ai_studio.studio import project_media_transport as media_transport
+from ai_studio.studio import project_proxies
 from ai_studio.studio.models import TICKS
 from ai_studio.studio.native_projects import PAGE
 
@@ -32,7 +33,7 @@ def main():
     class Window(QWidget):
         def __init__(self):
             super().__init__()
-            self.setWindowTitle("Command HQ | Studio natif — Lot 08A.2.1")
+            self.setWindowTitle("Command HQ | Studio natif — Lot 08A.2.2")
             self.resize(1160,760)
             self.session=None
             self.page=None
@@ -93,8 +94,10 @@ def main():
             rv.addWidget(self.detail)
             media_controls=QHBoxLayout()
             self.verify_media=QPushButton("Vérifier les médias")
-            self.cancel_button=QPushButton("Annuler la vérification")
+            self.proxy_button=QPushButton("Tester les proxies")
+            self.cancel_button=QPushButton("Annuler")
             media_controls.addWidget(self.verify_media)
+            media_controls.addWidget(self.proxy_button)
             media_controls.addWidget(self.cancel_button)
             media_controls.addStretch(1)
             rv.addLayout(media_controls)
@@ -114,7 +117,7 @@ def main():
             split.addWidget(right)
             split.setSizes([350,800])
             layout.addWidget(split,1)
-            footer=QLabel("Aucun média décodé · aucune édition, sauvegarde, export ou IA · temps canoniques : 240 000 ticks/s")
+            footer=QLabel("Qualification des proxies uniquement · aucune lecture MLT, édition, sauvegarde, export ou IA · 240 000 ticks/s")
             footer.setWordWrap(True)
             layout.addWidget(footer)
             self.login.clicked.connect(self.connect_server)
@@ -126,6 +129,7 @@ def main():
             self.refresh.clicked.connect(lambda: self.load_page(self.page["offset"] if self.page else 0))
             self.open.clicked.connect(self.open_project)
             self.verify_media.clicked.connect(self.check_media)
+            self.proxy_button.clicked.connect(self.check_proxies)
             self.cancel_button.clicked.connect(self.cancel_check)
             self.catalog.itemSelectionChanged.connect(self.controls)
             self.catalog.itemDoubleClicked.connect(lambda *_: self.open_project())
@@ -143,7 +147,8 @@ def main():
             self.refresh.setEnabled(not busy and connected)
             self.open.setEnabled(not busy and connected and bool(self.catalog.selectedItems()))
             self.verify_media.setEnabled(not busy and connected and self.snapshot is not None)
-            self.cancel_button.setEnabled(busy and self.action=="media" and self.cancel_media is not None
+            self.proxy_button.setEnabled(not busy and connected and self.snapshot is not None)
+            self.cancel_button.setEnabled(busy and self.action in ("media","proxy") and self.cancel_media is not None
                                           and not self.cancel_media.is_set())
 
         def start(self,action,fn,*args):
@@ -200,10 +205,17 @@ def main():
             self.media_report.setText("Vérification des fichiers référencés, sans décodage…")
             self.start("media",media_transport.verify_media,self.session,self.snapshot,self.cancel_media)
 
+        def check_proxies(self):
+            if self.future is not None or self.session is None or self.snapshot is None:
+                return
+            self.cancel_media=Event()
+            self.media_report.setText("Qualification FFmpeg : copies, conversion et contrôle des proxies…")
+            self.start("proxy",project_proxies.verify_proxies,self.session,self.snapshot,self.cancel_media)
+
         def cancel_check(self):
-            if self.action=="media" and self.cancel_media is not None:
+            if self.action in ("media","proxy") and self.cancel_media is not None:
                 self.cancel_media.set()
-                self.media_report.setText("Annulation demandée ; fermeture du transfert en cours.")
+                self.media_report.setText("Annulation demandée ; libération des ressources en cours.")
                 self.controls()
 
         def finish(self):
@@ -223,6 +235,17 @@ def main():
                     else:
                         self.media_report.setText(f"{result['count']} média(s) vérifié(s) · {result['bytes']/1048576:.2f} Mio · révision {result['revision']}. Copies temporaires supprimées.")
                     self.status.setText("Lecture seule · aucune modification du projet.")
+                elif action=="proxy":
+                    if self.cancel_media is not None and self.cancel_media.is_set():
+                        self.media_report.setText("Qualification annulée. Aucune copie conservée.")
+                    elif not result["count"]:
+                        self.media_report.setText("Projet sans média placé : aucun proxy à générer.")
+                    else:
+                        counts={kind:sum(m["kind"]==kind for m in result["media"]) for kind in ("video","audio","image")}
+                        self.media_report.setText(f"{result['count']} proxy(s) vérifié(s) : {counts['video']} vidéo, "
+                            f"{counts['audio']} audio, {counts['image']} image · {result['bytes']/1048576:.2f} Mio · "
+                            f"révision {result['revision']}. Fichiers temporaires supprimés.")
+                    self.status.setText("Qualification locale · aucune modification du projet.")
                 elif action=="connect":
                     self.session,result=result
                     self.show_page(result)
@@ -231,14 +254,14 @@ def main():
                 else:
                     self.show_snapshot(result)
             except ValueError as exc:
-                if action=="media":
+                if action in ("media","proxy"):
                     self.media_report.setText("Vérification refusée : "+str(exc))
                     self.status.setText("Recharge le projet ou reconnecte la session si nécessaire.")
                 else:
                     self.disconnect()
                     self.status.setText("Lecture refusée : "+str(exc))
             except Exception:
-                if action=="media":
+                if action in ("media","proxy"):
                     self.media_report.setText("Vérification interrompue ; résultat non confirmé.")
                     self.status.setText("Recharge le projet ou reconnecte la session si nécessaire.")
                 else:
@@ -297,7 +320,7 @@ def main():
 
         def closeEvent(self,event):
             if self.future is not None:
-                if self.action=="media":
+                if self.action in ("media","proxy"):
                     self.cancel_check()
                 self.status.setText("Opération en cours ; fermeture disponible après libération des ressources.")
                 event.ignore()
