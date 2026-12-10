@@ -34,7 +34,7 @@ def main():
     class Window(QWidget):
         def __init__(self):
             super().__init__()
-            self.setWindowTitle("Command HQ | Studio natif — Lot 08A.2.4.2")
+            self.setWindowTitle("Command HQ | Studio natif — Lot 08B.1")
             self.resize(1160,760)
             self.session=None
             self.page=None
@@ -86,6 +86,8 @@ def main():
             lv.addLayout(nav)
             self.open=QPushButton("Ouvrir la révision actuelle")
             lv.addWidget(self.open)
+            self.library_button=QPushButton("Médiathèque")
+            lv.addWidget(self.library_button)
             split.addWidget(left)
             right=QWidget()
             rv=QVBoxLayout(right)
@@ -133,6 +135,7 @@ def main():
             self.next.clicked.connect(lambda: self.load_page(self.page["offset"]+PAGE))
             self.refresh.clicked.connect(lambda: self.load_page(self.page["offset"] if self.page else 0))
             self.open.clicked.connect(self.open_project)
+            self.library_button.clicked.connect(self.open_library)
             self.verify_media.clicked.connect(self.check_media)
             self.proxy_button.clicked.connect(self.check_proxies)
             self.preview_button.clicked.connect(self.check_preview)
@@ -149,6 +152,7 @@ def main():
             self.login.setEnabled(not busy and not connected and bool(self.link.text().strip()))
             self.forget.setEnabled(not busy and connected)
             self.catalog.setEnabled(not busy and connected)
+            self.library_button.setEnabled(not busy and connected)
             self.prev.setEnabled(not busy and connected and bool(self.page and self.page["offset"]>0))
             self.next.setEnabled(not busy and connected and bool(self.page and self.page["more"]))
             self.refresh.setEnabled(not busy and connected)
@@ -198,6 +202,12 @@ def main():
                 self.catalog.clear()
                 self.clear_snapshot()
                 self.start("page",self.session.projects,offset)
+
+        def open_library(self):
+            if self.future is not None or self.session is None:
+                return
+            show=runpy.run_path(str(Path(__file__).with_name("studio_native_library.py")))["show_library"]
+            show(self,self.session)
 
         def open_project(self):
             rows=self.catalog.selectedItems()

@@ -391,3 +391,40 @@ scrubbing et cohérence des changements de couleurs et tonalités.
 La synchronisation physique sortie audio/écran et le rendu des
 projets non vides restent à qualifier. Les restrictions visuelles
 de 08A.2.3 restent en vigueur.
+
+
+## Lot 08B.1 — Médiathèque commune et import local
+
+CI 08A.2.4.2 48571081172 réussie, retour utilisateur favorable sur
+la recette Windows. Pas de mesure physique de latence A/V enregistrée.
+Le lot 08B est découpé : 08B.1 catalogue/import ; 08B.2 préparation
+de placement dans un projet, puis sauvegarde révisionnée 08C.
+
+Le bouton Médiathèque est accessible dès la connexion normale,
+même sans projet. Dialogue Qt avec catalogue paginé (50), actualisation,
+nom, type, durée, taille, dimensions, codec et statut de licence.
+Les sources Creative réservées sont identifiées, sans donner accès à
+leur contenu ni autoriser leur usage. Projection GET native-library,
+aucun chemin, aucune donnée de provenance détaillée.
+
+Import d'un fichier choisi localement, confirmation explicite, copie
+temporaire bornée et SHA-256, puis POST existant assets/upload sur
+loopback avec session et Origin exacte. Aucun chemin source transmis.
+Le serveur conserve les validations FFprobe, formats, limites 256 Mio
+par fichier et 4 Gio de médiathèque, stockage adressé par empreinte
+et déduplication. Le client valide l'identité de la réponse ; une
+réponse perdue ne prouve pas l'échec de la mutation, donc pas de
+relance automatique. Actualiser le catalogue avant de réessayer.
+Le fichier d'origine reste intact ; une réimportation identique
+conserve la licence et la provenance existantes. Une nouvelle
+entrée a une licence inconnue, pas de droit implicite.
+
+Le dialogue utilise un worker unique hors Qt et refuse sa fermeture
+pendant une requête. Pas d'annulation d'un import déjà envoyé.
+Le projet courant, ses révisions et ses pistes ne sont pas modifiés.
+Aucun placement, export, suppression, modification de licence, appel
+IA ou second stockage. Les contrôles et les tests HTTP sont intégrés
+à la recette test_studio_project_local_transport.py déjà en CI.
+Recette Windows : --projects, connexion normale, Médiathèque,
+import d'un média local puis réimport identique ; vérifier le catalogue
+et l'absence de doublon. Le placement reste au sous-lot suivant.

@@ -174,3 +174,79 @@ class NativeProjectTransportTest(ServerBase):
         empty=store.create("Vide")
         self.assertEqual(mt.verify_media(session,session.project(empty["id"])),
                          {"count":0,"bytes":0,"revision":1})
+
+
+    def test_native_library_import_dedup_and_no_project_mutation(self):
+        from ai_studio.studio import library_local_transport as lib
+        from pathlib import Path
+        import tempfile
+        store=Store(self.cfg)
+        project=store.create("Montage")
+        before=store.get(project["id"])
+        history=store.history(project["id"])
+        self.assertEqual(self.req("GET",lib.PREFIX+"/native-library",session=False)[0],401)
+        session,_=transport.connect(self.link())
+        self.assertEqual(lib.page(session)["assets"],[])
+        with tempfile.TemporaryDirectory() as folder:
+            original=Path(folder)/"Échantillon & test.wav"
+            original.write_bytes(b"sample-data")
+            with patch.object(media,"probe",return_value=("audio",2*TICKS,None,None,"pcm_s16le")):
+                with self.assertRaisesRegex(StudioError,"Confirmation"):
+                    lib.upload(session,original)
+                self.assertEqual(lib.page(session)["assets"],[])
+                first=lib.upload(session,original,confirmed=True)
+                self.assertEqual(first["filename"],original.name)
+                self.assertEqual(first["license_status"],"unknown")
+                other=Path(folder)/"autre.wav"
+                other.write_bytes(original.read_bytes())
+                second=lib.upload(session,other,confirmed=True)
+                self.assertEqual(first,second)
+                rows=lib.page(session)["assets"]
+                self.assertEqual(len(rows),1)
+                self.assertEqual(rows[0],{**first,"creative_reserved":False})
+                self.assertEqual(original.read_bytes(),b"sample-data")
+                self.assertEqual(len(store.media_list()),1)
+                rights={"status":"owned","holder":"","reference":"","notes":""}
+                from ai_studio.studio.repository import EMPTY_LICENSE
+                store.set_license(first["id"],rights,EMPTY_LICENSE)
+                self.assertEqual(lib.page(session)["assets"][0]["license_status"],"owned")
+                self.assertEqual(lib.upload(session,original,confirmed=True)["license_status"],"owned")
+                new_session,_=transport.connect(self.link())
+                with self.assertRaises(lib.TransportError):
+                    lib.upload(session,original,confirmed=True)
+                self.assertEqual(len(lib.page(new_session)["assets"]),1)
+        self.assertEqual(store.get(project["id"]),before)
+        self.assertEqual(store.history(project["id"]),history)
+
+    def test_native_library_page_and_local_file_guards(self):
+        from ai_studio.studio import library_local_transport as lib
+        from pathlib import Path
+        import tempfile
+        store=Store(self.cfg)
+        with patch.object(media,"probe",return_value=("audio",TICKS,None,None,"pcm_s16le")):
+            for i in range(51):
+                raw=str(i).encode()
+                media.import_stream(self.cfg,store,io.BytesIO(raw),f"{i}.wav",len(raw))
+        session,_=transport.connect(self.link())
+        page=lib.page(session)
+        tail=lib.page(session,50)
+        self.assertEqual(len(page["assets"]),50)
+        self.assertTrue(page["more"])
+        self.assertFalse(tail["more"])
+        self.assertEqual(len({r["id"] for r in page["assets"]+tail["assets"]}),51)
+        with self.assertRaises(StudioError):
+            lib.page(session,-1)
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/"invalid.exe"
+            path.write_bytes(b"invalid")
+            with self.assertRaises(StudioError):
+                lib.upload(session,path,confirmed=True)
+            empty=Path(folder)/"empty.wav"
+            empty.touch()
+            with self.assertRaises(StudioError):
+                lib.upload(session,empty,confirmed=True)
+            directory=Path(folder)/"directory.wav"
+            directory.mkdir()
+            with self.assertRaises(StudioError):
+                lib.upload(session,directory,confirmed=True)
+        self.assertEqual(len(store.media_list()),51)
