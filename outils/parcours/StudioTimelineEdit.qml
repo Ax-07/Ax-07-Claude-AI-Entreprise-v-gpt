@@ -81,7 +81,7 @@ ApplicationWindow {
                                              y:[-100,100],volume:[0,100],gain_db:[-24,12]})
     readonly property var parameterDefaults: ({opacity:100,scale:100,x:0,y:0,volume:100,gain_db:0})
     readonly property int timelineHeight: 36 + laneHeight*trackCount
-    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !exportDialog.visible && !proposalDialog.visible && !agentDialog.visible && !agentTransportDialog.visible && !renameDialog.visible && !monitorCanvas.dragging && !clipMenu.visible && !envelopeMenu.visible && !automationBusy
+    readonly property bool idleGesture: gestureKind === "" && rulerPreview < 0 && !exportDialog.visible && !proposalDialog.visible && !agentDialog.visible && !agentTransportDialog.visible && !agentTaskDialog.visible && !renameDialog.visible && !monitorCanvas.dragging && !clipMenu.visible && !envelopeMenu.visible && !automationBusy
     readonly property real ticks: 240000
     readonly property int frameTicks: 8000
     property string gestureKind: ""
@@ -822,12 +822,12 @@ ApplicationWindow {
             spacing: 8
             Label {
                 Layout.fillWidth: true
-                text: "MODE MANUEL · Aucun appel IA depuis le Studio"
+                text: editor && editor.transportConnected ? "MODE CONNECTÉ · Exécution avec confirmation financière" : "MODE MANUEL · Aucun appel IA depuis le Studio"
                 color: "#f8c46b"; font.bold: true; wrapMode: Text.Wrap
             }
             Label {
                 Layout.fillWidth: true
-                text: "Prépare une demande pour une tâche texte bornée de Command HQ. Utilise son autorisation habituelle avant tout appel payant, puis colle ici la réponse JSON brute."
+                text: "Prépare une demande pour une tâche texte bornée. En mode connecté, enregistre-la puis autorise explicitement le coût. La réponse JSON doit toujours être vérifiée avant application."
                 color: "#a9b9cf"; wrapMode: Text.Wrap
             }
             RowLayout {
@@ -874,6 +874,13 @@ ApplicationWindow {
                 Tool { text: "Copier la demande"; enabled: !!editor && editor.handoffReady; onClicked: editor.copyAgentRequest() }
                 Item { Layout.fillWidth: true }
                 Label { text: agentInstruction.length+" / 1000"; color: "#a9b9cf" }
+            }
+            Tool {
+                objectName: "agentTaskButton"
+                Layout.fillWidth: true
+                text: "Tâche IA · estimation et autorisation"
+                enabled: !!editor && editor.handoffReady && editor.transportConnected && !editor.transportBusy && !editor.taskBusy
+                onClicked: agentTaskDialog.open()
             }
             Label { text: "Réponse JSON de la tâche"; color: "#e5eaf2"; font.bold: true }
             ScrollView {
@@ -987,6 +994,143 @@ ApplicationWindow {
             Tool { text: "Fermer"; enabled: !!editor && !editor.transportBusy; onClicked: agentTransportDialog.close() }
         }
         onClosed: agentLoginLink.clear()
+    }
+    Dialog {
+        id: agentTaskDialog
+        objectName: "agentTaskDialog"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(root.width-48,760)
+        height: Math.min(root.height-48,690)
+        padding: 16
+        modal: true
+        popupType: Popup.Item
+        closePolicy: Popup.NoAutoClose
+        background: Rectangle { radius: 8; color: "#202938"; border.color: "#50627e" }
+        header: Label { text: "Tâche IA · autorisation financière"; color: "#e5eaf2"; font.pixelSize: 18; font.bold: true; padding: 16 }
+        readonly property var task: editor ? editor.taskView : ({})
+        contentItem: ColumnLayout {
+            spacing: 8
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: "Seul le serveur appelle le fournisseur. Enregistrer la tâche ne coûte rien. Vérifie la demande exacte avant tout envoi."
+                color: "#a9b9cf"
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Label { text: "Agent"; color: "#e5eaf2" }
+                ComboBox {
+                    id: taskAgent
+                    objectName: "agentTaskRole"
+                    Layout.fillWidth: true
+                    model: editor ? editor.transportAgents : []
+                    textRole: "title"
+                    valueRole: "id"
+                    enabled: !!editor && !editor.taskBusy && !agentTaskDialog.task.created
+                }
+                Tool {
+                    objectName: "createAgentTaskButton"
+                    text: "Enregistrer la tâche"
+                    enabled: !!editor && editor.transportConnected && !editor.taskBusy && !agentTaskDialog.task.created && taskAgent.currentIndex>=0
+                    onClicked: editor.createAgentTask(String(taskAgent.currentValue))
+                }
+            }
+            Label {
+                Layout.fillWidth: true; elide: Text.ElideRight
+                text: agentTaskDialog.task.title || ""
+                color: "#e5eaf2"
+            }
+            ScrollView {
+                Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 75
+                TextArea {
+                    text: agentTaskDialog.task.prompt || ""
+                    readOnly: true
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.Wrap
+                    color: "#e5eaf2"
+                    background: Rectangle { color: "#182230"; border.color: "#50627e"; radius: 4 }
+                }
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: agentTaskDialog.task.id ? "Tâche #"+agentTaskDialog.task.id+" · "+agentTaskDialog.task.status+
+                      (agentTaskDialog.task.outcome ? " / "+agentTaskDialog.task.outcome : "")+
+                      " · Coût enregistré : "+agentTaskDialog.task.cost+" USD" : "Aucune tâche confirmée."
+                color: "#e5eaf2"
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: agentTaskDialog.task.id ? "Fournisseur : "+(agentTaskDialog.task.provider || "—")+
+                      " · Modèle : "+(agentTaskDialog.task.model || "—")+
+                      " · Estimation : "+agentTaskDialog.task.estimate+" USD · Plafond de tâche : "+
+                      agentTaskDialog.task.cap+" USD · Clé : "+(agentTaskDialog.task.credential ? "présente, non validée" : "non confirmée") : ""
+                color: "#a9b9cf"
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: "Les tarifs et l'estimation sont déclarés localement. La facture réelle peut différer. Le plafond de réservation ne garantit pas la facture."
+                color: "#f8c46b"
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Label { text: "Plafond USD"; color: "#e5eaf2" }
+                TextField {
+                    id: taskBudget
+                    objectName: "agentTaskBudget"
+                    Layout.fillWidth: true
+                    maximumLength: 24
+                    placeholderText: "ex. 0.05"
+                    enabled: !!editor && !editor.taskBusy && !!agentTaskDialog.task.canExecute
+                    onTextChanged: taskConsent.checked=false
+                }
+            }
+            CheckBox {
+                id: taskConsent
+                objectName: "agentTaskConsent"
+                Layout.fillWidth: true
+                enabled: !!editor && !editor.taskBusy && !!agentTaskDialog.task.canExecute
+                text: "J’autorise cette requête et la réservation dans la limite saisie."
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.Wrap
+                text: agentTaskDialog.task.message || ""
+                color: "#e5eaf2"
+            }
+        }
+        footer: RowLayout {
+            spacing: 8
+            Tool {
+                text: "Actualiser"
+                enabled: !!editor && !editor.taskBusy && editor.transportConnected && !!agentTaskDialog.task.id
+                onClicked: { taskConsent.checked=false; taskBudget.clear(); editor.refreshAgentTask() }
+            }
+            Tool {
+                text: "Copier le résultat"
+                enabled: !!editor && !editor.taskBusy && !!agentTaskDialog.task.canCopy
+                onClicked: editor.copyAgentTaskResult()
+            }
+            Item { Layout.fillWidth: true }
+            Tool { text: "Fermer"; enabled: !!editor && !editor.taskBusy; onClicked: agentTaskDialog.close() }
+            Tool {
+                objectName: "executeAgentTaskButton"
+                text: "Exécuter (payant)"
+                enabled: !!editor && editor.transportConnected && !editor.taskBusy && !!agentTaskDialog.task.canExecute &&
+                         taskConsent.checked && taskBudget.text.trim().length>0
+                onClicked: {
+                    editor.executeAgentTask(taskBudget.text,taskConsent.checked)
+                    taskConsent.checked=false
+                }
+            }
+        }
+        onOpened: {
+            taskBudget.clear()
+            taskConsent.checked=false
+            if (!agentTaskDialog.task.created && editor) {
+                for (let i=0;i<editor.transportAgents.length;i++) {
+                    if (editor.transportAgents[i].id==="video") { taskAgent.currentIndex=i; break }
+                }
+            }
+        }
     }
     Dialog {
         id: proposalDialog
@@ -1220,7 +1364,7 @@ ApplicationWindow {
                 text: "Instruction IA"
                 onClicked: { editor.pausePreview(); agentDialog.open() }
                 ToolTip.visible: hovered
-                ToolTip.text: "Passerelle manuelle vers une tâche texte bornée · aucun appel automatique"
+                ToolTip.text: "Tâche texte bornée · autorisation financière explicite"
             }
             Tool {
                 objectName: "automationProposalButton"

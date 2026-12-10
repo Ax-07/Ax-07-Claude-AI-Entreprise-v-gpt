@@ -695,6 +695,7 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
         proposalChanged = Signal()
         handoffChanged = Signal()
         transportChanged = Signal()
+        taskChanged = Signal()
         def __init__(self):
             super().__init__()
             doc, self.assets = fixture()
@@ -719,6 +720,17 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
             self._transport_timer = QTimer(self)
             self._transport_timer.setInterval(50)
             self._transport_timer.timeout.connect(self._finish_transport)
+            self._task_future = None
+            self._task_action = ""
+            self._task_request = None
+            self._task_record = None
+            self._task_created = False
+            self._task_executed = False
+            self._task_preview_verified = False
+            self._task_message = ""
+            self._task_timer = QTimer(self)
+            self._task_timer.setInterval(50)
+            self._task_timer.timeout.connect(self._finish_task)
             self.changed.connect(self.invalidate_proposal)
             self.selectionChanged.connect(self.invalidate_proposal)
             self.inspectorChanged.connect(self.monitorChanged.emit)
@@ -743,6 +755,7 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
             if self.automation_review.invalidate(self.model,self.selection):
                 self.proposalChanged.emit()
             if self.agent_handoff.invalidate(self.model,self.selection):
+                self._reset_task()
                 self.handoffChanged.emit()
 
         @Property(bool,notify=transportChanged)
@@ -763,7 +776,7 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
                     if self._agent_session is not None else [])
 
         def _start_transport(self, action, *args):
-            if self.transportBusy or not automation_edit:
+            if self.transportBusy or self.taskBusy or not automation_edit:
                 return
             self._agent_session = None
             self._transport_message = "Vérification du serveur local…"
@@ -779,7 +792,7 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
             self._transport_future = None
             try:
                 self._agent_session = future.result()
-                self._transport_message = ("Session vérifiée · %d agents · aucun appel IA."
+                self._transport_message = ("Session vérifiée · %d agents."
                                            % len(self._agent_session.agents))
             except agent_local_transport.TransportError as exc:
                 self._transport_message = str(exc)
@@ -806,16 +819,145 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
 
         @Slot()
         def forgetAgentTransport(self):
-            if not self.transportBusy:
+            if not self.transportBusy and not self.taskBusy:
                 self._agent_session = None
                 self._transport_message = "Session oubliée dans le Studio."
                 self.transportChanged.emit()
 
         def closeAgentTransport(self):
             self._transport_timer.stop()
+            self._task_timer.stop()
             self._transport_executor.shutdown(wait=True,cancel_futures=True)
             self._transport_future = None
+            self._task_future = None
             self._agent_session = None
+
+        def _reset_task(self):
+            # Une réponse tardive ne peut pas être rattachée à une autre demande.
+            self._task_request = None
+            self._task_record = None
+            self._task_created = False
+            self._task_executed = False
+            self._task_preview_verified = False
+            self._task_message = ""
+            self.taskChanged.emit()
+
+        def _current_task_request(self):
+            req = self.agent_handoff.request
+            if (req is None or self.model.revision != req.revision
+                    or tuple(sorted(self.selection)) != req.selection):
+                return None
+            return req
+
+        @Property(bool,notify=taskChanged)
+        def taskBusy(self):
+            return self._task_future is not None
+
+        @Property("QVariantMap",notify=taskChanged)
+        def taskView(self):
+            rec = self._task_record
+            req = self._current_task_request()
+            bound = req is not None and req is self._task_request
+            return {"created":self._task_created, "executed":self._task_executed,
+                    "message":self._task_message,
+                    "title":("Studio automation "+req.request_id) if req else "",
+                    "prompt":req.prompt if req else "",
+                    "id":str(rec.id) if rec and bound else "",
+                    "status":rec.status if rec and bound else "",
+                    "outcome":rec.outcome if rec and bound else "",
+                    "agent":rec.intent.agent if rec and bound else "",
+                    "provider":rec.provider if rec and bound else "",
+                    "model":rec.model if rec and bound else "",
+                    "estimate":str(rec.estimated_usd) if rec and bound and rec.estimated_usd is not None else "indisponible",
+                    "cap":str(rec.task_cap_usd) if rec and bound and rec.task_cap_usd is not None else "indisponible",
+                    "cost":str(rec.cost_usd) if rec and bound else "",
+                    "credential":bool(rec and bound and rec.credential_present),
+                    "canExecute":bool(rec and bound and rec.can_execute and self._task_preview_verified and not self._task_executed),
+                    "canCopy":bool(rec and bound and rec.result_ready)}
+
+        def _start_task(self, action, fn, *args, **kwargs):
+            self._task_action = action
+            self._task_preview_verified = False
+            self._task_future = self._transport_executor.submit(fn,*args,**kwargs)
+            self._task_timer.start()
+            self.taskChanged.emit()
+
+        def _finish_task(self):
+            future = self._task_future
+            if future is None or not future.done():
+                return
+            self._task_timer.stop()
+            self._task_future = None
+            if self._task_request is None or self._current_task_request() is not self._task_request:
+                self._task_message = "Demande obsolète. Vérifie les tâches et dépenses sur le serveur."
+                self.taskChanged.emit()
+                return
+            try:
+                self._task_record = future.result()
+                self._task_preview_verified = True
+                rec = self._task_record
+                self._task_message = ("Tâche #%s · %s. Aucun rejeu automatique." % (rec.id,rec.status)
+                                      if self._task_action != "create" else
+                                      "Tâche #%s enregistrée localement. Aucun appel IA." % rec.id)
+            except agent_local_transport.TransportError as exc:
+                self._task_message = str(exc)
+                if self._task_action in ("create","execute"):
+                    self._task_message += " Vérifie la tâche et les dépenses avant toute nouvelle demande. Aucun rejeu."
+            except Exception:
+                self._task_message = "État non confirmé. Vérifie les tâches et dépenses. Aucun rejeu."
+            self.taskChanged.emit()
+
+        @Slot(str)
+        def createAgentTask(self, agent):
+            req = self._current_task_request()
+            if (req is None or self._agent_session is None or self.transportBusy or self.taskBusy
+                    or self._task_created):
+                return
+            try:
+                intent = agent_local_transport.TaskIntent.from_request(req,agent)
+                require(agent in {a[0] for a in self._agent_session.agents},"Agent inconnu")
+            except ValueError as exc:
+                self._task_message = str(exc)
+                self.taskChanged.emit()
+                return
+            self._task_request = req
+            self._task_created = True
+            self._task_message = "Enregistrement local de la demande…"
+            self._start_task("create",self._agent_session.create_task,intent)
+
+        @Slot(str,bool)
+        def executeAgentTask(self, budget, confirmed):
+            rec = self._task_record
+            if (self._current_task_request() is None or self._current_task_request() is not self._task_request
+                    or rec is None or self._agent_session is None or self.transportBusy or self.taskBusy
+                    or self._task_executed or not rec.can_execute or not self._task_preview_verified or confirmed is not True):
+                return
+            try:
+                micros = agent_local_transport.budget_micros(budget)
+            except ValueError as exc:
+                self._task_message = str(exc)
+                self.taskChanged.emit()
+                return
+            self._task_executed = True
+            self._task_message = "Exécution demandée au serveur. Ne pas relancer."
+            self._start_task("execute",self._agent_session.execute_task,rec,micros,confirmed=True)
+
+        @Slot()
+        def refreshAgentTask(self):
+            if (self._current_task_request() is None or self._current_task_request() is not self._task_request
+                    or self._task_record is None or self._agent_session is None or self.transportBusy or self.taskBusy):
+                return
+            self._task_message = "Lecture de la tâche enregistrée…"
+            self._start_task("read",self._agent_session.read_task,self._task_record)
+
+        @Slot()
+        def copyAgentTaskResult(self):
+            rec = self._task_record
+            if (not self.taskBusy and rec is not None and self._current_task_request() is not None
+                    and self._current_task_request() is self._task_request and rec.result_ready):
+                QGuiApplication.clipboard().setText(rec.result)
+                self._task_message = "Résultat copié. Colle-le dans Réponse JSON et vérifie-le."
+                self.taskChanged.emit()
 
         @Property(bool,notify=handoffChanged)
         def handoffReady(self):
@@ -827,11 +969,15 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
 
         @Slot(str)
         def prepareAgentRequest(self,instruction):
+            if self.taskBusy:
+                return
             self.pausePreview()
+            self._reset_task()
             self.automation_review.reset("idle","")
             self.proposalChanged.emit()
             self.agent_handoff.prepare(self.model,self.selection,self.assets,instruction)
             self.handoffChanged.emit()
+            self.taskChanged.emit()
 
         @Slot()
         def copyAgentRequest(self):
@@ -842,14 +988,21 @@ def gui(smoke=False, av_factory=None, automation_edit=False, export_factory=None
 
         @Slot(str,result=bool)
         def receiveAgentReply(self,text):
+            if self.taskBusy:
+                return False
             ok=self.agent_handoff.receive(self.model,self.selection,self.assets,text,self.automation_review)
+            if self.agent_handoff.request is None:
+                self._reset_task()
             self.handoffChanged.emit()
             self.proposalChanged.emit()
             return ok
 
         @Slot()
         def clearAgentRequest(self):
+            if self.taskBusy:
+                return
             self.agent_handoff.clear()
+            self._reset_task()
             self.handoffChanged.emit()
 
         @Slot()

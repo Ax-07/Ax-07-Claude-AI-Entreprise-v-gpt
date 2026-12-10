@@ -515,3 +515,42 @@ CI Linux sans Qt ; recette graphique Windows à effectuer. Le sous-lot
 suivant ajoute la création de tâche et la revue de consentement distincte,
 puis récupération de la réponse. Aucune activation du format v3 en
 production ni coexistence nouvelle avec le moteur autonome.
+
+
+## Lot 07G.4.3 — Création de tâche et confirmation financière
+
+Connexion 07G.4.2 : CI 48429515449 réussie ; utilisateur connecté sous
+Windows. Le test graphique de connexion est confirmé par l'utilisateur.
+
+Dans Instruction IA, préparer la demande puis ouvrir « Tâche IA ·
+estimation et autorisation » après connexion. Choix explicite d'un
+agent (Vidéo proposé par défaut), affichage de la consigne exacte
+et du titre portant l'identifiant local. Enregistrer la tâche utilise
+POST /api/tasks ; création locale marquée selected_text_only=1, sans
+appel fournisseur ni réservation. Projection du serveur : ID, état,
+fournisseur/modèle déclarés, estimation et plafond de tâche, présence
+de clé. Aucune clé ni digest affiché. Autorisation : plafond USD
+(1 micro à 1000 USD, 6 décimales), case explicite, puis bouton payant.
+Le serveur existant /execute-text valide le digest exact et BudgetGuard
+R05 ; pas d'autre fournisseur, calcul de coût ni écriture DB dans Qt.
+L'estimation n'est pas une garantie de facture.
+
+Les réponses HTTP sont bornées et les tâches recontrôlées contre
+l'ID, le titre, l'agent, le prompt et le périmètre individuel. Les appels
+se font sur worker hors Qt ; aucun rejeu automatique. Une tentative de
+création/exécution est consommée dans la fenêtre même si le transport
+échoue. Actualiser est une lecture seule ; en cas d'incertitude, consulter
+la tâche (titre unique) et les dépenses avant nouvelle décision. La
+fermeture de l'application attend la fin du worker (délai HTTP de 180 s
+pour exécution) ; aucune annulation ni remboursement promis. Une demande
+obsolète ne peut pas récupérer la réponse. Seuls les résultats done /
+answered bornés peuvent être copiés vers le champ JSON existant, puis
+revus et appliqués selon 07G.3. L'import automatique reste 07G.4.4.
+La tâche reste enregistrée sur le serveur si le dialogue est abandonné ;
+la demande locale n'est pas persistée. Session en mémoire seulement.
+
+Tests sur serveur loopback avec fournisseur scripté : création gratuite,
+aperçu, consentement, non-rejeu, refus sur modification de consigne et
+plafond insuffisant. Tests d'unités monétaires et transport incertain.
+CI et vérification graphique Windows requises. Mode individuel toujours
+exclusif ; aucun changement du schéma v3 de production.
