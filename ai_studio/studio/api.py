@@ -60,6 +60,9 @@ def _handle(handler, cfg, db, method, parts, q):
             if len(parts) == 2 and parts[0] == "native-projects":
                 from .native_projects import snapshot
                 return handler._send(200, snapshot(store, parts[1]))
+            if len(parts) == 3 and parts[0] == "native-projects" and parts[2] == "history":
+                from .native_projects import history_page
+                return handler._send(200, history_page(store,parts[1],q("offset")))
             if len(parts) == 3 and parts[0] == "native-projects" and parts[2] == "media":
                 from .native_projects import media_manifest
                 return handler._send(200, media_manifest(store, parts[1], q("revision")))
@@ -96,7 +99,11 @@ def _handle(handler, cfg, db, method, parts, q):
                 require(handler.headers.get_content_type() == "application/octet-stream", "Fichier binaire attendu")
                 length = content_length(handler, MAX_BYTES)
                 return handler._send(200, import_stream(cfg, store, handler.rfile, q("name"), length))
-            data = body(handler,strict=bool(parts and parts[0]=="arrangements"))
+            data = body(handler,strict=bool(parts and parts[0] in ("arrangements","native-projects")))
+            if len(parts)==3 and parts[0]=="native-projects" and parts[2]=="save":
+                from .native_projects import save
+                fields(data,("expected_revision","document"))
+                return handler._send(200,save(store,parts[1],data["expected_revision"],data["document"]))
             if parts and parts[0]=="arrangements":
                 from .arrangement.api import post
                 return post(handler,store,parts,data,cfg)

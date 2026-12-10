@@ -28,20 +28,49 @@ def catalog(store, offset=""):
                 "projects":result}
 
 
-def snapshot(store, pid):
+def _projection(store,conn,current):
+    doc=current["document"]
+    all_assets=store.assets(conn)
+    validate(doc,all_assets)
+    require_no_creative_use(conn,doc["asset_ids"])
+    assets={}
+    for aid in doc["asset_ids"]:
+        a=all_assets[aid]
+        assets[aid]={"kind":a["kind"],"duration_ticks":integer(a["duration_ticks"],0,MAX_TIME),
+                     "filename":label(a["filename"],255)}
+    return {"schema":1,"id":current["id"],"revision":current["revision"],"document":doc,"assets":assets}
+
+
+def snapshot(store,pid):
     with store.transaction() as conn:
-        current = store.current(conn,ident(pid))
-        doc = current["document"]
-        all_assets = store.assets(conn)
-        validate(doc,all_assets)
-        require_no_creative_use(conn,doc["asset_ids"])
-        # Uniquement les métadonnées nécessaires au document courant.
-        assets = {}
-        for aid in doc["asset_ids"]:
-            a = all_assets[aid]
-            assets[aid] = {"kind":a["kind"],"duration_ticks":integer(a["duration_ticks"],0,MAX_TIME),
-                           "filename":label(a["filename"],255)}
-        return {"schema":1,"id":pid,"revision":current["revision"],"document":doc,"assets":assets}
+        return _projection(store,conn,store.current(conn,ident(pid)))
+
+
+def save(store,pid,expected,document):
+    """Adaptateur natif du journal existant ; projection dans la même transaction."""
+    with store.transaction(True) as conn:
+        row=store.row(conn,ident(pid))
+        store._expect(row,expected)
+        before=store.current(conn,pid)["document"]
+        require(not before["archived"],"Projet archivé : lecture seule")
+        require(isinstance(document,dict) and all(document.get(k)==before[k]
+                for k in ("schema_version","name","archived","settings")),
+                "Métadonnées du projet non éditables dans ce lot")
+        # Même validateur, garde Creative et historique que le port React.
+        return _projection(store,conn,store._change(conn,pid,expected,"save",document))
+
+
+def history_page(store,pid,offset=""):
+    require(isinstance(offset,str) and (offset=="" or re.fullmatch(r"[0-9]{1,7}",offset)),
+            "Page invalide")
+    start=integer(int(offset or "0"),0,MAX_OFFSET)
+    with store.transaction() as conn:
+        head=store.row(conn,ident(pid))["head"]
+        rows=conn.execute("SELECT revision,kind,target,created FROM studio_revisions WHERE project_id=? "
+                          "ORDER BY revision DESC LIMIT ? OFFSET ?",(pid,PAGE+1,start)).fetchall()
+        return {"schema":1,"id":pid,"revision":head,"offset":start,
+                "more":len(rows)>PAGE and start+PAGE<=MAX_OFFSET,
+                "history":[dict(r) for r in rows[:PAGE]]}
 
 
 def media_manifest(store, pid, revision):

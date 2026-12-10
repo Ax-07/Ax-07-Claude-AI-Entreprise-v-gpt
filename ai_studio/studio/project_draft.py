@@ -29,6 +29,28 @@ class Draft:
         self.step=int(step)
         self.max_frames=MAX_TIME//self.step
 
+    def candidate(self):
+        return {"schema":1,"id":self.base["id"],"revision":self.base["revision"],
+                "document":self.document,"assets":self.assets}
+
+    def accept_saved(self,result):
+        """Une sauvegarde ne réinitialise pas l'historique local des commandes."""
+        _snapshot(result,self.base["id"])
+        require(result["revision"]==self.base["revision"]+int(self.dirty)
+                and result["document"]==self._doc and result["assets"]==self._assets,
+                "Confirmation de sauvegarde divergente")
+        self.base=deepcopy(result)
+
+    def verify_current(self,result):
+        _snapshot(result,self.base["id"])
+        if result==self.base:
+            return "unchanged"
+        if self.dirty and result["revision"]==self.base["revision"]+1 and (
+                result["document"],result["assets"])==(self._doc,self._assets):
+            self.accept_saved(result)
+            return "confirmed"
+        return "conflict"
+
     @property
     def document(self):
         return deepcopy(self._doc)

@@ -484,3 +484,48 @@ fermeture ni de parité avec le POC. Lot 08C : persistance explicite avec
 contrôle de révision, puis réouverture et recette du moniteur réel
 avec les médias importés. CI : modèle pur ; glisser-déposer et interface
 à qualifier sous Windows.
+
+
+## Lot 08C — Persistance et lecture de la révision enregistrée
+
+Recette 08B.2 validée sous Windows et CI 48588406349 réussie.
+Le bouton « Éditer le montage » ouvre le brouillon, avec Enregistrer,
+Vérifier la révision, Recharger, Historique serveur et Lire le montage
+enregistré. Enregistrement explicite uniquement, via POST natif
+propriétaire (Origin exacte, cookie, X-AI-Studio, JSON strict borné).
+Pas de nouveau stockage : Store._change est exécuté sous transaction
+d'écriture avec contrôle expected_revision ; la projection native
+est produite dans la même transaction avant commit. Le serveur
+revalide le document et les références, refuse Creative et archivage,
+ne modifie pas nom, format ou version de schéma par cette route.
+Un document identique ne crée pas de révision supplémentaire.
+
+Le client compare ID, numéro de révision, document et métadonnées des
+médias à son candidat. Le succès actualise la base du brouillon sans
+effacer l'annulation/rétablissement local. Une commande d'annulation
+après sauvegarde est donc une nouvelle modification locale, pas une
+annulation durable implicite. L'historique serveur est paginé au
+transport ; le dialogue montre les 50 dernières entrées, en lecture
+seule. Undo/redo/restore durable non exposé dans ce dialogue.
+
+En cas de conflit ou réponse incertaine, le brouillon est conservé
+et les modifications/enregistrements sont bloqués. Vérifier la révision
+permet de confirmer un contenu identique à la révision attendue +1
+(équivalence de contenu, pas preuve d'identité de la requête), ou de
+constater que la base est inchangée. Aucun POST de relance automatique.
+Une divergence reste bloquée ; Recharger demande explicitement
+l'abandon des modifications locales. Pas de fusion ni autosave.
+Fermer reste possible avec confirmation de perte. Le brouillon n'est
+pas persistant en cas de crash. La fenêtre principale reçoit la
+dernière révision confirmée, actualisation explicite si nécessaire.
+
+Le moniteur est accessible seulement lorsque le brouillon correspond
+à la base enregistrée et qu'aucun conflit n'est en attente. Il relit
+le manifeste de la révision et utilise le lecteur MLT/PCM existant.
+Les limites précédentes (notamment ratio, superpositions, images fixes,
+effets non neutres, durée et proxies) demeurent. Pour la première
+recette réelle, choisir une vidéo courte 16:9 compatible avec un
+projet 16:9, sans image ni effet. Les tests de contrat HTTP couvrent
+sauvegarde, réouverture, historique, concurrence, réponse perdue,
+archivage, origine/session et absence de doublon. Recette réelle
+Windows à effectuer ; la CI n'exécute pas Qt/MLT natif.

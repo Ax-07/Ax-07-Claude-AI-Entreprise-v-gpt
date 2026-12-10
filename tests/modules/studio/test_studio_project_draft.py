@@ -121,3 +121,27 @@ class DraftTest(unittest.TestCase):
         v=self.d.add_track("video")
         self.d.add_media(self.video,v,10000,100)
         self.assertGreater(self.d.document["tracks"][0]["clips"][0]["start"],12*TICKS)
+
+
+    def test_confirmed_save_keeps_local_undo_and_conflicts(self):
+        d=self.d
+        track=d.add_track("video")
+        d.add_media(self.video,track,0,20)
+        candidate=d.candidate()
+        self.assertEqual(d.verify_current(d.base),"unchanged")
+        result={**candidate,"revision":8}
+        invalid={**result,"revision":9}
+        with self.assertRaisesRegex(StudioError,"divergente"):
+            d.accept_saved(invalid)
+        self.assertTrue(d.dirty)
+        self.assertEqual(d.verify_current(result),"confirmed")
+        self.assertFalse(d.dirty)
+        self.assertTrue(d.undo())
+        self.assertTrue(d.dirty)
+        self.assertEqual(d.base,result)
+        self.assertTrue(d.redo())
+        self.assertFalse(d.dirty)
+        d.add_track("audio")
+        before=d.candidate()
+        self.assertEqual(d.verify_current({**result,"revision":9}),"conflict")
+        self.assertEqual(d.candidate(),before)

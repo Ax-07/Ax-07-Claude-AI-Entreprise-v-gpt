@@ -320,3 +320,97 @@ class NativeProjectTransportTest(ServerBase):
         self.assertFalse(lib._same_open_file(path,SimpleNamespace(**{**base,"st_ino":43})))
         self.assertFalse(lib._same_open_file(path,SimpleNamespace(**{**base,"st_size":11})))
         self.assertTrue(lib._same_open_file(path,SimpleNamespace(**{**base,"st_ino":0})))
+
+
+    def test_native_save_and_history_real_store(self):
+        from ai_studio.studio import project_save_transport as save, library_local_transport as lib
+        from ai_studio.studio.project_draft import Draft
+        from ai_studio.studio.models import Conflict
+        store=Store(self.cfg)
+        with patch.object(media,"probe",return_value=("video",6*TICKS,1920,1080,"h264")):
+            asset=media.import_stream(self.cfg,store,io.BytesIO(b"video"),"plan.mp4",5)
+        project=store.create("Montage natif")
+        pid=project["id"]
+        path=transport.PREFIX+"/"+pid+"/save"
+        self.assertEqual(self.req("POST",path,{"expected_revision":1,"document":project["document"]},
+                                 {"X-AI-Studio":"1"},session=False)[0],401)
+        self.assertEqual(self.req("POST",path,{"expected_revision":1,"document":project["document"]},
+                                 {"X-AI-Studio":"1"})[0],403)
+        session,_=transport.connect(self.link())
+        base=session.project(pid)
+        draft=Draft(base)
+        tid=draft.add_track("video")
+        row=lib.page(session,locate=asset["id"])["assets"][0]
+        draft.add_media(row,tid,0,60)
+        candidate=draft.candidate()
+        with self.assertRaisesRegex(StudioError,"Confirmation"):
+            save.save(session,base,candidate)
+        self.assertEqual(store.get(pid)["revision"],1)
+        result=save.save(session,base,candidate,confirmed=True)
+        self.assertEqual(result["revision"],2)
+        self.assertEqual(result["document"],candidate["document"])
+        self.assertEqual(result,session.project(pid))
+        draft.accept_saved(result)
+        self.assertFalse(draft.dirty)
+        self.assertEqual(store.get(pid)["document"],draft.document)
+        self.assertEqual(save.history(session,pid)["history"],store.history(pid))
+        self.assertEqual([r["kind"] for r in save.history(session,pid)["history"]],["save","create"])
+        with self.assertRaises(Conflict):
+            save.save(session,base,candidate,confirmed=True)
+        self.assertEqual(store.get(pid)["revision"],2)
+        self.assertEqual(len(store.history(pid)),2)
+        self.assertEqual(save.save(session,result,result,confirmed=True),result)
+        self.assertEqual(len(store.history(pid)),2)
+        self.assertEqual(session.media_manifest(result)["media"][asset["id"]]["size"],5)
+        self.assertEqual(len(store.media_list()),1)
+
+    def test_native_save_conflict_archival_and_lost_response(self):
+        from ai_studio.studio import project_save_transport as save
+        from ai_studio.studio.project_draft import Draft
+        from ai_studio.studio.models import Conflict
+        store=Store(self.cfg)
+        p=store.create("Montage")
+        session,_=transport.connect(self.link())
+        draft=Draft(session.project(p["id"]))
+        draft.add_track("video")
+        with patch.object(save.http.client,"HTTPConnection",side_effect=AssertionError("pas de connexion")):
+            with self.assertRaisesRegex(StudioError,"Confirmation"):
+                save.save(session,draft.base,draft.candidate())
+        real=save.http.client.HTTPConnection
+        class LostResponse:
+            def __init__(self,*args,**kwargs):
+                self.connection=real(*args,**kwargs)
+            def request(self,*args,**kwargs):
+                return self.connection.request(*args,**kwargs)
+            def getresponse(self):
+                response=self.connection.getresponse()
+                response.read()
+                raise OSError("réponse perdue")
+            def close(self):
+                self.connection.close()
+        with patch.object(save.http.client,"HTTPConnection",LostResponse):
+            with self.assertRaises(save.SaveUnconfirmed):
+                save.save(session,draft.base,draft.candidate(),confirmed=True)
+        self.assertTrue(draft.dirty)
+        self.assertEqual(draft.verify_current(session.project(p["id"])),"confirmed")
+        self.assertFalse(draft.dirty)
+        self.assertEqual(draft.base["revision"],2)
+        draft.add_track("audio")
+        local=draft.candidate()
+        doc=deepcopy(draft.base["document"])
+        doc["name"]="Modification concurrente"
+        store.change(p["id"],2,"save",doc)
+        with self.assertRaises(Conflict):
+            save.save(session,draft.base,local,confirmed=True)
+        self.assertEqual(draft.verify_current(session.project(p["id"])),"conflict")
+        self.assertEqual(draft.candidate(),local)
+        current=session.project(p["id"])
+        forged=deepcopy(current)
+        forged["document"]["archived"]=True
+        with self.assertRaises(save.TransportError):
+            save.save(session,current,forged,confirmed=True)
+        store.change(p["id"],3,"save",forged["document"])
+        archived=session.project(p["id"])
+        with self.assertRaisesRegex(StudioError,"archivé"):
+            save.save(session,archived,archived,confirmed=True)
+        self.assertEqual(store.get(p["id"])["revision"],4)

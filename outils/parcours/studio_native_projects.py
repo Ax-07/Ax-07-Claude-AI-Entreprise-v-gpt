@@ -34,7 +34,7 @@ def main():
     class Window(QWidget):
         def __init__(self):
             super().__init__()
-            self.setWindowTitle("Command HQ | Studio natif — Lot 08B.2")
+            self.setWindowTitle("Command HQ | Studio natif — Lot 08C")
             self.resize(1160,760)
             self.session=None
             self.page=None
@@ -88,7 +88,7 @@ def main():
             lv.addWidget(self.open)
             self.library_button=QPushButton("Médiathèque")
             lv.addWidget(self.library_button)
-            self.draft_button=QPushButton("Éditer un brouillon local")
+            self.draft_button=QPushButton("Éditer le montage")
             lv.addWidget(self.draft_button)
             split.addWidget(left)
             right=QWidget()
@@ -126,7 +126,7 @@ def main():
             split.addWidget(right)
             split.setSizes([350,800])
             layout.addWidget(split,1)
-            footer=QLabel("Moniteur MLT sur révision serveur · édition en brouillon local uniquement · aucune sauvegarde, export ou IA")
+            footer=QLabel("Édition et sauvegarde explicite · moniteur MLT sur révision enregistrée · aucun export ni IA")
             footer.setWordWrap(True)
             layout.addWidget(footer)
             self.login.clicked.connect(self.connect_server)
@@ -213,8 +213,13 @@ def main():
                 return
             try:
                 show=runpy.run_path(str(Path(__file__).with_name("studio_native_draft.py")))["show_draft"]
-                show(self,self.session,self.snapshot)
-                self.status.setText("Brouillon fermé · révision serveur inchangée.")
+                saved=show(self,self.session,self.snapshot)
+                self.show_snapshot(saved)
+                for i in range(self.catalog.topLevelItemCount()):
+                    item=self.catalog.topLevelItem(i)
+                    if item.data(0,Qt.ItemDataRole.UserRole)==saved["id"]:
+                        item.setText(1,str(saved["revision"]))
+                self.status.setText("Éditeur fermé · dernière révision confirmée. Actualise pour vérifier le serveur.")
             except ValueError as exc:
                 self.status.setText("Brouillon refusé : "+str(exc))
 
