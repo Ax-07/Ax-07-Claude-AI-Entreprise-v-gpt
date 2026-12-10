@@ -287,3 +287,22 @@ trous noirs, 110 images à 25 i/s. La recette MLT réelle reste à
 exécuter sous Windows ; aucune assertion de parité pixel/son avant.
 Le lot 08A.2.4 étendra la lecture et la synchronisation, ainsi que
 les cas de composition non encore qualifiés.
+
+
+### Correctif 08A.2.3 — Espaces noirs explicites
+
+CI 48552982571 réussie, mais recette native Windows refusée :
+RuntimeError « Trou non noir ». Le RGB fautif n'était pas journalisé,
+donc la cause exacte (valeur de noir, service blank, décodage) n'est
+pas établie. Le graphe réel utilisait playlist.blank ; il est remplacé
+pour tous les trous par un clip H.264 noir explicite, suivant la
+méthode déjà utilisée par le POC multipiste. La source locale unique
+couvre le plus long trou, à la cadence et aux dimensions du moniteur.
+Coupes inclusives et durée totale vérifiées ; aucun blanc natif,
+aucune conversion si aucun trou. Génération FFmpeg supervisée dans
+le dossier temporaire de l'aperçu, quota additionnel 128 Mio, dans
+le délai existant de 90 s partagé avec MLT. Aucun fichier du projet
+modifié. Le seuil RGB (12) n'est pas assoupli ; les diagnostics
+indiquent désormais l'image et le triplet RGB observé.
+Tests de contrat actualisés ; recette native --check à refaire.
+Pas de validation A/V ni nouvelle dépendance.

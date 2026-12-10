@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parents[1]))
@@ -21,7 +22,8 @@ def initialize(folder):
 
 def render(folder,proxy_root):
     layout=json.loads((folder/"plan.json").read_text(encoding="utf-8"))
-    graph=pm.Graph(initialize(folder),layout,proxy_root)
+    black=folder/"background-black.mp4" if pm.longest_gap(layout) else None
+    graph=pm.Graph(initialize(folder),layout,proxy_root,black)
     for pos in pm.samples(layout):
         (folder/f"frame-{pos}.rgb").write_bytes(graph.frame(pos))
 
@@ -40,22 +42,24 @@ def check():
         layout={"width":320,"height":180,"fps_num":25,"fps_den":1,"total":110,"segments":[
             {"asset_id":"a"*32,"start":5,"source_in":10,"duration":25},
             {"asset_id":"b"*32,"start":55,"source_in":5,"duration":25}]}
-        graph=pm.Graph(initialize(folder),layout,folder)
+        black=pm.prepare_black(layout,folder,None,time.monotonic()+90)
+        graph=pm.Graph(initialize(folder),layout,folder,black)
         def pixel(pos):
             raw=graph.frame(pos)
             i=(90*320+160)*3
             return tuple(raw[i:i+3])
         for pos in (0,4,30,54,80,109):
-            if max(pixel(pos))>12:
-                raise RuntimeError("Trou non noir")
+            rgb=pixel(pos)
+            if max(rgb)>12:
+                raise RuntimeError(f"Trou non noir : image {pos}, RGB {rgb}, maximum attendu 12")
         for pos in (5,29):
             r,g,b=pixel(pos)
             if r<180 or max(g,b)>45:
-                raise RuntimeError("Coupe rouge divergente")
+                raise RuntimeError(f"Coupe rouge divergente : image {pos}, RGB {(r,g,b)}")
         for pos in (55,79):
             r,g,b=pixel(pos)
             if b<180 or max(r,g)>45:
-                raise RuntimeError("Coupe bleue divergente")
+                raise RuntimeError(f"Coupe bleue divergente : image {pos}, RGB {(r,g,b)}")
         del graph
         import gc
         gc.collect()

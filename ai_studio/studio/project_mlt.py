@@ -4,6 +4,7 @@ from math import gcd
 from pathlib import Path
 import importlib.util
 import json
+import shutil
 import sys
 import tempfile
 import time
@@ -97,9 +98,35 @@ def validate_sources(layout,proxies):
         require(p["path"].name==aid+".mp4","Nom interne de proxy divergent")
 
 
+def longest_gap(layout):
+    cursor=0
+    longest=0
+    for c in layout["segments"]:
+        longest=max(longest,c["start"]-cursor)
+        cursor=c["start"]+c["duration"]
+    return max(longest,layout["total"]-cursor)
+
+
+def prepare_black(layout,folder,cancel,deadline):
+    """Source noire explicite, même principe que le graphe du POC multipiste."""
+    frames=longest_gap(layout)
+    if not frames:
+        return None
+    ffmpeg=shutil.which("ffmpeg")
+    require(ffmpeg,"FFmpeg requis pour les espaces noirs")
+    target=folder/"background-black.mp4"
+    source=f"color=c=black:s={layout['width']}x{layout['height']}:r={layout['fps_num']}/{layout['fps_den']}"
+    limit=128*1024*1024
+    run([ffmpeg,"-nostdin","-hide_banner","-loglevel","error","-n","-f","lavfi","-i",source,
+         "-frames:v",str(frames),"-an","-c:v","libx264","-preset","ultrafast","-g","1",
+         "-threads","2","-pix_fmt","yuv420p","-fs",str(limit),str(target)],
+        cancel,deadline,target=target,limit=limit)
+    return target
+
+
 class Graph:
-    """Playlist MLT réelle à coupes exactes, avec silence et noir dans les trous."""
-    def __init__(self,mlt,layout,folder):
+    """Playlist MLT réelle à coupes exactes, avec source noire explicite."""
+    def __init__(self,mlt,layout,folder,black_path=None):
         self.mlt=mlt
         self.layout=layout
         self.repository=mlt.Factory().init(None)
@@ -115,10 +142,23 @@ class Graph:
         p.set_colorspace(709)
         self.playlist=mlt.Playlist(p)
         self.refs=[]
+        required=longest_gap(layout)
+        black=None
+        if required:
+            require(black_path is not None,"Source noire requise pour les espaces vides")
+            black=mlt.Producer(p,"avformat",black_path.as_posix())
+            require(black.is_valid() and black.get_length()>=required,"Source noire MLT invalide ou trop courte")
+            black.set("audio_index",-1)
+            self.refs.append(black)
+
+        def append_black(count):
+            if count:
+                require(black is not None and self.playlist.append(black,0,count-1)==0,
+                        "Espace noir MLT refusé")
+
         cursor=0
         for c in layout["segments"]:
-            if c["start"]>cursor:
-                self.playlist.blank(c["start"]-cursor-1)
+            append_black(c["start"]-cursor)
             path=folder/(c["asset_id"]+".mp4")
             source=mlt.Producer(p,"avformat",path.as_posix())
             require(source.is_valid() and source.get_length()>=c["source_in"]+c["duration"],
@@ -128,8 +168,7 @@ class Graph:
                     "Coupe MLT refusée")
             self.refs.append(source)
             cursor=c["start"]+c["duration"]
-        if cursor<layout["total"]:
-            self.playlist.blank(layout["total"]-cursor-1)
+        append_black(layout["total"]-cursor)
         require(self.playlist.get_length()==layout["total"],"Durée MLT divergente")
 
     def frame(self,pos):
@@ -157,6 +196,7 @@ def preview(session,snapshot,cancel=None):
         require(all(p["path"].parent==proxy_root for p in proxies.values()),"Dossier proxy divergent")
         (folder/"plan.json").write_text(json.dumps(layout),encoding="utf-8")
         deadline=time.monotonic()+90
+        prepare_black(layout,folder,cancel,deadline)
         run([sys.executable,"-I",str(script),"--render",str(folder),str(proxy_root)],cancel,deadline)
         frames=[]
         size=layout["width"]*layout["height"]*3

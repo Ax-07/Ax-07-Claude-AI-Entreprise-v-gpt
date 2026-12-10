@@ -86,10 +86,9 @@ class PlanTest(unittest.TestCase):
                 self.calls=[]
                 self.length=0
             def blank(self,n):
-                self.calls.append(("blank",n))
-                self.length+=n+1
+                raise AssertionError("Blanc MLT implicite interdit")
             def append(self,source,a,b):
-                self.calls.append(("cut",a,b))
+                self.calls.append((Path(source.args[-1]).name,a,b))
                 self.length+=b-a+1
                 return 0
             def get_length(self):
@@ -102,6 +101,33 @@ class PlanTest(unittest.TestCase):
         MLT.Playlist=Playlist
         layout=pm.plan(self.snap)
         layout["total"]=40
-        graph=pm.Graph(MLT,layout,Path("."))
-        self.assertEqual(graph.playlist.calls,[("blank",4),("cut",10,34),("blank",9)])
+        self.assertEqual(pm.longest_gap(layout),10)
+        with self.assertRaisesRegex(StudioError,"Source noire requise"):
+            pm.Graph(MLT,layout,Path("."))
+        graph=pm.Graph(MLT,layout,Path("."),Path("background-black.mp4"))
+        self.assertEqual(graph.playlist.calls,[("background-black.mp4",0,4),
+            (self.aid+".mp4",10,34),("background-black.mp4",0,9)])
         self.assertEqual(graph.playlist.get_length(),40)
+        contiguous={**layout,"total":25,"segments":[{**layout["segments"][0],"start":0}]}
+        self.assertEqual(pm.longest_gap(contiguous),0)
+        self.assertEqual(pm.Graph(MLT,contiguous,Path(".")).playlist.calls,
+                         [(self.aid+".mp4",10,34)])
+
+    def test_longest_gap_and_black_preparation(self):
+        from unittest.mock import patch
+        layout=pm.plan(self.snap)
+        layout["segments"].append({"asset_id":self.aid,"start":55,"source_in":5,"duration":25})
+        layout["total"]=110
+        self.assertEqual(pm.longest_gap(layout),30)
+        with patch.object(pm.shutil,"which",return_value="ffmpeg"),patch.object(pm,"run") as run:
+            target=pm.prepare_black(layout,Path("."),None,100)
+            args=run.call_args.args[0]
+            self.assertEqual(args[args.index("-frames:v")+1],"30")
+            self.assertIn("color=c=black:s=960x540:r=25/1",args)
+            self.assertEqual(target,Path("background-black.mp4"))
+            self.assertEqual(run.call_args.kwargs["target"],target)
+            self.assertEqual(run.call_args.kwargs["limit"],128*1024*1024)
+        layout["segments"]=[{**layout["segments"][0],"start":0}]
+        layout["total"]=25
+        with patch.object(pm,"run",side_effect=AssertionError("conversion inutile")):
+            self.assertIsNone(pm.prepare_black(layout,Path("."),None,100))
