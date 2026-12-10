@@ -1,0 +1,263 @@
+"""08A.1 : navigateur Qt des projets du serveur normal, sans lecture des médias."""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import sys
+
+ROOT=Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(ROOT))
+from ai_studio.studio import project_local_transport as transport
+from ai_studio.studio.models import TICKS
+from ai_studio.studio.native_projects import PAGE
+
+
+def main():
+    from PySide6.QtCore import Qt, QTimer
+    from PySide6.QtGui import QColor, QBrush, QPen
+    from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,
+        QPushButton,QTreeWidget,QTreeWidgetItem,QSplitter,QGraphicsScene,QGraphicsView,QHeaderView)
+
+    app=QApplication([sys.argv[0]])
+    app.setStyle("Fusion")
+    app.setStyleSheet("""
+        QWidget {background:#151b25;color:#e5eaf2;font-size:13px;}
+        QLineEdit,QTreeWidget,QGraphicsView {background:#202938;border:1px solid #46566e;}
+        QHeaderView::section {background:#273448;color:#e5eaf2;padding:6px;border:0;}
+        QPushButton {background:#29384c;border:1px solid #50627e;padding:7px 12px;border-radius:4px;}
+        QPushButton:disabled {color:#738196;background:#1a222f;}
+        QTreeWidget::item:selected {background:#365c89;}
+    """)
+
+    class Window(QWidget):
+        def __init__(self):
+            super().__init__()
+            self.setWindowTitle("Command HQ | Studio natif — Lot 08A.1")
+            self.resize(1160,760)
+            self.session=None
+            self.page=None
+            self.snapshot=None
+            self.future=None
+            self.action=None
+            self.pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="studio-project-read")
+            self.timer=QTimer(self)
+            self.timer.setInterval(50)
+            self.timer.timeout.connect(self.finish)
+            layout=QVBoxLayout(self)
+            title=QLabel("Projets de montage · Lecture seule")
+            title.setStyleSheet("font-size:23px;font-weight:600;")
+            layout.addWidget(title)
+            self.notice=QLabel("Serveur normal requis. Génère un lien avec python -m ai_studio lien ; ne l'ouvre pas dans le navigateur. La connexion remplace la session navigateur précédente.")
+            self.notice.setWordWrap(True)
+            layout.addWidget(self.notice)
+            login=QHBoxLayout()
+            self.link=QLineEdit()
+            self.link.setEchoMode(QLineEdit.EchoMode.Password)
+            self.link.setMaxLength(256)
+            self.link.setPlaceholderText("Lien local à usage unique")
+            self.login=QPushButton("Connecter")
+            self.forget=QPushButton("Oublier la session")
+            login.addWidget(self.link,1)
+            login.addWidget(self.login)
+            login.addWidget(self.forget)
+            layout.addLayout(login)
+            self.status=QLabel("Non connecté.")
+            self.status.setTextFormat(Qt.TextFormat.PlainText)
+            self.status.setWordWrap(True)
+            layout.addWidget(self.status)
+            split=QSplitter(Qt.Orientation.Horizontal)
+            left=QWidget()
+            lv=QVBoxLayout(left)
+            lv.addWidget(QLabel("Catalogue des projets"))
+            self.catalog=QTreeWidget()
+            self.catalog.setColumnCount(2)
+            self.catalog.setHeaderLabels(["Projet","Révision"])
+            self.catalog.header().setSectionResizeMode(0,QHeaderView.ResizeMode.Stretch)
+            lv.addWidget(self.catalog,1)
+            nav=QHBoxLayout()
+            self.prev=QPushButton("Précédent")
+            self.next=QPushButton("Suivant")
+            self.refresh=QPushButton("Actualiser")
+            for b in (self.prev,self.next,self.refresh):
+                nav.addWidget(b)
+            lv.addLayout(nav)
+            self.open=QPushButton("Ouvrir la révision actuelle")
+            lv.addWidget(self.open)
+            split.addWidget(left)
+            right=QWidget()
+            rv=QVBoxLayout(right)
+            self.detail=QLabel("Sélectionne un projet du catalogue.")
+            self.detail.setTextFormat(Qt.TextFormat.PlainText)
+            self.detail.setWordWrap(True)
+            rv.addWidget(self.detail)
+            self.scene=QGraphicsScene(self)
+            self.timeline=QGraphicsView(self.scene)
+            self.timeline.setMinimumHeight(190)
+            rv.addWidget(self.timeline,1)
+            self.tracks=QTreeWidget()
+            self.tracks.setColumnCount(5)
+            self.tracks.setHeaderLabels(["Piste / Clip","Type / état","Début (ticks)","Durée (ticks)","Source (ticks)"])
+            self.tracks.header().setSectionResizeMode(0,QHeaderView.ResizeMode.Stretch)
+            rv.addWidget(self.tracks,2)
+            split.addWidget(right)
+            split.setSizes([350,800])
+            layout.addWidget(split,1)
+            footer=QLabel("Aucun média décodé · aucune édition, sauvegarde, export ou IA · temps canoniques : 240 000 ticks/s")
+            footer.setWordWrap(True)
+            layout.addWidget(footer)
+            self.login.clicked.connect(self.connect_server)
+            self.link.returnPressed.connect(self.connect_server)
+            self.link.textChanged.connect(self.controls)
+            self.forget.clicked.connect(self.disconnect)
+            self.prev.clicked.connect(lambda: self.load_page(max(0,self.page["offset"]-PAGE)))
+            self.next.clicked.connect(lambda: self.load_page(self.page["offset"]+PAGE))
+            self.refresh.clicked.connect(lambda: self.load_page(self.page["offset"] if self.page else 0))
+            self.open.clicked.connect(self.open_project)
+            self.catalog.itemSelectionChanged.connect(self.controls)
+            self.catalog.itemDoubleClicked.connect(lambda *_: self.open_project())
+            self.controls()
+
+        def controls(self):
+            busy=self.future is not None
+            connected=self.session is not None
+            self.link.setEnabled(not busy and not connected)
+            self.login.setEnabled(not busy and not connected and bool(self.link.text().strip()))
+            self.forget.setEnabled(not busy and connected)
+            self.catalog.setEnabled(not busy and connected)
+            self.prev.setEnabled(not busy and connected and bool(self.page and self.page["offset"]>0))
+            self.next.setEnabled(not busy and connected and bool(self.page and self.page["more"]))
+            self.refresh.setEnabled(not busy and connected)
+            self.open.setEnabled(not busy and connected and bool(self.catalog.selectedItems()))
+
+        def start(self,action,fn,*args):
+            if self.future is not None:
+                return
+            self.action=action
+            self.future=self.pool.submit(fn,*args)
+            self.status.setText("Lecture du serveur local…")
+            self.timer.start()
+            self.controls()
+
+        def connect_server(self):
+            if self.future is not None or self.session is not None or not self.link.text().strip():
+                return
+            link=self.link.text()
+            self.link.clear()
+            self.start("connect",transport.connect,link)
+
+        def clear_snapshot(self):
+            self.snapshot=None
+            self.tracks.clear()
+            self.scene.clear()
+            self.detail.setText("Sélectionne un projet du catalogue.")
+
+        def disconnect(self):
+            if self.future is not None:
+                return
+            self.session=None
+            self.page=None
+            self.catalog.clear()
+            self.clear_snapshot()
+            self.status.setText("Session oubliée dans le Studio.")
+            self.controls()
+
+        def load_page(self,offset):
+            if self.session is not None and self.future is None:
+                self.catalog.clear()
+                self.clear_snapshot()
+                self.start("page",self.session.projects,offset)
+
+        def open_project(self):
+            rows=self.catalog.selectedItems()
+            if self.session is None or self.future is not None or not rows:
+                return
+            pid=rows[0].data(0,Qt.ItemDataRole.UserRole)
+            self.clear_snapshot()
+            self.start("project",self.session.project,pid)
+
+        def finish(self):
+            if self.future is None or not self.future.done():
+                return
+            self.timer.stop()
+            future,action=self.future,self.action
+            self.future=None
+            self.action=None
+            try:
+                result=future.result()
+                if action=="connect":
+                    self.session,result=result
+                    action="page"
+                if action=="page":
+                    self.show_page(result)
+                else:
+                    self.show_snapshot(result)
+            except ValueError as exc:
+                self.disconnect()
+                self.status.setText("Lecture refusée : "+str(exc))
+            except Exception:
+                self.disconnect()
+                self.status.setText("Lecture impossible. Reconnecte le Studio.")
+            self.controls()
+
+        def show_page(self,page):
+            self.page=page
+            self.catalog.clear()
+            for row in page["projects"]:
+                item=QTreeWidgetItem([row["name"]+(" [archivé]" if row["archived"] else ""),str(row["revision"])])
+                item.setData(0,Qt.ItemDataRole.UserRole,row["id"])
+                self.catalog.addTopLevelItem(item)
+            self.status.setText(f"Session vérifiée · {len(page['projects'])} projet(s) · page {page['offset']//PAGE+1}.")
+
+        def show_snapshot(self,snapshot):
+            self.snapshot=snapshot
+            doc=snapshot["document"]
+            settings=doc["settings"]
+            rows=transport.timeline_rows(snapshot)
+            end=max((c["start"]+c["duration"] for t in rows for c in t["clips"]),default=0)
+            self.detail.setText(f"{doc['name']} · révision {snapshot['revision']} · format v{doc['schema_version']}"+
+                                (" · archivé" if doc["archived"] else "")+
+                                f"\n{settings['width']} × {settings['height']} · {settings['fps_num']}/{settings['fps_den']} i/s · {end/TICKS:.3f} s · {len(rows)} piste(s)")
+            self.tracks.clear()
+            self.scene.clear()
+            width=640
+            horizon=max(end,TICKS)
+            for i,track in enumerate(rows):
+                state=", ".join(k for k,v in (("verrouillée",track["locked"]),("muette",track["muted"]),("masquée",track["hidden"])) if v)
+                parent=QTreeWidgetItem([track["name"],track["type"]+(" · "+state if state else ""),"","",""])
+                self.tracks.addTopLevelItem(parent)
+                y=30+i*46
+                label=self.scene.addSimpleText(track["name"][:18])
+                label.setBrush(QBrush(QColor("#cdd8e9")))
+                label.setPos(4,y+7)
+                self.scene.addRect(150,y,width,35,QPen(QColor("#46566e")),QBrush(QColor("#182230")))
+                for clip in track["clips"]:
+                    child=QTreeWidgetItem([clip["name"],"",str(clip["start"]),str(clip["duration"]),str(clip["source_in"])])
+                    parent.addChild(child)
+                    x=150+width*clip["start"]/horizon
+                    w=max(1,width*clip["duration"]/horizon)
+                    color="#426d9c" if track["type"] not in ("audio","music","narration") else "#377963"
+                    rect=self.scene.addRect(x,y+3,w,29,QPen(QColor("#93b0cb")),QBrush(QColor(color)))
+                    rect.setToolTip(clip["name"].replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")+
+                                    f"\nDébut : {clip['start']} · durée : {clip['duration']} ticks")
+                parent.setExpanded(True)
+            axis=self.scene.addSimpleText(f"0 s — {horizon/TICKS:.3f} s (aperçu structurel)")
+            axis.setBrush(QBrush(QColor("#cdd8e9")))
+            axis.setPos(150,0)
+            self.scene.setSceneRect(0,0,810,max(80,40+46*len(rows)))
+            self.status.setText("Révision chargée en lecture seule. Aucun média n'a été lu.")
+
+        def closeEvent(self,event):
+            if self.future is not None:
+                self.status.setText("Lecture en cours : attends sa fin avant de fermer.")
+                event.ignore()
+                return
+            self.timer.stop()
+            self.pool.shutdown(wait=True,cancel_futures=True)
+            self.session=None
+            event.accept()
+
+    window=Window()
+    window.show()
+    return app.exec()
+
+
+if __name__=="__main__":
+    sys.exit(main())

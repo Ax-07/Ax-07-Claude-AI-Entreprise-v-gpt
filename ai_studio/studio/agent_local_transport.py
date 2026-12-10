@@ -139,12 +139,17 @@ class LocalSession:
         return updated
 
 
-def connect(link):
+def open_owner_session(link):
+    """Bootstrap commun, sans découverte spécifique à un module."""
     port, token = parse_link(link)
     status, headers, _ = _get(port, "/?cle=" + token)
     if status != 303 or headers.get_all("Location") != ["/"]:
         raise TransportError("Lien refusé, expiré ou déjà utilisé.")
-    cookie = _cookie(port, headers)
+    return port, _cookie(port, headers)
+
+
+def connect(link):
+    port, cookie = open_owner_session(link)
     return LocalSession(port, cookie, _agents(port, cookie))
 
 

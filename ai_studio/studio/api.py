@@ -51,6 +51,12 @@ def _handle(handler, cfg, db, method, parts, q):
     try:
         store = Store(cfg)
         if method == "GET":
+            if parts == ["native-projects"]:
+                from .native_projects import catalog
+                return handler._send(200, catalog(store, q("offset")))
+            if len(parts) == 2 and parts[0] == "native-projects":
+                from .native_projects import snapshot
+                return handler._send(200, snapshot(store, parts[1]))
             if parts and parts[0]=="arrangements":
                 from .arrangement.api import get
                 return get(handler,store,parts)

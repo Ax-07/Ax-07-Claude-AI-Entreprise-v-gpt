@@ -137,3 +137,48 @@ Accrochage indépendant du magnétisme temporel. Pendant le déplacement direct 
 Paramètres canoniques v2 video_in/video_out et audio_in/audio_out en ticks, édition en nombre d'images (30 i/s) dans l'inspecteur : onglet Fondus pour vidéo, accès direct pour audio. Les deux durées ne dépassent pas la durée du clip. Appliquer en une révision, reset des seuls fondus sur cet onglet. Le passage entre onglets conserve les brouillons jusqu'à application ou changement de sélection/révision. Copie/duplication conservent les fondus ; transform conserve les fondus ; collage des propriétés vidéo les borne au clip cible. Trim borne proportionnellement les durées ; split et overwrite conservent seulement les fondus associés aux bords d'origine restants, sans générer de nouveau fondu au point de coupe. Cette politique ne prétend pas préserver exactement l'enveloppe au milieu d'un fondu scindé.
 
 Vidéo : multiplier l'opacité par une enveloppe linéaire évaluée à chaque position, sur le worker, sans animation implicite ni dépendance à l'ordre des seeks. Aperçu temporaire des transformations conserve le fondu. Audio : traiter les échantillons des segments concernés dans des WAV temporaires, puis mixer avec le graphe MLT existant ; pas de modification des sources. Nettoyage des WAV temporaires au rebuild suivant après libération du graphe. Le mix reste offline et le prototype limité à 12 s. Test --check compare couleurs du composite à des mélanges attendus, tonalité 880 Hz pendant les rampes et seeks inverses, restauration après transformation temporaire. Six tests unitaires pour validation, copie, coupe, trim et enveloppe PCM. À qualifier sous Windows. Pas encore de transition croisée entre clips ni d'images clés, de volume réglable ou de rotation libre. Aucun changement backend ou main.
+
+
+## Lot 08A.1 — Catalogue et ouverture structurelle des projets réels
+
+Le lot 07G.4.4 est confirmé sous Windows par le propriétaire ; CI
+48534323402 réussie. Le POC MLT reste lié aux quatre médias de fixture
+et à un horizon de douze secondes. Ne jamais présenter ce rendu comme
+un aperçu de projet réel. 08A est donc scindé : 08A.1 consultation
+native et 08A.2 adaptation des médias/du moteur, à qualifier séparément.
+
+Depuis la racine du dépôt, après arrêt du serveur individuel, utiliser
+runtime.selected_text_enabled=false et lancer python -m ai_studio
+serveur. Le navigateur Qt se lance avec :
+
+    python -I outils/parcours/studio_native_editor.py --projects
+
+Générer un lien neuf avec python -m ai_studio lien dans un autre
+terminal, coller l'URL dans le champ masqué puis Connecter. La session
+propriétaire reste en mémoire et remplace la précédente session
+navigateur ; Oublier efface seulement sa référence locale. Le serveur
+individuel refuse les routes de projet comme auparavant. Aucun moteur
+autonome n'est nécessaire pour cette recette.
+
+Le catalogue paginé (50 projets) affiche nom, archivage et révision ;
+l'ouverture recharge le document courant, sans présumer que la révision
+du catalogue est toujours la dernière. La vue Qt affiche format,
+cadence, durée, pistes, états et positions des clips avec un schéma
+temporel et un arbre de détails en ticks exacts. L'échelle graphique
+est indicative ; la vue ne décode aucun fichier. Les documents v1/v2
+restent inchangés. Projet archivé consultable, jamais modifiable.
+Les pages sont des lectures distinctes, pas un snapshot global.
+
+Deux GET propriétaires dans le port existant /api/studio-edit :
+native-projects?offset=N et native-projects/ID. Le snapshot valide
+le document et refuse les sources Creative réservées ; seules les
+métadonnées des médias référencés (identifiant, nom, type, durée)
+sont retournées, sans chemin, blob, licence détaillée ni secret.
+Le Store utilise son initialisation et ses verrous habituels ;
+aucune mutation métier, aucun accès disque au profil depuis Qt.
+Client loopback fermé, pas de redirection automatique, réponse bornée,
+contrat vérifié localement et travail hors thread UI. Les erreurs
+effacent la vue et nécessitent une nouvelle connexion.
+Le lanceur sans --projects conserve la démonstration 07G.4.
+Aucune activation v3, sauvegarde, import, IA ou export dans 08A.1.
+Tests HTTP locaux et fixtures ; CI et recette Windows à confirmer.

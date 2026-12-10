@@ -1151,7 +1151,10 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--smoke", action="store_true")
+    mode.add_argument("--projects", action="store_true", help="Lot 08A.1 : consulter les projets réels en lecture seule")
     args = parser.parse_args()
+    if args.projects:
+        return runpy.run_path(str(HERE/"studio_native_projects.py"))["main"]()
     isolate = runpy.run_path(str(HERE/"studio_native_poc.py"))["isolate_audio_plugins"]
     with tempfile.TemporaryDirectory(prefix="studio-native-edit-", ignore_cleanup_errors=True) as temp:
         folder = Path(temp)
