@@ -306,3 +306,45 @@ modifié. Le seuil RGB (12) n'est pas assoupli ; les diagnostics
 indiquent désormais l'image et le triplet RGB observé.
 Tests de contrat actualisés ; recette native --check à refaire.
 Pas de validation A/V ni nouvelle dépendance.
+
+
+## Lot 08A.2.4.1 — Lecteur vidéo interactif muet
+
+Recette Windows da88cd6 : 110 images à 25 i/s, 10 contrôles réussis ;
+CI 48555035707 réussie. 08A.2.4 est scindé : lecteur muet puis audio
+et synchronisation séparés. Le plan réel 08A.2.3 et ses refus
+(superpositions, effets visuels, ratios différents, texte/image)
+restent inchangés. Le nouveau bouton Moniteur interactif ouvre la
+révision courante avec les proxies vérifiés et les trous noirs explicites.
+
+Un processus MLT supervisé reste actif pendant la session. Le worker
+hors Qt possède les fichiers temporaires et le processus ; protocole
+local par fichiers atomiques, une demande en vol et une en attente
+remplaçable. Les réponses d'une génération antérieure à un seek
+sont écartées. Lecture à horloge monotone rationnelle, pause, slider
+sur toutes les images et pas d'une image ; position demandée distincte
+de l'image réellement affichée. Les sauts observés entre images
+affichées sont comptés pendant la lecture (pas un benchmark complet
+des images perdues). À la fin, le lecteur attend l'image finale.
+Aucun audio, ni promesse de temps réel. L'aperçu échantillonné reste
+accessible.
+
+Le manifeste est contrôlé après initialisation et toutes les 5 s
+pendant la session (hors durée de lecture HTTP) ; changement de
+révision/session détecté => arrêt et effacement de l'image.
+Pas de révocation instantanée ni de transaction distribuée.
+Session maximale 30 min, initialisation 30 s, image 10 s,
+annulation coopérative et arrêt du processus supervisé avant
+nettoyage. Fermeture du dialogue après fin du worker. Les fichiers
+temporaires ne sont pas un cache persistant ; arrêt brutal peut
+laisser des résidus. Pas d'accès au profil depuis Qt, pas d'appel IA.
+
+Recette UCRT64 autonome, sans serveur ni projet réel :
+    python -I outils/parcours/studio_real_player.py --check
+    python -I outils/parcours/studio_real_player.py --demo
+Deux sources synthétiques, 150 images à 25 i/s, 11 contrôles
+de couleurs/coupes et dernière demande après scrubbing rapide.
+La démo permet de tester les commandes graphiques. CI sans
+bindings MLT : horloge, générations, protocole, arrêt et erreurs.
+La recette native, la fluidité et la lecture réelle non vide
+restent à mesurer ; audio et mixage au sous-lot suivant.

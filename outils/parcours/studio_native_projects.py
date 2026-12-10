@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sys
+import runpy
 from threading import Event
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -33,7 +34,7 @@ def main():
     class Window(QWidget):
         def __init__(self):
             super().__init__()
-            self.setWindowTitle("Command HQ | Studio natif — Lot 08A.2.3")
+            self.setWindowTitle("Command HQ | Studio natif — Lot 08A.2.4.1")
             self.resize(1160,760)
             self.session=None
             self.page=None
@@ -96,10 +97,12 @@ def main():
             self.verify_media=QPushButton("Vérifier les médias")
             self.proxy_button=QPushButton("Tester les proxies")
             self.preview_button=QPushButton("Aperçu MLT (muet)")
+            self.player_button=QPushButton("Moniteur interactif")
             self.cancel_button=QPushButton("Annuler")
             media_controls.addWidget(self.verify_media)
             media_controls.addWidget(self.proxy_button)
             media_controls.addWidget(self.preview_button)
+            media_controls.addWidget(self.player_button)
             media_controls.addWidget(self.cancel_button)
             media_controls.addStretch(1)
             rv.addLayout(media_controls)
@@ -119,7 +122,7 @@ def main():
             split.addWidget(right)
             split.setSizes([350,800])
             layout.addWidget(split,1)
-            footer=QLabel("Aperçu MLT par images, sans son · aucune édition, sauvegarde, export ou IA · 240 000 ticks/s")
+            footer=QLabel("Moniteur MLT sans son · aucune édition, sauvegarde, export ou IA · 240 000 ticks/s")
             footer.setWordWrap(True)
             layout.addWidget(footer)
             self.login.clicked.connect(self.connect_server)
@@ -133,6 +136,7 @@ def main():
             self.verify_media.clicked.connect(self.check_media)
             self.proxy_button.clicked.connect(self.check_proxies)
             self.preview_button.clicked.connect(self.check_preview)
+            self.player_button.clicked.connect(self.open_player)
             self.cancel_button.clicked.connect(self.cancel_check)
             self.catalog.itemSelectionChanged.connect(self.controls)
             self.catalog.itemDoubleClicked.connect(lambda *_: self.open_project())
@@ -152,6 +156,7 @@ def main():
             self.verify_media.setEnabled(not busy and connected and self.snapshot is not None)
             self.proxy_button.setEnabled(not busy and connected and self.snapshot is not None)
             self.preview_button.setEnabled(not busy and connected and self.snapshot is not None)
+            self.player_button.setEnabled(not busy and connected and self.snapshot is not None)
             self.cancel_button.setEnabled(busy and self.action in ("media","proxy","preview") and self.cancel_media is not None
                                           and not self.cancel_media.is_set())
 
@@ -222,6 +227,25 @@ def main():
             self.cancel_media=Event()
             self.media_report.setText("Préparation des proxies et décodage MLT des images…")
             self.start("preview",project_mlt.preview,self.session,self.snapshot,self.cancel_media)
+
+        def open_player(self):
+            if self.future is not None or self.session is None or self.snapshot is None:
+                return
+            from ai_studio.studio import project_player
+            session,snapshot=self.session,self.snapshot
+            try:
+                layout=project_mlt.plan(snapshot)
+                if layout is None:
+                    self.media_report.setText("Projet vide : aucune image à lire.")
+                    return
+                show=runpy.run_path(str(Path(__file__).with_name("studio_real_player.py")))["show_player"]
+                self.media_report.setText(show(self,lambda cancel:project_player.project_sources(session,snapshot,cancel),
+                    f"Révision {snapshot['revision']}"))
+                self.status.setText("Moniteur fermé · aucune modification du projet.")
+            except ValueError as exc:
+                self.media_report.setText("Moniteur refusé : "+str(exc))
+            except Exception:
+                self.media_report.setText("Moniteur interrompu ; résultat non confirmé.")
 
         def show_preview(self,result):
             dialog=QDialog(self)
