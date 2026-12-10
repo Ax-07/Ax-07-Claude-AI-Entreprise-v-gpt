@@ -22,6 +22,7 @@ def show_library(parent,session):
             self.page=None
             self.future=None
             self.action=None
+            self.imported=None
             self.pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="studio-library")
             self.timer=QTimer(self)
             self.timer.setInterval(50)
@@ -110,7 +111,8 @@ def show_library(parent,session):
                 if action=="upload":
                     self.status.setText("Import confirmé ou média déjà présent : "+result["filename"]+
                                         " · actualisation du catalogue…")
-                    self.start("after_upload",lib.page,session,0)
+                    self.imported=result
+                    self.start("after_upload",lib.page,session,locate=result["id"])
                 else:
                     self.page=result
                     self.tree.clear()
@@ -122,12 +124,16 @@ def show_library(parent,session):
                             f"{a['size']/1048576:.2f} Mio",dimensions,a["codec"],rights])
                         item.setData(0,Qt.ItemDataRole.UserRole,a["id"])
                         self.tree.addTopLevelItem(item)
-                    prefix="Import confirmé · " if action=="after_upload" else ""
+                        if action=="after_upload" and a["id"]==self.imported["id"]:
+                            self.tree.setCurrentItem(item)
+                            self.tree.scrollToItem(item)
+                    prefix=("Import confirmé ou déjà présent : "+self.imported["filename"]+" · ") if action=="after_upload" else ""
                     self.status.setText(prefix+f"{len(result['assets'])} média(s) · page {result['offset']//lib.PAGE+1}.")
             except ValueError as exc:
-                self.status.setText(str(exc))
+                self.status.setText(("Import confirmé, actualisation échouée : " if action=="after_upload" else "")+str(exc))
             except Exception:
-                self.status.setText("Résultat non confirmé. Actualise le catalogue avant de réessayer.")
+                self.status.setText("Import confirmé, actualisation échouée." if action=="after_upload" else
+                                    "Résultat non confirmé. Actualise le catalogue avant de réessayer.")
             finally:
                 self.controls()
 

@@ -428,3 +428,23 @@ IA ou second stockage. Les contrôles et les tests HTTP sont intégrés
 Recette Windows : --projects, connexion normale, Médiathèque,
 import d'un média local puis réimport identique ; vérifier le catalogue
 et l'absence de doublon. Le placement reste au sous-lot suivant.
+
+
+### Correctif 08B.1 — Diagnostic et localisation de l'import
+
+CI initiale 48572124468 réussie mais le propriétaire signale que les
+fichiers importés n'apparaissent pas dans la médiathèque Windows.
+Cause exacte non encore déterminée (aucun code HTTP ni message fourni).
+La comparaison initiale mélangeait les métadonnées lstat et fstat ;
+elles sont désormais comparées séparément avant/après lecture du même
+objet, avec contrôle d'identité chemin/handle lorsque disponible,
+taille et SHA-256. Aucun relâchement des contrôles du stockage serveur.
+Les refus métier connus sont affichés avec le statut HTTP ; le texte
+arbitraire du serveur, chemins et secrets ne sont pas propagés.
+Après import confirmé, le GET paginé localise l'ID exact (y compris
+doublon ancien) dans la même transaction que sa page, et Qt sélectionne
+la ligne. Une erreur de rafraîchissement est distinguée d'un refus
+d'import. Pas de relance automatique ni mutation du projet.
+Tests de localisation, diagnostics, métadonnées et import HTTP WAV
+avec FFprobe réel en CI après installation de FFmpeg. Recette Windows
+à refaire ; en cas de refus, relever le message exact en bas du dialogue.

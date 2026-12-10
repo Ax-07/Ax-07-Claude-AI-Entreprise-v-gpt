@@ -53,7 +53,7 @@ def _handle(handler, cfg, db, method, parts, q):
         if method == "GET":
             if parts == ["native-library"]:
                 from .native_library import catalog
-                return handler._send(200, catalog(store, q("offset")))
+                return handler._send(200, catalog(store, q("offset"), q("locate")))
             if parts == ["native-projects"]:
                 from .native_projects import catalog
                 return handler._send(200, catalog(store, q("offset")))

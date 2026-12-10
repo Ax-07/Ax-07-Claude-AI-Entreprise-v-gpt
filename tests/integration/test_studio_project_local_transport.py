@@ -250,3 +250,73 @@ class NativeProjectTransportTest(ServerBase):
             with self.assertRaises(StudioError):
                 lib.upload(session,directory,confirmed=True)
         self.assertEqual(len(store.media_list()),51)
+
+
+    def test_library_locate_old_duplicate_and_precise_error(self):
+        from ai_studio.studio import library_local_transport as lib
+        from pathlib import Path
+        import tempfile
+        store=Store(self.cfg)
+        with patch.object(media,"probe",return_value=("audio",TICKS,None,None,"pcm_s16le")):
+            old=media.import_stream(self.cfg,store,io.BytesIO(b"old"),"ancien.wav",3)
+            for i in range(50):
+                raw=str(i).encode()
+                media.import_stream(self.cfg,store,io.BytesIO(raw),f"{i}.wav",len(raw))
+        session,_=transport.connect(self.link())
+        self.assertNotIn(old["id"],[a["id"] for a in lib.page(session)["assets"]])
+        self.assertEqual(lib.page(session,locate=old["id"])["offset"],50)
+        self.assertEqual(lib.page(session,locate=old["id"])["assets"][0]["id"],old["id"])
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/"test.wav"
+            path.write_bytes(b"old")
+            with patch.object(media,"probe",return_value=("audio",TICKS,None,None,"pcm_s16le")):
+                uploaded=lib.upload(session,path,confirmed=True)
+            self.assertEqual(uploaded["id"],old["id"])
+            self.assertEqual(lib.page(session,locate=uploaded["id"])["assets"][0]["filename"],"ancien.wav")
+            with patch.object(media,"probe",side_effect=StudioError("FFprobe introuvable")):
+                with self.assertRaisesRegex(lib.TransportError,"HTTP 400.*FFprobe introuvable"):
+                    lib.upload(session,path,confirmed=True)
+        self.assertNotIn("SECRET",lib._upload_error(400,b'{"error":"SECRET"}'))
+        self.assertEqual(len(store.media_list()),51)
+
+    def test_library_real_media_import(self):
+        import os
+        import shutil
+        import tempfile
+        import wave
+        from pathlib import Path
+        from ai_studio.studio import library_local_transport as lib
+        if os.environ.get("STUDIO_TEST_REAL_IMPORT")!="1":
+            self.skipTest("Recette FFprobe réelle activée après installation en CI")
+        self.assertTrue(shutil.which("ffprobe"))
+        session,_=transport.connect(self.link())
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/"Recette réelle.wav"
+            with wave.open(str(path),"wb") as w:
+                w.setnchannels(2)
+                w.setsampwidth(2)
+                w.setframerate(48000)
+                w.writeframes(bytes(48000*4))
+            row=lib.upload(session,path,confirmed=True)
+            self.assertEqual(row["duration_ticks"],TICKS)
+            self.assertEqual(row["kind"],"audio")
+            self.assertEqual(row["codec"],"pcm_s16le")
+            self.assertEqual(lib.page(session,locate=row["id"])["assets"][0]["id"],row["id"])
+            broken=Path(folder)/"cassé.wav"
+            broken.write_bytes(b"not a wav")
+            with self.assertRaisesRegex(lib.TransportError,"HTTP 400.*Média illisible"):
+                lib.upload(session,broken,confirmed=True)
+        self.assertEqual(len(Store(self.cfg).media_list()),1)
+
+    def test_library_handle_metadata_comparisons(self):
+        from types import SimpleNamespace
+        import stat
+        from ai_studio.studio import library_local_transport as lib
+        base=dict(st_mode=stat.S_IFREG,st_dev=1,st_ino=42,st_size=10,st_mtime_ns=1,st_ctime_ns=1)
+        path=SimpleNamespace(**base)
+        handle=SimpleNamespace(**{**base,"st_ctime_ns":2})
+        self.assertTrue(lib._same_open_file(path,handle))
+        self.assertNotEqual(lib._identity(path),lib._identity(handle))
+        self.assertFalse(lib._same_open_file(path,SimpleNamespace(**{**base,"st_ino":43})))
+        self.assertFalse(lib._same_open_file(path,SimpleNamespace(**{**base,"st_size":11})))
+        self.assertTrue(lib._same_open_file(path,SimpleNamespace(**{**base,"st_ino":0})))

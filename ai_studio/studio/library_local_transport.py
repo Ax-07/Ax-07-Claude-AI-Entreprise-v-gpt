@@ -45,12 +45,16 @@ def _asset(row):
     return row
 
 
-def page(session,offset=0):
+def page(session,offset=0,*,locate=None):
     integer(offset,0,MAX_OFFSET)
-    data=_read(session,PREFIX+"/native-library?offset="+str(offset))
+    query={"offset":offset}
+    if locate is not None:
+        query["locate"]=ident(locate)
+    data=_read(session,PREFIX+"/native-library?"+urlencode(query))
     fields(data,("schema","offset","more","assets"))
     require(type(data["schema"]) is int and data["schema"]==1 and
-            integer(data["offset"],0,MAX_OFFSET)==offset and type(data["more"]) is bool,
+            (integer(data["offset"],0,MAX_OFFSET)==offset if locate is None
+             else integer(data["offset"],0,MAX_OFFSET)%PAGE==0) and type(data["more"]) is bool,
             "Page de médiathèque divergente")
     rows=data["assets"]
     require(isinstance(rows,list) and len(rows)<=PAGE,"Catalogue de médias hors limites")
@@ -61,11 +65,55 @@ def page(session,offset=0):
         require(row["id"] not in seen and row["license_status"] in LICENSE_STATES and
                 type(row["creative_reserved"]) is bool,"Média dupliqué ou licence invalide")
         seen.add(row["id"])
+    require(locate is None or locate in seen,"Média importé absent du catalogue retourné")
     return data
 
 
 def _identity(st):
     return st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns
+
+
+def _same_open_file(path_stat,handle_stat):
+    """Windows : stat/lstat et fstat peuvent exposer des métadonnées différentes.
+
+    Comparer l'identité si les deux sources la fournissent. Les comparaisons
+    de temps sont effectuées séparément sur le même chemin et le même handle.
+    """
+    if not stat.S_ISREG(handle_stat.st_mode) or path_stat.st_size!=handle_stat.st_size:
+        return False
+    if path_stat.st_ino and handle_stat.st_ino:
+        return os.path.samestat(path_stat,handle_stat)
+    return True
+
+
+# Uniquement des diagnostics métier connus, jamais du texte HTTP arbitraire.
+IMPORT_ERRORS={
+    "FFprobe introuvable","Média illisible ou incompatible","Flux média absent",
+    "Codec inconnu","Dimensions invalides","Durée invalide","Image invalide",
+    "Nombre de flux invalide","Métadonnées trop volumineuses","Nom de fichier interdit",
+    "Format non autorisé","Taille de média hors limites","Quota physique de stockage atteint",
+    "Quota de la médiathèque atteint","Import interrompu","Import ou sauvegarde déjà en cours",
+    "Média stocké manquant ou altéré","Lien de stockage interdit","Fichier de stockage invalide",
+    "Répertoire de stockage invalide","Collision de stockage","Requête trop volumineuse",
+    "Requête interrompue ou trop lente","Stockage temporairement indisponible ; réessayer",
+    "Taille de requête invalide","Fichier binaire attendu","Requête vide",
+}
+
+
+def _upload_error(status,raw):
+    if status in (401,403):
+        return "Session ou origine refusée : reconnecte le Studio."
+    if len(raw)<=MAX_REPLY:
+        try:
+            data=json.loads(raw,object_pairs_hook=_pairs,parse_constant=_constant)
+            message=data.get("error") if isinstance(data,dict) else None
+            if isinstance(message,str) and message in IMPORT_ERRORS:
+                return f"Import refusé (HTTP {status}) : {message}."
+        except (ValueError,TypeError,RecursionError):
+            pass
+    if status in (400,408,413,409):
+        return f"Import refusé (HTTP {status}) : format, taille, quota ou état du fichier incompatible."
+    return f"Import non confirmé (HTTP {status}) : actualise la médiathèque avant de réessayer."
 
 
 @contextmanager
@@ -81,7 +129,13 @@ def local_copy(path):
             require(stat.S_ISREG(before.st_mode),"Fichier local ordinaire requis")
             size=integer(before.st_size,1,MAX_BYTES)
             with path.open("rb") as source:
-                require(_identity(os.fstat(source.fileno()))==_identity(before),"Fichier local modifié")
+                opened=os.fstat(source.fileno())
+                # Après ouverture (hydratation éventuelle OneDrive), établir
+                # des références indépendantes pour le chemin et le handle.
+                current=path.lstat()
+                require(stat.S_ISREG(current.st_mode) and _same_open_file(current,opened),
+                        "Fichier local modifié ou indisponible")
+                require(opened.st_size==size,"Taille du fichier local modifiée")
                 remaining=size
                 while remaining:
                     require(time.monotonic()<deadline,"Préparation du fichier trop longue")
@@ -90,8 +144,8 @@ def local_copy(path):
                     digest.update(chunk)
                     copy.write(chunk)
                     remaining-=len(chunk)
-                require(not source.read(1) and _identity(os.fstat(source.fileno()))==_identity(before)
-                        and _identity(path.lstat())==_identity(before),"Fichier local modifié")
+                require(not source.read(1) and _identity(os.fstat(source.fileno()))==_identity(opened)
+                        and _identity(path.lstat())==_identity(current),"Fichier local modifié pendant la copie")
             copy.seek(0)
         except OSError:
             raise TransportError("Lecture du fichier local impossible.") from None
@@ -110,11 +164,9 @@ def upload(session,path,*,confirmed=False):
                                   "Content-Length":str(size),"Accept":"application/json","Connection":"close"})
             response=conn.getresponse()
             raw=response.read(MAX_REPLY+1)
-            if response.status in (401,403):
-                raise TransportError("Session ou origine refusée : reconnecte le Studio.")
-            if response.status in (400,408,413,409):
-                raise TransportError("Import refusé : format, taille, quota ou état du fichier incompatible.")
-            if (response.status!=200 or len(raw)>MAX_REPLY or
+            if response.status!=200:
+                raise TransportError(_upload_error(response.status,raw))
+            if (len(raw)>MAX_REPLY or
                     not (response.getheader("Content-Type") or "").startswith("application/json")):
                 raise TransportError("Import non confirmé : actualise la médiathèque avant de réessayer.")
             try:

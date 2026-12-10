@@ -251,6 +251,9 @@ jobs:
           python -I outils/parcours/studio_automation_export.py --check
           python -I outils/parcours/studio_automation_parity.py --ffmpeg-only
           STUDIO_TEST_EXPORT_FFMPEG=1 python -m unittest discover -s tests/modules/studio -p test_studio_native_export_job.py -v
+      - name: Studio natif (import HTTP avec FFprobe réel)
+        working-directory: .
+        run: STUDIO_TEST_REAL_IMPORT=1 python -m unittest discover -s tests/integration -p test_studio_project_local_transport.py -k test_library_real_media_import -v
       - name: Studio natif (qualification des proxies FFmpeg réels)
         working-directory: .
         run: python -m unittest discover -s tests/modules/studio -p test_studio_project_proxies.py -v
