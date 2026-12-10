@@ -348,3 +348,46 @@ La démo permet de tester les commandes graphiques. CI sans
 bindings MLT : horloge, générations, protocole, arrêt et erreurs.
 La recette native, la fluidité et la lecture réelle non vide
 restent à mesurer ; audio et mixage au sous-lot suivant.
+
+
+## Lot 08A.2.4.2 — Mixage PCM et horloge audio du lecteur
+
+CI 08A.2.4.1 48567156748 réussie, recette native 11/11, ouverture
+graphique confirmée et retour utilisateur favorable. Le moniteur
+interactif dispose maintenant d'un mixage FFmpeg local préparé avant
+lecture, avec sources vidéo AAC et audio WAV issues des proxies.
+Les pistes masquées ou muettes sont exclues, les coupes et silences
+calculés en échantillons PCM 48 kHz ; stéréo, 16 bits en sortie.
+Le plan visuel MLT n'est pas modifié. Le mixage refuse les effets
+audio non neutres, les clips hors grille PCM (5 ticks), les sources
+trop courtes, les valeurs non finies et l'écrêtage ; aucune
+normalisation automatique. Pas de qualification des décalages PTS
+originaux, effets, sources multicanales ou fidélité de la resynchronisation
+AAC/VFR ; ni rendu d'export. Le projet reste en lecture seule.
+
+Limites : 24 clips audio, 300 s, 57,6 Mo de PCM final et de sources
+PCM décodées, 115,2 Mo de PCM flottant de vérification ; délai mixage
+120 s, en plus de la préparation des proxies. Les sources décodées
+et le mix intermédiaire sont supprimés après préparation normale ;
+le PCM final reste en mémoire pendant la lecture. Aucun appel IA.
+
+Qt QAudioSink 48 kHz stéréo int16 utilise processedUSecs comme
+horloge de référence ; seek/reset du tampon et nouveau départ
+à la position d'image (plancher rationnel en échantillons).
+Pause/scrubbing sans audio. Le retard maximum observé en images
+est affiché, ce n'est pas une mesure de latence physique.
+En absence de piste sonore, horloge monotone ; sortie audio
+indisponible ou erreur en lecture => blocage de la lecture sonore,
+pas de basculement silencieux. Le volume de sortie de qualification
+est fixé à 18 %, indépendant du mix. Les révisions invalidées
+arrêtent le moniteur ; contrôle périodique inchangé.
+
+Recette indépendante du serveur : --check et --demo du script
+studio_real_player.py. Deux tonalités 440/880 Hz, silences et
+superposition, 12 contrôles spectraux plus 11 contrôles vidéo.
+Le test automatisé ne sollicite pas le périphérique audio.
+La recette graphique Windows doit vérifier son, pause, reprise,
+scrubbing et cohérence des changements de couleurs et tonalités.
+La synchronisation physique sortie audio/écran et le rendu des
+projets non vides restent à qualifier. Les restrictions visuelles
+de 08A.2.3 restent en vigueur.

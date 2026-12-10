@@ -10,7 +10,7 @@ import time
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parents[1]))
 from ai_studio.studio import project_player as player
-from ai_studio.studio import project_mlt as pm
+from ai_studio.studio import project_mlt as pm, project_audio as audio
 
 
 def serve(folder,root):
@@ -23,14 +23,15 @@ def serve(folder,root):
 
 
 def show_player(parent,sources,title="Projet réel"):
-    from PySide6.QtCore import Qt,QTimer
+    from PySide6.QtCore import Qt,QTimer,QBuffer,QByteArray,QIODevice
+    from PySide6.QtMultimedia import QAudioFormat,QAudioSink,QMediaDevices,QtAudio
     from PySide6.QtGui import QImage,QPixmap
     from PySide6.QtWidgets import QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QSlider
 
     class Dialog(QDialog):
         def __init__(self):
             super().__init__(parent)
-            self.setWindowTitle("Command HQ | Moniteur MLT interactif — 08A.2.4.1")
+            self.setWindowTitle("Command HQ | Moniteur MLT interactif — 08A.2.4.2")
             self.resize(850,600)
             self.box=player.Mailbox()
             self.layout_data=None
@@ -41,13 +42,19 @@ def show_player(parent,sources,title="Projet réel"):
             self.playing=False
             self.origin=0
             self.origin_ns=0
+            self.sink=None
+            self.buffer=None
+            self.audio_required=False
+            self.audio_error=""
+            self.pending_play=False
+            self.max_lag=0
             self.skipped=0
             self.delivered=0
             self.closing=False
             self.report="Aucun résultat."
             self.image=None
             layout=QVBoxLayout(self)
-            self.note=QLabel(title+" · aperçu vidéo muet · lecture seule")
+            self.note=QLabel(title+" · aperçu audiovisuel expérimental · lecture seule")
             self.note.setTextFormat(Qt.TextFormat.PlainText)
             self.note.setWordWrap(True)
             layout.addWidget(self.note)
@@ -70,7 +77,7 @@ def show_player(parent,sources,title="Projet réel"):
             row.addWidget(self.close_button)
             layout.addLayout(row)
             self.position=QLabel("Position : —")
-            self.status=QLabel("Préparation des proxies et du moteur MLT…")
+            self.status=QLabel("Préparation des proxies, du mixage PCM et du moteur MLT…")
             self.status.setTextFormat(Qt.TextFormat.PlainText)
             self.status.setWordWrap(True)
             layout.addWidget(self.position)
@@ -92,6 +99,8 @@ def show_player(parent,sources,title="Projet réel"):
         def controls(self,ready):
             for button in (self.prev,self.next,self.play,self.slider):
                 button.setEnabled(ready and not self.closing)
+            self.play.setEnabled(ready and not self.closing and not self.audio_error and
+                                 (self.playing or self.shown==self.target))
             self.play.setText("Pause" if self.playing else "Lecture")
             self.close_button.setEnabled(not self.closing)
 
@@ -104,7 +113,9 @@ def show_player(parent,sources,title="Projet réel"):
         def seek(self,pos):
             if self.layout_data is None or self.closing:
                 return
+            self.stop_audio()
             self.playing=False
+            self.pending_play=False
             self.set_target(pos)
             epoch=self.box.request(pos,seek=True)
             if epoch is not None:
@@ -115,18 +126,62 @@ def show_player(parent,sources,title="Projet réel"):
                 self.picture.setText("Décodage de l'image demandée…")
             self.controls(epoch is not None)
 
+        def setup_audio(self):
+            pcm=self.box.audio_data()
+            self.audio_required=bool(self.layout_data.get("audio"))
+            if not self.audio_required:
+                return
+            if pcm is None or len(pcm)!=audio.total_samples(self.layout_data)*4:
+                self.audio_error="Mixage PCM indisponible."
+                return
+            fmt=QAudioFormat()
+            fmt.setSampleRate(audio.RATE)
+            fmt.setChannelCount(2)
+            fmt.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+            device=QMediaDevices.defaultAudioOutput()
+            if device.isNull() or not device.isFormatSupported(fmt):
+                self.audio_error="Sortie audio 48 kHz stéréo indisponible ; lecture bloquée."
+                return
+            self.buffer=QBuffer(self)
+            self.buffer.setData(QByteArray(pcm))
+            if not self.buffer.open(QIODevice.OpenModeFlag.ReadOnly):
+                self.audio_error="Tampon audio indisponible."
+                return
+            self.sink=QAudioSink(device,fmt,self)
+            self.sink.setVolume(.18)
+            self.sink.setBufferSize(audio.RATE*4//10)
+
+        def stop_audio(self):
+            if self.sink is not None:
+                self.sink.reset()
+
+        def begin_play(self):
+            if self.audio_error or self.shown!=self.target:
+                return
+            self.origin=self.target
+            self.origin_ns=time.monotonic_ns()
+            if self.audio_required:
+                self.stop_audio()
+                if self.sink is None or not self.buffer.seek(audio.frame_sample(self.layout_data,self.origin)*4):
+                    self.audio_error="Position PCM indisponible."
+                    self.controls(True)
+                    return
+                self.sink.start(self.buffer)
+            self.playing=True
+            self.pending_play=False
+            self.controls(True)
+
         def toggle(self):
-            if self.layout_data is None or self.closing:
+            if self.layout_data is None or self.closing or self.audio_error:
                 return
             if self.playing:
                 self.seek(self.target)
                 return
             if self.target==self.layout_data["total"]-1:
                 self.seek(0)
-            self.origin=self.target
-            self.origin_ns=time.monotonic_ns()
-            self.playing=True
-            self.controls(True)
+                self.pending_play=True
+                return
+            self.begin_play()
 
         def display(self,raw):
             w,h=self.layout_data["width"],self.layout_data["height"]
@@ -153,6 +208,7 @@ def show_player(parent,sources,title="Projet réel"):
                     super().reject()
                 return
             if state in ("closed","error"):
+                self.stop_audio()
                 self.playing=False
                 self.image=None
                 self.picture.clear()
@@ -166,11 +222,25 @@ def show_player(parent,sources,title="Projet réel"):
             if self.layout_data is None:
                 self.layout_data=layout
                 self.slider.setRange(0,layout["total"]-1)
-                self.status.setText(f"{layout['width']} × {layout['height']} · "
-                                    f"{layout['fps_num']}/{layout['fps_den']} i/s · lecture muette")
+                self.setup_audio()
                 self.seek(0)
+            audio_ended=False
             if self.playing:
-                target=player.clock_position(layout,self.origin,time.monotonic_ns()-self.origin_ns)
+                if self.audio_required:
+                    state_audio=self.sink.state()
+                    if self.sink.error()!=QtAudio.Error.NoError or state_audio==QtAudio.State.StoppedState:
+                        self.stop_audio()
+                        self.playing=False
+                        self.audio_error="Sortie audio interrompue ; lecture arrêtée."
+                        self.controls(True)
+                        target=self.target
+                    elif state_audio==QtAudio.State.IdleState and self.buffer.atEnd():
+                        target=layout["total"]-1
+                        audio_ended=True
+                    else:
+                        target=audio.audio_position(layout,self.origin,self.sink.processedUSecs())
+                else:
+                    target=player.clock_position(layout,self.origin,time.monotonic_ns()-self.origin_ns)
                 if target!=self.target:
                     self.set_target(target)
                     self.box.request(target)
@@ -183,21 +253,32 @@ def show_player(parent,sources,title="Projet réel"):
                     self.shown=pos
                     self.delivered+=1
                     self.display(raw)
-                    if self.playing and pos==layout["total"]-1:
-                        self.playing=False
-                        self.controls(True)
+                    if self.pending_play and pos==self.target:
+                        self.begin_play()
+                    if self.playing:
+                        self.max_lag=max(self.max_lag,max(0,self.target-pos))
+                    self.controls(True)
+            if self.playing and self.shown==layout["total"]-1 and (not self.audio_required or audio_ended):
+                self.stop_audio()
+                self.playing=False
+                self.controls(True)
             actual="—" if self.shown is None else str(self.shown)
             seconds=self.target*layout["fps_den"]/layout["fps_num"]
             self.position.setText(f"Demandée : {self.target}/{layout['total']-1} · {seconds:.3f} s · "
                                   f"Affichée : {actual}")
-            self.report=f"{self.delivered} image(s) affichée(s) · {self.skipped} saut(s) observé(s) en lecture"
-            self.status.setText(self.report+" · sans audio")
+            self.report=f"{self.delivered} image(s) affichée(s) · {self.skipped} saut(s) · retard max observé {self.max_lag} image(s)"
+            mode="horloge audio" if self.audio_required else "sans piste sonore · horloge monotone"
+            self.status.setText(self.audio_error or self.report+" · "+mode)
 
         def reject(self):
             if self.closing:
                 return
             self.closing=True
             self.playing=False
+            self.stop_audio()
+            if self.buffer is not None:
+                self.buffer.close()
+                self.buffer.setData(QByteArray())
             self.box.stop.set()
             self.controls(False)
             self.status.setText("Arrêt du moteur et nettoyage des copies temporaires…")
@@ -228,6 +309,24 @@ def native_check():
     try:
         layout,_=await_value(lambda state,_,result:state=="ready")
         checks=0
+        pcm=box.audio_data()
+        if pcm is None or len(pcm)!=6*48000*4:
+            raise RuntimeError("Durée PCM divergente")
+        from array import array
+        def tone(start,end,freq):
+            import math
+            values=array("h",pcm[start*4:end*4:1])
+            if sys.byteorder!="little":
+                values.byteswap()
+            return abs(sum(v*complex(math.cos(2*math.pi*freq*i/48000),
+                           math.sin(2*math.pi*freq*i/48000)) for i,v in enumerate(values[::2])))/max(1,len(values)//2)
+        for start,end,expected in ((0,4800,()),(24000,28800,(440,)),(120000,124800,()),
+                                   (153600,158400,(880,)),(177600,182400,(440,880)),(264000,268800,())):
+            for freq in (440,880):
+                amp=tone(start,end,freq)
+                if (freq in expected and amp<500) or (freq not in expected and amp>20):
+                    raise RuntimeError(f"Mixage divergent : {start}, {freq} Hz, amplitude {amp:.1f}")
+                checks+=1
         # Aller-retour et sauts rapides : couleurs aux positions exactes.
         for pos,color in ((0,"black"),(5,"red"),(54,"red"),(55,"black"),(75,"blue"),
                           (124,"blue"),(149,"black"),(6,"red"),(78,"blue"),(4,"black")):
@@ -253,7 +352,7 @@ def native_check():
             raise RuntimeError("Arrêt du lecteur non confirmé")
     if box.view()[0]!="closed":
         raise RuntimeError(box.view()[1])
-    print(json.dumps({"status":"ok","frames":layout["total"],"checks":checks,"scope":"MLT interactive RGB, no audio"}))
+    print(json.dumps({"status":"ok","frames":layout["total"],"checks":checks,"scope":"MLT interactive RGB + PCM mix, no audio device"}))
 
 
 def main():

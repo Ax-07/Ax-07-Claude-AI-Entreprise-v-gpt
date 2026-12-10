@@ -34,7 +34,7 @@ def main():
     class Window(QWidget):
         def __init__(self):
             super().__init__()
-            self.setWindowTitle("Command HQ | Studio natif — Lot 08A.2.4.1")
+            self.setWindowTitle("Command HQ | Studio natif — Lot 08A.2.4.2")
             self.resize(1160,760)
             self.session=None
             self.page=None
@@ -122,7 +122,7 @@ def main():
             split.addWidget(right)
             split.setSizes([350,800])
             layout.addWidget(split,1)
-            footer=QLabel("Moniteur MLT sans son · aucune édition, sauvegarde, export ou IA · 240 000 ticks/s")
+            footer=QLabel("Moniteur MLT audiovisuel expérimental · aucune édition, sauvegarde, export ou IA · 240 000 ticks/s")
             footer.setWordWrap(True)
             layout.addWidget(footer)
             self.login.clicked.connect(self.connect_server)

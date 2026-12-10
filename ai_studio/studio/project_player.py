@@ -10,7 +10,7 @@ import tempfile
 from threading import Event, Lock
 import time
 
-from . import project_mlt as pm
+from . import project_mlt as pm, project_audio as audio
 from .models import require, StudioError
 from .agent_local_transport import TransportError
 from .project_media_transport import manifest, _check
@@ -35,10 +35,12 @@ class Mailbox:
         self.result=None
         self.serial=0
         self.epoch=0
+        self.pcm=None
 
-    def ready(self,layout):
+    def ready(self,layout,pcm=None):
         with self.lock:
             self.layout=layout
+            self.pcm=pcm
             self.state="ready"
 
     def request(self,pos,*,seek=False):
@@ -67,10 +69,14 @@ class Mailbox:
         with self.lock:
             return self.state,self.message,self.layout,self.result
 
+    def audio_data(self):
+        with self.lock:
+            return self.pcm
+
     def finish(self,state,message=""):
         with self.lock:
             self.state,self.message=state,message
-            self.pending=self.result=None
+            self.pending=self.result=self.pcm=None
 
 
 def clock_position(layout,origin,elapsed_ns):
@@ -109,7 +115,7 @@ def serve_frames(graph,folder):
         publish_json(folder,"done.json",data)
 
 
-def exchange(proc,folder,layout,box,check_revision):
+def exchange(proc,folder,layout,box,check_revision,pcm=None):
     """Parent : contrôle du protocole et de la révision, un seul décodage à la fois."""
     ready=folder/"ready.json"
     deadline=time.monotonic()+30
@@ -124,7 +130,7 @@ def exchange(proc,folder,layout,box,check_revision):
     if box.stop.is_set():
         return
     check_revision()
-    box.ready(layout)
+    box.ready(layout,pcm)
     expires=time.monotonic()+SESSION_SECONDS
     next_check=time.monotonic()+RECHECK_SECONDS
     pending=None
@@ -172,6 +178,7 @@ def project_sources(session,snapshot,cancel):
         pm.validate_sources(layout,proxies)
         root=next(iter(proxies.values()))["path"].parent
         require(all(p["path"].parent==root for p in proxies.values()),"Dossier proxy divergent")
+        layout["audio"]=audio.audio_plan(snapshot,proxies)
         yield layout,root,recheck
 
 
@@ -189,9 +196,17 @@ def demo_sources(cancel):
                  f"color=c={color}:s=320x180:r=25:d=3,drawbox=x=10:y=10:w=30:h=30:color=white:t=fill",
                  "-an","-c:v","libx264","-g","1","-threads","1","-pix_fmt","yuv420p",str(target)],
                 cancel,deadline,target=target,limit=32*1024*1024)
+        for aid,freq in (("c"*32,440),("d"*32,880)):
+            target=root/(aid+".wav")
+            run([ffmpeg,"-nostdin","-v","error","-n","-f","lavfi","-i",
+                 f"sine=frequency={freq}:sample_rate=48000:duration=3",
+                 "-ac","2","-c:a","pcm_s16le",str(target)],cancel,deadline,target=target,limit=1024*1024)
         yield {"width":320,"height":180,"fps_num":25,"fps_den":1,"total":150,"segments":[
             {"asset_id":"a"*32,"start":5,"source_in":10,"duration":50},
-            {"asset_id":"b"*32,"start":75,"source_in":5,"duration":50}]},root,lambda:None
+            {"asset_id":"b"*32,"start":75,"source_in":5,"duration":50}],
+            "audio":[{"asset_id":"c"*32,"kind":"audio","start":9600,"source_in":19200,"duration":96000},
+                     {"asset_id":"d"*32,"kind":"audio","start":144000,"source_in":9600,"duration":96000},
+                     {"asset_id":"c"*32,"kind":"audio","start":168000,"source_in":0,"duration":48000}]},root,lambda:None
 
 
 def worker(box,sources):
@@ -203,11 +218,13 @@ def worker(box,sources):
             deadline=time.monotonic()+90
             _check(box.stop,deadline)
             pm.prepare_black(layout,folder,box.stop,deadline)
+            with tempfile.TemporaryDirectory(prefix="studio-pcm-",dir=folder) as audio_dir:
+                pcm=audio.mix(layout,root,Path(audio_dir),box.stop,time.monotonic()+120)
             (folder/"plan.json").write_text(json.dumps(layout),encoding="utf-8")
             script=Path(__file__).resolve().parents[2]/"outils"/"parcours"/"studio_real_player.py"
             with managed_process([sys.executable,"-I",str(script),"--serve",str(folder),str(root)],
                                  subprocess.DEVNULL,subprocess.DEVNULL) as proc:
-                exchange(proc,folder,layout,box,recheck)
+                exchange(proc,folder,layout,box,recheck,pcm)
         box.finish("closed")
     except Exception as exc:
         # Ne pas afficher les chemins de fichiers, les arguments du processus ni les secrets.
