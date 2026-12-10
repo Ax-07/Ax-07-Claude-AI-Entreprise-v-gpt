@@ -267,6 +267,9 @@ jobs:
       - name: Studio natif (lecteur interactif MLT, protocole et horloge sans bindings)
         working-directory: .
         run: python -m unittest discover -s tests/modules/studio -p test_studio_project_player.py -v
+      - name: Studio natif (édition de brouillon réel, sans Qt ni MLT)
+        working-directory: .
+        run: python -m unittest discover -s tests/modules/studio -p test_studio_project_draft.py -v
       - name: Studio natif (mixage PCM réel et horloge audio)
         working-directory: .
         run: python -m unittest discover -s tests/modules/studio -p test_studio_project_audio.py -v

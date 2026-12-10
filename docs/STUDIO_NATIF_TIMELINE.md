@@ -448,3 +448,39 @@ d'import. Pas de relance automatique ni mutation du projet.
 Tests de localisation, diagnostics, métadonnées et import HTTP WAV
 avec FFprobe réel en CI après installation de FFmpeg. Recette Windows
 à refaire ; en cas de refus, relever le message exact en bas du dialogue.
+
+
+## Lot 08B.2 — Placement local des médias dans un brouillon réel
+
+Le correctif d'import 0ed09b5 est validé sous Windows ; CI 48579274885
+réussie après correction du PYTHONPATH. Le bouton « Éditer un brouillon
+local » ouvre un dialogue à partir d'une révision de projet non archivé.
+La médiathèque paginée est relue via le GET propriétaire existant.
+Aucun POST, aucun accès disque au profil, aucun transfert de blob.
+La référence serveur et le brouillon sont distincts et la fermeture
+d'un brouillon modifié requiert une confirmation de perte.
+
+Création de pistes vidéo/audio/image, glisser-déposer interne d'un
+média du catalogue sur une piste à une position en images ; possibilité
+alternative de préciser début, source et durée puis Ajouter. Vidéo et
+audio : durée initiale entière en images (arrondie vers le bas) ;
+image : trois secondes arrondies vers le bas. Sélection d'un clip dans
+la vue ou l'arbre, modification de ses valeurs et piste de destination,
+suppression du clip sans suppression du média. Annuler/rétablir local
+(40 snapshots). Modèle indépendant du POC 30 i/s / 12 s ; grille entière
+du projet, limite canonique de 6 h. Les références et le document sont
+validés ensemble avant publication locale de la commande. Refus des
+pistes verrouillées, collisions sur piste, média Creative réservé,
+incompatibilités et dépassements de la source. Les clips préexistants
+hors grille ne sont pas réécrits automatiquement ; rognage avec effets
+non qualifié refusé. Pas de modification des textes, sous-titres ou
+automations v3. Les sources réservées ne deviennent jamais utilisables
+par le seul import.
+
+Le brouillon ne peut pas encore être sauvegardé ni prévisualisé dans
+MLT : le lecteur actuel reste lié à la révision serveur. Le schéma
+temporel n'est pas un rendu. Pas de promesse de conservation à la
+fermeture ni de parité avec le POC. Lot 08C : persistance explicite avec
+contrôle de révision, puis réouverture et recette du moniteur réel
+avec les médias importés. CI : modèle pur ; glisser-déposer et interface
+à qualifier sous Windows.

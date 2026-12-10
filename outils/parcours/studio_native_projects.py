@@ -34,7 +34,7 @@ def main():
     class Window(QWidget):
         def __init__(self):
             super().__init__()
-            self.setWindowTitle("Command HQ | Studio natif — Lot 08B.1")
+            self.setWindowTitle("Command HQ | Studio natif — Lot 08B.2")
             self.resize(1160,760)
             self.session=None
             self.page=None
@@ -88,6 +88,8 @@ def main():
             lv.addWidget(self.open)
             self.library_button=QPushButton("Médiathèque")
             lv.addWidget(self.library_button)
+            self.draft_button=QPushButton("Éditer un brouillon local")
+            lv.addWidget(self.draft_button)
             split.addWidget(left)
             right=QWidget()
             rv=QVBoxLayout(right)
@@ -124,7 +126,7 @@ def main():
             split.addWidget(right)
             split.setSizes([350,800])
             layout.addWidget(split,1)
-            footer=QLabel("Moniteur MLT audiovisuel expérimental · aucune édition, sauvegarde, export ou IA · 240 000 ticks/s")
+            footer=QLabel("Moniteur MLT sur révision serveur · édition en brouillon local uniquement · aucune sauvegarde, export ou IA")
             footer.setWordWrap(True)
             layout.addWidget(footer)
             self.login.clicked.connect(self.connect_server)
@@ -136,6 +138,7 @@ def main():
             self.refresh.clicked.connect(lambda: self.load_page(self.page["offset"] if self.page else 0))
             self.open.clicked.connect(self.open_project)
             self.library_button.clicked.connect(self.open_library)
+            self.draft_button.clicked.connect(self.open_draft)
             self.verify_media.clicked.connect(self.check_media)
             self.proxy_button.clicked.connect(self.check_proxies)
             self.preview_button.clicked.connect(self.check_preview)
@@ -153,6 +156,8 @@ def main():
             self.forget.setEnabled(not busy and connected)
             self.catalog.setEnabled(not busy and connected)
             self.library_button.setEnabled(not busy and connected)
+            self.draft_button.setEnabled(not busy and connected and self.snapshot is not None
+                                         and not self.snapshot["document"]["archived"])
             self.prev.setEnabled(not busy and connected and bool(self.page and self.page["offset"]>0))
             self.next.setEnabled(not busy and connected and bool(self.page and self.page["more"]))
             self.refresh.setEnabled(not busy and connected)
@@ -202,6 +207,16 @@ def main():
                 self.catalog.clear()
                 self.clear_snapshot()
                 self.start("page",self.session.projects,offset)
+
+        def open_draft(self):
+            if self.future is not None or self.session is None or self.snapshot is None:
+                return
+            try:
+                show=runpy.run_path(str(Path(__file__).with_name("studio_native_draft.py")))["show_draft"]
+                show(self,self.session,self.snapshot)
+                self.status.setText("Brouillon fermé · révision serveur inchangée.")
+            except ValueError as exc:
+                self.status.setText("Brouillon refusé : "+str(exc))
 
         def open_library(self):
             if self.future is not None or self.session is None:
