@@ -1,26 +1,92 @@
-import {useRef,type PointerEvent} from 'react';
-import {TICKS,duration,type Doc,type Asset} from './model';
-import {clipLabel,snap,seconds,trackLabels} from './timeline';
+import {useEffect,useRef,useState,type PointerEvent} from 'react';
+import {TICKS,duration,type Doc,type Asset,type Clip,type Track} from './model';
+import {clipLabel,snap,seconds,trackLabels,type Edit} from './timeline';
+import {gesturePreview,type GestureMode,type GesturePreview} from './clip-gesture';
 const HEADER=156,ROW=48,TOP=34;
-export default function Timeline({doc,assets,head,zoom,selected,editable,onSeek,onScrubChange,onSelect,onMove}:{doc:Doc;assets:Map<string,Asset>;head:number;zoom:number;selected:string|null;editable:boolean;onSeek:(v:number)=>void;onScrubChange:(value:boolean)=>void;onSelect:(id:string)=>void;onMove:(id:string,trackId:string,start:number)=>void}){
- const svg=useRef<SVGSVGElement>(null),drag=useRef<{id:string;trackId:string;start:number;x:number;y:number}|null>(null);
+type Drag={pointer:number;clip:Clip;track:Track;mode:GestureMode;x:number;y:number;scale:number;head:number;magnet:boolean;node:SVGGElement;doc:Doc};
+export default function Timeline({doc,assets,head,zoom,selected,editable,magnet,onSeek,onScrubChange,onSelect,onEditStart,onEdit}:{doc:Doc;assets:Map<string,Asset>;head:number;zoom:number;selected:string|null;editable:boolean;magnet:boolean;onSeek:(v:number)=>void;onScrubChange:(value:boolean)=>void;onSelect:(id:string)=>void;onEditStart:()=>void;onEdit:(op:Extract<Edit,{kind:'update'}>,label:string)=>void}){
+ const svg=useRef<SVGSVGElement>(null),drag=useRef<Drag|null>(null);
+ const [preview,setPreview]=useState<GesturePreview|null>(null),[notice,setNotice]=useState('');
+ function cancel(){
+  const d=drag.current;drag.current=null;setPreview(null);
+  if(d?.node.hasPointerCapture(d.pointer))d.node.releasePointerCapture(d.pointer);
+ }
+ useEffect(()=>{
+  if(!editable)cancel();
+ },[editable]);
+ useEffect(()=>{
+  const blur=()=>cancel();
+  const key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&drag.current){e.preventDefault();cancel();}};
+  window.addEventListener('blur',blur);window.addEventListener('keydown',key);
+  return()=>{window.removeEventListener('blur',blur);window.removeEventListener('keydown',key);};
+ },[]);
  const rulerDrag=useRef<{pointer:number;scale:number;horizon:number}|null>(null);
  // Largeur bornée : zoom relatif à la durée du projet, et non millions de pixels.
  const horizon=Math.max(10*TICKS,duration(doc),head),scale=900*zoom/horizon,w=HEADER+900*zoom+30,h=TOP+Math.max(1,doc.tracks.length)*ROW+12;
  function position(e:PointerEvent){const m=svg.current?.getScreenCTM();return m?new DOMPoint(e.clientX,e.clientY).matrixTransform(m.inverse()):null;}
- return <div className="overflow-auto rounded-lg border"><svg ref={svg} width={w} height={h} viewBox={'0 0 '+w+' '+h} className="max-w-none select-none" aria-label="Timeline multipiste, sélection et déplacement des clips">
+ function begin(e:PointerEvent<SVGGElement>,track:Track,clip:Clip){
+  if(e.button!==0||drag.current||rulerDrag.current)return;
+  onSelect(clip.id);setNotice('');
+  if(!editable||track.locked)return;
+  const p=position(e);if(!p)return;
+  const attr=e.target instanceof Element?e.target.getAttribute('data-trim'):null;
+  const mode:GestureMode=attr==='left'||attr==='right'?attr:'move';
+  onEditStart();
+  drag.current={pointer:e.pointerId,clip,track,mode,x:p.x,y:p.y,scale,head,magnet,node:e.currentTarget,doc};
+  e.currentTarget.setPointerCapture(e.pointerId);
+ }
+ function candidate(e:PointerEvent<SVGGElement>,d:Drag){
+  const p=position(e);if(!p||d.doc!==doc)return null;
+  if(Math.hypot(p.x-d.x,p.y-d.y)<3)return null;
+  const target=d.mode==='move'?doc.tracks[Math.floor((p.y-TOP)/ROW)]:d.track;
+  if(!target)return null;
+  return gesturePreview(doc,assets,d.clip,d.track,target,d.mode,(p.x-d.x)/d.scale,d.scale,d.head,d.magnet&&!e.altKey);
+ }
+ function move(e:PointerEvent<SVGGElement>){
+  const d=drag.current;if(!d||d.pointer!==e.pointerId)return;
+  if(!editable||d.doc!==doc){cancel();return;}
+  setPreview(candidate(e,d));
+ }
+ function finish(e:PointerEvent<SVGGElement>){
+  const d=drag.current;if(!d||d.pointer!==e.pointerId)return;
+  const next=editable?candidate(e,d):null;
+  cancel();
+  if(!next||!next.changed)return;
+  if(next.error){setNotice(next.error);return;}
+  onEdit(next.op,d.mode==='move'?'Déplacer le clip':d.mode==='left'?'Ajuster le début du clip':'Ajuster la fin du clip');
+ }
+ const ghostIndex=preview?doc.tracks.findIndex(t=>t.id===preview.op.trackId):-1;
+ return <div className="grid gap-1"><div className="overflow-auto rounded-lg border"><svg ref={svg} width={w} height={h} viewBox={'0 0 '+w+' '+h} className="max-w-none select-none" aria-label="Timeline multipiste, sélection et déplacement des clips">
  <rect width={w} height={h} fill="var(--background)"/>
  {Array.from({length:11},(_,i)=>{const t=Math.round(horizon*i/10),x=HEADER+t*scale;return <g key={i}><line x1={x} y1={TOP} x2={x} y2={h} stroke="var(--border)"/><text x={x+3} y={21} fontSize="11" fill="var(--muted-foreground)">{seconds(t)} s</text></g>;})}
  <rect x={HEADER} width={w-HEADER} height={TOP} fill="transparent" className="cursor-ew-resize touch-none"
-  onPointerDown={e=>{if(e.button!==0||rulerDrag.current)return;const p=position(e);if(!p)return;rulerDrag.current={pointer:e.pointerId,scale,horizon};e.currentTarget.setPointerCapture(e.pointerId);onScrubChange(true);onSeek(snap(doc,Math.max(0,Math.min(horizon,(p.x-HEADER)/scale))));}}
+  onPointerDown={e=>{if(e.button!==0||rulerDrag.current||drag.current)return;const p=position(e);if(!p)return;rulerDrag.current={pointer:e.pointerId,scale,horizon};e.currentTarget.setPointerCapture(e.pointerId);onScrubChange(true);onSeek(snap(doc,Math.max(0,Math.min(horizon,(p.x-HEADER)/scale))));}}
   onPointerMove={e=>{const d=rulerDrag.current,p=position(e);if(d&&d.pointer===e.pointerId&&p)onSeek(snap(doc,Math.max(0,Math.min(d.horizon,(p.x-HEADER)/d.scale))));}}
   onPointerUp={e=>{const d=rulerDrag.current,p=position(e);if(!d||d.pointer!==e.pointerId)return;rulerDrag.current=null;if(p)onSeek(snap(doc,Math.max(0,Math.min(d.horizon,(p.x-HEADER)/d.scale))));onScrubChange(false);if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}}
   onPointerCancel={e=>{if(rulerDrag.current?.pointer===e.pointerId){rulerDrag.current=null;onScrubChange(false);}}}
   onLostPointerCapture={e=>{if(rulerDrag.current?.pointer===e.pointerId){rulerDrag.current=null;onScrubChange(false);}}}/>
  {doc.tracks.map((t,i)=><g key={t.id}><rect x="0" y={TOP+i*ROW} width={w} height={ROW} fill={i%2?'var(--muted)':'var(--card)'} opacity=".55"/><text x="8" y={TOP+i*ROW+19} fill="var(--foreground)" fontSize="12">{t.name.slice(0,19)}</text><text x="8" y={TOP+i*ROW+34} fill="var(--muted-foreground)" fontSize="10">{trackLabels[t.type]}{t.locked?' · verrouillée':''}</text>
- {t.clips.map(c=>{const x=HEADER+c.start*scale,y=TOP+i*ROW+6,cw=Math.max(3,c.duration*scale);return <g key={c.id} tabIndex={0} role="button" aria-label={clipLabel(c,assets)+' à '+seconds(c.start)+' secondes'} aria-pressed={selected===c.id} className="cursor-pointer focus-visible:outline-2 focus-visible:outline-primary" onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelect(c.id);}}} onPointerDown={e=>{if(e.button!==0)return;onSelect(c.id);if(!editable||t.locked)return;const p=position(e);if(p){drag.current={id:c.id,trackId:t.id,start:c.start,x:p.x,y:p.y};e.currentTarget.setPointerCapture(e.pointerId);}}} onPointerCancel={()=>{drag.current=null;}} onPointerUp={e=>{const d=drag.current,p=position(e);drag.current=null;if(!editable||!d||d.id!==c.id||!p||Math.hypot(p.x-d.x,p.y-d.y)<4)return;const target=doc.tracks[Math.floor((p.y-TOP)/ROW)];if(target)onMove(c.id,target.id,snap(doc,d.start+(p.x-d.x)/scale));}}>
- <rect x={x} y={y} width={cw} height={ROW-12} rx="3" fill={['audio','music','narration'].includes(t.type)?'#166534':['text','subtitle'].includes(t.type)?'#854d0e':'#4338ca'} stroke={selected===c.id?'#f8fafc':'#818cf8'} strokeWidth={selected===c.id?2:1}/>{cw>25&&<text x={x+5} y={y+22} fontSize="11" fill="#ffffff">{clipLabel(c,assets).slice(0,Math.max(1,Math.floor((cw-10)/7)))}</text>}<title>{clipLabel(c,assets)} · {seconds(c.duration)} s</title></g>;})}</g>)}
+ {t.clips.map(c=>{
+  const x=HEADER+c.start*scale,y=TOP+i*ROW+6,cw=Math.max(3,c.duration*scale);
+  const handle=Math.min(8,cw/3);
+  const showHandles=editable&&!t.locked&&cw>=12;
+  return <g key={c.id} tabIndex={0} role="button" aria-label={clipLabel(c,assets)+' à '+seconds(c.start)+' secondes'} aria-pressed={selected===c.id} className="cursor-pointer touch-none focus-visible:outline-2 focus-visible:outline-primary"
+   onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelect(c.id);}}}
+   onPointerDown={e=>begin(e,t,c)} onPointerMove={move} onPointerUp={finish}
+   onPointerCancel={e=>{if(drag.current?.pointer===e.pointerId)cancel();}}
+   onLostPointerCapture={e=>{if(drag.current?.pointer===e.pointerId)cancel();}}>
+   <rect x={x} y={y} width={cw} height={ROW-12} rx="3" fill={['audio','music','narration'].includes(t.type)?'#166534':['text','subtitle'].includes(t.type)?'#854d0e':'#4338ca'} stroke={selected===c.id?'#f8fafc':'#818cf8'} strokeWidth={selected===c.id?2:1} opacity={preview?.op.id===c.id ? .45 : 1}/>
+   {cw>25&&<text x={x+Math.min(11,handle+4)} y={y+22} fontSize="11" fill="#ffffff" pointerEvents="none">{clipLabel(c,assets).slice(0,Math.max(1,Math.floor((cw-20)/7)))}</text>}
+   {showHandles&&<><rect data-trim="left" x={x} y={y} width={handle} height={ROW-12} rx="2" fill="#c7d2fe" opacity={selected===c.id ? .8 : .35} className="cursor-ew-resize"><title>Ajuster le début</title></rect><rect data-trim="right" x={x+cw-handle} y={y} width={handle} height={ROW-12} rx="2" fill="#c7d2fe" opacity={selected===c.id ? .8 : .35} className="cursor-ew-resize"><title>Ajuster la fin</title></rect></>}
+   <title>{clipLabel(c,assets)} · {seconds(c.duration)} s</title>
+  </g>;
+ })}</g>)}
+ {preview&&ghostIndex>=0&&<g pointerEvents="none">
+  <rect x={HEADER+preview.op.start*scale} y={TOP+ghostIndex*ROW+6} width={Math.max(3,preview.op.duration*scale)} height={ROW-12} rx="3" fill={preview.error?'#991b1b':'#6366f1'} fillOpacity=".8" stroke={preview.error?'#fca5a5':'#e0e7ff'} strokeWidth="2" strokeDasharray="4 2"/>
+  {preview.guide!==null&&<line x1={HEADER+preview.guide*scale} x2={HEADER+preview.guide*scale} y1="0" y2={h} stroke="#fbbf24" strokeWidth="2" strokeDasharray="4 3"/>}
+ </g>}
  <path d={'M '+(HEADER+head*scale-6)+' 0 H '+(HEADER+head*scale+6)+' V 10 L '+(HEADER+head*scale)+' 16 L '+(HEADER+head*scale-6)+' 10 Z'} fill="#fb7185" pointerEvents="none"/>
  <line x1={HEADER+head*scale} x2={HEADER+head*scale} y1="0" y2={h} stroke="#fb7185" strokeWidth="2" pointerEvents="none"/>
- </svg></div>;
+ </svg></div>
+ <p className="min-h-5 text-xs text-muted-foreground" role="status">{preview?(preview.error||('Début '+seconds(preview.op.start)+' s · entrée source '+seconds(preview.op.source_in)+' s · durée '+seconds(preview.op.duration)+' s'+(preview.guide!==null?' · magnétisme':''))):notice||'Glisse le centre d’un clip pour le déplacer, ses bords pour le raccourcir ou l’étendre. Alt : désactiver temporairement le magnétisme.'}</p></div>;
 }

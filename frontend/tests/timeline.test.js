@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {gesturePreview} from '../src/features/studio/clip-gesture.ts';
 import {editDoc,frame,ticks,snap,streamHref} from '../src/features/studio/timeline.ts';
 import {saveMontage} from '../src/api/studio.ts';
 import {ApiError} from '../src/api/agents.ts';
@@ -13,3 +14,49 @@ test('scission non destructive avec conservation des effets et temps source',()=
 test('insertion et déplacement : verrou, chevauchement, source et compatibilité',()=>{assert.throws(()=>editDoc(doc,assets,{kind:'insert',id:id('e'),trackId:tid,assetId:aid,start:1}),/Chevauchement/);assert.throws(()=>editDoc(doc,assets,{kind:'update',id:cid,trackId:tid,start:0,source_in:400000,duration:240000}),/source/);const locked=editDoc(doc,assets,{kind:'toggle',id:tid,field:'locked'}).document;assert.throws(()=>editDoc(locked,assets,{kind:'delete',id:cid}),/verrouillée/);const added=editDoc(doc,assets,{kind:'track',type:'audio',id:id('e')}).document;assert.throws(()=>editDoc(added,assets,{kind:'update',id:cid,trackId:id('e'),start:0,source_in:0,duration:240000}),/incompatible/);});
 test('suppression clip conserve le média et projet archivé interdit',()=>{const r=editDoc(doc,assets,{kind:'delete',id:cid});assert.deepEqual(r.document.asset_ids,[aid]);assert.equal(r.document.tracks[0].clips.length,0);assert.throws(()=>editDoc({...doc,archived:true},assets,{kind:'delete',id:cid}));});
 test('sauvegarde montage CAS sans retry et réponse exacte',async()=>{const d=editDoc(doc,assets,{kind:'delete',id:cid}).document;let n=0;const r=await saveMontage(p,d,{fetcher:async(url,o)=>{n++;assert.equal(url,'/api/studio-edit/projects/'+pid+'/save');assert.equal(o.headers['X-AI-Studio'],'1');assert.deepEqual(JSON.parse(o.body),{expected_revision:1,document:d});return new Response(JSON.stringify({...p,revision:2,document:d}));}});assert.equal(r.revision,2);assert.equal(n,1);await assert.rejects(saveMontage(p,d,{fetcher:async()=>new Response('{}',{status:409})}),ApiError);await assert.rejects(saveMontage(p,d,{fetcher:async()=>new Response('{}',{status:500})}),UncertainWriteError);});
+
+test('geste de déplacement : grille, magnétisme tête et bords, sans mutation',()=>{
+ const t=doc.tracks[0],c=t.clips[0],scale=90/240000;
+ const plain=gesturePreview(doc,assets,c,t,t,'move',226000,scale,240000,false);
+ assert.equal(plain.op.start,224000);assert.equal(plain.guide,null);
+ const magnetic=gesturePreview(doc,assets,c,t,t,'move',226000,scale,240000,true);
+ assert.equal(magnetic.op.start,240000);assert.equal(magnetic.guide,240000);assert.equal(magnetic.error,'');
+ const saved=editDoc(doc,assets,magnetic.op).document;
+ assert.equal(saved.tracks[0].clips[0].start,240000);assert.equal(c.start,0);
+ assert.equal(saved.tracks[0].clips[0].effects.scale,110);
+ const next={...c,id:id('f'),start:480000};
+ const dest={...t,clips:[c,next]};
+ const aligned=gesturePreview(doc,assets,c,t,dest,'move',226000,scale,0,true);
+ assert.equal(aligned.op.start,240000);assert.equal(aligned.guide,480000);assert.equal(aligned.error,'');
+});
+test('trim gauche et droit : bornes source, bord fixe, durée minimale',()=>{
+ const t=doc.tracks[0],c={...t.clips[0],start:120000,source_in:80000,duration:240000};
+ const left=gesturePreview(doc,assets,c,t,t,'left',40000,1,0,false);
+ assert.deepEqual([left.op.start,left.op.source_in,left.op.duration],[160000,120000,200000]);
+ const extend=gesturePreview(doc,assets,c,t,t,'left',-200000,1,0,false);
+ assert.deepEqual([extend.op.start,extend.op.source_in,extend.op.duration],[40000,0,320000]);
+ const right=gesturePreview(doc,assets,c,t,t,'right',500000,1,0,false);
+ assert.deepEqual([right.op.start,right.op.source_in,right.op.duration],[120000,80000,400000]);
+ const tiny=gesturePreview(doc,assets,c,t,t,'right',-500000,1,0,false);
+ assert.equal(tiny.op.duration,8000);assert.equal(tiny.error,'');
+});
+test('geste refuse collision, verrou et type incompatible',()=>{
+ const t=doc.tracks[0],c=t.clips[0],other={...c,id:id('f'),start:240000};
+ const dest={...t,clips:[c,other]};
+ assert.match(gesturePreview(doc,assets,c,t,dest,'move',8000,1,0,false).error,/Chevauchement/);
+ assert.match(gesturePreview(doc,assets,c,t,{...t,locked:true},'move',8000,1,0,false).error,/verrouillée/);
+ assert.match(gesturePreview(doc,assets,c,t,{...t,type:'audio'},'move',8000,1,0,false).error,/incompatible/);
+ assert.equal(gesturePreview(doc,assets,c,t,t,'move',0,1,0,false).changed,false);
+});
+test('trim image/texte garde entrée source et refuse les fondus hors durée',()=>{
+ const t=doc.tracks[0],c={...t.clips[0],start:80000,source_in:0};
+ const image={...asset,kind:'image',duration_ticks:0};
+ const preview=gesturePreview(doc,new Map([[aid,image]]),c,t,t,'left',-40000,1,0,false);
+ assert.equal(preview.op.source_in,0);assert.equal(preview.op.duration,280000);assert.equal(preview.error,'');
+ const text={...c,asset_id:null,text:'Titre',effects:undefined};
+ const tt={...t,type:'text',clips:[text]};
+ const caption=gesturePreview(doc,assets,text,tt,tt,'left',40000,1,0,false);
+ assert.equal(caption.op.source_in,0);assert.equal(caption.op.duration,200000);
+ const fade={...c,effects:{video_in:160000}};
+ assert.match(gesturePreview(doc,assets,fade,t,t,'right',-160000,1,0,false).error,/effets/);
+});

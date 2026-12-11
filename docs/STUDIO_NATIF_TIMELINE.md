@@ -1084,3 +1084,26 @@ fin du geste et reprise. Recette Windows : tirer la règle lentement
 et rapidement dans les deux sens, relâcher et vérifier image exacte,
 tester les deux sliders, lecture/pause et son. Fluidité réelle et
 synchro audiovisuelle restent à qualifier ; pas de benchmark annoncé.
+
+### Lot 08F.3.5.1 — Gestes d'édition de la timeline
+
+Correctif scrubbing CI 48838706175 réussi et geste confirmé par
+le propriétaire. Déplacement de clip avec fantôme live, trim des
+deux bords (poignées à partir de 12 px de largeur, zoom si nécessaire),
+magnétisme optionnel sur tête et bords des clips de la piste cible
+à 8 px, désactivable par Alt. La grille relative au clip préserve
+les bords fixes et l'entrée source ; un bord hors grille relative
+n'attire pas le clip. Trim vidéo/audio borné au média, image/texte
+sans décalage source. Prévalidation locale sans clone intégral à
+chaque mouvement ; rejet chevauchement, verrou, incompatibilité,
+effets invalides. Pas de ripple ni écrasement. Annulation sur Échap,
+perte de capture, perte de focus ou changement de révision.
+Une seule proposition au relâchement, via editDoc et ConfirmationDialog
+existants ; enregistrement CAS inchangé. Le moniteur ne rend pas le
+fantôme ; lecture mise en pause au début du geste. Actualisation
+MLT, sélection multiple, glisser-déposer médiathèque et raccourcis
+supplémentaires restent aux sous-lots suivants.
+Recette Windows : tirer un clip, observer fantôme, relâcher et
+annuler, recommencer et confirmer ; raccourcir puis étendre chaque
+bord, vérifier source/durée dans inspecteur, magnétisme et Alt,
+chevauchement et piste verrouillée. Aucun changement backend ou .NET.

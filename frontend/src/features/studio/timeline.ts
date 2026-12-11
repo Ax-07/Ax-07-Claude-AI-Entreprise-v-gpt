@@ -14,7 +14,7 @@ export function clipLabel(c:Clip,a:Map<string,Asset>){return c.asset_id===null?c
 type Op={kind:'track';type:Track['type'];id:string}|{kind:'toggle';id:string;field:'locked'|'muted'|'hidden'}|{kind:'insert';trackId:string;assetId:string;id:string;start:number}|{kind:'caption';id:string;trackId:string;start:number;duration:number;text:string}|{kind:'update';id:string;trackId:string;start:number;source_in:number;duration:number;text?:string;effects?:Record<string,number>}|{kind:'split';id:string;newId:string;position:number}|{kind:'delete';id:string};
 export type Edit=Op;
 function require(ok:unknown,msg:string):asserts ok {if(!ok)throw Error(msg);}
-function validateClip(t:Track,c:Clip,assets:Map<string,Asset>){
+export function validateClip(t:Track,c:Clip,assets:Map<string,Asset>){
  const a=c.asset_id===null?null:assets.get(c.asset_id);
  require(c.asset_id===null?['text','subtitle'].includes(t.type):a&&compatible(t,a),'Média incompatible avec la piste.');
  require([c.start,c.source_in,c.duration].every(Number.isSafeInteger)&&c.start>=0&&c.source_in>=0&&c.duration>0&&c.start+c.duration<=MAX_TIME,'Temps du clip invalide.');
