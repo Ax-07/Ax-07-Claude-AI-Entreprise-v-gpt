@@ -275,6 +275,7 @@ jobs:
         run: |
           python -m unittest discover -s tests/modules/studio -p test_studio_desktop_probe.py -v
           python -I outils/parcours/studio_desktop_probe.py --check
+          python -m unittest discover -s tests/modules/studio -p test_studio_desktop_launch.py -v
       - name: Studio natif (mixage PCM réel et horloge audio)
         working-directory: .
         run: python -m unittest discover -s tests/modules/studio -p test_studio_project_audio.py -v

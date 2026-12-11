@@ -21,6 +21,25 @@ internal static class LocalContract
         return true;
     }
 
+    internal static string ReadLaunchLink(Stream pipe)
+    {
+        // Le parent ferme le pipe après l'unique message ASCII.
+        using var buffer = new MemoryStream();
+        for (int i = 0; i <= 256; i++)
+        {
+            int b = pipe.ReadByte();
+            if (b == -1)
+            {
+                string raw = System.Text.Encoding.ASCII.GetString(buffer.ToArray());
+                if (TryLink(raw, out _, out _) && raw == raw.Trim()) return raw;
+                break;
+            }
+            if (i == 256 || b < 33 || b > 126) break;
+            buffer.WriteByte((byte)b);
+        }
+        throw new InvalidOperationException("Transfert local invalide");
+    }
+
     internal static string Origin(int port) => $"http://127.0.0.1:{port}";
 
     internal static bool Allowed(string raw, int port)
@@ -72,6 +91,15 @@ internal static class LocalContract
         var token = new string('a', 43);
         var root = Origin(18765);
         Check(TryLink(root + "/?cle=" + token, out var port, out var found) && port == 18765 && found == token);
+        var launch = root + "/?cle=" + token;
+        Check(ReadLaunchLink(new MemoryStream(System.Text.Encoding.ASCII.GetBytes(launch))) == launch);
+        foreach (var bad in new[] { "", launch + "\n", launch + "/studio", new string('x', 257) })
+        {
+            bool refused = false;
+            try { ReadLaunchLink(new MemoryStream(System.Text.Encoding.ASCII.GetBytes(bad))); }
+            catch (InvalidOperationException) { refused = true; }
+            Check(refused);
+        }
         Check(!TryLink(root + "/?cle=" + token + "/studio", out _, out _));
         Check(!TryLink("http://127.0.0.1:65536/?cle=" + token, out _, out _));
         Check(!TryLink("http://localhost:18765/?cle=" + token, out _, out _));

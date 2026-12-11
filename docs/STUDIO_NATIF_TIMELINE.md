@@ -772,3 +772,58 @@ de maintenance disponible (winget upgrade --id Microsoft.DotNet.SDK.10
 --exact) ou tester un projet console vierge hors dépôt pour isoler
 le compilateur. Ne pas désactiver les protections Windows. Pas de
 modification du moteur Qt/MLT, du runtime WebView2 ni de l'API.
+
+
+### Lot 08F.2 — Shell desktop et serveur supervisé
+
+08F.1.2 validé sur le PC propriétaire : Windows mis à jour, SDK
+.NET 10.0.405, compilation sans avertissement, WebView2 et catalogue
+React réel affichés. CI 48796096259 réussie.
+
+Le shell WinForms remplace la barre provisoire par un écran de
+connexion sombre séparé, puis laisse React occuper la fenêtre.
+Menu Application minimal (Accueil, Studio, Actualiser, Nouvelle
+connexion, Quitter). La connexion manuelle reste disponible avec
+dotnet run ; la reconnexion est explicite et peut invalider la
+session précédente. Pas de relance automatique d'une écriture.
+Le profil InPrivate et les filtres locaux du prototype sont conservés.
+Ce n'est pas encore une fenêtre sans bordure ni un thème natif
+entièrement harmonisé.
+
+Nouvelle commande Windows, depuis UCRT64 dans le dépôt :
+    python -m ai_studio desktop --port 18765
+
+Elle vérifie mode normal et existence des builds React et .NET,
+démarre le serveur existant sans navigateur, crée un lien unique
+en mémoire, lance uniquement l'exécutable Release du dépôt avec
+--launch-stdin et transmet le lien ASCII par stdin anonyme fermé
+après l'unique message. Le shell lit au maximum 256 octets,
+vérifie le format et initialise WebView2 avant le bootstrap HTTP.
+Pas de secret dans argv/env, de copie vers le presse-papiers,
+de commande web, de lancement du moteur des agents ni de lancement
+du Studio externe. Le mode --studio-natif n'est pas activé.
+La protection du port, des sessions et du profil reste celle du
+serveur normal. Aucun réemploi silencieux d'un serveur existant.
+
+Le parent attend la fermeture de la fenêtre et arrête son serveur
+dans finally, même en cas d'échec du lancement. Un Ctrl+C pendant
+l'attente arrête le serveur et révoque la session ; il peut laisser
+la fenêtre ouverte, à fermer manuellement. Aucun arrêt forcé du
+GUI et aucune garantie de nettoyage après arrêt brutal de Windows.
+Si la connexion automatique expire ou échoue, demander un lien
+avec python -m ai_studio lien dans un autre UCRT64 et utiliser
+le formulaire ; ne pas relancer une action métier sans vérifier.
+Les erreurs de navigation postérieures à la connexion restent
+traitées par les pages React ; le menu permet une reconnexion.
+Le lanceur ne confirme pas à lui seul que le rendu web a réussi.
+
+Recette : fermer le prototype et arrêter le serveur précédent,
+pull. PowerShell : dotnet build desktop/CommandHQ.DesktopProbe.csproj
+-c Release (build React existant, inchangé). UCRT64 : python -m
+ai_studio desktop --port 18765. Vérifier arrivée directe sur Accueil,
+navigation vers Studio, projets existants et menu Application.
+Fermer la fenêtre et vérifier le retour du terminal. Relancer.
+Vérifier également le refus d'un deuxième serveur sur le même port.
+Le moteur MLT reste indépendant ; moniteur et montage dans React
+feront l'objet de 08F.3. Les tests CI couvrent les contrats du pipe
+et la supervision simulée, pas la recette graphique.

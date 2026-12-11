@@ -13,9 +13,15 @@ internal static class Program
             LocalContract.SelfTest();
             return 0;
         }
-        if (args.Length != 0) return 2;
+        string? initialLink = null;
+        if (args.SequenceEqual(new[] { "--launch-stdin" }))
+        {
+            try { using var pipe = Console.OpenStandardInput(); initialLink = LocalContract.ReadLaunchLink(pipe); }
+            catch (Exception) { return 2; }
+        }
+        else if (args.Length != 0) return 2;
         ApplicationConfiguration.Initialize();
-        try { Application.Run(new Desktop()); return 0; }
+        try { Application.Run(new Desktop(initialLink)); return 0; }
         catch (Exception)
         {
             MessageBox.Show("Hôte WebView2 indisponible. Vérifie le runtime Microsoft Edge WebView2 et le SDK .NET.",
@@ -29,40 +35,85 @@ internal sealed class Desktop : Form
 {
     private readonly TextBox link = new() { UseSystemPasswordChar = true, MaxLength = 256, Width = 430 };
     private readonly Button connect = new() { Text = "Connecter", AutoSize = true, Enabled = false };
-    private readonly Button home = new() { Text = "Accueil React", AutoSize = true, Enabled = false };
-    private readonly Button studio = new() { Text = "Studio", AutoSize = true, Enabled = false };
-    private readonly Button reload = new() { Text = "Actualiser", AutoSize = true, Enabled = false };
-    private readonly Label status = new() { AutoSize = true, Text = "Initialisation du moteur WebView2…" };
-    private readonly WebView2 web = new() { Dock = DockStyle.Fill };
+    private readonly ToolStripMenuItem home = new("Accueil React") { Enabled = false };
+    private readonly ToolStripMenuItem studio = new("Studio vidéo") { Enabled = false };
+    private readonly ToolStripMenuItem reload = new("Actualiser la page") { Enabled = false, ShortcutKeys = Keys.F5 };
+    private readonly ToolStripMenuItem reconnect = new("Nouvelle connexion…") { Enabled = false, ShortcutKeys = Keys.Control | Keys.Shift | Keys.L };
+    private readonly Label status = new() { AutoSize = true, MaximumSize = new Size(550, 0), Text = "Initialisation du moteur WebView2…" };
+    private readonly Panel content = new() { Dock = DockStyle.Fill };
+    private readonly TableLayoutPanel login = new() { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 3 };
+    private readonly WebView2 web = new() { Dock = DockStyle.Fill, Visible = false };
+    private readonly Color background = Color.FromArgb(11, 15, 30);
+    private readonly Color surface = Color.FromArgb(20, 27, 49);
+    private readonly Color foreground = Color.FromArgb(226, 232, 246);
+    private string? initialLink;
+    private bool awaitingPage;
+    private bool connected;
     private readonly CancellationTokenSource lifetime = new();
     private readonly string profile = Path.Combine(Path.GetTempPath(), "CommandHQ-WebView2-" + Guid.NewGuid().ToString("N"));
     private int port;
     private bool ready;
     private bool connecting;
 
-    internal Desktop()
+    internal Desktop(string? initialLink)
     {
-        Text = "Command HQ Desktop — Qualification WebView2 08F.1.2";
+        this.initialLink = initialLink;
+        Text = "Command HQ";
         Width = 1440;
         Height = 880;
         MinimumSize = new Size(900, 600);
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 3, ColumnCount = 1 };
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        BackColor = background;
+        ForeColor = foreground;
+        Font = new Font("Segoe UI", 10);
+        var menu = new MenuStrip { BackColor = surface, ForeColor = foreground, Renderer = new DarkRenderer(surface, foreground) };
+        var application = new ToolStripMenuItem("Application");
+        var close = new ToolStripMenuItem("Quitter") { ShortcutKeys = Keys.Alt | Keys.F4, ShowShortcutKeys = true };
+        application.DropDownItems.AddRange(new ToolStripItem[] { home, studio, reload, new ToolStripSeparator(), reconnect, close });
+        menu.Items.Add(application);
+        MainMenuStrip = menu;
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty, Padding = Padding.Empty };
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(6) };
-        bar.Controls.AddRange(new Control[] { new Label { Text = "Lien propriétaire local", AutoSize = true, Margin = new Padding(3, 8, 3, 3) },
-            link, connect, home, studio, reload });
-        layout.Controls.Add(bar, 0, 0);
-        layout.Controls.Add(status, 0, 1);
-        layout.Controls.Add(web, 0, 2);
+        layout.Controls.Add(menu, 0, 0);
+        layout.Controls.Add(content, 0, 1);
+        content.Margin = Padding.Empty;
+        login.BackColor = background;
+        login.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        login.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        login.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        login.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        login.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        login.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        var card = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(30), BackColor = surface };
+        card.Controls.Add(new Label { Text = "Command HQ", Font = new Font("Segoe UI", 24, FontStyle.Bold), AutoSize = true });
+        card.Controls.Add(new Label { Text = "Espace de travail · Connexion locale", AutoSize = true, Margin = new Padding(3, 0, 3, 18) });
+        card.Controls.Add(new Label { Text = "Lien propriétaire à usage unique", AutoSize = true });
+        link.BackColor = background;
+        link.ForeColor = foreground;
+        link.BorderStyle = BorderStyle.FixedSingle;
+        link.Width = 500;
+        card.Controls.Add(link);
+        connect.FlatStyle = FlatStyle.Flat;
+        connect.BackColor = Color.FromArgb(170, 182, 255);
+        connect.ForeColor = Color.FromArgb(18, 24, 44);
+        connect.Padding = new Padding(10, 4, 10, 4);
+        card.Controls.Add(connect);
+        status.Margin = new Padding(3, 14, 3, 5);
+        card.Controls.Add(status);
+        card.Controls.Add(new Label { Text = "Connexion manuelle : python -m ai_studio lien", AutoSize = true });
+        login.Controls.Add(card, 1, 1);
+        content.Controls.Add(web);
+        content.Controls.Add(login);
         Controls.Add(layout);
         Shown += async (_, _) => await InitializeWeb();
-        connect.Click += async (_, _) => await Connect();
+        connect.Click += async (_, _) => await ConnectManual();
         home.Click += (_, _) => Navigate("");
         studio.Click += (_, _) => Navigate("#/studio");
-        reload.Click += (_, _) => { if (port != 0) web.Reload(); };
-        link.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter && connect.Enabled) connect.PerformClick(); };
+        reload.Click += (_, _) => { if (connected) web.Reload(); };
+        reconnect.Click += (_, _) => Reconnect();
+        close.Click += (_, _) => Close();
+        link.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter && connect.Enabled) { e.SuppressKeyPress = true; connect.PerformClick(); } };
         FormClosing += (_, _) => lifetime.Cancel();
         FormClosed += (_, _) =>
         {
@@ -108,21 +159,43 @@ internal sealed class Desktop : Form
             };
             core.NavigationCompleted += (_, e) =>
             {
-                if (port == 0) return;
-                status.Text = e.IsSuccess && e.HttpStatusCode == 200
-                    ? "Page locale chargée. Vérifie l'affichage React et les données du Studio."
-                    : "Navigation non confirmée (HTTP " + e.HttpStatusCode + "). Vérifie la session et le build React.";
+                if (!awaitingPage || port == 0) return;
+                awaitingPage = false;
+                if (e.IsSuccess && e.HttpStatusCode == 200)
+                {
+                    connected = true;
+                    login.Visible = false;
+                    web.Visible = true;
+                    web.Focus();
+                    UpdateControls();
+                }
+                else
+                {
+                    ResetSession();
+                    status.Text = "Chargement initial non confirmé (HTTP " + e.HttpStatusCode + "). Vérifie le serveur et le build React.";
+                }
             };
             core.ProcessFailed += (_, _) =>
             {
                 ready = false;
+                connected = false;
+                awaitingPage = false;
                 port = 0;
+                web.Visible = false;
+                login.Visible = true;
                 UpdateControls();
-                status.Text = "Processus WebView2 interrompu. Ferme et relance l'hôte.";
+                status.Text = "Processus WebView2 interrompu. Ferme et relance Command HQ.";
             };
             ready = true;
             status.Text = "WebView2 " + version + " · profil InPrivate · colle un lien à usage unique.";
             UpdateControls();
+            if (initialLink is not null)
+            {
+                var raw = initialLink;
+                initialLink = null;
+                if (LocalContract.TryLink(raw, out int startupPort, out string token))
+                    await ConnectSession(startupPort, token);
+            }
         }
         catch (Exception)
         {
@@ -133,13 +206,13 @@ internal sealed class Desktop : Form
     private void UpdateControls()
     {
         if (IsDisposed) return;
-        link.Enabled = connect.Enabled = ready && !connecting;
-        home.Enabled = studio.Enabled = reload.Enabled = ready && !connecting && port != 0;
+        link.Enabled = connect.Enabled = ready && !connecting && !awaitingPage && !connected;
+        home.Enabled = studio.Enabled = reload.Enabled = reconnect.Enabled = ready && !connecting && connected;
     }
 
-    private async Task Connect()
+    private async Task ConnectManual()
     {
-        if (!ready || connecting) return;
+        if (!ready || connecting || awaitingPage || connected) return;
         string raw = link.Text;
         link.Clear();
         if (!LocalContract.TryLink(raw, out int nextPort, out string token))
@@ -148,15 +221,21 @@ internal sealed class Desktop : Form
             return;
         }
         raw = "";
+        await ConnectSession(nextPort, token);
+    }
+
+    private async Task ConnectSession(int nextPort, string token)
+    {
+        if (!ready || connecting || awaitingPage || connected) return;
         connecting = true;
         UpdateControls();
         status.Text = "Connexion propriétaire…";
-        // Couper les requêtes de l'ancien port avant de changer de session.
-        port = 0;
-        web.CoreWebView2.Stop();
-        web.CoreWebView2.CookieManager.DeleteAllCookies();
         try
         {
+            // Couper les requêtes de l'ancien port avant de changer de session.
+            port = 0;
+            web.CoreWebView2.Stop();
+            web.CoreWebView2.CookieManager.DeleteAllCookies();
             string value = await LocalContract.Bootstrap(nextPort, token, lifetime.Token);
             if (IsDisposed || lifetime.IsCancellationRequested) return;
             var manager = web.CoreWebView2.CookieManager;
@@ -170,14 +249,15 @@ internal sealed class Desktop : Form
             if (!cookies.Any(c => c.Name == cookie.Name && c.Value == value && c.IsHttpOnly && c.IsSession))
                 throw new InvalidOperationException();
             port = nextPort;
-            Navigate("#/studio");
+            awaitingPage = true;
+            status.Text = "Chargement de l’espace de travail…";
+            Navigate("");
         }
         catch (Exception)
         {
             if (!IsDisposed && !lifetime.IsCancellationRequested)
             {
-                port = 0;
-                web.CoreWebView2.CookieManager.DeleteAllCookies();
+                ResetSession();
                 status.Text = "Connexion non confirmée. Génère un nouveau lien, sans relance automatique.";
             }
         }
@@ -188,8 +268,61 @@ internal sealed class Desktop : Form
         }
     }
 
+    private void Reconnect()
+    {
+        if (!connected || connecting) return;
+        if (MessageBox.Show("Cette opération remplace la session actuelle. Termine les modifications en cours avant de continuer.",
+            "Nouvelle connexion", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK)
+            return;
+        ResetSession();
+        status.Text = "Génère un nouveau lien propriétaire dans UCRT64, puis colle-le ici.";
+        link.Focus();
+    }
+
+    private void ResetSession()
+    {
+        port = 0;
+        connected = false;
+        awaitingPage = false;
+        web.Visible = false;
+        login.Visible = true;
+        // Aucun rechargement automatique ni répétition des opérations métier.
+        try
+        {
+            web.CoreWebView2.Stop();
+            web.CoreWebView2.CookieManager.DeleteAllCookies();
+        }
+        catch (Exception) { ready = false; }
+        UpdateControls();
+    }
+
     private void Navigate(string fragment)
     {
         if (port != 0) web.CoreWebView2.Navigate(LocalContract.Origin(port) + "/react-preview/index.html" + fragment);
+    }
+
+    private sealed class DarkRenderer(Color bg, Color fg) : ToolStripProfessionalRenderer(new DarkColors(bg))
+    {
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = e.Item.Enabled ? fg : Color.Gray;
+            base.OnRenderItemText(e);
+        }
+    }
+
+    private sealed class DarkColors(Color bg) : ProfessionalColorTable
+    {
+        public override Color MenuStripGradientBegin => bg;
+        public override Color MenuStripGradientEnd => bg;
+        public override Color ToolStripDropDownBackground => bg;
+        public override Color ImageMarginGradientBegin => bg;
+        public override Color ImageMarginGradientMiddle => bg;
+        public override Color ImageMarginGradientEnd => bg;
+        public override Color MenuItemSelected => Color.FromArgb(55, 66, 105);
+        public override Color MenuItemSelectedGradientBegin => MenuItemSelected;
+        public override Color MenuItemSelectedGradientEnd => MenuItemSelected;
+        public override Color MenuItemPressedGradientBegin => MenuItemSelected;
+        public override Color MenuItemPressedGradientEnd => MenuItemSelected;
+        public override Color MenuItemBorder => Color.FromArgb(78, 90, 130);
     }
 }

@@ -151,6 +151,11 @@ def cmd_serveur(cfg, db, a):
         _stop_dashboard(srv)
 
 
+def cmd_desktop(cfg, db, a):
+    from .studio.desktop_launch import run
+    run(cfg,a.port,_start_dashboard,_stop_dashboard,_out)
+
+
 def cmd_run(cfg, db, a):
     if cfg.get("runtime", "selected_text_enabled", default=False) is True:
         raise RuntimeError("Mode individuel : utiliser le serveur seul, pas run.")
@@ -756,6 +761,8 @@ def main(argv=None):
     s.add_argument("--port", type=int, default=8765); s.add_argument("--sans-navigateur", action="store_true")
     s = sub.add_parser("serveur"); s.add_argument("--port", type=int, default=8765); s.add_argument("--sans-navigateur", action="store_true")
     s.add_argument("--studio-natif", action="store_true", help="Autoriser le lancement local du Studio Qt depuis React (Windows)")
+    s = sub.add_parser("desktop", help="Démarrer Command HQ Desktop et son serveur local (Windows)")
+    s.add_argument("--port", type=int, default=18765)
     sub.add_parser("status"); sub.add_parser("validations")
     for name in ("valider", "refuser"):
         s = sub.add_parser(name); s.add_argument("id", type=int); s.add_argument("-n", "--note")
@@ -876,7 +883,7 @@ def main(argv=None):
     handlers = {"init": cmd_init, "objectif": cmd_objectif, "tache": cmd_tache, "run": cmd_run, "status": cmd_status,
                 "validations": cmd_validations, "taches": cmd_taches, "voir": cmd_voir, "journal": cmd_journal,
                 "couts": cmd_couts, "agents": cmd_agents, "relancer": cmd_relancer, "objectifs": cmd_objectifs, "activites": cmd_activites,
-                "archiver": cmd_archiver, "serveur": cmd_serveur, "notifier-test": cmd_notifier_test,
+                "archiver": cmd_archiver, "serveur": cmd_serveur, "desktop": cmd_desktop, "notifier-test": cmd_notifier_test,
                 "offres": cmd_offres, "client": cmd_client, "repartir-propre": cmd_repartir_propre, "importer-offres": cmd_importer_offres, "commande-test": cmd_commande_test, "commandes": cmd_commandes, "livree": cmd_livree, "consigne": cmd_consigne, "mode-test": cmd_mode_test, "bilan": cmd_bilan, "supprimer-mission": cmd_supprimer_mission,
                 "memoire": cmd_memoire, "oublier": cmd_oublier, "retenir": cmd_retenir,
                 "sauvegarder": cmd_sauvegarder, "sauvegardes": cmd_sauvegardes, "restaurer": cmd_restaurer,
