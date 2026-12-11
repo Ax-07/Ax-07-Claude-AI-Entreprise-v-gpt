@@ -6,8 +6,8 @@ import {TICKS} from './model';
 import {NativeClock,framePosition} from './native-clock';
 import {NativeAudio} from './native-audio';
 
-export default function NativePlayback({session,head,playing,setHead,setPlaying}:{
- session:MonitorSession;head:number;playing:boolean;setHead:(ticks:number)=>void;setPlaying:(value:boolean)=>void;
+export default function NativePlayback({session,head,playing,setHead,setPlaying,scrubbing,setScrubbing}:{
+ session:MonitorSession;head:number;playing:boolean;setHead:(ticks:number)=>void;setPlaying:(value:boolean)=>void;scrubbing:boolean;setScrubbing:(value:boolean)=>void;
 }){
  const {width,height,total,fps_num,fps_den}=session.layout!;
  const step=Math.round(TICKS*fps_den/fps_num);
@@ -45,8 +45,8 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying}
    }catch(e){audio.current?.stop();clock.update(position,false,now);setAudioError(e instanceof Error?e.message:'Démarrage audio impossible.');setPlaying(false);return;}
   }
   if(!playing)audio.current?.stop();
-  clock.update(position,playing,now);
- },[clock,position,playing,session,fps_num,fps_den,setPlaying]);
+  clock.update(position,playing,now,scrubbing);
+ },[clock,position,playing,session,fps_num,fps_den,setPlaying,scrubbing]);
  useEffect(()=>{
   let disposed=false,raf=0;
   const abort=new AbortController();
@@ -62,7 +62,8 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying}
      const frame=await sampleNativeFrame(current.current,request.position,{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(25000)])});
      const received=performance.now();
      if(disposed)return;
-     // Une réponse d'avant un seek ou une pause n'est jamais peinte.
+     // Le geste courant accepte des images intermédiaires ; pause, inversion,
+     // fin du geste et seek discret invalident les anciennes générations.
      if(clock.accept(request)){
       const ctx=canvas.current?.getContext('2d');
       if(!ctx)throw Error('Canvas natif indisponible.');
@@ -118,12 +119,13 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying}
   setPlaying(false);
  }
  function seek(pos:number){
-  pause();
+  // En glissement déjà en pause, ne pas réinitialiser la génération à chaque mouvement.
+  if(playing||starting||!scrubbing)pause();
   setHead(Math.max(0,Math.min(total-1,pos))*step);
  }
  async function toggle(){
   if(playing||starting){pause();return;}
-  if(halted.current||audioState==='loading'||audioState==='error'||shown!==position)return;
+  if(halted.current||scrubbing||audioState==='loading'||audioState==='error'||shown!==position)return;
   const token=++startToken.current;
   setAudioError('');
   setStarting(true);
@@ -163,7 +165,7 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying}
   <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Commandes de lecture native">
    <Button type="button" size="icon-sm" variant="outline" aria-label="Première image" title="Première image" onClick={()=>seek(0)}><SkipBack/></Button>
    <Button type="button" size="icon-sm" variant="outline" aria-label="Image précédente" title="Image précédente" onClick={()=>seek(position-1)}><StepBack/></Button>
-   <Button type="button" size="icon" aria-label={playing?'Pause':'Lire'} title={playing?'Pause':'Lire (Espace)'} disabled={!!error||audioState==='loading'||audioState==='error'||(!playing&&!starting&&shown!==position)} onClick={()=>void toggle()}>{playing?<Pause/>:<Play/>}</Button>
+   <Button type="button" size="icon" aria-label={playing?'Pause':'Lire'} title={playing?'Pause':'Lire (Espace)'} disabled={!!error||scrubbing||audioState==='loading'||audioState==='error'||(!playing&&!starting&&shown!==position)} onClick={()=>void toggle()}>{playing?<Pause/>:<Play/>}</Button>
    <Button type="button" size="icon-sm" variant="outline" aria-label="Image suivante" title="Image suivante" onClick={()=>seek(position+1)}><StepForward/></Button>
    <Button type="button" size="icon-sm" variant="outline" aria-label="Dernière image" title="Dernière image" onClick={()=>seek(total-1)}><SkipForward/></Button>
    <Button type="button" size="sm" variant="outline" onClick={()=>seek(Math.floor(total/2))}>Image médiane</Button>
@@ -175,8 +177,8 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying}
    <span className="text-xs text-muted-foreground">{audioState==='loading'?'Chargement du mixage…':audioState==='silent'?'Aucune piste sonore active':audioState==='ready'?'PCM stéréo 48 kHz · horloge audio':'Mixage indisponible'}{starting?' · démarrage…':''}</span>
   </div>
   {audioError&&<p role="alert" className="text-sm text-destructive">{audioError} {audioState==='error'?'Ferme puis prépare le moniteur.':''}</p>}
-  <input type="range" min={0} max={total-1} step={1} value={position} aria-label="Position du moniteur natif" className="w-full accent-primary" onChange={e=>seek(Number(e.target.value))}/>
-  {!playing&&shown!==null&&shown!==position&&!error&&<p role="status" className="text-xs text-muted-foreground">Image {shown} affichée en attendant la position {position}.</p>}
+  <input type="range" min={0} max={total-1} step={1} value={position} aria-label="Position du moniteur natif" className="w-full accent-primary" onPointerDown={e=>{if(e.button===0){pause();setScrubbing(true);}}} onPointerUp={()=>setScrubbing(false)} onPointerCancel={()=>setScrubbing(false)} onLostPointerCapture={()=>setScrubbing(false)} onBlur={()=>setScrubbing(false)} onChange={e=>seek(Number(e.target.value))}/>
+  {!playing&&shown!==null&&shown!==position&&!error&&<p role="status" className="text-xs text-muted-foreground">{scrubbing?'Scrub : aperçu intermédiaire':'Position finale en cours de décodage'} · image {shown} / cible {position}.</p>}
   <p className="text-xs text-muted-foreground tabular-nums">{playing?(audioState==='ready'?'Lecture audio/vidéo':'Lecture sans piste sonore'):'Pause'} · tête : {position} · {fps_num}/{fps_den} i/s · {stats.count} images affichées / {stats.skipped} sautées lors de la dernière lecture · {stats.fps.toFixed(1)} i/s effectives.{audioState==='ready'?' · retard vidéo max observé : '+maxLag+' image(s).':''}</p>
   {timing&&<p className="text-xs text-muted-foreground tabular-nums">Dernière image : {timing.native?`MLT ${(timing.native.decodeUs/1000).toFixed(1)} ms · IPC ${(timing.native.ipcUs/1000).toFixed(1)} ms · serveur ${(timing.native.serverUs/1000).toFixed(1)} ms · `:''}requête complète {timing.httpMs.toFixed(1)} ms · canvas {timing.paintMs.toFixed(1)} ms.</p>}
   {error&&<div className="grid gap-2"><p role="alert" className="text-sm text-destructive">{error}</p><Button type="button" variant="outline" onClick={()=>{halted.current=false;clock.invalidate();setError('');}}>Redemander l’image</Button></div>}

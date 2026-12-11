@@ -30,3 +30,33 @@ test('seek et pause invalident une réponse ancienne, pas de régression',()=>{
  c.update(90,false,401);assert.equal(c.accept(late),false);assert.equal(c.next(401),null);
  c.invalidate();assert.equal(c.next(402).position,90);
 });
+
+test('scrub continu : accepte une image intermédiaire, puis demande uniquement la dernière cible',()=>{
+ const c=new NativeClock(180,30,1);
+ c.update(0,false,0);assert.ok(c.accept(c.next(0)));
+ c.update(10,false,10,true);const first=c.next(10);
+ c.update(20,false,11,true);c.update(30,false,12,true);c.update(40,false,13,true);
+ assert.equal(c.accept(first),true);
+ assert.equal(c.next(14).position,40);
+ assert.equal(c.count,0);
+ const intermediate=c.next(14);
+ c.update(55,false,15,true);c.update(55,false,16,false);
+ assert.equal(c.accept(intermediate),false);
+ const final=c.next(16);assert.equal(final.position,55);assert.equal(c.accept(final),true);
+ assert.equal(c.next(17),null);
+});
+test('scrub inversion, relâchement, pause et lecture invalident les réponses précédentes',()=>{
+ const c=new NativeClock(180,30,1);
+ c.update(20,true,0);const play=c.next(100);
+ c.update(60,false,101,true);assert.equal(c.accept(play),false);
+ const forward=c.next(101);
+ c.update(80,false,102,true);c.update(50,false,103,true);
+ assert.equal(c.accept(forward),false);
+ const back=c.next(103);
+ c.update(25,false,104,true);assert.equal(c.accept(back),true);
+ const pending=c.next(104);
+ c.update(25,false,105,false);assert.equal(c.accept(pending),false);
+ const exact=c.next(105);assert.ok(c.accept(exact));
+ c.update(25,true,106);assert.equal(c.accept(exact),false);
+ assert.equal(c.next(206,30).position,30);
+});

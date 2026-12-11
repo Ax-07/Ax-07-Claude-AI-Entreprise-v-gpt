@@ -8,7 +8,7 @@ import NativePlayback from './NativePlayback';
 
 type Command={kind:'open';project:Project}|{kind:'close';session:MonitorSession};
 const labels={preparing:'Préparation',ready:'Prêt',stopping:'Arrêt en cours',closed:'Fermé',error:'Erreur',stale:'Révision obsolète'};
-export default function NativeMonitor({project,disabled,head,playing,setHead,setPlaying}:{project:Project;disabled:boolean;head:number;playing:boolean;setHead:(ticks:number)=>void;setPlaying:(value:boolean)=>void}){
+export default function NativeMonitor({project,disabled,head,playing,setHead,setPlaying,scrubbing,setScrubbing}:{project:Project;disabled:boolean;head:number;playing:boolean;setHead:(ticks:number)=>void;setPlaying:(value:boolean)=>void;scrubbing:boolean;setScrubbing:(value:boolean)=>void}){
  const q=useQuery({queryKey:['studio','native-monitor'],queryFn:({signal})=>getNativeMonitor({signal}),retry:false,gcTime:0,refetchInterval:query=>query.state.error?false:query.state.data?.busy?1000:5000});
  const [error,setError]=useState(''),[commandPending,setCommandPending]=useState(false);
  const lock=useRef(false);
@@ -27,7 +27,7 @@ export default function NativeMonitor({project,disabled,head,playing,setHead,set
  }
  return <Card><CardHeader><CardTitle>Moniteur montage · MLT natif</CardTitle></CardHeader><CardContent className="grid gap-2">
   <p className="text-sm text-muted-foreground">Lecture native RGB et mixage PCM de la révision enregistrée. Horloge audio si piste sonore active.</p>
-  {ready&&s?<NativePlayback key={s.id+':'+s.revision} session={s} head={head} playing={playing} setHead={setHead} setPlaying={setPlaying}/>:<div className="min-h-48 bg-black rounded-lg flex items-center justify-center"><p className="text-sm text-white p-3">{disabled?'Aperçu suspendu pendant la modification.':commandPending?'Commande native en cours…':s?.state==='preparing'?'Préparation des médias…':s?.state==='ready'&&matches?'Demande une image pour afficher le rendu MLT.':'Prépare le moniteur natif.'}</p></div>}
+  {ready&&s?<NativePlayback key={s.id+':'+s.revision} session={s} head={head} playing={playing} setHead={setHead} setPlaying={setPlaying} scrubbing={scrubbing} setScrubbing={setScrubbing}/>:<div className="min-h-48 bg-black rounded-lg flex items-center justify-center"><p className="text-sm text-white p-3">{disabled?'Aperçu suspendu pendant la modification.':commandPending?'Commande native en cours…':s?.state==='preparing'?'Préparation des médias…':s?.state==='ready'&&matches?'Demande une image pour afficher le rendu MLT.':'Prépare le moniteur natif.'}</p></div>}
   {q.isPending&&<p role="status">Vérification du moteur…</p>}{q.isError&&<p role="alert">{q.error.message}</p>}
   {status&&!status.enabled&&<p>Moniteur indisponible dans ce serveur. Utilise l’onglet Aperçu navigateur ou démarre Command HQ Desktop depuis UCRT64.</p>}
   {s&&<div className="grid gap-1 text-sm"><p role="status">{labels[s.state]} · révision {s.revision}{!matches?' · autre projet ou révision':''}</p>

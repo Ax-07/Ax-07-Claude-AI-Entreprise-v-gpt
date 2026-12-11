@@ -1063,3 +1063,24 @@ MLT, attendre PCM stéréo 48 kHz, lecture, pause, reprise, seek,
 mute/volume, fin et fermeture. Vérifier également projet sans
 son. Pour la synchro perceptive utiliser idéalement un média
 avec événements sonores et visuels simultanés. Pas de build .NET.
+
+
+#### 08F.3.4 — correctif UX scrubbing
+
+CI 48837598955 réussie ; propriétaire signale un moniteur saccadé
+lors du déplacement de la tête. Le précédent NativeClock invalidait
+la génération à chaque position à l'arrêt ; à une cadence d'entrée
+supérieure au décodage+HTTP, aucune image intermédiaire ne pouvait
+être peinte. Mode de geste explicite partagé entre règle, sliders
+timeline et moniteur. Pendant le geste, une image terminée de la
+génération courante peut être affichée ; la prochaine demande prend
+la dernière cible, sans accumuler de file. Inversion de direction,
+relâchement, annulation, changement lecture/pause invalident les
+générations précédentes. Après relâchement, résultat exact requis
+avant lecture. Le moniteur ne déplace pas la tête pendant le geste.
+Le son reste arrêté. Aucun changement backend, dépendance, résolution,
+mixage ou transfert. Tests horloge : glissement continu, inversion,
+fin du geste et reprise. Recette Windows : tirer la règle lentement
+et rapidement dans les deux sens, relâcher et vérifier image exacte,
+tester les deux sliders, lecture/pause et son. Fluidité réelle et
+synchro audiovisuelle restent à qualifier ; pas de benchmark annoncé.
