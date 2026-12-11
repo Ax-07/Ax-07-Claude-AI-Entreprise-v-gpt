@@ -266,7 +266,9 @@ jobs:
         run: python -m unittest discover -s tests/modules/studio -p test_studio_project_mlt.py -v
       - name: Studio natif (lecteur interactif MLT, protocole et horloge sans bindings)
         working-directory: .
-        run: python -m unittest discover -s tests/modules/studio -p test_studio_project_player.py -v
+        run: |
+          python -m unittest discover -s tests/modules/studio -p test_studio_project_player.py -v
+          python -m unittest discover -s tests/modules/studio -p test_studio_player_memory.py -v
       - name: Studio natif (édition de brouillon réel, sans Qt ni MLT)
         working-directory: .
         run: python -m unittest discover -s tests/modules/studio -p test_studio_project_draft.py -v
@@ -306,6 +308,12 @@ jobs:
         run: pnpm test
       - name: Typage et build Windows
         run: pnpm run build
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.11'
+      - name: Studio natif (IPC mémoire Windows interprocessus)
+        working-directory: .
+        run: python -m unittest discover -s tests/modules/studio -p test_studio_player_memory.py -v
       - name: Hôte desktop WebView2 (compilation .NET et contrat local)
         working-directory: .
         run: |

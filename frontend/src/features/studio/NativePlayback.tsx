@@ -1,7 +1,7 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Pause,Play,SkipBack,SkipForward,StepBack,StepForward} from 'lucide-react';
 import {Button} from '@/components/ui/button';
-import {sampleNativeFrame,nativeFrameRGBA,type MonitorSession} from '@/api/studio';
+import {sampleNativeFrame,nativeFrameRGBA,type MonitorSession,type NativeTiming} from '@/api/studio';
 import {TICKS} from './model';
 import {NativeClock,framePosition} from './native-clock';
 
@@ -13,28 +13,39 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying}
  const position=framePosition(head,step,total);
  const [clock]=useState(()=>new NativeClock(total,fps_num,fps_den));
  const canvas=useRef<HTMLCanvasElement>(null),current=useRef(session),halted=useRef(false);
- const [shown,setShown]=useState<number|null>(null),[error,setError]=useState(''),[stats,setStats]=useState({count:0,skipped:0});
+ const [shown,setShown]=useState<number|null>(null),[error,setError]=useState(''),[stats,setStats]=useState({count:0,skipped:0,fps:0});
+ const [timing,setTiming]=useState<{native?:NativeTiming;httpMs:number;paintMs:number}|null>(null);
+ const started=useRef(0);
  useLayoutEffect(()=>{
   current.current=session;
-  clock.update(position,playing,performance.now());
+  const now=performance.now();
+  if(playing&&!clock.playing){started.current=now;setStats({count:0,skipped:0,fps:0});}
+  clock.update(position,playing,now);
  },[clock,position,playing,session]);
  useEffect(()=>{
   let disposed=false,raf=0;
   const abort=new AbortController();
+  const image=new ImageData(width,height);
   async function pump(){
    if(disposed)return;
    const request=halted.current?null:clock.next(performance.now());
    if(request){
     try{
+     const requestStarted=performance.now();
      const frame=await sampleNativeFrame(current.current,request.position,{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(25000)])});
+     const received=performance.now();
      if(disposed)return;
      // Une réponse d'avant un seek ou une pause n'est jamais peinte.
      if(clock.accept(request)){
       const ctx=canvas.current?.getContext('2d');
       if(!ctx)throw Error('Canvas natif indisponible.');
-      ctx.putImageData(new ImageData(nativeFrameRGBA(frame),frame.width,frame.height),0,0);
+      const drawStarted=performance.now();
+      nativeFrameRGBA(frame,image.data);
+      ctx.putImageData(image,0,0);
+      const drawn=performance.now();
+      setTiming({native:frame.timing,httpMs:received-requestStarted,paintMs:drawn-drawStarted});
       setShown(request.position);
-      setStats({count:clock.count,skipped:clock.skipped});
+      if(clock.playing)setStats({count:clock.count,skipped:clock.skipped,fps:clock.count*1000/Math.max(1,drawn-started.current)});
       if(clock.playing)setHead(request.position*step);
       if(clock.ended)setPlaying(false);
      }
@@ -49,7 +60,11 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying}
      }
     }
    }
-   if(!disposed)raf=requestAnimationFrame(()=>void pump());
+   if(!disposed){
+    // Pas d'attente d'un raf supplémentaire après un décodage déjà en retard.
+    if(!halted.current&&clock.next(performance.now()))void pump();
+    else raf=requestAnimationFrame(()=>void pump());
+   }
   }
   raf=requestAnimationFrame(()=>void pump());
   return()=>{disposed=true;cancelAnimationFrame(raf);abort.abort();};
@@ -96,7 +111,8 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying}
   </div>
   <input type="range" min={0} max={total-1} step={1} value={position} aria-label="Position du moniteur natif" className="w-full accent-primary" onChange={e=>seek(Number(e.target.value))}/>
   {!playing&&shown!==null&&shown!==position&&!error&&<p role="status" className="text-xs text-muted-foreground">Image {shown} affichée en attendant la position {position}.</p>}
-  <p className="text-xs text-muted-foreground tabular-nums">{playing?'Lecture muette':'Pause'} · tête : {position} · {fps_num}/{fps_den} i/s · {stats.count} images affichées / {stats.skipped} sautées lors de la dernière lecture.</p>
+  <p className="text-xs text-muted-foreground tabular-nums">{playing?'Lecture muette':'Pause'} · tête : {position} · {fps_num}/{fps_den} i/s · {stats.count} images affichées / {stats.skipped} sautées lors de la dernière lecture · {stats.fps.toFixed(1)} i/s effectives.</p>
+  {timing&&<p className="text-xs text-muted-foreground tabular-nums">Dernière image : {timing.native?`MLT ${(timing.native.decodeUs/1000).toFixed(1)} ms · IPC ${(timing.native.ipcUs/1000).toFixed(1)} ms · serveur ${(timing.native.serverUs/1000).toFixed(1)} ms · `:''}requête complète {timing.httpMs.toFixed(1)} ms · canvas {timing.paintMs.toFixed(1)} ms.</p>}
   {error&&<div className="grid gap-2"><p role="alert" className="text-sm text-destructive">{error}</p><Button type="button" variant="outline" onClick={()=>{halted.current=false;clock.invalidate();setError('');}}>Redemander l’image</Button></div>}
  </div>;
 }

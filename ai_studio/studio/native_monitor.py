@@ -38,7 +38,7 @@ class Monitor:
         self.owner=owner
         self.project=snap["id"]
         self.revision=snap["revision"]
-        self.box=player.Mailbox()
+        self.box=player.Mailbox(memory=sys.platform=="win32")
         self.target=None
         self.stale=False
         session=ProjectSession(port,f"{auth.cookie_name(port)}={owner}")
@@ -182,7 +182,7 @@ def serve_frame(handler,store,sid,serial):
         FRAME_SLOT.release()
 
 
-def _send_rgb(handler,raw,metadata):
+def _send_rgb(handler,raw,metadata,timing=None):
     # Hors verrou : un client lent ne bloque ni seek ni fermeture.
     # Le client vérifie les métadonnées et ignore toute réponse devenue obsolète.
     handler.connection.settimeout(10)
@@ -200,6 +200,9 @@ def _send_rgb(handler,raw,metadata):
                     ("X-Studio-Position",str(metadata[4])),("X-Studio-Width",str(metadata[5])),
                     ("X-Studio-Height",str(metadata[6]))):
             handler.send_header(k,v)
+        if timing is not None:
+            for k,v in zip(("X-Studio-Decode-Us","X-Studio-IPC-Us","X-Studio-Server-Us"),timing):
+                handler.send_header(k,str(v))
         handler.end_headers()
         handler.wfile.write(raw)
     except OSError:
@@ -212,6 +215,7 @@ def sample(handler,store,sid,data):
     Le verrou de contrôle n'est pas tenu pendant le décodage. Le serial
     est capturé sous verrou ; un seek concurrent invalide cette réponse.
     """
+    start_ns=time.monotonic_ns()
     ident(sid)
     fields(data,("position","expected_revision"))
     revision=integer(data["expected_revision"],1,2**53-1)
@@ -238,15 +242,15 @@ def sample(handler,store,sid,data):
             current.target=pos
         deadline=time.monotonic()+SAMPLE_TIMEOUT
         while time.monotonic()<deadline:
-            state,_,layout,result=current.box.view()
-            if current.box.stop.is_set() or state!="ready" or not current.alive():
-                raise Conflict("Décodage interrompu")
-            with current.box.lock:
+            with current.box.changed:
+                if current.box.stop.is_set() or current.box.state!="ready" or not current.alive():
+                    raise Conflict("Décodage interrompu")
                 if current.box.epoch!=epoch:
                     raise Conflict("Demande de décodage remplacée")
-            if result is not None and result[:3]==(epoch,serial,pos):
-                break
-            current.box.stop.wait(.005)
+                result=current.box.result
+                if result is not None and result[:3]==(epoch,serial,pos):
+                    break
+                current.box.changed.wait(timeout=min(.05,max(0,deadline-time.monotonic())))
         else:
             raise Conflict("Décodage non reçu dans le délai")
         with LOCK:
@@ -261,7 +265,11 @@ def sample(handler,store,sid,data):
             raw=result[3]
             require(isinstance(raw,bytes) and len(raw)==width*height*3,"Image RGB tronquée")
             metadata=(current.id,current.project,current.revision,serial,pos,width,height)
-        return _send_rgb(handler,raw,metadata)
+            with current.box.lock:
+                timing=current.box.timing if current.box.result is result else None
+        if timing is not None:
+            timing=(*timing,(time.monotonic_ns()-start_ns)//1000)
+        return _send_rgb(handler,raw,metadata,timing)
     finally:
         FRAME_SLOT.release()
 

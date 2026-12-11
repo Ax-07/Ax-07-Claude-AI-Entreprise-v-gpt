@@ -969,3 +969,50 @@ Espace hors contrôles, fin de lecture, révision modifiée et fermeture.
 
 Le glisser continu sur la règle de timeline utilise pointer capture,
 avec échelle figée pendant le geste et une seule demande d'image en vol.
+
+
+### Lot 08F.3.3 opt.1 — Transport mémoire et instrumentation
+
+08F.3.3 : CI 48830241151 réussie, fonctionnement Windows confirmé ;
+fluidité perçue inférieure à l'ancien aperçu Chromium. Aucun compteur
+avant optimisation fourni, donc aucun gain chiffré annoncé.
+
+Le moniteur desktop sous Windows sélectionne maintenant player_memory :
+SharedMemory de la stdlib, capacité bornée à 960×540×3 + 40 octets
+d'en-tête, deux événements Win32 auto-reset de noms aléatoires locaux.
+Le processus MLT reste supervisé par le Job Object existant ; le
+parent crée et ferme les handles, l'enfant ouvre les mêmes objets,
+pas de nouveau port ni fichier de pixels/requête/réponse par image.
+La configuration initiale plan.json, les proxies et les autres fichiers
+de préparation restent nécessaires. Le lecteur Qt historique conserve
+le chemin fichier. Aucune nouvelle dépendance. Si l'IPC mémoire ne
+fonctionne pas, échec explicite, pas de repli silencieux.
+
+Un seul tampon et une demande en vol, serial/position/taille exacts,
+événements pour synchroniser publication/lecture, arrêt et timeout
+bornés. La boîte utilise Condition pour réveiller worker et serveur
+sans attente périodique de 5 ms sur le chemin critique. Les contrôles
+session, révision, provenance, accès P0 et en-têtes HTTP restent
+inchangés. Le RGB est toujours transporté par HTTP vers le canvas.
+Le canvas réutilise ImageData et le tampon RGBA ; si une image est
+déjà due après réception, la demande suivante part sans attendre
+un raf supplémentaire. Toujours une requête en vol et abandon des
+positions en retard.
+
+Mesures par image : décodage MLT, IPC hors décodage (signal, copie,
+attente), serveur avant envoi (inclut les deux précédents), requête
+HTTP complète (inclut serveur), conversion + putImageData (CPU,
+pas un chronométrage GPU). Les durées se recouvrent, ne pas les
+additionner toutes. Compteur i/s effectives = images acceptées /
+temps écoulé de la lecture. Aucun benchmark réel CI MLT/WebView2.
+Tests Windows : véritable mapping et événements avec enfant synthétique
+supervisé, erreurs d'identité/format, arrêt, mesures ; Linux : contrat
+binaire et test du chemin historique. Test UCRT64 réel :
+    python -I outils/parcours/studio_real_player.py --check-memory
+Le contrôle reprend les assertions couleur et audio de --check puis
+décode 150 images consécutives, affiche médiane et p95 des durées.
+Le test Qt historique --check reste inchangé. Recette desktop :
+fermer, pull, pnpm run build dans frontend, relancer ; comparer
+la même vidéo du début à la fin, relever images affichées/sautées,
+i/s effectives et durées. Tampon de prélecture, réduction de taille
+du proxy, pipeline GPU et synchronisation son restent à qualifier.

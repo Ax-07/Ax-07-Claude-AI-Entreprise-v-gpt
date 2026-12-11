@@ -92,3 +92,17 @@ test('lecture MLT : requête binaire unique, position et révision contrôlées'
  await assert.rejects(sampleNativeFrame(s,30,{fetcher:async()=>{throw Error('appel interdit');}}),ApiError);
  await assert.rejects(sampleNativeFrame(s,12,{fetcher:async()=>res({},409)}),ApiError);
 });
+
+test('mesures mémoire optionnelles, réutilisation du tampon RGBA',async()=>{
+ const s={id:'e'.repeat(32),project_id:id,revision:4,state:'ready',message:'',layout:{width:2,height:1,fps_num:30,fps_den:1,total:30},target:null,delivered:null,frame_serial:null,active:true,blocked:false};
+ const rgb=new Uint8Array([255,0,0,0,128,255]),headers={'Content-Type':'application/octet-stream','Content-Length':'6','X-Studio-Session':s.id,'X-Studio-Project':id,'X-Studio-Revision':'4','X-Studio-Serial':'8','X-Studio-Position':'12','X-Studio-Width':'2','X-Studio-Height':'1','X-Studio-Decode-Us':'1200','X-Studio-IPC-Us':'300','X-Studio-Server-Us':'2500'};
+ const frame=await sampleNativeFrame(s,12,{fetcher:async()=>new Response(rgb,{headers})});
+ assert.deepEqual(frame.timing,{decodeUs:1200,ipcUs:300,serverUs:2500});
+ const reusable=new Uint8ClampedArray(8);
+ assert.equal(nativeFrameRGBA(frame,reusable),reusable);
+ assert.deepEqual(Array.from(reusable),[255,0,0,255,0,128,255,255]);
+ assert.throws(()=>nativeFrameRGBA(frame,new Uint8ClampedArray(4)),ApiError);
+ for(const bad of [{...headers,'X-Studio-Server-Us':'1499'},{...headers,'X-Studio-IPC-Us':'-1'},{...headers,'X-Studio-Decode-Us':'NaN'}]){
+  await assert.rejects(sampleNativeFrame(s,12,{fetcher:async()=>new Response(rgb,{headers:bad})}),ApiError);
+ }
+});

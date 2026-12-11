@@ -601,7 +601,7 @@ class NativeProjectTransportTest(ServerBase):
             while not box.stop.wait(.005):
                 request=box.take()
                 if request:
-                    box.deliver(request,bytes((255,request[2],0))*(960*540))
+                    box.deliver(request,bytes((255,request[2],0))*(960*540),(100,20))
             box.finish("closed")
         self.addCleanup(monitor.close_server,self.srv)
         self.assertEqual(self.req("GET",path,session=False)[0],401)
@@ -676,6 +676,9 @@ class NativeProjectTransportTest(ServerBase):
             code,meta,raw=sample_frame(sample_body)
             self.assertEqual(code,200)
             self.assertEqual(meta["X-Studio-Position"],"20")
+            self.assertEqual(meta["X-Studio-Decode-Us"],"100")
+            self.assertEqual(meta["X-Studio-IPC-Us"],"20")
+            self.assertGreaterEqual(int(meta["X-Studio-Server-Us"]),120)
             self.assertEqual(meta["X-Studio-Revision"],str(p["revision"]))
             self.assertGreater(int(meta["X-Studio-Serial"]),serial)
             self.assertEqual(raw,bytes((255,20,0))*(960*540))

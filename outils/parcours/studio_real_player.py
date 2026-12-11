@@ -13,13 +13,18 @@ from ai_studio.studio import project_player as player
 from ai_studio.studio import project_mlt as pm, project_audio as audio
 
 
-def serve(folder,root):
+def serve(folder,root,memory_name=None):
     layout=json.loads((folder/"plan.json").read_text(encoding="utf-8"))
     runpy.run_path(str(HERE/"studio_native_poc.py"))["isolate_audio_plugins"](folder)
     import mlt7
     black=folder/"background-black.mp4" if pm.longest_gap(layout) else None
     graph=pm.Graph(mlt7,layout,root,black)
-    player.serve_frames(graph,folder)
+    if memory_name is None:
+        player.serve_frames(graph,folder)
+    else:
+        from ai_studio.studio import player_memory
+        with player_memory.Channel.attach(memory_name,layout) as channel:
+            player_memory.serve(graph,channel)
 
 
 def show_player(parent,sources,title="Projet réel"):
@@ -292,8 +297,8 @@ def show_player(parent,sources,title="Projet réel"):
     return dialog.report
 
 
-def native_check():
-    box=player.Mailbox()
+def native_check(memory=False):
+    box=player.Mailbox(memory=memory)
     thread=Thread(target=player.worker,args=(box,player.demo_sources))
     thread.start()
     def await_value(test,timeout=90):
@@ -345,6 +350,22 @@ def native_check():
         epoch=box.request(80,seek=True)
         await_value(lambda state,_,r:r is not None and r[0]==epoch and r[2]==80,15)
         checks+=1
+        timings=[]
+        if memory:
+            for pos in range(layout["total"]):
+                started=time.monotonic_ns()
+                epoch=box.request(pos,seek=True)
+                # Attente de notification plutôt que polling 10 ms pour le benchmark.
+                with box.changed:
+                    deadline=time.monotonic()+15
+                    while box.result is None or box.result[0]!=epoch:
+                        if box.state!="ready" or time.monotonic()>=deadline:
+                            raise RuntimeError("Décodage mémoire interrompu")
+                        box.changed.wait(timeout=.05)
+                    timing=box.timing
+                    if timing is None:
+                        raise RuntimeError("Mesures IPC manquantes")
+                    timings.append((*timing,(time.monotonic_ns()-started)//1000))
     finally:
         box.stop.set()
         thread.join(timeout=45)
@@ -352,20 +373,34 @@ def native_check():
             raise RuntimeError("Arrêt du lecteur non confirmé")
     if box.view()[0]!="closed":
         raise RuntimeError(box.view()[1])
-    print(json.dumps({"status":"ok","frames":layout["total"],"checks":checks,"scope":"MLT interactive RGB + PCM mix, no audio device"}))
+    report={"status":"ok","frames":layout["total"],"checks":checks,"scope":"MLT interactive RGB + PCM mix, no audio device"}
+    if memory:
+        from statistics import median
+        report["transport"]="windows-shared-memory"
+        report["samples"]=len(timings)
+        for col,name in enumerate(("decode","ipc","roundtrip")):
+            values=sorted(t[col]/1000 for t in timings)
+            report[name+"_median_ms"]=round(median(values),3)
+            report[name+"_p95_ms"]=round(values[(95*len(values)+99)//100-1],3)
+    print(json.dumps(report))
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     modes=parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--serve",nargs=2,type=Path)
+    modes.add_argument("--serve-memory",nargs=3)
+    modes.add_argument("--check-memory",action="store_true")
     modes.add_argument("--demo",action="store_true")
     modes.add_argument("--check",action="store_true")
     args=parser.parse_args()
     if args.serve:
         serve(*args.serve)
-    elif args.check:
-        native_check()
+    elif args.serve_memory:
+        folder,root,name=args.serve_memory
+        serve(Path(folder),Path(root),name)
+    elif args.check or args.check_memory:
+        native_check(memory=args.check_memory)
     else:
         from PySide6.QtWidgets import QApplication
         app=QApplication([sys.argv[0]])

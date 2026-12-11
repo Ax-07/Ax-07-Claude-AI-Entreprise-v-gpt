@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from threading import Event, Lock
+from threading import Condition, Event, Lock
 import time
 
 from . import project_mlt as pm, project_audio as audio
@@ -25,8 +25,11 @@ RECHECK_SECONDS=5
 
 class Mailbox:
     """Une demande en vol et au plus une demande en attente, sans file croissante."""
-    def __init__(self):
+    def __init__(self,*,memory=False):
         self.lock=Lock()
+        self.changed=Condition(self.lock)
+        self.memory=memory
+        self.timing=None
         self.stop=Event()
         self.state="preparing"
         self.message=""
@@ -43,6 +46,7 @@ class Mailbox:
             self.layout=layout
             self.pcm=pcm
             self.state="ready"
+            self.changed.notify_all()
 
     def request(self,pos,*,seek=False):
         with self.lock:
@@ -51,9 +55,10 @@ class Mailbox:
             require(type(pos) is int and 0<=pos<self.layout["total"],"Image hors timeline")
             if seek:
                 self.epoch+=1
-                self.result=None
+                self.result=self.timing=None
             self.serial+=1
             self.pending=(self.epoch,self.serial,pos)
+            self.changed.notify_all()
             return self.epoch
 
     def take(self):
@@ -61,10 +66,12 @@ class Mailbox:
             request,self.pending=self.pending,None
             return request
 
-    def deliver(self,request,raw):
+    def deliver(self,request,raw,timing=None):
         with self.lock:
             if not self.stop.is_set() and self.state=="ready" and request[0]==self.epoch:
                 self.result=(*request,raw)
+                self.timing=timing
+                self.changed.notify_all()
 
     def view(self):
         with self.lock:
@@ -77,7 +84,8 @@ class Mailbox:
     def finish(self,state,message=""):
         with self.lock:
             self.state,self.message=state,message
-            self.pending=self.result=self.pcm=None
+            self.pending=self.result=self.pcm=self.timing=None
+            self.changed.notify_all()
 
 
 def clock_position(layout,origin,elapsed_ns):
@@ -223,9 +231,17 @@ def worker(box,sources):
                 pcm=audio.mix(layout,root,Path(audio_dir),box.stop,time.monotonic()+120)
             (folder/"plan.json").write_text(json.dumps(layout),encoding="utf-8")
             script=Path(__file__).resolve().parents[2]/"outils"/"parcours"/"studio_real_player.py"
-            with managed_process([sys.executable,"-I",str(script),"--serve",str(folder),str(root)],
-                                 subprocess.DEVNULL,subprocess.DEVNULL) as proc:
-                exchange(proc,folder,layout,box,recheck,pcm)
+            if box.memory:
+                from . import player_memory
+                with player_memory.Channel.create(layout) as channel:
+                    with managed_process([sys.executable,"-I",str(script),"--serve-memory",
+                                          str(folder),str(root),channel.name],
+                                         subprocess.DEVNULL,subprocess.DEVNULL) as proc:
+                        player_memory.exchange(proc,channel,layout,box,recheck,pcm)
+            else:
+                with managed_process([sys.executable,"-I",str(script),"--serve",str(folder),str(root)],
+                                     subprocess.DEVNULL,subprocess.DEVNULL) as proc:
+                    exchange(proc,folder,layout,box,recheck,pcm)
         box.finish("closed")
     except Exception as exc:
         # Ne pas afficher les chemins de fichiers, les arguments du processus ni les secrets.
