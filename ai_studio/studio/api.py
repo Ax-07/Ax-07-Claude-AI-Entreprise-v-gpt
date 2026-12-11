@@ -51,6 +51,9 @@ def _handle(handler, cfg, db, method, parts, q):
     try:
         store = Store(cfg)
         if method == "GET":
+            if len(parts)==4 and parts[0]=="native-monitor" and parts[2]=="frame":
+                from . import native_monitor
+                return native_monitor.serve_frame(handler,store,parts[1],parts[3])
             if parts==["native-monitor"]:
                 from . import native_monitor
                 return handler._send(200,native_monitor.status(handler,store))

@@ -567,6 +567,7 @@ class NativeProjectTransportTest(ServerBase):
 
     def test_native_monitor_revision_and_owner_boundary(self):
         import time
+        import http.client
         from ai_studio.studio import native_monitor as monitor
         store=Store(self.cfg)
         with patch.object(media,"probe",return_value=("video",6*TICKS,1920,1080,"h264")):
@@ -599,7 +600,7 @@ class NativeProjectTransportTest(ServerBase):
             while not box.stop.wait(.005):
                 request=box.take()
                 if request:
-                    box.deliver(request,b"pixels fictifs")
+                    box.deliver(request,bytes((255,request[2],0))*(960*540))
             box.finish("closed")
         self.addCleanup(monitor.close_server,self.srv)
         self.assertEqual(self.req("GET",path,session=False)[0],401)
@@ -619,14 +620,44 @@ class NativeProjectTransportTest(ServerBase):
             self.assertEqual(post("/"+sid+"/seek",{"position":True})[0],400)
             self.assertEqual(post("/"+sid+"/seek",{"position":12})[0],202)
             frame=await_state(lambda r:r["session"]["delivered"]==12)
-            self.assertNotIn("pixels fictifs",str(frame))
+            self.assertNotIn("rgb",frame["session"])
             self.assertNotIn(session._cookie,str(frame))
             self.assertEqual(frame["session"]["target"],12)
+            def fetch_frame(serial,extra=None):
+                conn=http.client.HTTPConnection("127.0.0.1",self.port,timeout=10)
+                try:
+                    conn.request("GET",path+"/"+sid+"/frame/"+str(serial),headers={**headers,**(extra or {})})
+                    response=conn.getresponse()
+                    return response.status,dict(response.getheaders()),response.read()
+                finally:
+                    conn.close()
+            serial=frame["session"]["frame_serial"]
+            code,meta,raw=fetch_frame(serial)
+            self.assertEqual(code,200)
+            self.assertEqual(meta["Content-Type"],"application/octet-stream")
+            self.assertEqual(meta["Content-Length"],str(960*540*3))
+            self.assertEqual(meta["X-Studio-Session"],sid)
+            self.assertEqual(meta["X-Studio-Project"],p["id"])
+            self.assertEqual(meta["X-Studio-Revision"],str(p["revision"]))
+            self.assertEqual(meta["X-Studio-Serial"],str(serial))
+            self.assertEqual(meta["X-Studio-Position"],"12")
+            self.assertEqual(meta["X-Studio-Width"],"960")
+            self.assertEqual(meta["X-Studio-Height"],"540")
+            self.assertIn("no-store",meta["Cache-Control"])
+            self.assertEqual(raw,bytes((255,12,0))*(960*540))
+            self.assertEqual(fetch_frame(serial,{"Sec-Fetch-Site":"cross-site"})[0],403)
+            self.assertEqual(fetch_frame(serial,{"Cookie":""})[0],401)
+            self.assertEqual(fetch_frame(serial+1)[0],409)
+            self.assertEqual(post("/"+sid+"/seek",{"position":12})[0],202)
+            frame=await_state(lambda r:r["session"]["frame_serial"] is not None and r["session"]["frame_serial"]>serial)
+            self.assertEqual(fetch_frame(serial)[0],409)
+            serial=frame["session"]["frame_serial"]
             self.assertEqual(store.get(p["id"]),p)
             changed=deepcopy(doc)
             changed["name"]="Révision suivante"
             updated=store.change(p["id"],p["revision"],"save",changed)
             self.assertEqual(get()["session"]["state"],"stale")
+            self.assertEqual(fetch_frame(serial)[0],409)
             self.assertEqual(post("/"+sid+"/seek",{"position":0})[0],409)
             await_state(lambda r:not r["busy"])
             code,result=post("/open",{**body,"expected_revision":updated["revision"]})

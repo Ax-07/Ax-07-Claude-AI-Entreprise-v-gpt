@@ -108,14 +108,14 @@ export async function launchNative(p:Project,confirmed:boolean,io:IO={}){
 
 export type MonitorLayout={width:number;height:number;fps_num:number;fps_den:number;total:number};
 export type MonitorState='preparing'|'ready'|'stopping'|'closed'|'error'|'stale';
-export type MonitorSession={id:string;project_id:string;revision:number;state:MonitorState;message:string;layout:MonitorLayout|null;target:number|null;delivered:number|null;active:boolean;blocked:boolean};
+export type MonitorSession={id:string;project_id:string;revision:number;state:MonitorState;message:string;layout:MonitorLayout|null;target:number|null;delivered:number|null;frame_serial:number|null;active:boolean;blocked:boolean};
 export type MonitorStatus={schema:1;enabled:boolean;busy:boolean;session:MonitorSession|null};
 function monitorInt(x:unknown,min:number,max:number):x is number{return typeof x==='number'&&Number.isSafeInteger(x)&&x>=min&&x<=max;}
 function parseMonitor(x:unknown):MonitorStatus|null{
  if(!record(x)||Object.keys(x).length!==4||x.schema!==1||typeof x.enabled!=='boolean'||typeof x.busy!=='boolean')return null;
  if(x.session===null)return {schema:1,enabled:x.enabled,busy:x.busy,session:null};
  const s=x.session;
- if(!record(s)||Object.keys(s).length!==10||!ident(s.id)||!ident(s.project_id)||!monitorInt(s.revision,1,Number.MAX_SAFE_INTEGER)||typeof s.message!=='string'||s.message.length>1000||typeof s.active!=='boolean'||typeof s.blocked!=='boolean'||x.busy!==(s.active||s.blocked))return null;
+ if(!record(s)||Object.keys(s).length!==11||!ident(s.id)||!ident(s.project_id)||!monitorInt(s.revision,1,Number.MAX_SAFE_INTEGER)||typeof s.message!=='string'||s.message.length>1000||typeof s.active!=='boolean'||typeof s.blocked!=='boolean'||x.busy!==(s.active||s.blocked))return null;
  const states:MonitorState[]=['preparing','ready','stopping','closed','error','stale'];
  if(typeof s.state!=='string'||!states.includes(s.state as MonitorState))return null;
  let layout:MonitorLayout|null=null;
@@ -124,7 +124,8 @@ function parseMonitor(x:unknown):MonitorStatus|null{
   layout={width:l.width,height:l.height,fps_num:l.fps_num,fps_den:l.fps_den,total:l.total};
  }
  if(s.state==='ready'&&(!layout||!s.active)||s.target!==null&&(!layout||!monitorInt(s.target,0,layout.total-1))||s.delivered!==null&&(!layout||!monitorInt(s.delivered,0,layout.total-1)||s.state!=='ready'||s.target!==s.delivered))return null;
- return {schema:1,enabled:x.enabled,busy:x.busy,session:{id:s.id,project_id:s.project_id,revision:s.revision,state:s.state as MonitorState,message:s.message,layout,target:s.target as number|null,delivered:s.delivered as number|null,active:s.active,blocked:s.blocked}};
+ if(s.delivered===null?s.frame_serial!==null:!monitorInt(s.frame_serial,1,Number.MAX_SAFE_INTEGER))return null;
+ return {schema:1,enabled:x.enabled,busy:x.busy,session:{id:s.id,project_id:s.project_id,revision:s.revision,state:s.state as MonitorState,message:s.message,layout,target:s.target as number|null,delivered:s.delivered as number|null,frame_serial:s.frame_serial as number|null,active:s.active,blocked:s.blocked}};
 }
 export const getNativeMonitor=(io?:IO)=>request('/native-monitor',parseMonitor,io);
 export function openNativeMonitor(p:Project,confirmed:boolean,io:IO={}){
@@ -138,4 +139,36 @@ export function seekNativeMonitor(s:MonitorSession,position:number,io:IO={}){
 export function closeNativeMonitor(s:MonitorSession,io:IO={}){
  if(!ident(s.id))throw new ApiError(400,'Session de lecture invalide.');
  return request('/native-monitor/'+s.id+'/close',x=>{const r=parseMonitor(x);return r?.session?.id===s.id&&r.session.project_id===s.project_id&&r.session.revision===s.revision?r:null;},io,{});
+}
+
+export type NativeFrame={width:number;height:number;rgb:Uint8Array};
+export async function getNativeFrame(s:MonitorSession,io:IO={}):Promise<NativeFrame>{
+ if(!ident(s.id)||!ident(s.project_id)||!monitorInt(s.revision,1,Number.MAX_SAFE_INTEGER)||s.state!=='ready'||!s.active||!s.layout||!monitorInt(s.layout.width,1,960)||!monitorInt(s.layout.height,1,540)||!monitorInt(s.frame_serial,1,Number.MAX_SAFE_INTEGER)||!monitorInt(s.delivered,0,s.layout.total-1)||s.delivered!==s.target)throw new ApiError(400,'Image native indisponible.');
+ const {width,height}=s.layout,size=width*height*3;
+ const r=await (io.fetcher??globalThis.fetch)(root+'/native-monitor/'+s.id+'/frame/'+s.frame_serial,{method:'GET',credentials:'same-origin',cache:'no-store',redirect:'error',signal:io.signal,headers:{Accept:'application/octet-stream'}});
+ const invalid=()=>new ApiError(502,'Contrat RGB inattendu.');
+ try{
+  if(r.status!==200)throw new ApiError(r.status,'Image native non disponible ('+r.status+'). Relis l’état.');
+  const expected={'Content-Type':'application/octet-stream','Content-Length':String(size),'X-Studio-Session':s.id,'X-Studio-Project':s.project_id,'X-Studio-Revision':String(s.revision),'X-Studio-Serial':String(s.frame_serial),'X-Studio-Position':String(s.delivered),'X-Studio-Width':String(width),'X-Studio-Height':String(height)};
+  if(Object.entries(expected).some(([k,v])=>r.headers.get(k)!==v)||r.headers.has('Content-Encoding')||!r.body)throw invalid();
+  const rgb=new Uint8Array(size),reader=r.body.getReader();
+  let offset=0;
+  try{
+   for(;;){
+    const {done,value}=await reader.read();
+    if(done)break;
+    if(offset+value.length>size)throw invalid();
+    rgb.set(value,offset);offset+=value.length;
+   }
+   if(offset!==size)throw invalid();
+  }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+  return {width,height,rgb};
+ }catch(e){if(!r.bodyUsed)await r.body?.cancel().catch(()=>{});throw e;}
+}
+export function nativeFrameRGBA(frame:NativeFrame):Uint8ClampedArray<ArrayBuffer>{
+ const {width,height,rgb}=frame;
+ if(!monitorInt(width,1,960)||!monitorInt(height,1,540)||rgb.length!==width*height*3)throw new ApiError(502,'Image RGB tronquée.');
+ const rgba=new Uint8ClampedArray(width*height*4);
+ for(let i=0,j=0;i<rgb.length;i+=3,j+=4){rgba[j]=rgb[i];rgba[j+1]=rgb[i+1];rgba[j+2]=rgb[i+2];rgba[j+3]=255;}
+ return rgba;
 }

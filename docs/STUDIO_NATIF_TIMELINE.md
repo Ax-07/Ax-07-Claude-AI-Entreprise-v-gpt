@@ -890,3 +890,44 @@ progressivement. Recette Windows : ouvrir la timeline, ajouter une
 piste, vérifier dialogue centré et fond inactif, annuler/Échap sans
 écriture, réouvrir et confirmer, vérifier nouvelle révision.
 Vérifier également la confirmation de création de projet.
+
+
+### Lot 08F.3.2 — Affichage RGB natif dans React
+
+08F.3.1 validé sous Windows (révision 5, 960 × 540, 30 i/s,
+180 images, positions 0/90/179), CI 48818715931 réussie.
+Confirmations modales validées également, CI 48822542281 réussie.
+
+Le statut native-monitor expose frame_serial (null avant réception).
+GET /native-monitor/<id>/frame/<serial> renvoie exclusivement
+le dernier résultat RGB immuable du worker, lié à la session,
+au projet, à la révision, au numéro de décodage et à la position.
+En-têtes X-Studio-* vérifiés, taille exacte largeur × hauteur × 3,
+maximum 960 × 540 × 3 = 1 555 200 octets, no-store, same-origin,
+pas de chemin ou média original, une seule transmission à la fois.
+Une demande remplacée ou une révision obsolète est refusée.
+Le verrou de contrôle est relâché avant l'écriture HTTP bornée
+par timeout ; la vue React ignore les réponses devenues obsolètes.
+
+Le panneau natif est déplacé dans le moniteur central, onglet
+Natif MLT sélectionné initialement. Source et Aperçu navigateur
+restent distincts. React lit les octets bornés, contrôle tous les
+en-têtes et convertit RGB vers RGBA opaque dans un canvas, sans
+fichier, base64, blob URL, encodeur JPEG ni modification CSP.
+Un nouveau numéro de décodage remplace le canvas ; changement
+de révision, commande en cours ou état non prêt masque l'image.
+Les images restent ponctuelles (première, médiane, dernière),
+sans lecture continue, son ni liaison à la tête de lecture.
+Le worker reste actif si on change d'onglet ; revenir au moniteur
+natif pour le fermer, ou fermer Command HQ.
+Pas de modification .NET, pas de dépendance ajoutée.
+CI : HTTP avec faux worker RGB déterministe, validation des
+en-têtes, taille, ancienne image, révision et origine, tests de
+conversion RGB/RGBA. Qualification graphique réelle sous Windows
+requise. Aucun benchmark de débit ou de colorimétrie réalisé.
+Recette : fermer desktop, pull, pnpm run build dans frontend
+(PowerShell), python -m ai_studio desktop --port 18765 (UCRT64).
+Ouvrir montage vidéo simple, onglet Natif MLT, préparer, demander
+0/90/179 si montage de 180 images, observer le canvas et les
+numéros. Tester une image répétée puis fermeture ; vérifier
+qu'une ancienne image ne reste pas visible après édition.

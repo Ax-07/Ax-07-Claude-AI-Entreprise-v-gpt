@@ -1,10 +1,12 @@
-"""08F.3.1 : contrôle HTTP propriétaire du lecteur MLT existant.
+"""08F.3.2 : contrôle HTTP propriétaire et transfert RGB du lecteur MLT.
 
 Une session par serveur desktop, liée à la session propriétaire et à la
-révision. Aucune image ni PCM exposés dans ce lot.
+révision. Images RGB bornées, aucun PCM exposé dans ce lot.
 """
 import hmac
 import importlib.util
+import re
+from threading import BoundedSemaphore
 import shutil
 import sys
 from threading import Lock, Thread
@@ -17,6 +19,7 @@ from .native_projects import snapshot
 from .project_local_transport import ProjectSession
 
 LOCK=Lock()
+FRAME_SLOT=BoundedSemaphore(1)
 
 
 def available(server):
@@ -59,6 +62,7 @@ class Monitor:
         return {"id":self.id,"project_id":self.project,"revision":self.revision,
                 "state":state,"message":message,"layout":info,"target":self.target,
                 "delivered":result[2] if state=="ready" and result is not None else None,
+                "frame_serial":result[1] if state=="ready" and result is not None else None,
                 "active":active,"blocked":self.box.unconfirmed}
 
 
@@ -141,6 +145,59 @@ def command(handler,store,parts,data):
         else:
             raise StudioError("Commande de moniteur inconnue")
         return _response(server,current)
+
+
+def serve_frame(handler,store,sid,serial):
+    """Un instantané RGB immuable, jamais un fichier ni une URL du client."""
+    ident(sid)
+    require(isinstance(serial,str) and re.fullmatch(r"[1-9][0-9]{0,15}",serial),
+            "Numéro de décodage invalide")
+    number=integer(int(serial),1,2**53-1)
+    if ((handler.headers.get("Sec-Fetch-Site") or "same-origin") not in ("same-origin","none")
+            or handler.headers.get("Origin") not in (None,"http://"+handler.headers.get("Host",""))):
+        return handler._send(403,{"error":"Origine refusée"})
+    if not FRAME_SLOT.acquire(blocking=False):
+        return handler._send(503,{"error":"Transfert d'image déjà en cours"})
+    try:
+        with LOCK:
+            server=handler.server
+            token=owner(handler)
+            require(auth.browser_valid(store.cfg,token,server.server_port),"Session propriétaire expirée")
+            current=_current(server,store,token)
+            require(current is not None and current.id==sid,"Session de lecture inconnue")
+            state,_,layout,result=current.box.view()
+            if (not available(server) or current.stale or current.box.stop.is_set()
+                    or not current.alive() or state!="ready" or result is None
+                    or result[1]!=number or result[2]!=current.target):
+                raise Conflict("Image non disponible ou remplacée")
+            width=integer(layout["width"],1,960)
+            height=integer(layout["height"],1,540)
+            raw=result[3]
+            require(isinstance(raw,bytes) and len(raw)==width*height*3,"Image RGB tronquée")
+            metadata=(current.id,current.project,current.revision,result[1],result[2],width,height)
+        # Hors verrou : un client lent ne bloque ni seek ni fermeture.
+        # Le client vérifie les métadonnées et ignore toute réponse devenue obsolète.
+        handler.connection.settimeout(10)
+        try:
+            handler.send_response(200)
+            for k,v in (("Content-Type","application/octet-stream"),
+                        ("Content-Length",str(len(raw))),
+                        ("Cache-Control","private, no-store"),
+                        ("Cross-Origin-Resource-Policy","same-origin"),
+                        ("X-Content-Type-Options","nosniff"),
+                        ("X-Frame-Options","DENY"),
+                        ("Content-Security-Policy","default-src 'none'; sandbox"),
+                        ("X-Studio-Session",metadata[0]),("X-Studio-Project",metadata[1]),
+                        ("X-Studio-Revision",str(metadata[2])),("X-Studio-Serial",str(metadata[3])),
+                        ("X-Studio-Position",str(metadata[4])),("X-Studio-Width",str(metadata[5])),
+                        ("X-Studio-Height",str(metadata[6]))):
+                handler.send_header(k,v)
+            handler.end_headers()
+            handler.wfile.write(raw)
+        except OSError:
+            handler.close_connection=True
+    finally:
+        FRAME_SLOT.release()
 
 
 def close_server(server):

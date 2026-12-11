@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseProject,parseDoc,parseAsset,changedDoc,uploadValid,montageHref,MAX_UPLOAD} from '../src/features/studio/model.ts';
-import {execute,upload,getProjects,getNativeLaunch,launchNative,getNativeMonitor,openNativeMonitor,seekNativeMonitor,closeNativeMonitor} from '../src/api/studio.ts';
+import {execute,upload,getProjects,getNativeLaunch,launchNative,getNativeMonitor,openNativeMonitor,seekNativeMonitor,closeNativeMonitor,getNativeFrame,nativeFrameRGBA} from '../src/api/studio.ts';
 import {ApiError} from '../src/api/agents.ts';
 import {UncertainWriteError} from '../src/api/owner-write.ts';
 const id='a'.repeat(32),aid='b'.repeat(32),stamp='2026-12-08T10:00:00Z';
@@ -50,7 +50,7 @@ test('lancement natif opt-in : confirmation, contrat exact et absence de relance
 
 test('moniteur MLT : session révisionnée, positions bornées, pas de chemin ni secret',async()=>{
  const sid='e'.repeat(32),layout={width:960,height:540,fps_num:30,fps_den:1,total:30};
- const s={id:sid,project_id:id,revision:4,state:'ready',message:'',layout,target:null,delivered:null,active:true,blocked:false};
+ const s={id:sid,project_id:id,revision:4,state:'ready',message:'',layout,target:null,delivered:null,frame_serial:null,active:true,blocked:false};
  const r={schema:1,enabled:true,busy:true,session:s};
  assert.deepEqual(await getNativeMonitor({fetcher:async(url,o)=>{assert.equal(url,'/api/studio-edit/native-monitor');assert.equal(o.method,'GET');return res(r);}}),r);
  await assert.rejects(getNativeMonitor({fetcher:async()=>res({...r,session:{...s,delivered:30}})}),ApiError);
@@ -64,4 +64,18 @@ test('moniteur MLT : session révisionnée, positions bornées, pas de chemin ni
  await assert.rejects(seekNativeMonitor(s,12,{fetcher:async()=>res({...sought,session:{...sought.session,revision:5}},202)}),UncertainWriteError);
  const stopped={...r,session:{...s,state:'stopping'}};
  assert.deepEqual(await closeNativeMonitor(s,{fetcher:async(url,o)=>{assert.equal(url,'/api/studio-edit/native-monitor/'+sid+'/close');assert.deepEqual(JSON.parse(o.body),{});return res(stopped,202);}}),stopped);
+});
+
+test('image RGB native : identité, taille et conversion exacte, sans cache',async()=>{
+ const s={id:'e'.repeat(32),project_id:id,revision:4,state:'ready',message:'',layout:{width:2,height:1,fps_num:30,fps_den:1,total:30},target:12,delivered:12,frame_serial:7,active:true,blocked:false};
+ const rgb=new Uint8Array([255,0,0,0,128,255]);
+ const headers={'Content-Type':'application/octet-stream','Content-Length':'6','X-Studio-Session':s.id,'X-Studio-Project':id,'X-Studio-Revision':'4','X-Studio-Serial':'7','X-Studio-Position':'12','X-Studio-Width':'2','X-Studio-Height':'1'};
+ const frame=await getNativeFrame(s,{fetcher:async(url,o)=>{assert.equal(url,'/api/studio-edit/native-monitor/'+s.id+'/frame/7');assert.equal(o.cache,'no-store');assert.equal(o.credentials,'same-origin');assert.equal(o.redirect,'error');return new Response(rgb,{headers});}});
+ assert.deepEqual(frame,{width:2,height:1,rgb});
+ assert.deepEqual(Array.from(nativeFrameRGBA(frame)),[255,0,0,255,0,128,255,255]);
+ for(const bad of [{...headers,'X-Studio-Serial':'6'},{...headers,'X-Studio-Revision':'5'},{...headers,'X-Studio-Position':'13'},{...headers,'Content-Length':'7'},{...headers,'Content-Encoding':'gzip'}]){
+  await assert.rejects(getNativeFrame(s,{fetcher:async()=>new Response(rgb,{headers:bad})}),ApiError);
+ }
+ for(const bytes of [rgb.slice(0,5),new Uint8Array(7)])await assert.rejects(getNativeFrame(s,{fetcher:async()=>new Response(bytes,{headers})}),ApiError);
+ await assert.rejects(getNativeFrame({...s,state:'stale'},{fetcher:async()=>{throw Error('appel interdit');}}),ApiError);
 });
