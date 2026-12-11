@@ -10,4 +10,10 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="[1.0.4370.26]" />
   </ItemGroup>
+  <!-- Le SDK WebView2 référence WinForms ET WPF ; ne pas résoudre WPF ici. -->
+  <Target Name="RemoveUnusedWebView2Wpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
 </Project>

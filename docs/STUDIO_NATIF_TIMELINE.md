@@ -748,3 +748,27 @@ CI Windows : build du projet .NET et --self-test (contrats de lien,
 origine et cookie). Aucun test GUI WebView2 ni chargement de données
 réelles dans la CI ; recette locale requise. Version du runtime
 installé et fonctionnement effectif restent à mesurer.
+
+
+#### Correctif 08F.1.2 — compilation Windows locale
+
+CI 48793444276 réussie (build .NET et self-test inclus). Sur le PC
+propriétaire, restauration NuGet réussie avec SDK 10.0.101 mais MSB3277
+(WindowsBase 4/5, référence WebView2.Wpf inutile) et MSB6006 (csc.exe
+-1073741819 / 0xC0000005). Le conflit WPF est traité à la résolution
+des références MSBuild : retirer exclusivement WebView2.Wpf, conserver
+WinForms et Core, sans activer WPF ni masquer les avertissements.
+CI : traiter MSB3277 comme erreur lors du build desktop.
+
+Le crash csc.exe est distinct, cause locale non démontrée. Un rapport
+public décrit le même crash sur SDK 10.0.101 :
+https://github.com/dotnet/sdk/issues/52288
+https://github.com/dotnet/runtime/issues/121596
+Essayer après pull : dotnet build-server shutdown ; puis
+dotnet build desktop/CommandHQ.DesktopProbe.csproj -c Release
+--disable-build-servers -p:UseSharedCompilation=false
+Si le crash persiste, mettre à jour le SDK .NET 10 vers une version
+de maintenance disponible (winget upgrade --id Microsoft.DotNet.SDK.10
+--exact) ou tester un projet console vierge hors dépôt pour isoler
+le compilateur. Ne pas désactiver les protections Windows. Pas de
+modification du moteur Qt/MLT, du runtime WebView2 ni de l'API.

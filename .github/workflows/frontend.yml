@@ -309,7 +309,7 @@ jobs:
         working-directory: .
         run: |
           dotnet --list-sdks
-          dotnet build desktop/CommandHQ.DesktopProbe.csproj -c Release
+          dotnet build desktop/CommandHQ.DesktopProbe.csproj -c Release -warnaserror:MSB3277
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet run --project desktop/CommandHQ.DesktopProbe.csproj -c Release --no-build -- --self-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
