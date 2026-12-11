@@ -836,6 +836,13 @@ class _GuardedServer(ThreadingHTTPServer):
 
     def server_close(self):
         try:
+            from .studio.native_monitor import close_server
+            close_server(self)
+        finally:
+            self._close_guarded_server()
+
+    def _close_guarded_server(self):
+        try:
             if self.owner_session is not None:
                 from .auth import stop_session
                 stop_session(self.owner_cfg, self.owner_session)

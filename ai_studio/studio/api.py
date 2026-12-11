@@ -51,6 +51,9 @@ def _handle(handler, cfg, db, method, parts, q):
     try:
         store = Store(cfg)
         if method == "GET":
+            if parts==["native-monitor"]:
+                from . import native_monitor
+                return handler._send(200,native_monitor.status(handler,store))
             if parts==["native-launch"]:
                 from .native_launch import capability
                 return handler._send(200,capability(handler.server))
@@ -108,7 +111,10 @@ def _handle(handler, cfg, db, method, parts, q):
                 require(handler.headers.get_content_type() == "application/octet-stream", "Fichier binaire attendu")
                 length = content_length(handler, MAX_BYTES)
                 return handler._send(200, import_stream(cfg, store, handler.rfile, q("name"), length))
-            data = body(handler,strict=bool(parts and parts[0] in ("arrangements","native-projects","native-library","native-launch")))
+            data = body(handler,strict=bool(parts and parts[0] in ("arrangements","native-projects","native-library","native-launch","native-monitor")))
+            if parts and parts[0]=="native-monitor":
+                from . import native_monitor
+                return handler._send(202,native_monitor.command(handler,store,parts[1:],data))
             if parts==["native-launch"]:
                 from .native_launch import launch
                 return handler._send(202,launch(handler,store,data))

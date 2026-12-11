@@ -39,6 +39,7 @@ def run(cfg,port,start_dashboard,stop_dashboard,emit):
     exe=preflight(cfg,port)
     server=start_dashboard(cfg,port,False)
     try:
+        server.native_monitor_enabled=True
         # Ne jamais reprendre le serveur d'un autre processus ni réutiliser un lien
         # existant. Les verrous et le profil restent gérés par le serveur normal.
         link=auth.login_url(cfg,f"http://127.0.0.1:{server.server_port}")
@@ -71,4 +72,8 @@ def run(cfg,port,start_dashboard,stop_dashboard,emit):
         if code!=0:
             raise RuntimeError(f"Command HQ Desktop s'est arrêté (code {code}). Vérifie WebView2 et la compilation.")
     finally:
-        stop_dashboard(server)
+        try:
+            from .native_monitor import close_server
+            close_server(server)
+        finally:
+            stop_dashboard(server)

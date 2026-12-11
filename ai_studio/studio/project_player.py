@@ -36,6 +36,7 @@ class Mailbox:
         self.serial=0
         self.epoch=0
         self.pcm=None
+        self.unconfirmed=False
 
     def ready(self,layout,pcm=None):
         with self.lock:
@@ -230,6 +231,8 @@ def worker(box,sources):
         # Ne pas afficher les chemins de fichiers, les arguments du processus ni les secrets.
         from .render.process import ProcessUnconfirmed
         if isinstance(exc,ProcessUnconfirmed):
+            with box.lock:
+                box.unconfirmed=True
             box.finish("error","Arrêt du moteur non confirmé ; ne relance pas le moniteur.")
         elif box.stop.is_set():
             box.finish("closed")

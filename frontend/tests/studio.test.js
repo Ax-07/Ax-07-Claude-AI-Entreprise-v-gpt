@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseProject,parseDoc,parseAsset,changedDoc,uploadValid,montageHref,MAX_UPLOAD} from '../src/features/studio/model.ts';
-import {execute,upload,getProjects,getNativeLaunch,launchNative} from '../src/api/studio.ts';
+import {execute,upload,getProjects,getNativeLaunch,launchNative,getNativeMonitor,openNativeMonitor,seekNativeMonitor,closeNativeMonitor} from '../src/api/studio.ts';
 import {ApiError} from '../src/api/agents.ts';
 import {UncertainWriteError} from '../src/api/owner-write.ts';
 const id='a'.repeat(32),aid='b'.repeat(32),stamp='2026-12-08T10:00:00Z';
@@ -46,4 +46,22 @@ test('lancement natif opt-in : confirmation, contrat exact et absence de relance
  assert.deepEqual(result,{id,revision:4,status:'started'});assert.equal(calls,1);
  await assert.rejects(launchNative(p,true,{fetcher:async()=>res({...reply,token:'secret'},202)}),UncertainWriteError);
  await assert.rejects(launchNative(p,true,{fetcher:async()=>res({...reply,revision:5},202)}),UncertainWriteError);
+});
+
+test('moniteur MLT : session révisionnée, positions bornées, pas de chemin ni secret',async()=>{
+ const sid='e'.repeat(32),layout={width:960,height:540,fps_num:30,fps_den:1,total:30};
+ const s={id:sid,project_id:id,revision:4,state:'ready',message:'',layout,target:null,delivered:null,active:true,blocked:false};
+ const r={schema:1,enabled:true,busy:true,session:s};
+ assert.deepEqual(await getNativeMonitor({fetcher:async(url,o)=>{assert.equal(url,'/api/studio-edit/native-monitor');assert.equal(o.method,'GET');return res(r);}}),r);
+ await assert.rejects(getNativeMonitor({fetcher:async()=>res({...r,session:{...s,delivered:30}})}),ApiError);
+ let calls=0;
+ const io={fetcher:async(url,o)=>{calls++;assert.equal(url,'/api/studio-edit/native-monitor/open');assert.equal(o.headers['X-AI-Studio'],'1');assert.deepEqual(JSON.parse(o.body),{project_id:id,expected_revision:4,confirm:true});return res(r,202);}};
+ assert.throws(()=>openNativeMonitor(p,false,io),ApiError);
+ assert.deepEqual(await openNativeMonitor(p,true,io),r);assert.equal(calls,1);
+ assert.throws(()=>seekNativeMonitor(s,30,io),ApiError);
+ const sought={...r,session:{...s,target:12}};
+ assert.deepEqual(await seekNativeMonitor(s,12,{fetcher:async(url,o)=>{assert.equal(url,'/api/studio-edit/native-monitor/'+sid+'/seek');assert.deepEqual(JSON.parse(o.body),{position:12});return res(sought,202);}}),sought);
+ await assert.rejects(seekNativeMonitor(s,12,{fetcher:async()=>res({...sought,session:{...sought.session,revision:5}},202)}),UncertainWriteError);
+ const stopped={...r,session:{...s,state:'stopping'}};
+ assert.deepEqual(await closeNativeMonitor(s,{fetcher:async(url,o)=>{assert.equal(url,'/api/studio-edit/native-monitor/'+sid+'/close');assert.deepEqual(JSON.parse(o.body),{});return res(stopped,202);}}),stopped);
 });

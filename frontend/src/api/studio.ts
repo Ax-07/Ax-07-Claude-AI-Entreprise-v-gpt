@@ -105,3 +105,37 @@ export async function launchNative(p:Project,confirmed:boolean,io:IO={}){
  if(!parseProject(p)||p.document.archived||confirmed!==true)throw new ApiError(400,'Confirmation du lancement natif requise.');
  return request('/native-launch',x=>record(x)&&Object.keys(x).length===4&&x.schema===1&&x.id===p.id&&x.revision===p.revision&&x.status==='started'?{id:p.id,revision:p.revision,status:'started' as const}:null,io,{id:p.id,expected_revision:p.revision,confirm:true});
 }
+
+export type MonitorLayout={width:number;height:number;fps_num:number;fps_den:number;total:number};
+export type MonitorState='preparing'|'ready'|'stopping'|'closed'|'error'|'stale';
+export type MonitorSession={id:string;project_id:string;revision:number;state:MonitorState;message:string;layout:MonitorLayout|null;target:number|null;delivered:number|null;active:boolean;blocked:boolean};
+export type MonitorStatus={schema:1;enabled:boolean;busy:boolean;session:MonitorSession|null};
+function monitorInt(x:unknown,min:number,max:number):x is number{return typeof x==='number'&&Number.isSafeInteger(x)&&x>=min&&x<=max;}
+function parseMonitor(x:unknown):MonitorStatus|null{
+ if(!record(x)||Object.keys(x).length!==4||x.schema!==1||typeof x.enabled!=='boolean'||typeof x.busy!=='boolean')return null;
+ if(x.session===null)return {schema:1,enabled:x.enabled,busy:x.busy,session:null};
+ const s=x.session;
+ if(!record(s)||Object.keys(s).length!==10||!ident(s.id)||!ident(s.project_id)||!monitorInt(s.revision,1,Number.MAX_SAFE_INTEGER)||typeof s.message!=='string'||s.message.length>1000||typeof s.active!=='boolean'||typeof s.blocked!=='boolean'||x.busy!==(s.active||s.blocked))return null;
+ const states:MonitorState[]=['preparing','ready','stopping','closed','error','stale'];
+ if(typeof s.state!=='string'||!states.includes(s.state as MonitorState))return null;
+ let layout:MonitorLayout|null=null;
+ if(s.layout!==null){
+  const l=s.layout;if(!record(l)||Object.keys(l).length!==5||!monitorInt(l.width,1,960)||!monitorInt(l.height,1,540)||!monitorInt(l.fps_num,1,240000)||!monitorInt(l.fps_den,1,100000)||!monitorInt(l.total,1,72000000))return null;
+  layout={width:l.width,height:l.height,fps_num:l.fps_num,fps_den:l.fps_den,total:l.total};
+ }
+ if(s.state==='ready'&&(!layout||!s.active)||s.target!==null&&(!layout||!monitorInt(s.target,0,layout.total-1))||s.delivered!==null&&(!layout||!monitorInt(s.delivered,0,layout.total-1)||s.state!=='ready'||s.target!==s.delivered))return null;
+ return {schema:1,enabled:x.enabled,busy:x.busy,session:{id:s.id,project_id:s.project_id,revision:s.revision,state:s.state as MonitorState,message:s.message,layout,target:s.target as number|null,delivered:s.delivered as number|null,active:s.active,blocked:s.blocked}};
+}
+export const getNativeMonitor=(io?:IO)=>request('/native-monitor',parseMonitor,io);
+export function openNativeMonitor(p:Project,confirmed:boolean,io:IO={}){
+ if(!parseProject(p)||p.document.archived||confirmed!==true)throw new ApiError(400,'Confirmation de préparation requise.');
+ return request('/native-monitor/open',x=>{const r=parseMonitor(x);return r?.session?.project_id===p.id&&r.session.revision===p.revision?r:null;},io,{project_id:p.id,expected_revision:p.revision,confirm:true});
+}
+export function seekNativeMonitor(s:MonitorSession,position:number,io:IO={}){
+ if(!ident(s.id)||s.state!=='ready'||!s.layout||!monitorInt(position,0,s.layout.total-1))throw new ApiError(400,'Image hors timeline.');
+ return request('/native-monitor/'+s.id+'/seek',x=>{const r=parseMonitor(x);return r?.session?.id===s.id&&r.session.project_id===s.project_id&&r.session.revision===s.revision&&r.session.target===position?r:null;},io,{position});
+}
+export function closeNativeMonitor(s:MonitorSession,io:IO={}){
+ if(!ident(s.id))throw new ApiError(400,'Session de lecture invalide.');
+ return request('/native-monitor/'+s.id+'/close',x=>{const r=parseMonitor(x);return r?.session?.id===s.id&&r.session.project_id===s.project_id&&r.session.revision===s.revision?r:null;},io,{});
+}

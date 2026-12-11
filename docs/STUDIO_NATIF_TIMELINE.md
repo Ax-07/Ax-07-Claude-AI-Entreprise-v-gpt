@@ -827,3 +827,48 @@ Vérifier également le refus d'un deuxième serveur sur le même port.
 Le moteur MLT reste indépendant ; moniteur et montage dans React
 feront l'objet de 08F.3. Les tests CI couvrent les contrats du pipe
 et la supervision simulée, pas la recette graphique.
+
+
+### Lot 08F.3.1 — Contrat HTTP du moteur natif
+
+08F.2 : CI 48815344884 réussie ; démarrage/fermeture/relaunch
+confirmés sous Windows. Le serveur desktop active maintenant
+native_monitor_enabled, distinct du lancement Qt externe.
+GET /api/studio-edit/native-monitor : capacité, occupation et
+session du propriétaire courant. POST /native-monitor/open :
+project_id, expected_revision, confirm=true ; POST
+/native-monitor/<id>/seek : position entière ; POST
+/native-monitor/<id>/close : objet vide. Les contrôles existants
+session, origine exacte, X-AI-Studio, mode normal et P0 restent
+applicables. Un seul worker par serveur, ID aléatoire, cookie
+propriétaire en mémoire, aucune commande/chemin/URL du client.
+Le worker réutilise project_player.worker, les manifestes, proxies
+vérifiés, mixage PCM et processus MLT isolé (Job Object Windows).
+Pas de nouveau port ni de pont JavaScript WebView2, aucun accès IA.
+Révision courante contrôlée à l'ouverture et à chaque état/commande ;
+révision divergente ou nouvelle session propriétaire demande
+l'arrêt de l'ancienne capacité. Le worker vérifie aussi le manifeste
+toutes les cinq secondes lorsqu'il est prêt. Fermeture explicite,
+annulation, nettoyage au shutdown ; arrêt non confirmé bloque
+le remplacement du worker. Un worker est borné par les délais de
+préparation existants et la durée de lecture 30 minutes. Quitter
+la page React ne ferme pas automatiquement le worker : revenir à
+un montage et Fermer le moniteur, ou fermer Command HQ.
+Le diagnostic React permet de préparer, demander première/médiane/
+dernière image, lire le numéro reçu et fermer. Aucune image RGB
+ni PCM transférés au navigateur ; pas encore de lecture continue
+ou synchronisation. Les limites 08A.2.3 restent en vigueur : vidéo
+visible simple, sans superposition, image fixe, texte ou effet,
+cadence/ratio compatibles, 300 s, 24 clips. Les montages image
+fixe du premier test ne conviennent pas. Préparer un projet vidéo
+simple, idéalement 16:9 avec une vidéo 16:9, clip aligné sur grille.
+Tests CI : vrai HTTP et worker simulé, vérification contrat React,
+refus des commandes invalides, révision, rotation session,
+absence de mutation. Qualification réelle MLT sur Windows requise.
+Recette : fermer l'application, pull, PowerShell cd frontend ;
+pnpm run build. UCRT64 python -m ai_studio desktop --port 18765.
+Ouvrir un montage vidéo simple dans React ; Préparer le moniteur
+natif, attendre Prêt, demander les trois positions et vérifier
+image demandée = décodée, fermer. Relancer puis modifier et
+enregistrer le projet, vérifier Révision obsolète. Fermer desktop.
+Pas de build .NET nécessaire dans ce lot.

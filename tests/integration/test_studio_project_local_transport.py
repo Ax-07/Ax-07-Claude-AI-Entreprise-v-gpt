@@ -563,3 +563,80 @@ class NativeProjectTransportTest(ServerBase):
             with self.assertRaises(local.TransportError):
                 local.connect_handoff(b"x"*1025)
             self.assertEqual(self.req("GET",path,headers=headers,session=False)[1]["busy"],True)
+
+
+    def test_native_monitor_revision_and_owner_boundary(self):
+        import time
+        from ai_studio.studio import native_monitor as monitor
+        store=Store(self.cfg)
+        with patch.object(media,"probe",return_value=("video",6*TICKS,1920,1080,"h264")):
+            asset=media.import_stream(self.cfg,store,io.BytesIO(b"x"),"video.mp4",1)
+        p=store.create("Montage MLT")
+        doc=deepcopy(p["document"])
+        doc["asset_ids"]=[asset["id"]]
+        doc["tracks"]=[{"id":"a"*32,"type":"video","name":"V1","locked":False,"muted":False,
+                        "hidden":False,"clips":[{"id":"b"*32,"asset_id":asset["id"],
+                        "start":0,"source_in":0,"duration":TICKS}]}]
+        p=store.change(p["id"],p["revision"],"save",doc)
+        session,_=transport.connect(self.link())
+        headers={"Cookie":session._cookie,"Origin":f"http://127.0.0.1:{self.port}","X-AI-Studio":"1"}
+        path="/api/studio-edit/native-monitor"
+        body={"project_id":p["id"],"expected_revision":p["revision"],"confirm":True}
+        def get():
+            return self.req("GET",path,headers=headers,session=False)[1]
+        def post(suffix,data):
+            return self.req("POST",path+suffix,data,headers,session=False)[:2]
+        def await_state(predicate):
+            deadline=time.monotonic()+3
+            while time.monotonic()<deadline:
+                result=get()
+                if predicate(result):
+                    return result
+                time.sleep(.02)
+            self.fail("Etat du moniteur non atteint")
+        def fake_worker(box,sources):
+            box.ready({"width":960,"height":540,"fps_num":30,"fps_den":1,"total":30})
+            while not box.stop.wait(.005):
+                request=box.take()
+                if request:
+                    box.deliver(request,b"pixels fictifs")
+            box.finish("closed")
+        self.addCleanup(monitor.close_server,self.srv)
+        self.assertEqual(self.req("GET",path,session=False)[0],401)
+        self.assertEqual(get(),{"schema":1,"enabled":False,"busy":False,"session":None})
+        self.assertEqual(post("/open",body)[0],400)
+        with patch.object(monitor,"available",return_value=True),patch.object(monitor.player,"worker",side_effect=fake_worker):
+            self.assertEqual(self.req("POST",path+"/open",body,{"Cookie":session._cookie,"X-AI-Studio":"1"},session=False)[0],403)
+            self.assertEqual(post("/open",{**body,"confirm":False})[0],400)
+            self.assertEqual(post("/open",{**body,"expected_revision":1})[0],409)
+            self.assertEqual(post("/open",{**body,"path":"x"})[0],400)
+            code,result=post("/open",body)
+            self.assertEqual(code,202)
+            sid=result["session"]["id"]
+            self.assertEqual(post("/open",body)[0],409)
+            await_state(lambda r:r["session"]["state"]=="ready")
+            self.assertEqual(post("/"+sid+"/seek",{"position":30})[0],400)
+            self.assertEqual(post("/"+sid+"/seek",{"position":True})[0],400)
+            self.assertEqual(post("/"+sid+"/seek",{"position":12})[0],202)
+            frame=await_state(lambda r:r["session"]["delivered"]==12)
+            self.assertNotIn("pixels fictifs",str(frame))
+            self.assertNotIn(session._cookie,str(frame))
+            self.assertEqual(frame["session"]["target"],12)
+            self.assertEqual(store.get(p["id"]),p)
+            changed=deepcopy(doc)
+            changed["name"]="Révision suivante"
+            updated=store.change(p["id"],p["revision"],"save",changed)
+            self.assertEqual(get()["session"]["state"],"stale")
+            self.assertEqual(post("/"+sid+"/seek",{"position":0})[0],409)
+            await_state(lambda r:not r["busy"])
+            code,result=post("/open",{**body,"expected_revision":updated["revision"]})
+            self.assertEqual(code,202)
+            other_sid=result["session"]["id"]
+            other,_=transport.connect(self.link())
+            self.assertEqual(self.req("GET",path,headers=headers,session=False)[0],401)
+            headers["Cookie"]=other._cookie
+            self.assertIsNone(get()["session"])
+            self.assertEqual(post("/"+other_sid+"/close",{})[0],400)
+            await_state(lambda r:not r["busy"])
+            self.assertEqual(store.get(p["id"]),updated)
+            self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations")[0],0)
