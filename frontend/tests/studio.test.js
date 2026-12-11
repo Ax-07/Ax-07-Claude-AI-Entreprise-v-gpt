@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseProject,parseDoc,parseAsset,changedDoc,uploadValid,montageHref,MAX_UPLOAD} from '../src/features/studio/model.ts';
-import {execute,upload,getProjects} from '../src/api/studio.ts';
+import {execute,upload,getProjects,getNativeLaunch,launchNative} from '../src/api/studio.ts';
 import {ApiError} from '../src/api/agents.ts';
 import {UncertainWriteError} from '../src/api/owner-write.ts';
 const id='a'.repeat(32),aid='b'.repeat(32),stamp='2026-12-08T10:00:00Z';
@@ -35,4 +35,15 @@ test('médiathèque : import binaire borné, aucune licence implicite',async()=>
  assert.equal((await upload(f,{fetcher:async(url,o)=>{calls++;assert.equal(url,'/api/studio-edit/assets/upload?name=fixture.wav');assert.equal(o.body,f);assert.equal(o.headers['Content-Type'],'application/octet-stream');assert.equal(o.headers['X-AI-Studio'],'1');return res(a);}})).license.status,'unknown');assert.equal(calls,1);
  await assert.rejects(upload(f,{fetcher:async()=>res({},408)}),UncertainWriteError);
  await assert.rejects(getProjects({fetcher:async()=>res({},401)}),ApiError);
+});
+
+test('lancement natif opt-in : confirmation, contrat exact et absence de relance',async()=>{
+ assert.deepEqual(await getNativeLaunch({fetcher:async(url,o)=>{assert.equal(url,'/api/studio-edit/native-launch');assert.equal(o.method,'GET');return res({schema:1,enabled:true,busy:false});}}),{schema:1,enabled:true,busy:false});
+ await assert.rejects(launchNative(p,false,{fetcher:async()=>{throw Error('appel interdit');}}),ApiError);
+ let calls=0;
+ const reply={schema:1,id,revision:4,status:'started'};
+ const result=await launchNative(p,true,{fetcher:async(url,o)=>{calls++;assert.equal(url,'/api/studio-edit/native-launch');assert.equal(o.credentials,'same-origin');assert.equal(o.headers['X-AI-Studio'],'1');assert.deepEqual(JSON.parse(o.body),{id,expected_revision:4,confirm:true});return res(reply,202);}});
+ assert.deepEqual(result,{id,revision:4,status:'started'});assert.equal(calls,1);
+ await assert.rejects(launchNative(p,true,{fetcher:async()=>res({...reply,token:'secret'},202)}),UncertainWriteError);
+ await assert.rejects(launchNative(p,true,{fetcher:async()=>res({...reply,revision:5},202)}),UncertainWriteError);
 });

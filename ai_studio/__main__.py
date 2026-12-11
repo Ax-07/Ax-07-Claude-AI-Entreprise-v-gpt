@@ -138,7 +138,10 @@ def _start_dashboard(cfg, port: int, open_browser: bool):
 def cmd_serveur(cfg, db, a):
     import time
     srv = _start_dashboard(cfg, a.port, not a.sans_navigateur)
+    srv.native_launch_enabled = getattr(a,"studio_natif",False) is True
     try:
+        if srv.native_launch_enabled:
+            _out("Lancement du Studio natif depuis React autorisé pour ce serveur local.")
         _out("Le serveur tourne (Ctrl+C pour arrêter). Le moteur des agents n'est pas lancé par cette commande.")
         while True:
             time.sleep(3600)
@@ -752,6 +755,7 @@ def main(argv=None):
     s.add_argument("--tableau", action="store_true", help="démarre aussi le tableau de bord")
     s.add_argument("--port", type=int, default=8765); s.add_argument("--sans-navigateur", action="store_true")
     s = sub.add_parser("serveur"); s.add_argument("--port", type=int, default=8765); s.add_argument("--sans-navigateur", action="store_true")
+    s.add_argument("--studio-natif", action="store_true", help="Autoriser le lancement local du Studio Qt depuis React (Windows)")
     sub.add_parser("status"); sub.add_parser("validations")
     for name in ("valider", "refuser"):
         s = sub.add_parser(name); s.add_argument("id", type=int); s.add_argument("-n", "--note")

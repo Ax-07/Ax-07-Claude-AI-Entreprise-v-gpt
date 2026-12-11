@@ -14,7 +14,7 @@ from ai_studio.studio.models import TICKS
 from ai_studio.studio.native_projects import PAGE
 
 
-def main():
+def main(handoff=None):
     from PySide6.QtCore import Qt, QTimer
     from PySide6.QtGui import QColor, QBrush, QPen, QImage, QPixmap
     from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,
@@ -34,7 +34,7 @@ def main():
     class Window(QWidget):
         def __init__(self):
             super().__init__()
-            self.setWindowTitle("Command HQ | Studio natif — Lot 08D")
+            self.setWindowTitle("Command HQ | Studio natif — Lot 08E")
             self.resize(1160,760)
             self.session=None
             self.page=None
@@ -47,10 +47,10 @@ def main():
             self.timer.setInterval(50)
             self.timer.timeout.connect(self.finish)
             layout=QVBoxLayout(self)
-            title=QLabel("Projets de montage · Lecture seule")
+            title=QLabel("Projets de montage · Studio natif")
             title.setStyleSheet("font-size:23px;font-weight:600;")
             layout.addWidget(title)
-            self.notice=QLabel("Serveur normal requis. Génère un lien avec python -m ai_studio lien ; ne l'ouvre pas dans le navigateur. La connexion remplace la session navigateur précédente.")
+            self.notice=QLabel("Session partagée avec React pour le lancement intégré. En connexion manuelle, génère un lien avec python -m ai_studio lien : son utilisation remplace la session précédente.")
             self.notice.setWordWrap(True)
             layout.addWidget(self.notice)
             login=QHBoxLayout()
@@ -395,6 +395,11 @@ def main():
                 elif action=="rights":
                     self.show_rights(result)
                     self.status.setText("Bilan déclaratif consulté · aucune publication ni export.")
+                elif action=="handoff":
+                    self.session,page,snapshot=result
+                    self.show_page(page)
+                    self.show_snapshot(snapshot)
+                    self.status.setText("Projet ouvert depuis React · session partagée · révision "+str(snapshot["revision"]))
                 elif action=="connect":
                     self.session,result=result
                     self.show_page(result)
@@ -481,8 +486,17 @@ def main():
 
     window=Window()
     window.show()
+    if handoff is not None:
+        window.start("handoff",transport.connect_handoff,handoff)
+        handoff=None
     return app.exec()
 
 
 if __name__=="__main__":
+    if sys.argv[1:]==["--launch-stdin"]:
+        raw=sys.stdin.buffer.read(1025)
+        sys.stdin.close()
+        sys.exit(main(raw))
+    if len(sys.argv)!=1:
+        sys.exit(2)
     sys.exit(main())

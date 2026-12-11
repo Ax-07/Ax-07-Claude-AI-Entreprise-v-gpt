@@ -96,3 +96,12 @@ export async function decideArrangement(p:Project,a:Arrangements.Proposal,op:Arr
   return r;
  },io,{expected_revision:a.revision,digest:a.digest});
 }
+
+export type NativeLaunchCapability={schema:1;enabled:boolean;busy:boolean};
+export function getNativeLaunch(io?:IO){
+ return request<NativeLaunchCapability>('/native-launch',x=>record(x)&&Object.keys(x).length===3&&x.schema===1&&typeof x.enabled==='boolean'&&typeof x.busy==='boolean'?{schema:1,enabled:x.enabled,busy:x.busy}:null,io);
+}
+export async function launchNative(p:Project,confirmed:boolean,io:IO={}){
+ if(!parseProject(p)||p.document.archived||confirmed!==true)throw new ApiError(400,'Confirmation du lancement natif requise.');
+ return request('/native-launch',x=>record(x)&&Object.keys(x).length===4&&x.schema===1&&x.id===p.id&&x.revision===p.revision&&x.status==='started'?{id:p.id,revision:p.revision,status:'started' as const}:null,io,{id:p.id,expected_revision:p.revision,confirm:true});
+}

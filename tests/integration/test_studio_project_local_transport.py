@@ -497,6 +497,69 @@ class NativeProjectTransportTest(ServerBase):
             rights.update(session,revoked,value,confirmed=True)
         path=rights.PREFIX+"/native-library/"+aid+"/license"
         headers={"X-AI-Studio":"1","Origin":f"http://127.0.0.1:{self.port}"}
+        # Réutiliser la session existante : owner_cookie() créerait un nouveau
+        # bootstrap et invaliderait celle que le test doit encore vérifier.
+        headers["Cookie"]=session._cookie
         self.assertEqual(self.req("POST",path,{"document":value,"expected":revoked["license"],
-                                              "expected_version":4},headers)[0],400)
+                                              "expected_version":4},headers,session=False)[0],400)
         self.assertEqual(rights.detail(session,aid),revoked)
+
+
+    def test_native_launch_opt_in_and_session_handoff(self):
+        import json
+        from ai_studio.studio import native_launch as launcher
+        from ai_studio.studio import project_local_transport as local
+        store=Store(self.cfg)
+        p=store.create("Montage depuis React")
+        path="/api/studio-edit/native-launch"
+        session,_=transport.connect(self.link())
+        headers={"Cookie":session._cookie,"Origin":f"http://127.0.0.1:{self.port}","X-AI-Studio":"1"}
+        body={"id":p["id"],"expected_revision":1,"confirm":True}
+        self.assertEqual(self.req("GET",path,session=False)[0],401)
+        self.assertEqual(self.req("GET",path,headers=headers,session=False)[:2],
+                         (200,{"schema":1,"enabled":False,"busy":False}))
+        with patch.object(launcher.subprocess,"Popen",side_effect=AssertionError("lancement interdit")):
+            self.assertEqual(self.req("POST",path,body,headers,session=False)[0],400)
+            self.assertEqual(self.req("POST",path,body,{"Cookie":session._cookie,"X-AI-Studio":"1"},session=False)[0],403)
+        captures=[]
+        class Pipe:
+            def __enter__(self):
+                return self
+            def __exit__(self,*_):
+                pass
+            def write(self,data):
+                captures.append(data)
+                return len(data)
+            def flush(self):
+                pass
+        class Process:
+            stdin=Pipe()
+            def poll(self):
+                return None
+        with patch.object(launcher,"available",return_value=True),patch.object(launcher.subprocess,"Popen",return_value=Process()) as spawn:
+            self.assertEqual(self.req("POST",path,{**body,"confirm":False},headers,session=False)[0],400)
+            self.assertEqual(self.req("POST",path,{**body,"expected_revision":2},headers,session=False)[0],409)
+            self.assertEqual(self.req("POST",path,{**body,"command":"bad"},headers,session=False)[0],400)
+            spawn.assert_not_called()
+            self.assertEqual(self.req("POST",path,body,headers,session=False)[:2],
+                             (202,{"schema":1,"id":p["id"],"revision":1,"status":"started"}))
+            self.assertEqual(self.req("POST",path,body,headers,session=False)[0],409)
+            spawn.assert_called_once()
+            args,kwargs=spawn.call_args
+            self.assertEqual(args[0],[launcher.sys.executable,"-I",str(launcher.SCRIPT),"--launch-stdin"])
+            self.assertFalse(kwargs["shell"])
+            self.assertNotIn(session._cookie.split("=",1)[1],str(args)+str(kwargs))
+            self.assertNotIn("OPENAI_API_KEY",kwargs["env"])
+            self.assertEqual(len(captures),1)
+            native,page,snap=local.connect_handoff(captures[0])
+            self.assertEqual(snap,session.project(p["id"]))
+            self.assertEqual(native._cookie,session._cookie)
+            self.assertEqual(native.project(p["id"]),snap)
+            self.assertEqual(len(store.history(p["id"])),1)
+            wrong=json.loads(captures[0])
+            wrong["revision"]=2
+            with self.assertRaisesRegex(StudioError,"Projet modifié"):
+                local.connect_handoff(json.dumps(wrong).encode())
+            with self.assertRaises(local.TransportError):
+                local.connect_handoff(b"x"*1025)
+            self.assertEqual(self.req("GET",path,headers=headers,session=False)[1]["busy"],True)

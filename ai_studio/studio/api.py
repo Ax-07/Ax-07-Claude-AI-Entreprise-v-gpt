@@ -51,6 +51,9 @@ def _handle(handler, cfg, db, method, parts, q):
     try:
         store = Store(cfg)
         if method == "GET":
+            if parts==["native-launch"]:
+                from .native_launch import capability
+                return handler._send(200,capability(handler.server))
             if len(parts)==3 and parts[0]=="native-library" and parts[2]=="license":
                 from .native_rights import detail
                 return handler._send(200,detail(store,parts[1]))
@@ -105,7 +108,10 @@ def _handle(handler, cfg, db, method, parts, q):
                 require(handler.headers.get_content_type() == "application/octet-stream", "Fichier binaire attendu")
                 length = content_length(handler, MAX_BYTES)
                 return handler._send(200, import_stream(cfg, store, handler.rfile, q("name"), length))
-            data = body(handler,strict=bool(parts and parts[0] in ("arrangements","native-projects","native-library")))
+            data = body(handler,strict=bool(parts and parts[0] in ("arrangements","native-projects","native-library","native-launch")))
+            if parts==["native-launch"]:
+                from .native_launch import launch
+                return handler._send(202,launch(handler,store,data))
             if len(parts)==3 and parts[0]=="native-library" and parts[2]=="license":
                 from .native_rights import update
                 fields(data,("document","expected","expected_version"))

@@ -14,6 +14,7 @@ import Timeline from './TimelineView';
 import ExportPanel from './ExportPanel';
 import ArrangementPanel from './ArrangementPanel';
 import ProgramMonitor from './ProgramMonitor';
+import NativeLaunch from './NativeLaunch';
 import ClipEffects,{toEffectDraft,readEffects} from './ClipEffects';
 const uid=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
 type Intent={kind:'save';base:Project;document:Doc;selected:string|null;label:string}|{kind:'undo'|'redo';base:Project;label:string};
@@ -48,6 +49,7 @@ export default function MontagePage({id}:{id:string}){
  const seek=(v:number)=>{setPlaying(false);setHead(Math.max(0,Math.min(MAX_TIME,v)));};
  const compatibleTracks=doc&&source?doc.tracks.filter(t=>!t.locked&&compatible(t,source)):[];
  return <main id="main" tabIndex={-1} className="grid min-w-0 content-start gap-3"><header className="flex flex-wrap items-center justify-between gap-2"><div><a className="text-sm text-primary underline" href="/react-preview/index.html#/studio">← Projets Studio</a><h1 className="text-2xl font-semibold">{doc?.name??'Montage vidéo'}</h1><p className="text-sm text-muted-foreground">{p?'Révision '+p.revision+' · '+doc?.settings.width+'×'+doc?.settings.height:'Chargement du projet'}</p></div><div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy||!!intent} onClick={()=>void reload()}>Relire</Button><a className="text-sm text-primary underline self-center" href={montageHref(id)}>Éditeur historique complet</a></div></header>
+ {p&&<NativeLaunch key={p.id} project={p} disabled={disabled} onLaunch={()=>setPlaying(false)}/>}
  {(q.isPending||a.isPending)&&<Skeleton className="h-48"/>}{q.isError&&<p role="alert">{q.error.message}</p>}{a.isError&&<p role="alert">{a.error.message}</p>}
  {doc&&p&&<>{doc.archived&&<p role="note">Projet archivé : lecture seule.</p>}
  <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)]">

@@ -3,7 +3,8 @@ from dataclasses import dataclass, field
 import http.client
 import json
 
-from .agent_local_transport import open_owner_session, TransportError
+from .agent_local_transport import open_owner_session, TransportError, TOKEN
+import re
 from .models import ident, integer, label, require, validate, fields, MAX_TIME
 from .native_projects import PAGE, MAX_OFFSET
 
@@ -104,6 +105,26 @@ def connect(link):
     port,cookie=open_owner_session(link)
     session=ProjectSession(port,cookie)
     return session,session.projects()
+
+
+def connect_handoff(raw):
+    """Canal anonyme du lanceur local, pas de bootstrap ni rotation de session."""
+    try:
+        require(isinstance(raw,bytes) and 0<len(raw)<=1024,"Transfert local invalide")
+        data=json.loads(raw,object_pairs_hook=_pairs,parse_constant=_constant)
+        fields(data,("schema","port","token","id","revision"))
+        require(type(data["schema"]) is int and data["schema"]==1,"Version de transfert invalide")
+        port=integer(data["port"],1,65535)
+        token=data["token"]
+        require(isinstance(token,str) and re.fullmatch(TOKEN,token),"Session transférée invalide")
+        pid=ident(data["id"])
+        revision=integer(data["revision"],1,2**63-1)
+    except (ValueError,TypeError,KeyError,RecursionError):
+        raise TransportError("Transfert de session locale invalide.") from None
+    session=ProjectSession(port,f"studio_session_{port}={token}")
+    snapshot=session.project(pid)
+    require(snapshot["revision"]==revision,"Projet modifié depuis le lancement : relance depuis React")
+    return session,session.projects(),snapshot
 
 
 def timeline_rows(snapshot):

@@ -572,3 +572,46 @@ réel. Tests HTTP : partage du registre, déclaration explicite,
 conflit de contenu/version, révocation, révision obsolète, absence
 de mutation des révisions projet. Le contrôle Creative côté natif
 reste en lecture seule ; tests historiques de provenance conservés.
+
+
+## Lot 08E — Lancement du Studio natif depuis React
+
+Recette 08D Windows positive ; correction du test de révocation :
+le helper owner_cookie créait une session et invalidait celle utilisée
+par le test. Réutilisation du cookie existant dans ce test uniquement.
+
+Le bouton « Ouvrir dans le Studio natif » est disponible sur la page
+Montage React lorsque le serveur Windows normal a été démarré avec
+--studio-natif, PySide6 installé et aucun processus natif déjà lancé
+par ce serveur. GET native-launch renvoie disponibilité/occupation ;
+POST avec confirmation, ID et révision attendue, contrôles communs de
+session, origine exacte et mode normal. Pas de lancement en démo,
+pas de chemin, commande, port ou jeton fourni par React. Le lanceur
+utilise un script fixe du dépôt, le Python courant, -I, sans shell,
+environnement restreint, et un pipe stdin anonyme vers le processus.
+Le cookie propriétaire courant est transmis uniquement au processus
+local ; pas de bootstrap ni rotation de session, pas de jeton dans
+argv, URL, réponse HTTP, logs ou fichier. Le Studio relit le projet
+et exige la révision attendue. Les deux interfaces partagent la
+session et les protections de révision existantes ; une nouvelle
+connexion ou l'arrêt du serveur invalide les deux.
+
+202 signifie processus démarré et transfert écrit, pas ouverture
+graphique confirmée. Un processus lancé via React à la fois par
+instance serveur, aucun arrêt forcé du Studio (brouillon possible).
+Un Studio lancé manuellement n'est pas détecté. La fermeture du serveur
+ne tue pas le Studio ; il faudra reconnecter sa session ou le fermer.
+Pas de synchronisation temps réel ni de changement de permissions
+du moteur des agents. Relire le projet React après édition native.
+Le bouton est désactivé si une modification React est en attente.
+
+Recette Windows : fermer le Studio précédent, arrêter le serveur,
+git pull, puis python -m ai_studio serveur --port 18765 --studio-natif
+(le navigateur s'ouvre avec le bootstrap habituel). Depuis la page
+React Montage d'un projet, confirmer « Ouvrir dans le Studio natif ».
+Vérifier l'ouverture du bon projet et la session React toujours valide,
+le refus d'un second lancement, la sauvegarde native, Relire côté React,
+puis fermer et relancer. Aucune installation de protocole Windows
+ni dépendance supplémentaire. Les tests simulent Popen et vérifient
+le vrai transport HTTP et le contrat React ; ouverture graphique
+Windows à qualifier.
