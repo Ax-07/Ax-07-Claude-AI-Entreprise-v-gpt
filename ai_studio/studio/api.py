@@ -51,6 +51,12 @@ def _handle(handler, cfg, db, method, parts, q):
     try:
         store = Store(cfg)
         if method == "GET":
+            if len(parts)==3 and parts[0]=="native-library" and parts[2]=="license":
+                from .native_rights import detail
+                return handler._send(200,detail(store,parts[1]))
+            if len(parts)==3 and parts[0]=="native-projects" and parts[2]=="rights":
+                from .native_rights import project_report
+                return handler._send(200,project_report(store,parts[1],q("revision")))
             if parts == ["native-library"]:
                 from .native_library import catalog
                 return handler._send(200, catalog(store, q("offset"), q("locate")))
@@ -99,7 +105,11 @@ def _handle(handler, cfg, db, method, parts, q):
                 require(handler.headers.get_content_type() == "application/octet-stream", "Fichier binaire attendu")
                 length = content_length(handler, MAX_BYTES)
                 return handler._send(200, import_stream(cfg, store, handler.rfile, q("name"), length))
-            data = body(handler,strict=bool(parts and parts[0] in ("arrangements","native-projects")))
+            data = body(handler,strict=bool(parts and parts[0] in ("arrangements","native-projects","native-library")))
+            if len(parts)==3 and parts[0]=="native-library" and parts[2]=="license":
+                from .native_rights import update
+                fields(data,("document","expected","expected_version"))
+                return handler._send(200,update(store,parts[1],data["document"],data["expected"],data["expected_version"]))
             if len(parts)==3 and parts[0]=="native-projects" and parts[2]=="save":
                 from .native_projects import save
                 fields(data,("expected_revision","document"))

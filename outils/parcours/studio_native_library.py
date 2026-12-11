@@ -1,7 +1,8 @@
 """08B.1 : dialogue Qt pour la médiathèque commune et l'import explicite."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from ai_studio.studio import library_local_transport as lib
+from ai_studio.studio import library_local_transport as lib, rights_local_transport as rights
+from ai_studio.studio.repository import license_document
 from ai_studio.studio.models import TICKS
 
 STATUS={"unknown":"Inconnue","owned":"Déclarée détenue","licensed":"Sous licence",
@@ -12,12 +13,12 @@ KIND={"audio":"Audio","video":"Vidéo","image":"Image"}
 def show_library(parent,session):
     from PySide6.QtCore import Qt,QTimer
     from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,
-                                   QTreeWidget,QTreeWidgetItem,QHeaderView,QFileDialog,QMessageBox)
+                                   QTreeWidget,QTreeWidgetItem,QHeaderView,QFileDialog,QMessageBox,QComboBox,QLineEdit,QFormLayout)
 
     class Library(QDialog):
         def __init__(self):
             super().__init__(parent)
-            self.setWindowTitle("Command HQ | Médiathèque — 08B.1")
+            self.setWindowTitle("Command HQ | Médiathèque — 08D")
             self.resize(1040,560)
             self.page=None
             self.future=None
@@ -45,8 +46,9 @@ def show_library(parent,session):
             self.next=QPushButton("Suivant")
             self.refresh=QPushButton("Actualiser")
             self.add=QPushButton("Importer un fichier")
+            self.rights=QPushButton("Licence / droits")
             self.close_button=QPushButton("Fermer")
-            for b in (self.prev,self.next,self.refresh,self.add):
+            for b in (self.prev,self.next,self.refresh,self.add,self.rights):
                 nav.addWidget(b)
             nav.addStretch(1)
             nav.addWidget(self.close_button)
@@ -59,6 +61,8 @@ def show_library(parent,session):
             self.next.clicked.connect(lambda:self.load(self.page["offset"]+lib.PAGE))
             self.refresh.clicked.connect(lambda:self.load(self.page["offset"] if self.page else 0))
             self.add.clicked.connect(self.choose)
+            self.rights.clicked.connect(self.open_rights)
+            self.tree.itemSelectionChanged.connect(self.controls)
             self.close_button.clicked.connect(self.reject)
             self.load(0)
 
@@ -68,6 +72,7 @@ def show_library(parent,session):
             self.next.setEnabled(idle and bool(self.page and self.page["more"]))
             self.refresh.setEnabled(idle)
             self.add.setEnabled(idle)
+            self.rights.setEnabled(idle and self.tree.currentItem() is not None)
             self.close_button.setEnabled(idle)
             self.tree.setEnabled(idle)
 
@@ -82,6 +87,79 @@ def show_library(parent,session):
         def load(self,offset):
             self.status.setText("Lecture du catalogue…")
             self.start("page",lib.page,session,offset)
+
+        def open_rights(self):
+            item=self.tree.currentItem()
+            if self.future is None and item is not None:
+                self.status.setText("Lecture de la déclaration actuelle…")
+                self.start("rights",rights.detail,session,item.data(0,Qt.ItemDataRole.UserRole))
+
+        def edit_rights(self,base):
+            dialog=QDialog(self)
+            dialog.setWindowTitle("Déclaration de licence")
+            dialog.resize(640,350)
+            layout=QVBoxLayout(dialog)
+            title=QLabel(base["filename"])
+            title.setTextFormat(Qt.TextFormat.PlainText)
+            title.setWordWrap(True)
+            layout.addWidget(title)
+            locked=base["creative_reserved"] or base["revoked"]
+            note=QLabel("Provenance réservée ou révoquée : consultation uniquement." if locked else
+                        "Déclaration du propriétaire, pas une preuve juridique. Vérifie que tu disposes réellement "
+                        "des droits correspondant à l'usage prévu. La référence est du texte, aucun fichier n'est joint.")
+            note.setWordWrap(True)
+            layout.addWidget(note)
+            version=base["version"]
+            layout.addWidget(QLabel("Historique de provenance : version "+str(version) if version is not None
+                                    else "Licence locale non versionnée"))
+            form=QFormLayout()
+            status=QComboBox()
+            for code,label in STATUS.items():
+                status.addItem(label,code)
+            status.setCurrentIndex(status.findData(base["license"]["status"]))
+            form.addRow("Statut",status)
+            fields={}
+            for key,caption,limit in (("holder","Titulaire / ayant droit",200),
+                                       ("reference","Référence / justificatif",500),("notes","Notes",1000)):
+                field=QLineEdit()
+                field.setMaxLength(limit)
+                field.setText(base["license"][key])
+                field.setReadOnly(locked)
+                form.addRow(caption,field)
+                fields[key]=field
+            status.setEnabled(not locked)
+            layout.addLayout(form)
+            row=QHBoxLayout()
+            close=QPushButton("Fermer")
+            save=QPushButton("Enregistrer la déclaration")
+            save.setEnabled(not locked)
+            row.addStretch(1)
+            row.addWidget(save)
+            row.addWidget(close)
+            layout.addLayout(row)
+            result={}
+            def confirm():
+                try:
+                    value=license_document({"status":status.currentData(),**{k:v.text() for k,v in fields.items()}})
+                    if value==base["license"]:
+                        dialog.reject()
+                        return
+                    if QMessageBox.question(dialog,"Confirmer la déclaration",
+                            "Enregistrer cette déclaration dans la médiathèque commune ? "
+                            "Elle sera visible dans React et ne vaut pas autorisation de publier.",
+                            QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,
+                            QMessageBox.StandardButton.No)==QMessageBox.StandardButton.Yes:
+                        result.update(value)
+                        dialog.accept()
+                except ValueError as exc:
+                    QMessageBox.warning(dialog,"Déclaration invalide",str(exc))
+            save.clicked.connect(confirm)
+            close.clicked.connect(dialog.reject)
+            if dialog.exec()==QDialog.DialogCode.Accepted and result:
+                self.status.setText("Enregistrement de la déclaration…")
+                self.start("rights_update",rights.update,session,base,result,confirmed=True)
+            else:
+                self.status.setText("Consultation terminée, aucune modification.")
 
         def choose(self):
             path,_=QFileDialog.getOpenFileName(self,"Choisir un média local","",
@@ -108,7 +186,13 @@ def show_library(parent,session):
             self.future=self.action=None
             try:
                 result=future.result()
-                if action=="upload":
+                if action=="rights":
+                    self.edit_rights(result)
+                elif action=="rights_update":
+                    self.imported=result
+                    self.status.setText("Déclaration enregistrée · actualisation…")
+                    self.start("after_rights",lib.page,session,locate=result["id"])
+                elif action=="upload":
                     self.status.setText("Import confirmé ou média déjà présent : "+result["filename"]+
                                         " · actualisation du catalogue…")
                     self.imported=result
@@ -124,16 +208,22 @@ def show_library(parent,session):
                             f"{a['size']/1048576:.2f} Mio",dimensions,a["codec"],rights])
                         item.setData(0,Qt.ItemDataRole.UserRole,a["id"])
                         self.tree.addTopLevelItem(item)
-                        if action=="after_upload" and a["id"]==self.imported["id"]:
+                        if action in ("after_upload","after_rights") and a["id"]==self.imported["id"]:
                             self.tree.setCurrentItem(item)
                             self.tree.scrollToItem(item)
                     prefix=("Import confirmé ou déjà présent : "+self.imported["filename"]+" · ") if action=="after_upload" else ""
+                    if action=="after_rights":
+                        prefix="Déclaration enregistrée : "+self.imported["filename"]+" · "
                     self.status.setText(prefix+f"{len(result['assets'])} média(s) · page {result['offset']//lib.PAGE+1}.")
             except ValueError as exc:
-                self.status.setText(("Import confirmé, actualisation échouée : " if action=="after_upload" else "")+str(exc))
+                prefix={"after_upload":"Import confirmé, actualisation échouée : ",
+                        "after_rights":"Déclaration enregistrée, actualisation échouée : "}.get(action,"")
+                self.status.setText(prefix+str(exc))
             except Exception:
-                self.status.setText("Import confirmé, actualisation échouée." if action=="after_upload" else
-                                    "Résultat non confirmé. Actualise le catalogue avant de réessayer.")
+                self.status.setText({"after_upload":"Import confirmé, actualisation échouée.",
+                                     "after_rights":"Déclaration enregistrée, actualisation échouée.",
+                                     "rights_update":"Déclaration non confirmée. Relis la licence."}.get(action,
+                                    "Résultat non confirmé. Actualise le catalogue avant de réessayer."))
             finally:
                 self.controls()
 

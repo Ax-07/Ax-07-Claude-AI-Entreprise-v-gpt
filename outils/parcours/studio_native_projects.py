@@ -34,7 +34,7 @@ def main():
     class Window(QWidget):
         def __init__(self):
             super().__init__()
-            self.setWindowTitle("Command HQ | Studio natif — Lot 08C")
+            self.setWindowTitle("Command HQ | Studio natif — Lot 08D")
             self.resize(1160,760)
             self.session=None
             self.page=None
@@ -102,11 +102,13 @@ def main():
             self.proxy_button=QPushButton("Tester les proxies")
             self.preview_button=QPushButton("Aperçu MLT (muet)")
             self.player_button=QPushButton("Moniteur interactif")
+            self.rights_button=QPushButton("Bilan des droits")
             self.cancel_button=QPushButton("Annuler")
             media_controls.addWidget(self.verify_media)
             media_controls.addWidget(self.proxy_button)
             media_controls.addWidget(self.preview_button)
             media_controls.addWidget(self.player_button)
+            media_controls.addWidget(self.rights_button)
             media_controls.addWidget(self.cancel_button)
             media_controls.addStretch(1)
             rv.addLayout(media_controls)
@@ -143,6 +145,7 @@ def main():
             self.proxy_button.clicked.connect(self.check_proxies)
             self.preview_button.clicked.connect(self.check_preview)
             self.player_button.clicked.connect(self.open_player)
+            self.rights_button.clicked.connect(self.check_rights)
             self.cancel_button.clicked.connect(self.cancel_check)
             self.catalog.itemSelectionChanged.connect(self.controls)
             self.catalog.itemDoubleClicked.connect(lambda *_: self.open_project())
@@ -166,6 +169,7 @@ def main():
             self.proxy_button.setEnabled(not busy and connected and self.snapshot is not None)
             self.preview_button.setEnabled(not busy and connected and self.snapshot is not None)
             self.player_button.setEnabled(not busy and connected and self.snapshot is not None)
+            self.rights_button.setEnabled(not busy and connected and self.snapshot is not None)
             self.cancel_button.setEnabled(busy and self.action in ("media","proxy","preview") and self.cancel_media is not None
                                           and not self.cancel_media.is_set())
 
@@ -236,6 +240,40 @@ def main():
             pid=rows[0].data(0,Qt.ItemDataRole.UserRole)
             self.clear_snapshot()
             self.start("project",self.session.project,pid)
+
+        def check_rights(self):
+            if self.future is not None or self.session is None or self.snapshot is None:
+                return
+            from ai_studio.studio import rights_local_transport
+            self.start("rights",rights_local_transport.report,self.session,self.snapshot)
+
+        def show_rights(self,result):
+            dialog=QDialog(self)
+            dialog.setWindowTitle("Bilan déclaratif avant diffusion")
+            dialog.resize(760,470)
+            layout=QVBoxLayout(dialog)
+            items=result["assets"]
+            count=sum(a["declared"] for a in items)
+            note=QLabel(f"Révision {result['revision']} · {count}/{len(items)} médias placés avec statut déclaré suffisant. "
+                        "Pistes masquées/muettes incluses. Ce bilan n'est ni une preuve de droits, ni une validation "
+                        "d'export ou de publication. Les contrôles du Centre de décisions restent obligatoires.")
+            note.setWordWrap(True)
+            layout.addWidget(note)
+            tree=QTreeWidget()
+            tree.setColumnCount(3)
+            tree.setHeaderLabels(["Média","Statut","Bilan"])
+            tree.header().setSectionResizeMode(0,QHeaderView.ResizeMode.Stretch)
+            for a in items:
+                conclusion=("Creative réservé" if a["creative_reserved"] else "Source révoquée" if a["revoked"] else
+                            "Déclaration présente" if a["declared"] else "À régulariser")
+                labels={"unknown":"Inconnue","owned":"Droits détenus déclarés","licensed":"Sous licence",
+                        "public_domain":"Domaine public déclaré","restricted":"Restreinte"}
+                tree.addTopLevelItem(QTreeWidgetItem([a["filename"],labels[a["status"]],conclusion]))
+            layout.addWidget(tree)
+            close=QPushButton("Fermer")
+            close.clicked.connect(dialog.accept)
+            layout.addWidget(close)
+            dialog.exec()
 
         def check_media(self):
             if self.future is not None or self.session is None or self.snapshot is None:
@@ -354,6 +392,9 @@ def main():
                         self.media_report.setText(f"{len(result['frames'])} image(s) MLT décodée(s) · révision {result['revision']}.")
                         self.show_preview(result)
                     self.status.setText("Aperçu muet · aucune modification du projet.")
+                elif action=="rights":
+                    self.show_rights(result)
+                    self.status.setText("Bilan déclaratif consulté · aucune publication ni export.")
                 elif action=="connect":
                     self.session,result=result
                     self.show_page(result)
@@ -362,14 +403,14 @@ def main():
                 else:
                     self.show_snapshot(result)
             except ValueError as exc:
-                if action in ("media","proxy","preview"):
+                if action in ("media","proxy","preview","rights"):
                     self.media_report.setText("Vérification refusée : "+str(exc))
                     self.status.setText("Recharge le projet ou reconnecte la session si nécessaire.")
                 else:
                     self.disconnect()
                     self.status.setText("Lecture refusée : "+str(exc))
             except Exception:
-                if action in ("media","proxy","preview"):
+                if action in ("media","proxy","preview","rights"):
                     self.media_report.setText("Vérification interrompue ; résultat non confirmé.")
                     self.status.setText("Recharge le projet ou reconnecte la session si nécessaire.")
                 else:

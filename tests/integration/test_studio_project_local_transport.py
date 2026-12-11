@@ -414,3 +414,89 @@ class NativeProjectTransportTest(ServerBase):
         with self.assertRaisesRegex(StudioError,"archivé"):
             save.save(session,archived,archived,confirmed=True)
         self.assertEqual(store.get(p["id"])["revision"],4)
+
+
+    def test_native_rights_shared_declarations_and_project_report(self):
+        from ai_studio.studio import rights_local_transport as rights
+        from ai_studio.studio.models import Conflict
+        from ai_studio.studio.repository import EMPTY_LICENSE
+        store=Store(self.cfg)
+        with patch.object(media,"probe",return_value=("audio",6*TICKS,None,None,"pcm_s16le")):
+            asset=media.import_stream(self.cfg,store,io.BytesIO(b"rights"),"son.wav",6)
+            unused=media.import_stream(self.cfg,store,io.BytesIO(b"unused"),"autre.wav",6)
+        aid=asset["id"]
+        project=store.create("Montage droits")
+        doc=deepcopy(project["document"])
+        doc["asset_ids"]=[aid,unused["id"]]
+        doc["tracks"]=[{"id":"a"*32,"type":"audio","name":"Audio","locked":False,"hidden":True,
+                        "muted":True,"clips":[{"id":"b"*32,"asset_id":aid,"start":0,
+                        "source_in":0,"duration":TICKS}]}]
+        store.change(project["id"],1,"save",doc)
+        session,_=transport.connect(self.link())
+        snap=session.project(project["id"])
+        base=rights.detail(session,aid)
+        self.assertEqual(base["license"],EMPTY_LICENSE)
+        self.assertIsNone(base["version"])
+        report=rights.report(session,snap)
+        self.assertFalse(report["all_declared"])
+        self.assertEqual([a["id"] for a in report["assets"]],[aid])
+        value={"status":"licensed","holder":"Titulaire","reference":"Contrat test","notes":"Usage limité"}
+        with self.assertRaisesRegex(StudioError,"Confirmation"):
+            rights.update(session,base,value)
+        self.assertEqual(rights.detail(session,aid),base)
+        result=rights.update(session,base,value,confirmed=True)
+        self.assertEqual(result["license"],value)
+        self.assertEqual(rights.detail(session,aid),result)
+        self.assertEqual(next(a for a in store.media_list() if a["id"]==aid)["license"],value)
+        self.assertTrue(rights.report(session,snap)["all_declared"])
+        with self.assertRaises(Conflict):
+            rights.update(session,base,EMPTY_LICENSE,confirmed=True)
+        store.set_license(aid,{**value,"status":"restricted"},value)
+        self.assertFalse(rights.report(session,snap)["all_declared"])
+        self.assertEqual(session.project(project["id"]),snap)
+        self.assertEqual(len(store.history(project["id"])),2)
+        path=rights.PREFIX+"/native-library/"+aid+"/license"
+        self.assertEqual(self.req("GET",path,session=False)[0],401)
+        body={"document":value,"expected":value,"expected_version":None}
+        self.assertEqual(self.req("POST",path,body,{"X-AI-Studio":"1"},session=False)[0],401)
+        self.assertEqual(self.req("POST",path,body,{"X-AI-Studio":"1"})[0],403)
+        doc["name"]="Révision suivante"
+        store.change(project["id"],2,"save",doc)
+        with self.assertRaises(rights.TransportError):
+            rights.report(session,snap)
+
+    def test_native_rights_versioned_provenance_and_revocation(self):
+        from ai_studio.studio import rights_local_transport as rights
+        from ai_studio.studio import provenance
+        from ai_studio.studio.repository import EMPTY_LICENSE
+        from ai_studio.studio.models import Conflict
+        store=Store(self.cfg)
+        with patch.object(media,"probe",return_value=("image",0,16,16,"png")):
+            asset=media.import_stream(self.cfg,store,io.BytesIO(b"image"),"image.png",5)
+        aid=asset["id"]
+        with store.transaction(True) as conn:
+            provenance.attach(conn,aid,{"version":2,"kind":"socle_image","id":1,
+                                       "sha256":asset["sha256"],"updated_at":"2026-12-10"})
+        session,_=transport.connect(self.link())
+        base=rights.detail(session,aid)
+        self.assertEqual(base["version"],1)
+        value={**EMPTY_LICENSE,"status":"owned","holder":"Propriétaire"}
+        changed=rights.update(session,base,value,confirmed=True)
+        self.assertEqual(changed["version"],2)
+        self.assertEqual(rights.update(session,changed,value,confirmed=True),changed)
+        store.set_license(aid,EMPTY_LICENSE,value,expected_version=2)
+        # Même contenu qu'au départ, mais nouvelle version : conflit ABA.
+        with self.assertRaises(Conflict):
+            rights.update(session,base,value,confirmed=True)
+        store.set_license(aid,{**EMPTY_LICENSE,"status":"restricted","reference":provenance.REVOKED_REFERENCE},
+                          EMPTY_LICENSE,expected_version=3)
+        revoked=rights.detail(session,aid)
+        self.assertTrue(revoked["revoked"])
+        self.assertEqual(revoked["version"],4)
+        with self.assertRaises(StudioError):
+            rights.update(session,revoked,value,confirmed=True)
+        path=rights.PREFIX+"/native-library/"+aid+"/license"
+        headers={"X-AI-Studio":"1","Origin":f"http://127.0.0.1:{self.port}"}
+        self.assertEqual(self.req("POST",path,{"document":value,"expected":revoked["license"],
+                                              "expected_version":4},headers)[0],400)
+        self.assertEqual(rights.detail(session,aid),revoked)

@@ -203,17 +203,20 @@ class Store:
 
     def set_license(self, aid, document, expected, *, expected_version=None):
         with self.transaction(True) as conn:
-            if ident(aid) not in self.assets(conn):
-                raise Missing("Média introuvable")
-            current = asset_license(conn, aid)
-            if current != expected:
-                raise Conflict("Licence modifiée : recharge la médiathèque")
-            value = license_document(document)
-            from .provenance import advance
-            advance(conn,aid,value,current,expected_version)
-            conn.execute("INSERT INTO studio_licenses VALUES(?,?) ON CONFLICT(asset_id) DO UPDATE SET document=excluded.document",
-                         (aid, json.dumps(value, ensure_ascii=True, sort_keys=True)))
-            return value
+            return self._set_license(conn,aid,document,expected,expected_version=expected_version)
+
+    def _set_license(self,conn,aid,document,expected,*,expected_version=None):
+        if ident(aid) not in self.assets(conn):
+            raise Missing("Média introuvable")
+        current = asset_license(conn, aid)
+        if current != expected:
+            raise Conflict("Licence modifiée : recharge la médiathèque")
+        value = license_document(document)
+        from .provenance import advance
+        advance(conn,aid,value,current,expected_version)
+        conn.execute("INSERT INTO studio_licenses VALUES(?,?) ON CONFLICT(asset_id) DO UPDATE SET document=excluded.document",
+                     (aid, json.dumps(value, ensure_ascii=True, sort_keys=True)))
+        return value
 
 
 def public_asset(a):

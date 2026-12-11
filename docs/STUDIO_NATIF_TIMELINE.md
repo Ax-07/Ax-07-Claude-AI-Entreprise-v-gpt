@@ -529,3 +529,46 @@ projet 16:9, sans image ni effet. Les tests de contrat HTTP couvrent
 sauvegarde, réouverture, historique, concurrence, réponse perdue,
 archivage, origine/session et absence de doublon. Recette réelle
 Windows à effectuer ; la CI n'exécute pas Qt/MLT natif.
+
+
+## Lot 08D — Déclarations de licence et bilan avant diffusion
+
+08C : CI 48595650195 réussie et recette utilisateur Windows positive.
+Le serveur de recette utilise désormais le port 18765 (8765 renvoyait
+404 sur /session/challenge, conflit de port suspecté, non démontré).
+Aucune modification de clé ni de données nécessaire.
+
+Médiathèque : sélectionner un média, « Licence / droits », consulter
+ou renseigner statut, titulaire, référence textuelle, notes, confirmer.
+Pas de pièce justificative binaire, ni vérification juridique.
+Mêmes déclarations que React, même table studio_licenses, même
+validateur et même historique de provenance si présent. Le nouveau
+port natif compare le document attendu et la version de provenance
+dans une transaction ; la mutation appelle Store._set_license, partagé
+avec Store.set_license. Pas de nouvelle version en cas de non-modification.
+Les licences ordinaires non versionnées gardent le contrôle par contenu
+existant (pas de détection ABA pour ces licences). Les sources Creative
+réservées ou révoquées sont en lecture seule sur le port natif ;
+le marqueur interne de révocation ne peut pas être saisi par ce port.
+Après réponse incertaine, relire la licence avant une nouvelle demande ;
+aucune relance automatique.
+
+Projet ouvert : « Bilan des droits », lecture de la révision actuelle
+avec contrôle de concurrence. Tous les médias effectivement placés,
+y compris pistes masquées ou muettes ; médias non placés exclus.
+Statuts déclaratifs suffisants selon ALLOWED_LICENSES existant,
+hors sources réservées/révoquées. Ce bilan conservateur ne représente
+pas un plan d'export précis ; il ne valide aucun droit réel.
+Le contrôle de publication existant dans studio_publication reste
+inchangé ; export local et publication ne sont pas déclenchés par le
+Studio natif dans ce lot. Pas de durcissement global du port React
+ni modification des règles historiques de rendu local.
+
+Recette Windows : déclarer uniquement des droits réels sur un média
+personnel, relire, fermer/rouvrir le catalogue et vérifier le bilan
+sur un montage enregistré. Pour un média inconnu, le bilan indique
+« À régulariser ». Ne pas attribuer une licence fictive à un média
+réel. Tests HTTP : partage du registre, déclaration explicite,
+conflit de contenu/version, révocation, révision obsolète, absence
+de mutation des révisions projet. Le contrôle Creative côté natif
+reste en lecture seule ; tests historiques de provenance conservés.
