@@ -31,5 +31,6 @@ export function groupPreview(doc:Doc,assets:Map<string,Asset>,ids:string[],delta
   if(doc.archived||members.some(({track:t})=>t.locked))throw Error('Piste verrouillée ou projet archivé.');
   for(const {track,clip} of members)validateClip(others.get(track.id)!,{...clip,start:clip.start+delta},assets);
  }catch(e){error=e instanceof Error?e.message:'Déplacement invalide.';}
+ if(delta===0)delta=0; // normaliser -0 à la borne gauche
  return {op:{kind:'move-group',ids:[...ids],delta},items:members.map(({track,clip})=>({clip,trackId:track.id,start:clip.start+delta})),guide,error,changed:delta!==0};
 }

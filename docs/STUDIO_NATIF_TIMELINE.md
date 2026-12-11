@@ -1190,3 +1190,36 @@ trim collectif dans ce lot. Tests des opérations pures et politique
 de confirmation ; recette Windows : sélectionner plusieurs clips
 sur une ou plusieurs pistes, glisser, contrôler les écarts,
 Ctrl+Z/Ctrl+Y, collision/verrou, suppression annulée puis confirmée.
+
+
+### Cycle automatique du moniteur natif (08F.3.5.3 bis)
+
+CI sélection multiple 48866130493 : échec sur -0 JS à la borne
+gauche, normalisé à 0. Le moniteur natif prépare automatiquement
+la révision enregistrée à l'entrée dans la vue, sans clic de
+confirmation supplémentaire. Ne lance pas un projet vide/archivé
+ou un serveur sans moteur natif. Une session prête/en préparation
+de la même révision est adoptée. Sur révision obsolète, attendre
+l'arrêt ; sur autre projet, fermer la session propriétaire observée
+puis attendre. Ouverture avec expected_revision et contrôles
+serveur inchangés. Les révisions intermédiaires annulées ne sont
+pas ouvertes si leur commande n'est pas encore partie. Un POST
+déjà parti n'est pas annulé : sa réponse est mémorisée pour
+libérer la session si la vue a disparu. File unique par frontend,
+annulation des attentes au changement de vue/révision, arrêt
+non confirmé bloquant, pas de renvoi après échec. Sortie de la
+vue native : fermeture best-effort de la seule session connue
+par son ID, même si l'ouverture était en cours. La fermeture
+brutale du client / réseau ne garantit pas la requête ; les
+limites et l'arrêt du serveur existants restent les garde-fous.
+Diagnostics repliés avec arrêt manuel, relance et relecture.
+Arrêt volontaire suspend l'automatisme jusqu'à relance ou nouvelle
+entrée dans la vue. Pas de démarrage automatique du son ni de
+lecture. Échecs de préparation affichés ; pas de boucle de retry.
+Les proxies/mixages sont toujours reconstruits : pas encore de
+cache incrémental. Tests du contrôleur simulé et de la file.
+Recette Windows : ouvrir projet compatible sans clic Préparer,
+attendre image, éditer plusieurs fois, vérifier dernière révision,
+passer à Source puis Natif, quitter/changer de projet, projet vide,
+arrêter via diagnostics et vérifier absence de relance. Le test
+de cycle réel WebView2/MLT reste manuel.
