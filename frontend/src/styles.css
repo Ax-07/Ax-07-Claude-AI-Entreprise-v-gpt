@@ -200,3 +200,23 @@
 .hq-city-artwork .hq-city-selected { filter:drop-shadow(0 0 5px #818cf8); }
 .hq-city-artwork .hq-city-decision { filter:drop-shadow(0 0 5px #fbbf24); }
 .hq-city-artwork .hq-city-blocked { filter:drop-shadow(0 0 5px #f87171); }
+
+
+/* Confirmations Studio : top layer native, sans style inline ni changement CSP. */
+.hq-confirmation-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(34rem, calc(100vw - 2rem));
+  max-width: none;
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--card-foreground);
+  box-shadow: 0 24px 80px rgb(0 0 0 / .55);
+}
+.hq-confirmation-dialog::backdrop { background: rgb(0 0 0 / .65); }
+body:has(.hq-confirmation-dialog[open]) { overflow: hidden; }

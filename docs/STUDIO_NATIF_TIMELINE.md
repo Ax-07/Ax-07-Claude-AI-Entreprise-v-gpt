@@ -872,3 +872,21 @@ natif, attendre Prêt, demander les trois positions et vérifier
 image demandée = décodée, fermer. Relancer puis modifier et
 enregistrer le projet, vérifier Révision obsolète. Fermer desktop.
 Pas de build .NET nécessaire dans ce lot.
+
+
+#### Ajustement UX — confirmations modales du Studio React
+
+Les confirmations de montage, projets/import, propositions assistées,
+exports, publication, modèles, voix et lancement Qt passent dans le
+composant partagé ConfirmationDialog. Dialog HTML modal (top layer
+Chromium/WebView2), thème Command HQ, fond bloqué, contenu défilable,
+focus initial sur le titre, retour du focus au déclencheur si possible.
+Échap annule seulement hors écriture ; pas de fermeture au clic extérieur.
+Conservation des cases de consentement, messages de coût/droits,
+validations de révision et fonctions de mutation existantes.
+Aucune nouvelle dépendance, aucun changement CSP, backend, droits ou
+moteur. Périmètre Studio uniquement ; autres modules à harmoniser
+progressivement. Recette Windows : ouvrir la timeline, ajouter une
+piste, vérifier dialogue centré et fond inactif, annuler/Échap sans
+écriture, réouvrir et confirmer, vérifier nouvelle révision.
+Vérifier également la confirmation de création de projet.
