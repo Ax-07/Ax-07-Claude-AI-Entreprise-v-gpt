@@ -615,3 +615,76 @@ puis fermer et relancer. Aucune installation de protocole Windows
 ni dépendance supplémentaire. Les tests simulent Popen et vérifient
 le vrai transport HTTP et le contrat React ; ouverture graphique
 Windows à qualifier.
+
+
+## Lot 08F.1 — Qualification de l'hôte desktop hybride
+
+08E : CI 48784955865 réussie et ouverture du Studio depuis React
+confirmée par le propriétaire sous Windows. Le build frontend se
+fait dans PowerShell (pnpm), Python/MLT dans UCRT64.
+
+Objectif : une fenêtre principale unique, pas de réencastrement Win32
+d'un processus étranger et pas de duplication du moteur de montage.
+Le navigateur historique et le lancement 08E restent fonctionnels.
+
+Point de vigilance technique : le catalogue PySide6 UCRT64 consulté
+le 11/12/2026 ne liste pas les bindings QtWebEngineWidgets. Qt WebView
+est un module distinct ; Qt 6.10+ sait utiliser WebView2 sous Windows,
+mais la présence du package Qt WebView ne garantit ni le plugin
+WebView2, ni ses bindings Python, ni son bon fonctionnement.
+Sources publiques :
+https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-pyside6
+https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-qt6-webview
+https://doc.qt.io/qt-6/qtwebview-index.html
+
+Aucune installation ni migration de Qt dans ce lot. Le script
+studio_desktop_probe.py --check signale les modules détectables,
+la version Qt et les fichiers du dossier de plugins webview.
+Ce diagnostic ne prouve pas qu'un moteur web est utilisable.
+
+--host ouvre une vraie fenêtre Qt hôte avec le même QWidget Studio
+que le lanceur 08E, construit dans l'unique QApplication. Les
+opérations de catalogue, médiathèque, droits, montage et moniteur
+restent celles du Studio existant. Les dialogues sont encore modaux,
+pas encore des panneaux de la timeline intégrés à la page React.
+
+Si QtWebEngineCore/Widgets sont importables, le panneau React
+optionnel utilise un profil WebEngine non persistant, limite les
+requêtes et navigations à l'origine loopback exacte du serveur,
+refuse les fenêtres supplémentaires, téléchargements et permissions.
+Il réutilise le cookie de la session native obtenue par connexion
+manuelle ; le cookie n'est pas injecté via JS ni en URL. Le chargement
+est déclenché après confirmation de l'ajout du cookie. Une
+déconnexion native détruit le panneau et demande la suppression
+des cookies. Aucun bridge JS natif, aucune commande depuis le web.
+Ne pas considérer ces contrôles comme un audit de sécurité complet.
+Un nouveau bootstrap invalide toujours les sessions précédentes.
+
+Si WebEngine n'est pas disponible, le bouton React est désactivé
+et le vrai espace Studio reste utilisable dans l'hôte. Ce n'est
+pas encore une intégration web réussie. Ne pas installer le
+PySide6 officiel pip dans le Python UCRT64 (risque d'incompatibilité
+avec le MLT déjà qualifié). Si le diagnostic confirme l'absence,
+qualifier un hôte WebView2 compatible ou une séparation du moteur
+natif et du renderer React par IPC borné avant 08F.2 ; ne pas
+présumer de la viabilité de ces solutions.
+
+Recette UCRT64 :
+    git pull --ff-only origin migration/react-frontend
+    python -I outils/parcours/studio_desktop_probe.py --check
+    python -I outils/parcours/studio_desktop_probe.py --host
+Serveur normal sur port 18765, sans --studio-natif pour ce
+prototype (éviter le lancement d'une fenêtre externe depuis React).
+Générer le lien avec python -m ai_studio lien et le coller dans le
+Studio intégré, pas dans un navigateur. Une seule connexion est
+nécessaire. Vérifier ouverture d'un projet et navigation dans
+l'hôte ; si le bouton Interface React est disponible, vérifier
+l'affichage du build React existant, le retour au Studio et la
+conservation de la session. Pas de rebuild React nécessaire ici.
+
+CI : contrats purs du diagnostic, origine et format du cookie,
+sans Qt/MLT et sans session réelle. Les comportements GUI,
+WebEngine, son et performance sont à qualifier sous Windows.
+L'intégration de la navigation React au Studio central,
+l'harmonisation, l'IPC des agents et le lanceur unique restent
+des lots suivants.

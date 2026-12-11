@@ -270,6 +270,11 @@ jobs:
       - name: Studio natif (édition de brouillon réel, sans Qt ni MLT)
         working-directory: .
         run: python -m unittest discover -s tests/modules/studio -p test_studio_project_draft.py -v
+      - name: Studio desktop (contrat local et diagnostic sans Qt)
+        working-directory: .
+        run: |
+          python -m unittest discover -s tests/modules/studio -p test_studio_desktop_probe.py -v
+          python -I outils/parcours/studio_desktop_probe.py --check
       - name: Studio natif (mixage PCM réel et horloge audio)
         working-directory: .
         run: python -m unittest discover -s tests/modules/studio -p test_studio_project_audio.py -v

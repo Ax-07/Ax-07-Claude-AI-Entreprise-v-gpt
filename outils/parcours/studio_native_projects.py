@@ -14,22 +14,12 @@ from ai_studio.studio.models import TICKS
 from ai_studio.studio.native_projects import PAGE
 
 
-def main(handoff=None):
+def create_workspace():
+    """Construire le véritable espace Studio dans un QApplication existant."""
     from PySide6.QtCore import Qt, QTimer
     from PySide6.QtGui import QColor, QBrush, QPen, QImage, QPixmap
     from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QLabel,QLineEdit,
         QPushButton,QTreeWidget,QTreeWidgetItem,QSplitter,QGraphicsScene,QGraphicsView,QHeaderView,QComboBox,QDialog)
-
-    app=QApplication([sys.argv[0]])
-    app.setStyle("Fusion")
-    app.setStyleSheet("""
-        QWidget {background:#151b25;color:#e5eaf2;font-size:13px;}
-        QLineEdit,QTreeWidget,QGraphicsView {background:#202938;border:1px solid #46566e;}
-        QHeaderView::section {background:#273448;color:#e5eaf2;padding:6px;border:0;}
-        QPushButton {background:#29384c;border:1px solid #50627e;padding:7px 12px;border-radius:4px;}
-        QPushButton:disabled {color:#738196;background:#1a222f;}
-        QTreeWidget::item:selected {background:#365c89;}
-    """)
 
     class Window(QWidget):
         def __init__(self):
@@ -484,7 +474,26 @@ def main(handoff=None):
             self.session=None
             event.accept()
 
-    window=Window()
+    return Window()
+
+
+def apply_style(app):
+    app.setStyle("Fusion")
+    app.setStyleSheet("""
+        QWidget {background:#151b25;color:#e5eaf2;font-size:13px;}
+        QLineEdit,QTreeWidget,QGraphicsView {background:#202938;border:1px solid #46566e;}
+        QHeaderView::section {background:#273448;color:#e5eaf2;padding:6px;border:0;}
+        QPushButton {background:#29384c;border:1px solid #50627e;padding:7px 12px;border-radius:4px;}
+        QPushButton:disabled {color:#738196;background:#1a222f;}
+        QTreeWidget::item:selected {background:#365c89;}
+    """)
+
+
+def main(handoff=None):
+    from PySide6.QtWidgets import QApplication
+    app=QApplication([sys.argv[0]])
+    apply_style(app)
+    window=create_workspace()
     window.show()
     if handoff is not None:
         window.start("handoff",transport.connect_handoff,handoff)
