@@ -568,6 +568,7 @@ class NativeProjectTransportTest(ServerBase):
     def test_native_monitor_revision_and_owner_boundary(self):
         import time
         import http.client
+        import json
         from ai_studio.studio import native_monitor as monitor
         store=Store(self.cfg)
         with patch.object(media,"probe",return_value=("video",6*TICKS,1920,1080,"h264")):
@@ -652,12 +653,41 @@ class NativeProjectTransportTest(ServerBase):
             frame=await_state(lambda r:r["session"]["frame_serial"] is not None and r["session"]["frame_serial"]>serial)
             self.assertEqual(fetch_frame(serial)[0],409)
             serial=frame["session"]["frame_serial"]
+            def sample_frame(data,extra=None):
+                conn=http.client.HTTPConnection("127.0.0.1",self.port,timeout=15)
+                try:
+                    conn.request("POST",path+"/"+sid+"/sample",json.dumps(data),
+                                 {**headers,"Content-Type":"application/json",**(extra or {})})
+                    response=conn.getresponse()
+                    return response.status,dict(response.getheaders()),response.read()
+                finally:
+                    conn.close()
+            sample_body={"position":20,"expected_revision":p["revision"]}
+            self.assertEqual(sample_frame({**sample_body,"position":30})[0],400)
+            self.assertEqual(sample_frame({**sample_body,"expected_revision":p["revision"]+1})[0],409)
+            self.assertEqual(sample_frame(sample_body,{"Origin":"http://example.invalid"})[0],403)
+            self.assertEqual(sample_frame(sample_body,{"Cookie":""})[0],401)
+            self.assertEqual(sample_frame(sample_body,{"X-AI-Studio":""})[0],403)
+            self.assertTrue(monitor.FRAME_SLOT.acquire(blocking=False))
+            try:
+                self.assertEqual(sample_frame(sample_body)[0],503)
+            finally:
+                monitor.FRAME_SLOT.release()
+            code,meta,raw=sample_frame(sample_body)
+            self.assertEqual(code,200)
+            self.assertEqual(meta["X-Studio-Position"],"20")
+            self.assertEqual(meta["X-Studio-Revision"],str(p["revision"]))
+            self.assertGreater(int(meta["X-Studio-Serial"]),serial)
+            self.assertEqual(raw,bytes((255,20,0))*(960*540))
+            self.assertEqual(fetch_frame(serial)[0],409)
+            serial=int(meta["X-Studio-Serial"])
             self.assertEqual(store.get(p["id"]),p)
             changed=deepcopy(doc)
             changed["name"]="Révision suivante"
             updated=store.change(p["id"],p["revision"],"save",changed)
             self.assertEqual(get()["session"]["state"],"stale")
             self.assertEqual(fetch_frame(serial)[0],409)
+            self.assertEqual(sample_frame(sample_body)[0],409)
             self.assertEqual(post("/"+sid+"/seek",{"position":0})[0],409)
             await_state(lambda r:not r["busy"])
             code,result=post("/open",{**body,"expected_revision":updated["revision"]})

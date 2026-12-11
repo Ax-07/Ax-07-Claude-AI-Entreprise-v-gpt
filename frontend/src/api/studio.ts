@@ -144,12 +144,22 @@ export function closeNativeMonitor(s:MonitorSession,io:IO={}){
 export type NativeFrame={width:number;height:number;rgb:Uint8Array};
 export async function getNativeFrame(s:MonitorSession,io:IO={}):Promise<NativeFrame>{
  if(!ident(s.id)||!ident(s.project_id)||!monitorInt(s.revision,1,Number.MAX_SAFE_INTEGER)||s.state!=='ready'||!s.active||!s.layout||!monitorInt(s.layout.width,1,960)||!monitorInt(s.layout.height,1,540)||!monitorInt(s.frame_serial,1,Number.MAX_SAFE_INTEGER)||!monitorInt(s.delivered,0,s.layout.total-1)||s.delivered!==s.target)throw new ApiError(400,'Image native indisponible.');
- const {width,height}=s.layout,size=width*height*3;
  const r=await (io.fetcher??globalThis.fetch)(root+'/native-monitor/'+s.id+'/frame/'+s.frame_serial,{method:'GET',credentials:'same-origin',cache:'no-store',redirect:'error',signal:io.signal,headers:{Accept:'application/octet-stream'}});
+ return readNativeRGB(r,s,s.delivered!,s.frame_serial!);
+}
+export async function sampleNativeFrame(s:MonitorSession,position:number,io:IO={}):Promise<NativeFrame>{
+ if(!ident(s.id)||!ident(s.project_id)||!monitorInt(s.revision,1,Number.MAX_SAFE_INTEGER)||s.state!=='ready'||!s.active||!s.layout||!monitorInt(s.layout.width,1,960)||!monitorInt(s.layout.height,1,540)||!monitorInt(position,0,s.layout.total-1))throw new ApiError(400,'Image native indisponible.');
+ const r=await (io.fetcher??globalThis.fetch)(root+'/native-monitor/'+s.id+'/sample',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal:io.signal,headers:{Accept:'application/octet-stream','Content-Type':'application/json','X-AI-Studio':'1'},body:JSON.stringify({position,expected_revision:s.revision})});
+ return readNativeRGB(r,s,position,null);
+}
+async function readNativeRGB(r:Response,s:MonitorSession,position:number,serial:number|null):Promise<NativeFrame>{
+ const {width,height}=s.layout!,size=width*height*3;
  const invalid=()=>new ApiError(502,'Contrat RGB inattendu.');
  try{
   if(r.status!==200)throw new ApiError(r.status,'Image native non disponible ('+r.status+'). Relis l’état.');
-  const expected={'Content-Type':'application/octet-stream','Content-Length':String(size),'X-Studio-Session':s.id,'X-Studio-Project':s.project_id,'X-Studio-Revision':String(s.revision),'X-Studio-Serial':String(s.frame_serial),'X-Studio-Position':String(s.delivered),'X-Studio-Width':String(width),'X-Studio-Height':String(height)};
+  const expected={'Content-Type':'application/octet-stream','Content-Length':String(size),'X-Studio-Session':s.id,'X-Studio-Project':s.project_id,'X-Studio-Revision':String(s.revision),'X-Studio-Position':String(position),'X-Studio-Width':String(width),'X-Studio-Height':String(height)};
+  const decoded=r.headers.get('X-Studio-Serial');
+  if(!decoded||!/^[1-9][0-9]{0,15}$/.test(decoded)||!monitorInt(Number(decoded),1,Number.MAX_SAFE_INTEGER)||serial!==null&&decoded!==String(serial))throw invalid();
   if(Object.entries(expected).some(([k,v])=>r.headers.get(k)!==v)||r.headers.has('Content-Encoding')||!r.body)throw invalid();
   const rgb=new Uint8Array(size),reader=r.body.getReader();
   let offset=0;

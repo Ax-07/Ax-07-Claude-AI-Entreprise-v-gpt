@@ -931,3 +931,41 @@ Ouvrir montage vidéo simple, onglet Natif MLT, préparer, demander
 0/90/179 si montage de 180 images, observer le canvas et les
 numéros. Tester une image répétée puis fermeture ; vérifier
 qu'une ancienne image ne reste pas visible après édition.
+
+
+### Lot 08F.3.3 — Lecture native muette et tête de lecture
+
+08F.3.2 validé sous Windows et CI 48824531313 réussie.
+Nouveau POST /native-monitor/<id>/sample : position et expected_revision
+strictes ; mêmes contrôles propriétaire/Origin/X-AI-Studio. Un seul
+slot commun au transfert RGB précédent. Demande MLT révisionnée,
+attente bornée 12 s hors verrou global, résultat exact epoch/serial/
+position, recontrôle de session et révision avant envoi. Un seek
+concurrent invalide la réponse. Timeout HTTP en écriture 10 s.
+Pas de modification de projet, pas d'appel IA, pas de relance auto
+en erreur. Les anciens endpoints restent utilisables.
+NativePlayback utilise un canvas persistant, une requête à la fois
+et une horloge performance.now avec cadence rationnelle. La tête
+React est actualisée à chaque image acceptée ; les positions
+intermédiaires sont sautées en cas de retard. Les générations
+invalident les réponses d'avant une pause ou un seek. Déplacement
+sur timeline ou slider, pas image, première/médiane/dernière,
+lecture/pause, retour au début si lecture depuis dernière image.
+Espace hors champ interactif et hors dialogue. Visibilité de page,
+changement de moniteur, révision ou modification suspendent la
+lecture ; une demande déjà en vol peut se terminer, sans image
+obsolète acceptée. Aucun son, pas encore d'horloge audio.
+Le compteur indique les images acceptées/sautées lors de la lecture,
+pas une garantie de 30 fps. Les contraintes MLT et le transport RGB
+restent inchangés ; les performances doivent être mesurées sous
+Windows. Le worker reste ouvert après pause ou changement d'onglet,
+fermeture explicite ou arrêt desktop requis.
+Tests : horloge, générations, requête binaire et contrôles HTTP
+sur faux worker. Pas de test graphique ou de benchmark CI réel.
+Recette : fermer desktop, pull, pnpm run build dans frontend,
+relancer depuis UCRT64. Préparer montage simple, vérifier image
+initiale automatique, Lire, Pause, déplacement de tête, pas,
+Espace hors contrôles, fin de lecture, révision modifiée et fermeture.
+
+Le glisser continu sur la règle de timeline utilise pointer capture,
+avec échelle figée pendant le geste et une seule demande d'image en vol.

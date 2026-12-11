@@ -9,6 +9,7 @@ import re
 from threading import BoundedSemaphore
 import shutil
 import sys
+import time
 from threading import Lock, Thread
 import uuid
 
@@ -20,6 +21,7 @@ from .project_local_transport import ProjectSession
 
 LOCK=Lock()
 FRAME_SLOT=BoundedSemaphore(1)
+SAMPLE_TIMEOUT=12
 
 
 def available(server):
@@ -175,27 +177,91 @@ def serve_frame(handler,store,sid,serial):
             raw=result[3]
             require(isinstance(raw,bytes) and len(raw)==width*height*3,"Image RGB tronquée")
             metadata=(current.id,current.project,current.revision,result[1],result[2],width,height)
-        # Hors verrou : un client lent ne bloque ni seek ni fermeture.
-        # Le client vérifie les métadonnées et ignore toute réponse devenue obsolète.
-        handler.connection.settimeout(10)
-        try:
-            handler.send_response(200)
-            for k,v in (("Content-Type","application/octet-stream"),
-                        ("Content-Length",str(len(raw))),
-                        ("Cache-Control","private, no-store"),
-                        ("Cross-Origin-Resource-Policy","same-origin"),
-                        ("X-Content-Type-Options","nosniff"),
-                        ("X-Frame-Options","DENY"),
-                        ("Content-Security-Policy","default-src 'none'; sandbox"),
-                        ("X-Studio-Session",metadata[0]),("X-Studio-Project",metadata[1]),
-                        ("X-Studio-Revision",str(metadata[2])),("X-Studio-Serial",str(metadata[3])),
-                        ("X-Studio-Position",str(metadata[4])),("X-Studio-Width",str(metadata[5])),
-                        ("X-Studio-Height",str(metadata[6]))):
-                handler.send_header(k,v)
-            handler.end_headers()
-            handler.wfile.write(raw)
-        except OSError:
-            handler.close_connection=True
+        _send_rgb(handler,raw,metadata)
+    finally:
+        FRAME_SLOT.release()
+
+
+def _send_rgb(handler,raw,metadata):
+    # Hors verrou : un client lent ne bloque ni seek ni fermeture.
+    # Le client vérifie les métadonnées et ignore toute réponse devenue obsolète.
+    handler.connection.settimeout(10)
+    try:
+        handler.send_response(200)
+        for k,v in (("Content-Type","application/octet-stream"),
+                    ("Content-Length",str(len(raw))),
+                    ("Cache-Control","private, no-store"),
+                    ("Cross-Origin-Resource-Policy","same-origin"),
+                    ("X-Content-Type-Options","nosniff"),
+                    ("X-Frame-Options","DENY"),
+                    ("Content-Security-Policy","default-src 'none'; sandbox"),
+                    ("X-Studio-Session",metadata[0]),("X-Studio-Project",metadata[1]),
+                    ("X-Studio-Revision",str(metadata[2])),("X-Studio-Serial",str(metadata[3])),
+                    ("X-Studio-Position",str(metadata[4])),("X-Studio-Width",str(metadata[5])),
+                    ("X-Studio-Height",str(metadata[6]))):
+            handler.send_header(k,v)
+        handler.end_headers()
+        handler.wfile.write(raw)
+    except OSError:
+        handler.close_connection=True
+
+
+def sample(handler,store,sid,data):
+    """Décodage ponctuel + réponse RGB, une seule requête en vol.
+
+    Le verrou de contrôle n'est pas tenu pendant le décodage. Le serial
+    est capturé sous verrou ; un seek concurrent invalide cette réponse.
+    """
+    ident(sid)
+    fields(data,("position","expected_revision"))
+    revision=integer(data["expected_revision"],1,2**53-1)
+    if not FRAME_SLOT.acquire(blocking=False):
+        return handler._send(503,{"error":"Décodage ou transfert déjà en cours"})
+    try:
+        server=handler.server
+        token=owner(handler)
+        with LOCK:
+            require(available(server),"Moniteur natif indisponible")
+            require(auth.browser_valid(store.cfg,token,server.server_port),"Session propriétaire expirée")
+            current=_current(server,store,token)
+            require(current is not None and current.id==sid,"Session de lecture inconnue")
+            if current.revision!=revision or current.stale:
+                raise Conflict("Révision de lecture divergente")
+            state,_,layout,_=current.box.view()
+            if state!="ready" or not current.alive() or current.box.stop.is_set():
+                raise Conflict("Moniteur non prêt")
+            pos=integer(data["position"],0,layout["total"]-1)
+            epoch=current.box.request(pos,seek=True)
+            require(epoch is not None,"Moniteur non prêt")
+            with current.box.lock:
+                serial=current.box.serial
+            current.target=pos
+        deadline=time.monotonic()+SAMPLE_TIMEOUT
+        while time.monotonic()<deadline:
+            state,_,layout,result=current.box.view()
+            if current.box.stop.is_set() or state!="ready" or not current.alive():
+                raise Conflict("Décodage interrompu")
+            with current.box.lock:
+                if current.box.epoch!=epoch:
+                    raise Conflict("Demande de décodage remplacée")
+            if result is not None and result[:3]==(epoch,serial,pos):
+                break
+            current.box.stop.wait(.005)
+        else:
+            raise Conflict("Décodage non reçu dans le délai")
+        with LOCK:
+            require(auth.browser_valid(store.cfg,token,server.server_port),"Session propriétaire expirée")
+            if _current(server,store,token) is not current or current.stale or current.box.stop.is_set():
+                raise Conflict("Session ou révision modifiée")
+            state,_,layout,result=current.box.view()
+            if state!="ready" or not current.alive() or result is None or result[:3]!=(epoch,serial,pos):
+                raise Conflict("Image remplacée")
+            width=integer(layout["width"],1,960)
+            height=integer(layout["height"],1,540)
+            raw=result[3]
+            require(isinstance(raw,bytes) and len(raw)==width*height*3,"Image RGB tronquée")
+            metadata=(current.id,current.project,current.revision,serial,pos,width,height)
+        return _send_rgb(handler,raw,metadata)
     finally:
         FRAME_SLOT.release()
 

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseProject,parseDoc,parseAsset,changedDoc,uploadValid,montageHref,MAX_UPLOAD} from '../src/features/studio/model.ts';
-import {execute,upload,getProjects,getNativeLaunch,launchNative,getNativeMonitor,openNativeMonitor,seekNativeMonitor,closeNativeMonitor,getNativeFrame,nativeFrameRGBA} from '../src/api/studio.ts';
+import {execute,upload,getProjects,getNativeLaunch,launchNative,getNativeMonitor,openNativeMonitor,seekNativeMonitor,closeNativeMonitor,getNativeFrame,nativeFrameRGBA,sampleNativeFrame} from '../src/api/studio.ts';
 import {ApiError} from '../src/api/agents.ts';
 import {UncertainWriteError} from '../src/api/owner-write.ts';
 const id='a'.repeat(32),aid='b'.repeat(32),stamp='2026-12-08T10:00:00Z';
@@ -78,4 +78,17 @@ test('image RGB native : identité, taille et conversion exacte, sans cache',asy
  }
  for(const bytes of [rgb.slice(0,5),new Uint8Array(7)])await assert.rejects(getNativeFrame(s,{fetcher:async()=>new Response(bytes,{headers})}),ApiError);
  await assert.rejects(getNativeFrame({...s,state:'stale'},{fetcher:async()=>{throw Error('appel interdit');}}),ApiError);
+});
+
+test('lecture MLT : requête binaire unique, position et révision contrôlées',async()=>{
+ const s={id:'e'.repeat(32),project_id:id,revision:4,state:'ready',message:'',layout:{width:2,height:1,fps_num:30,fps_den:1,total:30},target:null,delivered:null,frame_serial:null,active:true,blocked:false};
+ const rgb=new Uint8Array([255,0,0,0,128,255]),headers={'Content-Type':'application/octet-stream','Content-Length':'6','X-Studio-Session':s.id,'X-Studio-Project':id,'X-Studio-Revision':'4','X-Studio-Serial':'8','X-Studio-Position':'12','X-Studio-Width':'2','X-Studio-Height':'1'};
+ let calls=0;
+ const frame=await sampleNativeFrame(s,12,{fetcher:async(url,o)=>{calls++;assert.equal(url,'/api/studio-edit/native-monitor/'+s.id+'/sample');assert.equal(o.method,'POST');assert.equal(o.headers['X-AI-Studio'],'1');assert.equal(o.credentials,'same-origin');assert.equal(o.cache,'no-store');assert.deepEqual(JSON.parse(o.body),{position:12,expected_revision:4});return new Response(rgb,{headers});}});
+ assert.equal(calls,1);assert.deepEqual(frame,{width:2,height:1,rgb});
+ for(const bad of [{...headers,'X-Studio-Serial':'0'},{...headers,'X-Studio-Serial':'9999999999999999'},{...headers,'X-Studio-Position':'11'},{...headers,'X-Studio-Revision':'5'}]){
+  await assert.rejects(sampleNativeFrame(s,12,{fetcher:async()=>new Response(rgb,{headers:bad})}),ApiError);
+ }
+ await assert.rejects(sampleNativeFrame(s,30,{fetcher:async()=>{throw Error('appel interdit');}}),ApiError);
+ await assert.rejects(sampleNativeFrame(s,12,{fetcher:async()=>res({},409)}),ApiError);
 });
