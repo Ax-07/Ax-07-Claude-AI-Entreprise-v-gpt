@@ -1107,3 +1107,16 @@ Recette Windows : tirer un clip, observer fantôme, relâcher et
 annuler, recommencer et confirmer ; raccourcir puis étendre chaque
 bord, vérifier source/durée dans inspecteur, magnétisme et Alt,
 chevauchement et piste verrouillée. Aucun changement backend ou .NET.
+
+#### Raccourcis d'historique (anticipation du lot 08F.3.5.5)
+
+Ctrl+Z : annuler une révision ; Ctrl+Y ou Ctrl+Maj+Z : rétablir.
+Meta+Z et Meta+Maj+Z également reconnus. Les raccourcis ouvrent
+la même confirmation modale que les boutons ; aucune écriture
+avant validation. Ignorés pendant saisie, composition, dialogue,
+scrubbing, déplacement/trim, opération bloquée ou indisponible.
+Pas de répétition automatique. Échap annule le geste non enregistré.
+Indication sur les boutons et tests unitaires du mapping clavier.
+Recette : déplacer/trim puis confirmer, Ctrl+Z et confirmer, Ctrl+Y
+ou Ctrl+Maj+Z et confirmer ; vérifier que Ctrl+Z dans un champ
+texte conserve l'annulation de saisie. Pas de modification .NET.

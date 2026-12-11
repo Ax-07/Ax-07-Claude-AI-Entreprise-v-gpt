@@ -6,9 +6,9 @@ const HEADER=156,ROW=48,TOP=34;
 type Drag={pointer:number;clip:Clip;track:Track;mode:GestureMode;x:number;y:number;scale:number;head:number;magnet:boolean;node:SVGGElement;doc:Doc};
 export default function Timeline({doc,assets,head,zoom,selected,editable,magnet,onSeek,onScrubChange,onSelect,onEditStart,onEdit}:{doc:Doc;assets:Map<string,Asset>;head:number;zoom:number;selected:string|null;editable:boolean;magnet:boolean;onSeek:(v:number)=>void;onScrubChange:(value:boolean)=>void;onSelect:(id:string)=>void;onEditStart:()=>void;onEdit:(op:Extract<Edit,{kind:'update'}>,label:string)=>void}){
  const svg=useRef<SVGSVGElement>(null),drag=useRef<Drag|null>(null);
- const [preview,setPreview]=useState<GesturePreview|null>(null),[notice,setNotice]=useState('');
+ const [preview,setPreview]=useState<GesturePreview|null>(null),[notice,setNotice]=useState(''),[dragging,setDragging]=useState(false);
  function cancel(){
-  const d=drag.current;drag.current=null;setPreview(null);
+  const d=drag.current;drag.current=null;setPreview(null);setDragging(false);
   if(d?.node.hasPointerCapture(d.pointer))d.node.releasePointerCapture(d.pointer);
  }
  useEffect(()=>{
@@ -33,7 +33,7 @@ export default function Timeline({doc,assets,head,zoom,selected,editable,magnet,
   const mode:GestureMode=attr==='left'||attr==='right'?attr:'move';
   onEditStart();
   drag.current={pointer:e.pointerId,clip,track,mode,x:p.x,y:p.y,scale,head,magnet,node:e.currentTarget,doc};
-  e.currentTarget.setPointerCapture(e.pointerId);
+  e.currentTarget.setPointerCapture(e.pointerId);setDragging(true);
  }
  function candidate(e:PointerEvent<SVGGElement>,d:Drag){
   const p=position(e);if(!p||d.doc!==doc)return null;
@@ -56,7 +56,7 @@ export default function Timeline({doc,assets,head,zoom,selected,editable,magnet,
   onEdit(next.op,d.mode==='move'?'Déplacer le clip':d.mode==='left'?'Ajuster le début du clip':'Ajuster la fin du clip');
  }
  const ghostIndex=preview?doc.tracks.findIndex(t=>t.id===preview.op.trackId):-1;
- return <div className="grid gap-1"><div className="overflow-auto rounded-lg border"><svg ref={svg} width={w} height={h} viewBox={'0 0 '+w+' '+h} className="max-w-none select-none" aria-label="Timeline multipiste, sélection et déplacement des clips">
+ return <div className="grid gap-1"><div className="overflow-auto rounded-lg border"><svg ref={svg} data-clip-gesture={dragging?'active':undefined} width={w} height={h} viewBox={'0 0 '+w+' '+h} className="max-w-none select-none" aria-label="Timeline multipiste, sélection et déplacement des clips">
  <rect width={w} height={h} fill="var(--background)"/>
  {Array.from({length:11},(_,i)=>{const t=Math.round(horizon*i/10),x=HEADER+t*scale;return <g key={i}><line x1={x} y1={TOP} x2={x} y2={h} stroke="var(--border)"/><text x={x+3} y={21} fontSize="11" fill="var(--muted-foreground)">{seconds(t)} s</text></g>;})}
  <rect x={HEADER} width={w-HEADER} height={TOP} fill="transparent" className="cursor-ew-resize touch-none"
