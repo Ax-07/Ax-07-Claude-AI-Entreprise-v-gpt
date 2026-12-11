@@ -1147,3 +1147,26 @@ ou trimmer un clip, confirmer, attendre la nouvelle révision dans le
 moniteur, vérifier image/position, Ctrl+Z et Ctrl+Y avec confirmation,
 annuler une modale sans relance, fermer le lecteur puis modifier sans
 réouverture automatique. Aucun changement backend ou .NET.
+
+#### 08F.3.5.2 — ergonomie des confirmations de montage
+
+CI 48861809139 réussie, actualisation automatique confirmée par
+le propriétaire. Les confirmations répétées gênent le montage.
+Déplacement, trim, insertion, ajout de piste/texte, scission,
+propriétés appliquées depuis l'inspecteur et bascules de piste
+sont enregistrés directement, sans seconde validation. Ctrl+Z,
+Ctrl+Y et les boutons d'historique déclenchent directement leur
+opération révisionnée. Le retrait d'un clip garde sa modale et
+le média source reste conservé. Une opération nouvelle non
+classée reste confirmée par défaut. Les autres modules, exports,
+publications et opérations sensibles ne sont pas modifiés.
+Le port d'écriture existant, le verrou synchrone d'une opération
+en vol, CAS, validation, absence de retry, blocage sur conflit
+ou issue inconnue, historique serveur et actualisation MLT après
+réponse confirmée sont conservés. Pas de sauvegarde par caractère
+ni de mise à jour optimiste. L'inspecteur utilise Appliquer les
+modifications, sans modale supplémentaire. Recette Windows :
+déplacement/trim direct, Ctrl+Z/Ctrl+Y direct, retrait annulé puis
+confirmé, vérifier révisions et rendu MLT. La reconstruction MLT
+reste non instantanée ; plusieurs éditions pendant une préparation
+peuvent nécessiter une nouvelle préparation manuelle du lecteur.
