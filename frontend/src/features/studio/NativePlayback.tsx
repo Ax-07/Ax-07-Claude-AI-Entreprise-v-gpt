@@ -1,9 +1,10 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {Pause,Play,SkipBack,SkipForward,StepBack,StepForward} from 'lucide-react';
+import {Pause,Play,SkipBack,SkipForward,StepBack,StepForward,Volume2,VolumeX} from 'lucide-react';
 import {Button} from '@/components/ui/button';
-import {sampleNativeFrame,nativeFrameRGBA,type MonitorSession,type NativeTiming} from '@/api/studio';
+import {sampleNativeFrame,nativeFrameRGBA,getNativePCM,type NativePCM,type MonitorSession,type NativeTiming} from '@/api/studio';
 import {TICKS} from './model';
 import {NativeClock,framePosition} from './native-clock';
+import {NativeAudio} from './native-audio';
 
 export default function NativePlayback({session,head,playing,setHead,setPlaying}:{
  session:MonitorSession;head:number;playing:boolean;setHead:(ticks:number)=>void;setPlaying:(value:boolean)=>void;
@@ -16,21 +17,47 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying}
  const [shown,setShown]=useState<number|null>(null),[error,setError]=useState(''),[stats,setStats]=useState({count:0,skipped:0,fps:0});
  const [timing,setTiming]=useState<{native?:NativeTiming;httpMs:number;paintMs:number}|null>(null);
  const started=useRef(0);
+ const audio=useRef<NativeAudio|null>(null),pcm=useRef<NativePCM|null>(null);
+ const [audioState,setAudioState]=useState<'loading'|'silent'|'ready'|'error'>('loading');
+ const [audioError,setAudioError]=useState(''),[starting,setStarting]=useState(false),[volume,setVolume]=useState(.18),[muted,setMuted]=useState(false);
+ const startToken=useRef(0),mounted=useRef(false),headRef=useRef(position),lag=useRef(0);
+ const [maxLag,setMaxLag]=useState(0);
+ useLayoutEffect(()=>{
+  mounted.current=true;
+  const abort=new AbortController();
+  // Différer le lancement d'une microtâche pour le montage/démontage StrictMode.
+  void Promise.resolve().then(()=>abort.signal.aborted?null:getNativePCM(current.current,{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(60000)])})).then(data=>{
+   if(abort.signal.aborted||!data)return;
+   pcm.current=data;setAudioState(data.samples?'ready':'silent');
+  }).catch(e=>{if(!abort.signal.aborted){setAudioState('error');setAudioError(e instanceof Error?e.message:'Mixage non reçu.');}});
+  return()=>{mounted.current=false;startToken.current++;abort.abort();audio.current?.close();audio.current=null;pcm.current=null;};
+ },[]);
+ useLayoutEffect(()=>{audio.current?.volume(muted?0:volume);},[muted,volume]);
  useLayoutEffect(()=>{
   current.current=session;
   const now=performance.now();
-  if(playing&&!clock.playing){started.current=now;setStats({count:0,skipped:0,fps:0});}
+  if(!playing&&headRef.current!==position){startToken.current++;setStarting(false);}
+  headRef.current=position;
+  if(playing&&!clock.playing){
+   try{
+    if(pcm.current?.samples){if(!audio.current)throw Error('Sortie audio non initialisée.');audio.current.start(position,fps_num,fps_den);}
+    started.current=now;lag.current=0;setMaxLag(0);setStats({count:0,skipped:0,fps:0});
+   }catch(e){audio.current?.stop();clock.update(position,false,now);setAudioError(e instanceof Error?e.message:'Démarrage audio impossible.');setPlaying(false);return;}
+  }
+  if(!playing)audio.current?.stop();
   clock.update(position,playing,now);
- },[clock,position,playing,session]);
+ },[clock,position,playing,session,fps_num,fps_den,setPlaying]);
  useEffect(()=>{
   let disposed=false,raf=0;
   const abort=new AbortController();
   const image=new ImageData(width,height);
   async function pump(){
    if(disposed)return;
-   const request=halted.current?null:clock.next(performance.now());
-   if(request){
-    try{
+   let due=false;
+   try{
+    const audioPos=clock.playing&&pcm.current?.samples?audio.current!.position(fps_num,fps_den,total):undefined;
+    const request=halted.current?null:clock.next(performance.now(),audioPos);
+    if(request){
      const requestStarted=performance.now();
      const frame=await sampleNativeFrame(current.current,request.position,{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(25000)])});
      const received=performance.now();
@@ -46,49 +73,82 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying}
       setTiming({native:frame.timing,httpMs:received-requestStarted,paintMs:drawn-drawStarted});
       setShown(request.position);
       if(clock.playing)setStats({count:clock.count,skipped:clock.skipped,fps:clock.count*1000/Math.max(1,drawn-started.current)});
-      if(clock.playing)setHead(request.position*step);
-      if(clock.ended)setPlaying(false);
+      if(clock.playing){
+       setHead(request.position*step);
+       if(pcm.current?.samples&&audio.current){
+        lag.current=Math.max(lag.current,audio.current.position(fps_num,fps_den,total)-request.position);
+        setMaxLag(lag.current);
+       }
+      }
      }
-    }catch(e){
+    }
+    // Ne pas couper la dernière fraction sonore en atteignant la dernière image.
+    if(clock.ended&&(!pcm.current?.samples||audio.current?.ended)){
+     audio.current?.stop();
+     clock.update(total-1,false,performance.now());
+     setPlaying(false);
+    }
+    due=!halted.current&&!!clock.next(performance.now(),clock.playing&&pcm.current?.samples?audio.current!.position(fps_num,fps_den,total):undefined);
+   }catch(e){
      if(!disposed){
       halted.current=true;
+      audio.current?.stop();
+      clock.update(headRef.current,false,performance.now());
       clock.invalidate();
       setShown(null);
       canvas.current?.getContext('2d')?.clearRect(0,0,width,height);
       setError(e instanceof Error?e.message:'Décodage non confirmé.');
       setPlaying(false);
      }
-    }
    }
    if(!disposed){
-    // Pas d'attente d'un raf supplémentaire après un décodage déjà en retard.
-    if(!halted.current&&clock.next(performance.now()))void pump();
+    // La prochaine demande utilise exclusivement l'horloge active.
+    if(due)void pump();
     else raf=requestAnimationFrame(()=>void pump());
    }
   }
   raf=requestAnimationFrame(()=>void pump());
   return()=>{disposed=true;cancelAnimationFrame(raf);abort.abort();};
- },[clock,step,width,height,setHead,setPlaying]);
- function seek(pos:number){
+ },[clock,step,width,height,setHead,setPlaying,fps_num,fps_den,total]);
+ function pause(){
+  startToken.current++;
+  setStarting(false);
+  audio.current?.stop();
+  clock.update(headRef.current,false,performance.now());
   setPlaying(false);
+ }
+ function seek(pos:number){
+  pause();
   setHead(Math.max(0,Math.min(total-1,pos))*step);
  }
- function toggle(){
-  if(halted.current)return;
-  if(playing)setPlaying(false);
-  else{
+ async function toggle(){
+  if(playing||starting){pause();return;}
+  if(halted.current||audioState==='loading'||audioState==='error'||shown!==position)return;
+  const token=++startToken.current;
+  setAudioError('');
+  setStarting(true);
+  try{
+   const data=pcm.current;
+   if(!data)throw Error('Mixage non confirmé.');
+   if(data.samples){
+    audio.current??=new NativeAudio(data.pcm,data.samples,muted?0:volume);
+    // Appelé directement depuis le geste utilisateur, avant toute autre attente.
+    await audio.current.resume();
+   }
+   if(!mounted.current||token!==startToken.current||document.hidden)return;
    if(position===total-1)setHead(0);
    setPlaying(true);
-  }
+  }catch(e){
+   if(mounted.current&&token===startToken.current)setAudioError(e instanceof Error?e.message:'Lecture audio refusée.');
+  }finally{if(mounted.current&&token===startToken.current)setStarting(false);}
  }
  useEffect(()=>{
-  const pause=()=>setPlaying(false);
   const visibility=()=>{if(document.hidden)pause();};
   function keyboard(e:KeyboardEvent){
    const el=e.target instanceof Element?e.target:null;
    if(e.code!=='Space'||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.defaultPrevented||
       document.querySelector('dialog[open]')||el?.closest('input,textarea,select,button,a,[contenteditable="true"],[role="button"],[role="slider"]'))return;
-   e.preventDefault();toggle();
+   e.preventDefault();void toggle();
   }
   document.addEventListener('keydown',keyboard);
   document.addEventListener('visibilitychange',visibility);
@@ -103,15 +163,21 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying}
   <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Commandes de lecture native">
    <Button type="button" size="icon-sm" variant="outline" aria-label="Première image" title="Première image" onClick={()=>seek(0)}><SkipBack/></Button>
    <Button type="button" size="icon-sm" variant="outline" aria-label="Image précédente" title="Image précédente" onClick={()=>seek(position-1)}><StepBack/></Button>
-   <Button type="button" size="icon" aria-label={playing?'Pause':'Lire'} title={playing?'Pause':'Lire (Espace)'} disabled={!!error} onClick={toggle}>{playing?<Pause/>:<Play/>}</Button>
+   <Button type="button" size="icon" aria-label={playing?'Pause':'Lire'} title={playing?'Pause':'Lire (Espace)'} disabled={!!error||audioState==='loading'||audioState==='error'||(!playing&&!starting&&shown!==position)} onClick={()=>void toggle()}>{playing?<Pause/>:<Play/>}</Button>
    <Button type="button" size="icon-sm" variant="outline" aria-label="Image suivante" title="Image suivante" onClick={()=>seek(position+1)}><StepForward/></Button>
    <Button type="button" size="icon-sm" variant="outline" aria-label="Dernière image" title="Dernière image" onClick={()=>seek(total-1)}><SkipForward/></Button>
    <Button type="button" size="sm" variant="outline" onClick={()=>seek(Math.floor(total/2))}>Image médiane</Button>
    <span className="text-sm tabular-nums">Image {shown??'—'} / {total-1}</span>
   </div>
+  <div className="flex flex-wrap items-center gap-2">
+   <Button type="button" variant="outline" size="icon-sm" aria-label={muted?'Réactiver le son':'Couper le son'} disabled={audioState!=='ready'} onClick={()=>setMuted(v=>!v)}>{muted?<VolumeX/>:<Volume2/>}</Button>
+   <input type="range" min={0} max={1} step={.01} value={volume} disabled={audioState!=='ready'} aria-label="Volume de préécoute" className="w-24 accent-primary" onChange={e=>setVolume(Number(e.target.value))}/>
+   <span className="text-xs text-muted-foreground">{audioState==='loading'?'Chargement du mixage…':audioState==='silent'?'Aucune piste sonore active':audioState==='ready'?'PCM stéréo 48 kHz · horloge audio':'Mixage indisponible'}{starting?' · démarrage…':''}</span>
+  </div>
+  {audioError&&<p role="alert" className="text-sm text-destructive">{audioError} {audioState==='error'?'Ferme puis prépare le moniteur.':''}</p>}
   <input type="range" min={0} max={total-1} step={1} value={position} aria-label="Position du moniteur natif" className="w-full accent-primary" onChange={e=>seek(Number(e.target.value))}/>
   {!playing&&shown!==null&&shown!==position&&!error&&<p role="status" className="text-xs text-muted-foreground">Image {shown} affichée en attendant la position {position}.</p>}
-  <p className="text-xs text-muted-foreground tabular-nums">{playing?'Lecture muette':'Pause'} · tête : {position} · {fps_num}/{fps_den} i/s · {stats.count} images affichées / {stats.skipped} sautées lors de la dernière lecture · {stats.fps.toFixed(1)} i/s effectives.</p>
+  <p className="text-xs text-muted-foreground tabular-nums">{playing?(audioState==='ready'?'Lecture audio/vidéo':'Lecture sans piste sonore'):'Pause'} · tête : {position} · {fps_num}/{fps_den} i/s · {stats.count} images affichées / {stats.skipped} sautées lors de la dernière lecture · {stats.fps.toFixed(1)} i/s effectives.{audioState==='ready'?' · retard vidéo max observé : '+maxLag+' image(s).':''}</p>
   {timing&&<p className="text-xs text-muted-foreground tabular-nums">Dernière image : {timing.native?`MLT ${(timing.native.decodeUs/1000).toFixed(1)} ms · IPC ${(timing.native.ipcUs/1000).toFixed(1)} ms · serveur ${(timing.native.serverUs/1000).toFixed(1)} ms · `:''}requête complète {timing.httpMs.toFixed(1)} ms · canvas {timing.paintMs.toFixed(1)} ms.</p>}
   {error&&<div className="grid gap-2"><p role="alert" className="text-sm text-destructive">{error}</p><Button type="button" variant="outline" onClick={()=>{halted.current=false;clock.invalidate();setError('');}}>Redemander l’image</Button></div>}
  </div>;

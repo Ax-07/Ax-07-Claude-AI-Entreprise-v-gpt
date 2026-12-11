@@ -597,7 +597,7 @@ class NativeProjectTransportTest(ServerBase):
                 time.sleep(.02)
             self.fail("Etat du moniteur non atteint")
         def fake_worker(box,sources):
-            box.ready({"width":960,"height":540,"fps_num":30,"fps_den":1,"total":30})
+            box.ready({"width":960,"height":540,"fps_num":30,"fps_den":1,"total":30,"audio":[{}]},b"\x01\x00\xff\xff"*48000)
             while not box.stop.wait(.005):
                 request=box.take()
                 if request:
@@ -617,6 +617,29 @@ class NativeProjectTransportTest(ServerBase):
             sid=result["session"]["id"]
             self.assertEqual(post("/open",body)[0],409)
             await_state(lambda r:r["session"]["state"]=="ready")
+            def fetch_audio(revision,extra=None):
+                conn=http.client.HTTPConnection("127.0.0.1",self.port,timeout=10)
+                try:
+                    conn.request("GET",path+"/"+sid+"/audio/"+str(revision),headers={**headers,**(extra or {})})
+                    response=conn.getresponse()
+                    return response.status,dict(response.getheaders()),response.read()
+                finally:
+                    conn.close()
+            code,meta,raw=fetch_audio(p["revision"])
+            self.assertEqual(code,200)
+            self.assertEqual(meta["X-Studio-Samples"],"48000")
+            self.assertEqual(meta["X-Studio-Rate"],"48000")
+            self.assertEqual(meta["X-Studio-Channels"],"2")
+            self.assertEqual(meta["X-Studio-PCM"],"s16le")
+            self.assertEqual(meta["X-Studio-Revision"],str(p["revision"]))
+            self.assertEqual(meta["X-Studio-Session"],sid)
+            self.assertEqual(meta["X-Studio-Project"],p["id"])
+            self.assertEqual(meta["Content-Length"],"192000")
+            self.assertIn("no-store",meta["Cache-Control"])
+            self.assertEqual(raw,b"\x01\x00\xff\xff"*48000)
+            self.assertEqual(fetch_audio(p["revision"]+1)[0],409)
+            self.assertEqual(fetch_audio(p["revision"],{"Cookie":""})[0],401)
+            self.assertEqual(fetch_audio(p["revision"],{"Sec-Fetch-Site":"cross-site"})[0],403)
             self.assertEqual(post("/"+sid+"/seek",{"position":30})[0],400)
             self.assertEqual(post("/"+sid+"/seek",{"position":True})[0],400)
             self.assertEqual(post("/"+sid+"/seek",{"position":12})[0],202)
@@ -689,6 +712,7 @@ class NativeProjectTransportTest(ServerBase):
             changed["name"]="Révision suivante"
             updated=store.change(p["id"],p["revision"],"save",changed)
             self.assertEqual(get()["session"]["state"],"stale")
+            self.assertEqual(fetch_audio(p["revision"])[0],409)
             self.assertEqual(fetch_frame(serial)[0],409)
             self.assertEqual(sample_frame(sample_body)[0],409)
             self.assertEqual(post("/"+sid+"/seek",{"position":0})[0],409)

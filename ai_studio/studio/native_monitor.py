@@ -1,7 +1,7 @@
 """08F.3.2 : contrôle HTTP propriétaire et transfert RGB du lecteur MLT.
 
 Une session par serveur desktop, liée à la session propriétaire et à la
-révision. Images RGB bornées, aucun PCM exposé dans ce lot.
+révision. Images RGB et mixage PCM bornés.
 """
 import hmac
 import importlib.util
@@ -14,13 +14,14 @@ from threading import Lock, Thread
 import uuid
 
 from .. import auth
-from . import project_player as player, project_mlt
+from . import project_player as player, project_mlt, project_audio
 from .models import require, fields, integer, ident, Conflict, StudioError
 from .native_projects import snapshot
 from .project_local_transport import ProjectSession
 
 LOCK=Lock()
 FRAME_SLOT=BoundedSemaphore(1)
+AUDIO_SLOT=BoundedSemaphore(1)
 SAMPLE_TIMEOUT=12
 
 
@@ -180,6 +181,72 @@ def serve_frame(handler,store,sid,serial):
         _send_rgb(handler,raw,metadata)
     finally:
         FRAME_SLOT.release()
+
+
+def serve_audio(handler,store,sid,revision):
+    """Mixage PCM immuable, lié à la capacité et à la révision courante."""
+    ident(sid)
+    require(isinstance(revision,str) and re.fullmatch(r"[1-9][0-9]{0,15}",revision),
+            "Révision audio invalide")
+    expected=integer(int(revision),1,2**53-1)
+    if ((handler.headers.get("Sec-Fetch-Site") or "same-origin") not in ("same-origin","none")
+            or handler.headers.get("Origin") not in (None,"http://"+handler.headers.get("Host",""))):
+        return handler._send(403,{"error":"Origine refusée"})
+    if not AUDIO_SLOT.acquire(blocking=False):
+        return handler._send(503,{"error":"Transfert audio déjà en cours"})
+    try:
+        with LOCK:
+            server=handler.server
+            token=owner(handler)
+            require(auth.browser_valid(store.cfg,token,server.server_port),"Session propriétaire expirée")
+            current=_current(server,store,token)
+            require(current is not None and current.id==sid,"Session de lecture inconnue")
+            with current.box.lock:
+                layout=current.box.layout
+                if (not available(server) or current.revision!=expected or current.stale or
+                        current.box.stop.is_set() or not current.alive() or current.box.state!="ready"):
+                    raise Conflict("Mixage non disponible ou révision modifiée")
+                pcm=current.box.pcm
+                samples=project_audio.total_samples(layout) if layout.get("audio") else 0
+                require(0<=samples*4<=project_audio.MAX_PCM,"Mixage hors limites")
+                require((samples==0 and pcm is None) or
+                        (samples>0 and isinstance(pcm,bytes) and len(pcm)==samples*4),
+                        "Mixage PCM divergent")
+            raw=pcm if samples else b""
+            metadata=(current.id,current.project,current.revision)
+        handler.connection.settimeout(10)
+        try:
+            handler.send_response(200)
+            for k,v in (("Content-Type","application/octet-stream"),
+                        ("Content-Length",str(len(raw))),
+                        ("Cache-Control","private, no-store"),
+                        ("Cross-Origin-Resource-Policy","same-origin"),
+                        ("X-Content-Type-Options","nosniff"),
+                        ("X-Frame-Options","DENY"),
+                        ("Content-Security-Policy","default-src 'none'; sandbox"),
+                        ("X-Studio-Session",metadata[0]),("X-Studio-Project",metadata[1]),
+                        ("X-Studio-Revision",str(metadata[2])),
+                        ("X-Studio-Samples",str(samples)),("X-Studio-Rate","48000"),
+                        ("X-Studio-Channels","2"),("X-Studio-PCM","s16le")):
+                handler.send_header(k,v)
+            handler.end_headers()
+            deadline=time.monotonic()+30
+            next_check=0
+            for offset in range(0,len(raw),65536):
+                now=time.monotonic()
+                if current.box.stop.is_set() or now>=deadline:
+                    handler.close_connection=True
+                    return
+                if now>=next_check:
+                    if not auth.browser_valid(store.cfg,token,server.server_port):
+                        handler.close_connection=True
+                        return
+                    next_check=now+.25
+                handler.wfile.write(raw[offset:offset+65536])
+        except OSError:
+            handler.close_connection=True
+    finally:
+        AUDIO_SLOT.release()
 
 
 def _send_rgb(handler,raw,metadata,timing=None):

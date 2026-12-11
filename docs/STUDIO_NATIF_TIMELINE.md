@@ -1016,3 +1016,50 @@ fermer, pull, pnpm run build dans frontend, relancer ; comparer
 la même vidéo du début à la fin, relever images affichées/sautées,
 i/s effectives et durées. Tampon de prélecture, réduction de taille
 du proxy, pipeline GPU et synchronisation son restent à qualifier.
+
+
+### Lot 08F.3.4 — Son et horloge audiovisuelle dans WebView2
+
+Optimisation 08F.3.3 opt.1 validée : CI 48834983233 réussie ;
+recette mémoire 23 contrôles, 150 images à 320×180, médiane
+aller-retour 0,561 ms, p95 0,643 ms. Lecture réelle du montage
+test à 960×540, 180/180 images, 0 saut, 30,0 i/s. Dernière image
+24 ms requête, 1,4 ms canvas. Pas de généralisation à tous les
+montages ni au 60 i/s.
+
+GET /native-monitor/<id>/audio/<revision> : mixage s16le stéréo
+48 kHz, identité session/projet/révision et nombre d'échantillons
+dans les en-têtes, taille exacte, maximum 57 600 000 octets.
+Zéro échantillon signifie aucune piste sonore active (pas une
+erreur). Mêmes contrôles propriétaire, origine, révision, P0,
+no-store et transfert borné ; un seul transfert PCM à la fois.
+Pas de fichier ni URL choisi par le client. Le PCM vient du
+mixage FFmpeg déjà qualifié, pas d'un nouveau moteur.
+React charge une fois le mixage lors de la disponibilité du
+moniteur, vérifie le contrat et convertit les échantillons vers
+un AudioBuffer stéréo Float32. AudioContext créé sur geste
+utilisateur, volume initial 18 %, mute et volume local.
+La lecture se base sur currentTime du contexte Web Audio et
+l'offset PCM rationnel ; les images demandées suivent cette
+horloge, sans piste active l'horloge monotone reste utilisée.
+Lecture refusée en cas d'échec de chargement ou démarrage audio,
+pause/seek/fermeture/changement d'onglet arrêtent la source.
+Un changement de révision invalide la session au contrôle HTTP
+et au polling ; le tampon audio déjà chargé n'est pas révoqué
+instantanément côté navigateur, arrêt au prochain contrôle.
+La fin sonore n'est pas coupée à l'affichage de la dernière
+image. Le compteur de retard mesure le décalage entre position
+audio calculée et image décodée, pas le retard physique haut-
+parleur/écran ; latence matérielle, dérive et stabilité réelle
+restent à mesurer. Pas de prélecture vidéo ni accélération GPU.
+Tampon PCM complet et conversion Float32 : jusqu'à environ
+173 Mo côté client (hors copies internes), durée max 300 s
+inchangée. Pas de streaming audio continu dans ce premier lot.
+Tests CI : PCM simulé HTTP, validation binaire, horloge,
+conversion et cycle de source Web Audio simulé. Recette Windows :
+fermer, pull, pnpm run build dans frontend, relancer desktop.
+Utiliser un montage 16:9 compatible contenant du son, préparer
+MLT, attendre PCM stéréo 48 kHz, lecture, pause, reprise, seek,
+mute/volume, fin et fermeture. Vérifier également projet sans
+son. Pour la synchro perceptive utiliser idéalement un média
+avec événements sonores et visuels simultanés. Pas de build .NET.

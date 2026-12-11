@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseProject,parseDoc,parseAsset,changedDoc,uploadValid,montageHref,MAX_UPLOAD} from '../src/features/studio/model.ts';
-import {execute,upload,getProjects,getNativeLaunch,launchNative,getNativeMonitor,openNativeMonitor,seekNativeMonitor,closeNativeMonitor,getNativeFrame,nativeFrameRGBA,sampleNativeFrame} from '../src/api/studio.ts';
+import {execute,upload,getProjects,getNativeLaunch,launchNative,getNativeMonitor,openNativeMonitor,seekNativeMonitor,closeNativeMonitor,getNativeFrame,nativeFrameRGBA,sampleNativeFrame,getNativePCM} from '../src/api/studio.ts';
 import {ApiError} from '../src/api/agents.ts';
 import {UncertainWriteError} from '../src/api/owner-write.ts';
 const id='a'.repeat(32),aid='b'.repeat(32),stamp='2026-12-08T10:00:00Z';
@@ -105,4 +105,17 @@ test('mesures mémoire optionnelles, réutilisation du tampon RGBA',async()=>{
  for(const bad of [{...headers,'X-Studio-Server-Us':'1499'},{...headers,'X-Studio-IPC-Us':'-1'},{...headers,'X-Studio-Decode-Us':'NaN'}]){
   await assert.rejects(sampleNativeFrame(s,12,{fetcher:async()=>new Response(rgb,{headers:bad})}),ApiError);
  }
+});
+
+test('mixage PCM : contrat session, taille exacte, silence explicite',async()=>{
+ const s={id:'e'.repeat(32),project_id:id,revision:4,state:'ready',message:'',layout:{width:2,height:1,fps_num:30,fps_den:1,total:1},target:null,delivered:null,frame_serial:null,active:true,blocked:false};
+ const pcm=new Uint8Array(6400);pcm[0]=255;
+ const headers={'Content-Type':'application/octet-stream','Content-Length':'6400','X-Studio-Session':s.id,'X-Studio-Project':id,'X-Studio-Revision':'4','X-Studio-Samples':'1600','X-Studio-Rate':'48000','X-Studio-Channels':'2','X-Studio-PCM':'s16le'};
+ assert.deepEqual(await getNativePCM(s,{fetcher:async(url,o)=>{assert.equal(url,'/api/studio-edit/native-monitor/'+s.id+'/audio/4');assert.equal(o.cache,'no-store');assert.equal(o.redirect,'error');assert.equal(o.credentials,'same-origin');return new Response(pcm,{headers});}}),{samples:1600,pcm});
+ assert.deepEqual(await getNativePCM(s,{fetcher:async()=>new Response(new Uint8Array(0),{headers:{...headers,'Content-Length':'0','X-Studio-Samples':'0'}})}),{samples:0,pcm:new Uint8Array(0)});
+ for(const bad of [{...headers,'X-Studio-Revision':'5'},{...headers,'X-Studio-Samples':'14400001'},{...headers,'X-Studio-Channels':'1'},{...headers,'X-Studio-Rate':'44100'},{...headers,'Content-Length':'6399'}]){
+  await assert.rejects(getNativePCM(s,{fetcher:async()=>new Response(pcm,{headers:bad})}),ApiError);
+ }
+ for(const raw of [pcm.slice(0,-1),new Uint8Array(6401)])await assert.rejects(getNativePCM(s,{fetcher:async()=>new Response(raw,{headers})}),ApiError);
+ await assert.rejects(getNativePCM({...s,state:'stale'},{fetcher:async()=>{throw Error('appel interdit');}}),ApiError);
 });

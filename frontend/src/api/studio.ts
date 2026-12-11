@@ -190,3 +190,31 @@ export function nativeFrameRGBA(frame:NativeFrame,target?:Uint8ClampedArray<Arra
  for(let i=0,j=0;i<rgb.length;i+=3,j+=4){rgba[j]=rgb[i];rgba[j+1]=rgb[i+1];rgba[j+2]=rgb[i+2];rgba[j+3]=255;}
  return rgba;
 }
+
+export type NativePCM={samples:number;pcm:Uint8Array};
+export async function getNativePCM(s:MonitorSession,io:IO={}):Promise<NativePCM>{
+ if(!ident(s.id)||!ident(s.project_id)||!monitorInt(s.revision,1,Number.MAX_SAFE_INTEGER)||s.state!=='ready'||!s.active||!s.layout)throw new ApiError(400,'Mixage natif indisponible.');
+ const l=s.layout,total=Math.ceil(l.total*48000*l.fps_den/l.fps_num);
+ if(!monitorInt(total,1,14400000))throw new ApiError(400,'Durée PCM hors limites.');
+ const r=await (io.fetcher??globalThis.fetch)(root+'/native-monitor/'+s.id+'/audio/'+s.revision,{method:'GET',credentials:'same-origin',cache:'no-store',redirect:'error',signal:io.signal,headers:{Accept:'application/octet-stream'}});
+ const invalid=()=>new ApiError(502,'Contrat PCM inattendu.');
+ try{
+  if(r.status!==200)throw new ApiError(r.status,'Mixage audio non disponible ('+r.status+').');
+  const count=r.headers.get('X-Studio-Samples'),samples=Number(count),size=samples*4;
+  if(count===null||!/^(0|[1-9][0-9]{0,7})$/.test(count)||(samples!==0&&samples!==total))throw invalid();
+  const expected={'Content-Type':'application/octet-stream','Content-Length':String(size),'X-Studio-Session':s.id,'X-Studio-Project':s.project_id,'X-Studio-Revision':String(s.revision),'X-Studio-Rate':'48000','X-Studio-Channels':'2','X-Studio-PCM':'s16le'};
+  if(Object.entries(expected).some(([k,v])=>r.headers.get(k)!==v)||r.headers.has('Content-Encoding')||!r.body)throw invalid();
+  const pcm=new Uint8Array(size),reader=r.body.getReader();
+  let offset=0;
+  try{
+   for(;;){
+    const {done,value}=await reader.read();
+    if(done)break;
+    if(offset+value.length>size)throw invalid();
+    pcm.set(value,offset);offset+=value.length;
+   }
+   if(offset!==size)throw invalid();
+  }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+  return {samples,pcm};
+ }catch(e){if(!r.bodyUsed)await r.body?.cancel().catch(()=>{});throw e;}
+}

@@ -30,8 +30,8 @@ export class NativeClock{
   }
   this.running=playing;
  }
- next(now:number):PlaybackRequest|null{
-  const position=this.running?elapsedPosition(this.origin,now-this.started,this.fpsNum,this.fpsDen,this.total):this.wanted;
+ next(now:number,audioPosition?:number):PlaybackRequest|null{
+  const position=this.running?(audioPosition??elapsedPosition(this.origin,now-this.started,this.fpsNum,this.fpsDen,this.total)):this.wanted;
   return position===this.painted?null:{position,generation:this.generation};
  }
  accept(request:PlaybackRequest){
