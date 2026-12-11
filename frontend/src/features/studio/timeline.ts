@@ -11,8 +11,9 @@ export function findClip(d:Doc,id:string|null){for(const track of d.tracks){cons
 export const points=(d:Doc)=>[...new Set([0,...d.tracks.flatMap(t=>t.clips.flatMap(c=>[c.start,c.start+c.duration]))])].sort((a,b)=>a-b);
 export function streamHref(id:string){if(!ident(id))throw Error('Média invalide.');return '/api/studio-edit/assets/'+id+'/stream';}
 export function clipLabel(c:Clip,a:Map<string,Asset>){return c.asset_id===null?c.text??'Texte':a.get(c.asset_id)?.filename??'Média indisponible';}
-type Op={kind:'track';type:Track['type'];id:string}|{kind:'toggle';id:string;field:'locked'|'muted'|'hidden'}|{kind:'insert';trackId:string;assetId:string;id:string;start:number}|{kind:'caption';id:string;trackId:string;start:number;duration:number;text:string}|{kind:'update';id:string;trackId:string;start:number;source_in:number;duration:number;text?:string;effects?:Record<string,number>}|{kind:'split';id:string;newId:string;position:number}|{kind:'delete';id:string};
+type Op={kind:'track';type:Track['type'];id:string}|{kind:'toggle';id:string;field:'locked'|'muted'|'hidden'}|{kind:'insert';trackId:string;assetId:string;id:string;start:number}|{kind:'caption';id:string;trackId:string;start:number;duration:number;text:string}|{kind:'update';id:string;trackId:string;start:number;source_in:number;duration:number;text?:string;effects?:Record<string,number>}|{kind:'split';id:string;newId:string;position:number}|{kind:'delete';id:string}|{kind:'move-group';ids:string[];delta:number}|{kind:'delete-group';ids:string[]};
 export type Edit=Op;
+export const MAX_SELECTION=100;
 function require(ok:unknown,msg:string):asserts ok {if(!ok)throw Error(msg);}
 export function validateClip(t:Track,c:Clip,assets:Map<string,Asset>){
  const a=c.asset_id===null?null:assets.get(c.asset_id);
@@ -39,6 +40,21 @@ export function editDoc(base:Doc,assets:Map<string,Asset>,op:Edit):{document:Doc
   validateClip(t,c,assets);if(!d.asset_ids.includes(a.id)){require(d.asset_ids.length<500,'Trop de médias.');d.asset_ids.push(a.id);}t.clips.push(c);selected=c.id;
  }else if(op.kind==='caption'){
   fresh(op.id);const t=track(op.trackId);unlocked(t);const c:Clip={id:op.id,asset_id:null,start:op.start,source_in:0,duration:op.duration,text:op.text};validateClip(t,c,assets);d.schema_version=2;t.clips.push(c);selected=c.id;
+ }else if(op.kind==='move-group'||op.kind==='delete-group'){
+  const ids=new Set(op.ids);
+  require(ids.size>=2&&ids.size<=MAX_SELECTION&&ids.size===op.ids.length&&op.ids.every(ident),'Sélection multiple invalide.');
+  const members=d.tracks.flatMap(t=>t.clips.filter(c=>ids.has(c.id)).map(c=>({track:t,clip:c})));
+  require(members.length===ids.size,'Clip introuvable.');
+  members.forEach(({track:t})=>unlocked(t));
+  if(op.kind==='move-group')require(Number.isSafeInteger(op.delta)&&op.delta!==0&&op.delta%frame(d)===0,'Déplacement groupé hors grille.');
+  // Retirer d'abord tous les membres : ils ne doivent pas entrer en collision
+  // avec leur ancienne position. La validation se fait sur le clone uniquement.
+  for(const t of d.tracks)t.clips=t.clips.filter(c=>!ids.has(c.id));
+  if(op.kind==='move-group')for(const {track:t,clip:c} of members){
+   const next={...c,start:c.start+op.delta};
+   validateClip(t,next,assets);t.clips.push(next);
+  }
+  selected=op.kind==='move-group'?op.ids[0]:null;
  }else{
   const found=findClip(d,op.id);require(found,'Clip introuvable.');const {track:t,clip:c}=found;unlocked(t);
   if(op.kind==='delete'){t.clips=t.clips.filter(x=>x.id!==c.id);}

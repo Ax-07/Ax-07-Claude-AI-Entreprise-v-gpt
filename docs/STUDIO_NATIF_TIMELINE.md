@@ -1170,3 +1170,23 @@ déplacement/trim direct, Ctrl+Z/Ctrl+Y direct, retrait annulé puis
 confirmé, vérifier révisions et rendu MLT. La reconstruction MLT
 reste non instantanée ; plusieurs éditions pendant une préparation
 peuvent nécessiter une nouvelle préparation manuelle du lecteur.
+
+### Lot 08F.3.5.3 — Sélection multiple et opérations groupées
+
+CI 48864402505 réussie. Ctrl/cmd+clic ou Maj+clic ajoute/retire un
+clip ; clic dans une zone libre de piste désélectionne. Maximum
+100 clips. Cliquer un membre déjà sélectionné conserve le groupe.
+Les bords de trim des membres du groupe sont masqués ; inspecteur
+et scission individuels exigent une sélection unique. Glissement
+horizontal de l'ensemble, même delta sur toutes les pistes, conservation
+des écarts, sources et effets. Magnétisme sur tête et bords des clips
+non sélectionnés des pistes concernées. Fantôme par clip, refus
+global si une collision, une limite ou un verrou est rencontré.
+Une seule sauvegarde CAS directe pour le déplacement groupé ;
+suppression groupée avec une seule confirmation, sans effacer les
+médias. Une révision et un undo pour l'opération entière.
+Pas de déplacement vertical groupé, de sélection rectangle ni de
+trim collectif dans ce lot. Tests des opérations pures et politique
+de confirmation ; recette Windows : sélectionner plusieurs clips
+sur une ou plusieurs pistes, glisser, contrôler les écarts,
+Ctrl+Z/Ctrl+Y, collision/verrou, suppression annulée puis confirmée.
