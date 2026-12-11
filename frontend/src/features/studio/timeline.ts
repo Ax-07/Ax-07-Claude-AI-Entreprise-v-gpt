@@ -15,6 +15,7 @@ type Op={kind:'track';type:Track['type'];id:string}|{kind:'toggle';id:string;fie
 export type Edit=Op;
 export const MAX_SELECTION=100;
 function require(ok:unknown,msg:string):asserts ok {if(!ok)throw Error(msg);}
+export const insertionDuration=(a:Asset)=>a.kind==='image'?5*TICKS:a.duration_ticks;
 export function validateClip(t:Track,c:Clip,assets:Map<string,Asset>){
  const a=c.asset_id===null?null:assets.get(c.asset_id);
  require(c.asset_id===null?['text','subtitle'].includes(t.type):a&&compatible(t,a),'Média incompatible avec la piste.');
@@ -36,7 +37,7 @@ export function editDoc(base:Doc,assets:Map<string,Asset>,op:Edit):{document:Doc
   require(['locked','muted','hidden'].includes(op.field),'État invalide.');const t=track(op.id);t[op.field]=!t[op.field];
  }else if(op.kind==='insert'){
   fresh(op.id);const t=track(op.trackId),a=assets.get(op.assetId);unlocked(t);require(a,'Média introuvable.');
-  const c:Clip={id:op.id,asset_id:a.id,start:op.start,source_in:0,duration:a.kind==='image'?5*TICKS:a.duration_ticks};
+  const c:Clip={id:op.id,asset_id:a.id,start:op.start,source_in:0,duration:insertionDuration(a)};
   validateClip(t,c,assets);if(!d.asset_ids.includes(a.id)){require(d.asset_ids.length<500,'Trop de médias.');d.asset_ids.push(a.id);}t.clips.push(c);selected=c.id;
  }else if(op.kind==='caption'){
   fresh(op.id);const t=track(op.trackId);unlocked(t);const c:Clip={id:op.id,asset_id:null,start:op.start,source_in:0,duration:op.duration,text:op.text};validateClip(t,c,assets);d.schema_version=2;t.clips.push(c);selected=c.id;

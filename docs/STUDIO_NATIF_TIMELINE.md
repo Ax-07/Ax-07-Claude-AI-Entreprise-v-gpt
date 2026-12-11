@@ -1223,3 +1223,22 @@ attendre image, éditer plusieurs fois, vérifier dernière révision,
 passer à Source puis Natif, quitter/changer de projet, projet vide,
 arrêter via diagnostics et vérifier absence de relance. Le test
 de cycle réel WebView2/MLT reste manuel.
+
+### Lot 08F.3.5.4 — Glisser-déposer depuis la médiathèque
+
+CI cycle automatique 48870240100 réussie. Les médias déjà importés
+sont glissables vers une piste existante. Type MIME interne et jeton
+éphémère lié au projet/révision/asset ; aucune URL, chemin, fichier
+externe ni donnée étrangère utilisée. Le dépôt recalcule la cible,
+la grille, le magnétisme (8 px, Alt désactive) et la compatibilité.
+Fantôme par média, rouge si collision, piste verrouillée/incompatible
+ou limite. Durée identique au bouton insertion (image 5 s, autres
+médias durée source), entrée source 0. Une seule sauvegarde CAS
+sans confirmation, sélection du nouveau clip et historique existant.
+Le bouton insertion à la tête reste accessible. Pas de création
+automatique de piste, import depuis Explorateur, insertion ripple,
+écrasement ni dépôt multi-média dans ce lot. Tests calcul/contrat.
+Recette Windows : glisser une vidéo sur piste vidéo libre, vérifier
+fantôme et magnétisme, Ctrl+Z/Y, refuser collision et piste audio,
+annuler hors timeline, tester audio sur piste audio. Vérifier rendu
+MLT automatique sur montage compatible ; limites MLT inchangées.

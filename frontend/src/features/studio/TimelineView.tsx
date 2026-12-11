@@ -1,12 +1,15 @@
-import {useEffect,useRef,useState,type PointerEvent} from 'react';
+import {useEffect,useRef,useState,type PointerEvent,type DragEvent} from 'react';
 import {TICKS,duration,type Doc,type Asset,type Clip,type Track} from './model';
 import {clipLabel,snap,seconds,trackLabels,type Edit} from './timeline';
 import {gesturePreview,type GestureMode,type GesturePreview} from './clip-gesture';
 import {groupPreview,selectClips,type GroupPreview} from './group-gesture';
+import {MEDIA_DRAG_TYPE,mediaDropPreview,matchesMediaDrag,type MediaDrag,type DropPreview} from './media-drop';
 const HEADER=156,ROW=48,TOP=34;
 type Drag={pointer:number;ids:string[];clip:Clip;track:Track;mode:GestureMode;x:number;y:number;scale:number;head:number;magnet:boolean;node:SVGGElement;doc:Doc};
-export default function Timeline({doc,assets,head,zoom,selected,editable,magnet,onSeek,onScrubChange,onSelect,onEditStart,onEdit}:{doc:Doc;assets:Map<string,Asset>;head:number;zoom:number;selected:string[];editable:boolean;magnet:boolean;onSeek:(v:number)=>void;onScrubChange:(value:boolean)=>void;onSelect:(ids:string[])=>void;onEditStart:()=>void;onEdit:(op:Extract<Edit,{kind:'update'|'move-group'}>,label:string)=>void}){
+export default function Timeline({doc,assets,head,zoom,selected,editable,magnet,onSeek,onScrubChange,onSelect,onEditStart,onEdit,mediaDrag,projectId,revision,onMediaDrop}:{doc:Doc;assets:Map<string,Asset>;head:number;zoom:number;selected:string[];editable:boolean;magnet:boolean;onSeek:(v:number)=>void;onScrubChange:(value:boolean)=>void;onSelect:(ids:string[])=>void;onEditStart:()=>void;onEdit:(op:Extract<Edit,{kind:'update'|'move-group'}>,label:string)=>void;mediaDrag:MediaDrag|null;projectId:string;revision:number;onMediaDrop:(assetId:string,trackId:string,start:number)=>void}){
  const svg=useRef<SVGSVGElement>(null),drag=useRef<Drag|null>(null);
+ const [drop,setDrop]=useState<DropPreview|null>(null);
+ useEffect(()=>{if(!mediaDrag||!editable)setDrop(null);},[mediaDrag,editable]);
  const [preview,setPreview]=useState<GesturePreview|GroupPreview|null>(null),[notice,setNotice]=useState(''),[dragging,setDragging]=useState(false);
  function cancel(){
   const d=drag.current;drag.current=null;setPreview(null);setDragging(false);
@@ -24,7 +27,26 @@ export default function Timeline({doc,assets,head,zoom,selected,editable,magnet,
  const rulerDrag=useRef<{pointer:number;scale:number;horizon:number}|null>(null);
  // Largeur bornée : zoom relatif à la durée du projet, et non millions de pixels.
  const horizon=Math.max(10*TICKS,duration(doc),head),scale=900*zoom/horizon,w=HEADER+900*zoom+30,h=TOP+Math.max(1,doc.tracks.length)*ROW+12;
- function position(e:PointerEvent){const m=svg.current?.getScreenCTM();return m?new DOMPoint(e.clientX,e.clientY).matrixTransform(m.inverse()):null;}
+ function position(e:{clientX:number;clientY:number}){const m=svg.current?.getScreenCTM();return m?new DOMPoint(e.clientX,e.clientY).matrixTransform(m.inverse()):null;}
+ function dropCandidate(e:DragEvent<SVGSVGElement>){
+  if(!editable||!mediaDrag||mediaDrag.projectId!==projectId||mediaDrag.revision!==revision||!e.dataTransfer.types.includes(MEDIA_DRAG_TYPE)||drag.current||rulerDrag.current)return null;
+  const p=position(e);if(!p||p.x<HEADER||p.x>w||p.y<TOP)return null;
+  const track=doc.tracks[Math.floor((p.y-TOP)/ROW)];if(!track)return null;
+  return mediaDropPreview(doc,assets,mediaDrag.assetId,track,(p.x-HEADER)/scale,scale,head,magnet&&!e.altKey);
+ }
+ function over(e:DragEvent<SVGSVGElement>){
+  const next=dropCandidate(e);setDrop(next);
+  if(!next)return;
+  e.preventDefault();e.dataTransfer.dropEffect=next.error?'none':'copy';
+ }
+ function insert(e:DragEvent<SVGSVGElement>){
+  const next=dropCandidate(e);setDrop(null);
+  if(!next)return;
+  e.preventDefault();
+  if(!matchesMediaDrag(e.dataTransfer.getData(MEDIA_DRAG_TYPE),mediaDrag,projectId,revision))return;
+  if(next.error){setNotice(next.error);return;}
+  onMediaDrop(next.assetId,next.trackId,next.start);
+ }
  function begin(e:PointerEvent<SVGGElement>,track:Track,clip:Clip){
   if(e.button!==0||drag.current||rulerDrag.current)return;
   const extend=e.ctrlKey||e.metaKey||e.shiftKey;
@@ -61,7 +83,7 @@ export default function Timeline({doc,assets,head,zoom,selected,editable,magnet,
  }
  const ghosts=preview?('items' in preview?preview.items.map(({clip,trackId,start})=>({id:clip.id,trackId,start,duration:clip.duration})):[preview.op]):[];
  const ghostIds=new Set(ghosts.map(c=>c.id));
- return <div className="grid gap-1"><div className="overflow-auto rounded-lg border"><svg ref={svg} data-clip-gesture={dragging?'active':undefined} width={w} height={h} viewBox={'0 0 '+w+' '+h} className="max-w-none select-none" aria-label="Timeline multipiste, sélection et déplacement des clips">
+ return <div className="grid gap-1"><div className="overflow-auto rounded-lg border"><svg ref={svg} onDragOver={over} onDrop={insert} onDragLeave={e=>{if(!(e.relatedTarget instanceof Node)||!e.currentTarget.contains(e.relatedTarget))setDrop(null);}} data-clip-gesture={dragging?'active':undefined} width={w} height={h} viewBox={'0 0 '+w+' '+h} className="max-w-none select-none" aria-label="Timeline multipiste, sélection et déplacement des clips">
  <rect width={w} height={h} fill="var(--background)"/>
  {Array.from({length:11},(_,i)=>{const t=Math.round(horizon*i/10),x=HEADER+t*scale;return <g key={i}><line x1={x} y1={TOP} x2={x} y2={h} stroke="var(--border)"/><text x={x+3} y={21} fontSize="11" fill="var(--muted-foreground)">{seconds(t)} s</text></g>;})}
  <rect x={HEADER} width={w-HEADER} height={TOP} fill="transparent" className="cursor-ew-resize touch-none"
@@ -90,8 +112,12 @@ export default function Timeline({doc,assets,head,zoom,selected,editable,magnet,
   {ghosts.map(c=><rect key={c.id} x={HEADER+c.start*scale} y={TOP+doc.tracks.findIndex(t=>t.id===c.trackId)*ROW+6} width={Math.max(3,c.duration*scale)} height={ROW-12} rx="3" fill={preview.error?'#991b1b':'#6366f1'} fillOpacity=".8" stroke={preview.error?'#fca5a5':'#e0e7ff'} strokeWidth="2" strokeDasharray="4 2"/>)} 
   {preview.guide!==null&&<line x1={HEADER+preview.guide*scale} x2={HEADER+preview.guide*scale} y1="0" y2={h} stroke="#fbbf24" strokeWidth="2" strokeDasharray="4 3"/>}
  </g>}
+ {drop&&<g pointerEvents="none">
+  <rect x={HEADER+drop.start*scale} y={TOP+doc.tracks.findIndex(t=>t.id===drop.trackId)*ROW+6} width={Math.max(3,drop.duration*scale)} height={ROW-12} rx="3" fill={drop.error?'#991b1b':'#6366f1'} fillOpacity=".8" stroke={drop.error?'#fca5a5':'#e0e7ff'} strokeWidth="2" strokeDasharray="4 2"/>
+  {drop.guide!==null&&<line x1={HEADER+drop.guide*scale} x2={HEADER+drop.guide*scale} y1="0" y2={h} stroke="#fbbf24" strokeWidth="2" strokeDasharray="4 3"/>}
+ </g>}
  <path d={'M '+(HEADER+head*scale-6)+' 0 H '+(HEADER+head*scale+6)+' V 10 L '+(HEADER+head*scale)+' 16 L '+(HEADER+head*scale-6)+' 10 Z'} fill="#fb7185" pointerEvents="none"/>
  <line x1={HEADER+head*scale} x2={HEADER+head*scale} y1="0" y2={h} stroke="#fb7185" strokeWidth="2" pointerEvents="none"/>
  </svg></div>
- <p className="min-h-5 text-xs text-muted-foreground" role="status">{preview?(preview.error||(preview.op.kind==='move-group'?preview.op.ids.length+' clips · déplacement '+seconds(preview.op.delta)+' s':'Début '+seconds(preview.op.start)+' s · entrée source '+seconds(preview.op.source_in)+' s · durée '+seconds(preview.op.duration)+' s')+(preview.guide!==null?' · magnétisme':'')):notice||'Ctrl+clic ou Maj+clic : sélection multiple. Glisse le groupe horizontalement. Alt : désactiver temporairement le magnétisme.'}</p></div>;
+ <p className="min-h-5 text-xs text-muted-foreground" role="status">{drop?(drop.error||('Insérer '+(assets.get(drop.assetId)?.filename??'média')+' · '+seconds(drop.start)+' s · durée '+seconds(drop.duration)+' s'+(drop.guide!==null?' · magnétisme':''))):preview?(preview.error||(preview.op.kind==='move-group'?preview.op.ids.length+' clips · déplacement '+seconds(preview.op.delta)+' s':'Début '+seconds(preview.op.start)+' s · entrée source '+seconds(preview.op.source_in)+' s · durée '+seconds(preview.op.duration)+' s')+(preview.guide!==null?' · magnétisme':'')):notice||'Ctrl+clic ou Maj+clic : sélection multiple. Glisse le groupe horizontalement. Alt : désactiver temporairement le magnétisme.'}</p></div>;
 }
