@@ -1120,3 +1120,30 @@ Indication sur les boutons et tests unitaires du mapping clavier.
 Recette : déplacer/trim puis confirmer, Ctrl+Z et confirmer, Ctrl+Y
 ou Ctrl+Maj+Z et confirmer ; vérifier que Ctrl+Z dans un champ
 texte conserve l'annulation de saisie. Pas de modification .NET.
+
+
+### Lot 08F.3.5.2 — Actualisation du moniteur après édition
+
+Raccourcis d'historique : CI 48842733605 réussie. Après une écriture
+locale confirmée (save/undo/redo), la page transmet la transition
+de révision au moniteur visible. Si celui-ci avait une session prête
+pour le même projet et l'ancienne révision, il attend que le serveur
+arrête cette session obsolète (contrôle déjà présent), puis prépare
+une seule fois la nouvelle révision, avec les mêmes contrôles CAS,
+session propriétaire, compatibilité et limites MLT. La position de la
+tête est conservée et bornée par le lecteur ; lecture en pause, sans
+reprise automatique du son. Annulation possible pendant l'attente.
+Un autre lecteur, une session absente, un arrêt non confirmé, une
+révision divergente, une erreur HTTP ou un délai de 45 s interrompent
+l'automatisme. Aucun renvoi automatique de commande après échec.
+Pas d'ouverture automatique si le moniteur n'avait pas été préparé,
+si la modification est annulée, si l'écriture n'est pas confirmée,
+ou si l'onglet natif est quitté. Les changements externes restent
+à relire manuellement. Les proxies et le mixage sont reconstruits
+pour la nouvelle révision ; pas de rendu du brouillon ni cache
+incrémental. Une modification incompatible avec MLT affiche l'erreur
+existante. Recette Windows : préparer un montage compatible, déplacer
+ou trimmer un clip, confirmer, attendre la nouvelle révision dans le
+moniteur, vérifier image/position, Ctrl+Z et Ctrl+Y avec confirmation,
+annuler une modale sans relance, fermer le lecteur puis modifier sans
+réouverture automatique. Aucun changement backend ou .NET.
