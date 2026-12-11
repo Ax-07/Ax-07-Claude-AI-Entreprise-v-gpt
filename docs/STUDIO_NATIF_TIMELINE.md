@@ -688,3 +688,63 @@ WebEngine, son et performance sont à qualifier sous Windows.
 L'intégration de la navigation React au Studio central,
 l'harmonisation, l'IPC des agents et le lanceur unique restent
 des lots suivants.
+
+
+### Lot 08F.1.2 — Qualification WebView2 hors UCRT64
+
+08F.1 : CI 48791182676 réussie, diagnostic propriétaire Windows :
+Qt 6.12.1, QtWidgets/QtQuick/mlt7 présents, QtWebEngineWidgets/Core
+et QtWebView absents, aucun plugin webview. Hôte Qt testé par le
+propriétaire. Ne pas remplacer le PySide6 UCRT64 qualifié.
+
+Un projet expérimental autonome desktop/CommandHQ.DesktopProbe.csproj
+héberge le véritable build React via WinForms / .NET 10 Windows x64
+et le SDK Microsoft.Web.WebView2 épinglé à 1.0.4370.26 (NuGet).
+Pas de modification Python, du stockage, des agents, de pnpm,
+du moteur MLT ni du lanceur 08E. Ce n'est pas encore le shell hybride
+définitif : aucun panneau MLT intégré ni IPC audio/vidéo dans cette
+recette. La qualification du rendu React et de la session constitue
+le préalable à la décision d'architecture 08F.2.
+
+Le formulaire local masque le lien à usage unique ; HttpClient
+effectue le bootstrap sans proxy ni redirection, exige 303 Location /
+et le cookie exact HttpOnly / SameSite Strict du serveur. L'hôte
+réutilise le cookie dans un profil WebView2 InPrivate distinct.
+Pas de lien secret dans la navigation web, dans les arguments ou
+les fichiers du dépôt, pas de stockage applicatif du jeton.
+Navigation et requêtes WebResourceRequested limitées à l'origine
+locale exacte ; fenêtres supplémentaires, téléchargements et
+permissions refusés, objets hôtes et messages natifs désactivés.
+Ces contrôles ne sont pas un audit complet ni une garantie contre
+toute activité réseau interne du runtime Chromium. Le profil temporaire
+n'est pas réutilisé ; nettoyage au mieux à la fermeture.
+Nouvelle connexion = rotation habituelle de session propriétaire,
+le navigateur et le Studio Qt précédents peuvent perdre leur session.
+
+SDK .NET 10 et runtime Edge WebView2 sont prérequis distincts de
+l'installation UCRT64. Aucune installation automatique. Sources :
+https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4370.26
+https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.winforms.corewebview2creationproperties
+https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution
+
+Recette :
+- Fermer l'ancien Studio et le serveur, pull sur la branche.
+- PowerShell (racine dépôt) : dotnet --list-sdks ; si SDK 10 absent,
+  installer explicitement Microsoft.DotNet.SDK.10 via winget après
+  vérification de disponibilité. Ne pas modifier le Python UCRT64.
+- PowerShell : dotnet build desktop/CommandHQ.DesktopProbe.csproj -c Release
+  puis dotnet run --project desktop/CommandHQ.DesktopProbe.csproj -c Release --no-build.
+- UCRT64 : python -m ai_studio serveur --port 18765 --sans-navigateur
+  (sans --studio-natif pour cette qualification).
+- Autre UCRT64 : python -m ai_studio lien ; coller le lien entier
+  dans le formulaire masqué de l'hôte. Vérifier la version WebView2,
+  le catalogue, les pages React, le projet et les médias existants.
+  Ne pas partager le lien. Si build React absent, le compiler avec
+  pnpm depuis frontend dans PowerShell comme en 08E.
+- Le bouton de lancement Qt externe est normalement indisponible
+  dans cette recette. Il n'y a pas encore de montage Qt embarqué.
+
+CI Windows : build du projet .NET et --self-test (contrats de lien,
+origine et cookie). Aucun test GUI WebView2 ni chargement de données
+réelles dans la CI ; recette locale requise. Version du runtime
+installé et fonctionnement effectif restent à mesurer.

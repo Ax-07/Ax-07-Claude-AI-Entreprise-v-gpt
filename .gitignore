@@ -20,3 +20,7 @@ __pycache__/
 # Migration React : dépendances et aperçu compilé, jamais les sources.
 /frontend/node_modules/
 /ai_studio/web/react-preview/
+
+# Hôte desktop expérimental : sorties du SDK .NET.
+/desktop/bin/
+/desktop/obj/

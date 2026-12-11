@@ -305,3 +305,11 @@ jobs:
         run: pnpm test
       - name: Typage et build Windows
         run: pnpm run build
+      - name: Hôte desktop WebView2 (compilation .NET et contrat local)
+        working-directory: .
+        run: |
+          dotnet --list-sdks
+          dotnet build desktop/CommandHQ.DesktopProbe.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project desktop/CommandHQ.DesktopProbe.csproj -c Release --no-build -- --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
