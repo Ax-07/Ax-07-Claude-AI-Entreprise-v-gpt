@@ -1,4 +1,4 @@
-import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Pause,Play,SkipBack,SkipForward,StepBack,StepForward,Volume2,VolumeX} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {sampleNativeFrame,nativeFrameRGBA,getNativePCM,type NativePCM,type MonitorSession,type NativeTiming} from '@/api/studio';
@@ -10,8 +10,8 @@ import {transportShortcut} from './montage-shortcuts';
 import {PlaybackMeasurement,ScrubMeasurement,type PlaybackReport} from './playback-measurement';
 import {runScrubProbe,type ProbeState,type ScrubProbeReport} from './scrub-probe';
 
-export default function NativePlayback({session,suspended=false,head,playing,setHead,setPlaying,scrubbing,setScrubbing,transformControls,snapEnabled,setSnapEnabled}:{
- session:MonitorSession;suspended?:boolean;head:number;playing:boolean;setHead:(ticks:number)=>void;setPlaying:(value:boolean)=>void;scrubbing:boolean;setScrubbing:(value:boolean)=>void;transformControls?:TransformControls;snapEnabled:boolean;setSnapEnabled:(v:boolean)=>void;
+export default function NativePlayback({session,suspended=false,projectRevision,pendingWrite,head,playing,setHead,setPlaying,scrubbing,setScrubbing,transformControls,snapEnabled,setSnapEnabled}:{
+ session:MonitorSession;suspended?:boolean;projectRevision:number;pendingWrite:boolean;head:number;playing:boolean;setHead:(ticks:number)=>void;setPlaying:(value:boolean)=>void;scrubbing:boolean;setScrubbing:(value:boolean)=>void;transformControls?:TransformControls;snapEnabled:boolean;setSnapEnabled:(v:boolean)=>void;
 }){
  const {width,height,total,fps_num,fps_den}=session.layout!;
  const step=Math.round(TICKS*fps_den/fps_num);
@@ -19,6 +19,8 @@ export default function NativePlayback({session,suspended=false,head,playing,set
  const [clock]=useState(()=>new NativeClock(total,fps_num,fps_den));
  const canvas=useRef<HTMLCanvasElement>(null),current=useRef(session),halted=useRef(false);
  const activeRevision=useRef(session.revision),suspendedRef=useRef(suspended);
+ const [confirmedRevision,setConfirmedRevision]=useState<number|null>(null),[transformLatency,setTransformLatency]=useState<number|null>(null);
+ const recordLatency=useCallback((ms:number)=>setTransformLatency(Math.round(ms*10)/10),[]);
  const [shown,setShown]=useState<number|null>(null),[error,setError]=useState(''),[stats,setStats]=useState({count:0,skipped:0,fps:0});
  const [timing,setTiming]=useState<{native?:NativeTiming;httpMs:number;paintMs:number}|null>(null);
  const started=useRef(0);
@@ -108,7 +110,7 @@ export default function NativePlayback({session,suspended=false,head,playing,set
       setTiming({native:frame.timing,httpMs:received-requestStarted,paintMs:drawn-drawStarted});
       paintedRef.current=request.position;draws.current++;
       if(scrubMetrics.painted(request.position,drawn))setScrubReport(scrubMetrics.report());
-      setShown(request.position);
+      setShown(request.position);setConfirmedRevision(requestedSession.revision);
       if(clock.playing)setStats({count:clock.count,skipped:clock.skipped,fps:clock.count*1000/Math.max(1,drawn-started.current)});
       if(clock.playing){
        const audioPosition=pcm.current?.samples&&audio.current?audio.current.position(fps_num,fps_den,total):undefined;
@@ -239,7 +241,7 @@ export default function NativePlayback({session,suspended=false,head,playing,set
  });
  return <div className="grid gap-2" aria-busy={suspended}>
   <div className="relative min-h-48 bg-black rounded-lg flex items-center justify-center overflow-hidden">
-   <div className="hq-native-frame"><canvas ref={canvas} width={width} height={height} className="hq-native-frame-image" aria-label="Moniteur MLT natif"/>{!suspended&&transformControls&&!playing&&!starting&&!scrubbing&&!probeRunning&&!error&&shown!==null&&<MonitorTransform controls={transformControls} head={shown*step} width={width} height={height} editable={shown===position} snapEnabled={snapEnabled}/>}</div>
+   <div className="hq-native-frame"><canvas ref={canvas} width={width} height={height} className="hq-native-frame-image" aria-label="Moniteur MLT natif"/>{transformControls&&!playing&&!starting&&!scrubbing&&!probeRunning&&!error&&<MonitorTransform controls={transformControls} head={position*step} width={width} height={height} editable={!suspended&&shown===position} snapEnabled={snapEnabled} revision={projectRevision} confirmedRevision={!suspended&&shown===position?confirmedRevision:null} pendingWrite={pendingWrite} onLatency={recordLatency}/>}</div>
    {(suspended||shown===null)&&!error&&<p role="status" className="absolute bottom-2 right-2 rounded bg-black/70 text-xs text-white p-2">{suspended?"Actualisation du montage…":"Décodage de l’image…"}</p>}
   </div>
   <fieldset disabled={suspended} className="grid gap-2 min-w-0 border-0 p-0 m-0">
@@ -263,11 +265,12 @@ export default function NativePlayback({session,suspended=false,head,playing,set
   <input type="range" min={0} max={total-1} step={1} value={position} aria-label="Position du moniteur natif" className="w-full accent-primary" onPointerDown={e=>{if(e.button===0){pause();setScrubbing(true);}}} onPointerUp={()=>setScrubbing(false)} onPointerCancel={()=>setScrubbing(false)} onLostPointerCapture={()=>setScrubbing(false)} onBlur={()=>setScrubbing(false)} onChange={e=>seek(Number(e.target.value))}/>
   {!playing&&shown!==null&&shown!==position&&!error&&<p role="status" className="text-xs text-muted-foreground">{scrubbing?'Scrub : aperçu intermédiaire':'Position finale en cours de décodage'} · image {shown} / cible {position}.</p>}
   <p className="text-xs text-muted-foreground tabular-nums">{playing?(audioState==='ready'?'Lecture audio/vidéo':'Lecture sans piste sonore'):'Pause'} · tête : {position} · {fps_num}/{fps_den} i/s · {stats.count} images affichées / {stats.skipped} sautées lors de la dernière lecture · {stats.fps.toFixed(1)} i/s effectives.{audioState==='ready'?' · retard vidéo max observé : '+maxLag+' image(s).':''}</p>
+  {transformLatency!==null&&<p className="text-xs text-muted-foreground tabular-nums">Dernière transformation : {transformLatency.toFixed(1)} ms entre relâchement et image native confirmée.</p>}
   {timing&&<p className="text-xs text-muted-foreground tabular-nums">Dernière image : {timing.native?`MLT ${(timing.native.decodeUs/1000).toFixed(1)} ms · IPC ${(timing.native.ipcUs/1000).toFixed(1)} ms · serveur ${(timing.native.serverUs/1000).toFixed(1)} ms · `:''}requête complète {timing.httpMs.toFixed(1)} ms · canvas {timing.paintMs.toFixed(1)} ms.</p>}
   <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Mesures de qualification WebView2</summary>
    <div className="grid gap-2 pt-2">
     <p>Dernière lecture terminée et latence de stabilisation après relâchement du scrub. Mesures du canvas et de l’horloge audio de rendu, pas de l’écran ou du haut-parleur physique.</p>
-    <textarea aria-label="Rapport de qualification WebView2" readOnly rows={12} className="w-full font-mono border rounded p-2 text-xs" value={JSON.stringify({scope:'canvas calls + audio render clock; not physical output',revision:session.revision,width,height,total_frames:total,fps_num,fps_den,pcm_samples:pcm.current?.samples??null,playback:report,scrub_release:scrubReport,scripted_scrub:probeReport},null,2)}/>
+    <textarea aria-label="Rapport de qualification WebView2" readOnly rows={12} className="w-full font-mono border rounded p-2 text-xs" value={JSON.stringify({scope:'canvas calls + audio render clock; not physical output',revision:session.revision,width,height,total_frames:total,fps_num,fps_den,pcm_samples:pcm.current?.samples??null,transform_release_ms:transformLatency,playback:report,scrub_release:scrubReport,scripted_scrub:probeReport},null,2)}/>
     <div className="flex flex-wrap gap-2">
      <Button type="button" size="sm" variant="outline" disabled={probeRunning||playing||starting||scrubbing||!!error||shown!==position||total<30} onClick={()=>void startProbe()}>Mesurer 10 scrubs</Button>
      {probeRunning&&<Button type="button" size="sm" variant="outline" onClick={cancelProbe}>Interrompre</Button>}

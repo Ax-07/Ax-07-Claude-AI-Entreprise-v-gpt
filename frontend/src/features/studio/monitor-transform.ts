@@ -42,3 +42,8 @@ export function snapAxis(raw:number,extent:number,frame:number,viewport:number,b
  targets.forEach((target,i)=>{const gap=Math.abs(raw-target)*viewport/100;if(target>=-100&&target<=100&&gap<distance){distance=gap;value=clamp(target,-100,100);guide=i;}});
  return {value,guide};
 }
+
+/** Only changes to source identity or source time invalidate browser decoders. */
+export function visualMediaKey(items:Visual[],head:number){
+ return JSON.stringify(items.map(i=>[i.clip.id,i.asset.id,i.asset.sha256,i.asset.kind,i.asset.kind==='video'?i.clip.source_in+head-i.clip.start:0]));
+}
