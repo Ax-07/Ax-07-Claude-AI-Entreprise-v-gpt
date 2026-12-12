@@ -257,11 +257,19 @@ class DynamicGraph:
                 effect.set("rect",rect(self.layout,c,pos,values))
                 if c.get("native_rotation"):
                     angle=(values or {}).get("rotation",c.get("effects",{}).get("rotation",0))
-                    # Screen coordinates: positive angles are clockwise. Real pixel recipe verifies this.
-                    effect.set("fix_rotate_z",angle)
+                    # MLT affine uses axis X for planar XY rotation (see affine_rotate_x).
+                    # Center alignment sets the inverse mapping origin at the clip center.
+                    effect.set("fix_rotate_x",angle)
+                    effect.set("fix_rotate_y",0)
+                    effect.set("fix_rotate_z",0)
+                    effect.set("rotate_x",0)
+                    effect.set("rotate_y",0)
                     effect.set("rotate_z",0)
-                    effect.set("mirror_off",1)
-                    effect.set("repeat_off",1)
+                    effect.set("halign","center")
+                    effect.set("valign","middle")
+                    effect.set("scale",0)
+                    effect.set("scale_x",1)
+                    effect.set("scale_y",1)
         self.tractor.seek(pos)
         frame=self.tractor.get_frame()
         require(frame is not None and frame.is_valid(),"Image dynamique indisponible")
