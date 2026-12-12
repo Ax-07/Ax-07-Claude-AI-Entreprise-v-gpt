@@ -1,5 +1,7 @@
 """08A.1 : catalogue réel sur profil temporaire, lecture seule et session propriétaire."""
 import io
+import os
+import unittest
 from copy import deepcopy
 from unittest.mock import patch
 
@@ -728,3 +730,253 @@ class NativeProjectTransportTest(ServerBase):
             await_state(lambda r:not r["busy"])
             self.assertEqual(store.get(p["id"]),updated)
             self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations")[0],0)
+
+
+    @unittest.skipUnless(os.environ.get("HQ_REAL_MLT_CHECK")=="1",
+                         "Recette MLT réelle opt-in, Windows UCRT64")
+    def test_native_monitor_real_qualification(self):
+        """08F.3.6.1 : serveur HTTP, vrais médias/proxies/PCM/MLT/IPC, profil isolé."""
+        from array import array
+        import http.client
+        import json
+        import math
+        import shutil
+        from statistics import median
+        import sys
+        from threading import Event
+        import time
+        from ai_studio.studio import native_monitor as monitor
+        from ai_studio.studio.project_proxies import run
+
+        self.srv.native_monitor_enabled=True
+        self.addCleanup(monitor.close_server,self.srv)
+        self.assertTrue(monitor.available(self.srv),
+                        "Lancer cette recette dans Python UCRT64 avec MLT 7, FFmpeg et FFprobe")
+        binary=shutil.which("ffmpeg")
+        root=self.dir/"qualification-fixtures"
+        root.mkdir()
+        deadline=time.monotonic()+120
+        cancel=Event()
+        store=Store(self.cfg)
+        imported={}
+        # Sources 720p, proxies 960x540 réels. Changement de couleur à l'image 60
+        # pour contrôler la position source, et pas seulement l'identité du fichier.
+        for name,first,second,with_audio in (
+                ("rouge","red","yellow",True),("bleu","blue","cyan",False),
+                ("vert","lime","magenta",False)):
+            target=root/(name+".mp4")
+            args=[binary,"-nostdin","-v","error","-n","-f","lavfi","-i",
+                  f"color=c={first}:s=1280x720:r=30:d=4,drawbox=x=0:y=0:w=iw:h=ih:color={second}:t=fill:enable='gte(n,60)'"]
+            if with_audio:
+                args+=["-f","lavfi","-i","sine=frequency=440:sample_rate=48000:duration=4",
+                       "-map","0:v:0","-map","1:a:0","-c:a","aac","-b:a","192k","-ac","2"]
+            else:
+                args+=["-map","0:v:0","-an"]
+            args+=["-t","4","-c:v","libx264","-preset","ultrafast","-g","30",
+                   "-threads","2","-pix_fmt","yuv420p",str(target)]
+            run(args,cancel,deadline,target=target,limit=32*1024*1024)
+            with target.open("rb") as source:
+                imported[name]=media.import_stream(self.cfg,store,source,target.name,target.stat().st_size)
+        for freq in (660,880):
+            target=root/(str(freq)+".wav")
+            run([binary,"-nostdin","-v","error","-n","-f","lavfi","-i",
+                 f"sine=frequency={freq}:sample_rate=48000:duration=4",
+                 "-ac","2","-c:a","pcm_s16le",str(target)],cancel,deadline,
+                target=target,limit=1024*1024)
+            with target.open("rb") as source:
+                imported[str(freq)]=media.import_stream(self.cfg,store,source,target.name,target.stat().st_size)
+
+        step=TICKS//30
+        def clip(n,name,start,source,length):
+            return {"id":f"{n:032x}","asset_id":imported[name]["id"],
+                    "start":start*step,"source_in":source*step,"duration":length*step}
+        def track(n,kind,name,clips,muted=False,hidden=False):
+            return {"id":f"{n:032x}","type":kind,"name":name,"locked":False,
+                    "muted":muted,"hidden":hidden,"clips":clips}
+        p=store.create("Qualification MLT 30 images")
+        doc=deepcopy(p["document"])
+        doc["asset_ids"]=[a["id"] for a in imported.values()]
+        doc["tracks"]=[
+            track(101,"video","V1",[clip(1,"rouge",15,45,30),clip(2,"vert",120,60,45),
+                                    clip(3,"bleu",240,60,45)]),
+            track(102,"video","V2",[clip(4,"bleu",60,0,45),clip(5,"rouge",180,0,45),
+                                    clip(6,"vert",300,0,45)]),
+            track(103,"audio","A1",[clip(7,"660",15,15,60)]),
+            track(104,"audio","A2",[clip(8,"880",30,0,60)]),
+            track(105,"audio","Muette",[clip(9,"880",120,0,30)],muted=True),
+            track(106,"video","Masquée",[clip(10,"rouge",120,0,30)],hidden=True)]
+        p=store.change(p["id"],p["revision"],"save",doc)
+        session,_=transport.connect(self.link())
+        headers={"Cookie":session._cookie,"Origin":f"http://127.0.0.1:{self.port}",
+                 "X-AI-Studio":"1"}
+        base="/api/studio-edit"
+        prefix=base+"/native-monitor"
+        project_path=base+"/projects/"+p["id"]
+
+        def status():
+            code,body,_=self.req("GET",prefix,headers=headers,session=False)
+            self.assertEqual(code,200)
+            return body
+
+        def post(path,body,expected=200):
+            code,result,_=self.req("POST",path,body,headers,session=False)
+            self.assertEqual(code,expected,str(result))
+            return result
+
+        def await_status(predicate,timeout=180):
+            until=time.monotonic()+timeout
+            while time.monotonic()<until:
+                state=status()
+                if predicate(state):
+                    return state
+                s=state["session"]
+                if s and (s["state"]=="error" or s["blocked"]):
+                    self.fail(s["message"] or "Moteur MLT arrêté")
+                time.sleep(.1)
+            self.fail("Délai de qualification du moniteur")
+
+        def binary_request(method,path,payload=None):
+            conn=http.client.HTTPConnection("127.0.0.1",self.port,timeout=25)
+            try:
+                h=dict(headers)
+                if payload is not None:
+                    h["Content-Type"]="application/json"
+                conn.request(method,path,body=json.dumps(payload) if payload is not None else None,headers=h)
+                response=conn.getresponse()
+                return response.status,dict(response.getheaders()),response.read()
+            finally:
+                conn.close()
+
+        preparations=[]
+        def start(project):
+            before=time.monotonic()
+            s=post(prefix+"/open",{"project_id":project["id"],
+                   "expected_revision":project["revision"],"confirm":True},202)["session"]
+            sid=s["id"]
+            ready=await_status(lambda r:r["session"] and r["session"]["id"]==sid
+                               and r["session"]["state"]=="ready")["session"]
+            self.assertEqual(ready["layout"],{"width":960,"height":540,"fps_num":30,
+                                              "fps_den":1,"total":345})
+            self.assertEqual(ready["revision"],project["revision"])
+            preparations.append(round((time.monotonic()-before)*1000,1))
+            return sid
+
+        colors={"black":(0,0,0),"red":(255,0,0),"yellow":(255,255,0),
+                "blue":(0,0,255),"cyan":(0,255,255),"lime":(0,255,0),
+                "magenta":(255,0,255)}
+        def expected_color(pos,shift=0):
+            for left,right,name in ((15+shift,30+shift,"red"),(30+shift,45+shift,"yellow"),
+                                    (60,105,"blue"),(120,165,"magenta"),(180,225,"red"),
+                                    (240,285,"cyan"),(300,345,"lime")):
+                if left<=pos<right:
+                    return name
+            return "black"
+
+        timings=[]
+        def sample(sid,revision,pos,shift=0,measure=False):
+            before=time.monotonic_ns()
+            code,meta,raw=binary_request("POST",prefix+"/"+sid+"/sample",
+                                         {"position":pos,"expected_revision":revision})
+            elapsed=(time.monotonic_ns()-before)/1e6
+            self.assertEqual(code,200,raw[:200] if code!=200 else "")
+            self.assertEqual(len(raw),960*540*3)
+            for k,v in (("Session",sid),("Project",p["id"]),("Revision",str(revision)),
+                        ("Position",str(pos)),("Width","960"),("Height","540")):
+                self.assertEqual(meta["X-Studio-"+k],v)
+            i=(270*960+480)*3
+            rgb=raw[i:i+3]
+            expected=colors[expected_color(pos,shift)]
+            self.assertTrue(all(abs(a-b)<=55 for a,b in zip(rgb,expected)),
+                            f"Image {pos}, RGB {tuple(rgb)}, attendu {expected}")
+            if measure:
+                decode=int(meta["X-Studio-Decode-Us"])/1000
+                ipc=int(meta["X-Studio-IPC-Us"])/1000
+                server=int(meta["X-Studio-Server-Us"])/1000
+                self.assertGreaterEqual(server+.001,decode+ipc)
+                timings.append((decode,ipc,server,elapsed))
+
+        def check_audio(sid,revision,windows):
+            code,meta,raw=binary_request("GET",prefix+"/"+sid+"/audio/"+str(revision))
+            self.assertEqual(code,200)
+            self.assertEqual(meta["X-Studio-Revision"],str(revision))
+            self.assertEqual(meta["X-Studio-Session"],sid)
+            self.assertEqual(meta["X-Studio-Rate"],"48000")
+            self.assertEqual(meta["X-Studio-Channels"],"2")
+            self.assertEqual(meta["X-Studio-Samples"],str(345*1600))
+            self.assertEqual(len(raw),345*1600*4)
+            pcm=array("h",raw)
+            if sys.byteorder!="little":
+                pcm.byteswap()
+            checks=0
+            for pos,expected in windows:
+                offset=pos*1600
+                for channel in (0,1):
+                    values=pcm[offset*2+channel:(offset+4800)*2:2]
+                    self.assertEqual(len(values),4800)
+                    for freq in (440,660,880):
+                        amp=abs(sum(v*complex(math.cos(2*math.pi*freq*i/48000),
+                                               math.sin(2*math.pi*freq*i/48000))
+                                    for i,v in enumerate(values)))/len(values)
+                        self.assertTrue(amp>400 if freq in expected else amp<100,
+                                        f"PCM image {pos}, canal {channel}, {freq} Hz : {amp:.1f}")
+                        checks+=1
+            return checks
+
+        sid=start(p)
+        original=p["revision"]
+        audio_checks=check_audio(sid,original,[
+            (5,()),(20,(440,660)),(35,(440,660,880)),(50,(660,880)),
+            (80,(880,)),(100,()),(130,()),(190,(440,)),(230,())])
+        before=time.monotonic()
+        for pos in range(345):
+            sample(sid,original,pos,measure=True)
+        sweep_seconds=time.monotonic()-before
+        for pos in (344,0,164,14,30,29,60,104,225,120):
+            sample(sid,original,pos)
+        self.assertEqual(store.get(p["id"]),p)
+        self.assertEqual(len(store.history(p["id"])),2)
+
+        # Édition HTTP réelle, invalidation de l'ancienne capacité, reconstruction
+        # de l'image et du PCM, puis undo et redo avec de nouvelles révisions.
+        changed=deepcopy(doc)
+        changed["tracks"][0]["clips"][0]["start"]+=5*step
+        current=p
+        revision_checks=0
+        for action,payload,shift in (("save",{"document":changed},5),("undo",{},0),("redo",{},5)):
+            old_sid=sid
+            old_revision=current["revision"]
+            current=post(project_path+"/"+action,{"expected_revision":old_revision,**payload})
+            self.assertEqual(current["revision"],old_revision+1)
+            self.assertEqual(current["document"],changed if shift else doc)
+            # Une ancienne session ne doit plus servir ni image ni PCM.
+            self.assertEqual(binary_request("POST",prefix+"/"+old_sid+"/sample",
+                             {"position":30,"expected_revision":old_revision})[0],409)
+            self.assertEqual(binary_request("GET",prefix+"/"+old_sid+"/audio/"+str(old_revision))[0],409)
+            await_status(lambda r:not r["busy"],45)
+            sid=start(current)
+            self.assertNotEqual(sid,old_sid)
+            for pos in (14,15,19,20,29,30,34,35,44,45,49,50):
+                sample(sid,current["revision"],pos,shift=shift)
+                revision_checks+=1
+            audio_checks+=check_audio(sid,current["revision"],[
+                (15,(660,) if shift else (440,660)),(35,(440,660,880)),
+                (45,(440,660,880) if shift else (660,880))])
+        post(prefix+"/"+sid+"/close",{},202)
+        stopped=await_status(lambda r:not r["busy"],45)["session"]
+        self.assertFalse(stopped["active"])
+        self.assertFalse(stopped["blocked"])
+        self.assertFalse(self.srv.native_monitor.alive())
+        self.assertEqual(store.get(p["id"]),current)
+        self.assertEqual(len(store.history(p["id"])),5)
+        self.assertEqual(self.db.one("SELECT COUNT(*) FROM budget_operations")[0],0)
+        report={"status":"ok","scope":"real FFmpeg + MLT + HTTP RGB/PCM; no WebView/audio device",
+                "width":960,"height":540,"fps":30,"media":len(imported),"tracks":len(doc["tracks"]),
+                "clips":sum(len(t["clips"]) for t in doc["tracks"]),
+                "sequential_frames":len(timings),"seek_frames":10,"revision_frames":revision_checks,
+                "pcm_checks":audio_checks,"revisions":4,"preparation_ms":preparations,
+                "sequential_http_fps":round(len(timings)/sweep_seconds,2)}
+        for col,name in enumerate(("decode","ipc","server","http")):
+            values=sorted(t[col] for t in timings)
+            report[name+"_median_ms"]=round(median(values),3)
+            report[name+"_p95_ms"]=round(values[(95*len(values)+99)//100-1],3)
+        print("\nMLT_QUALIFICATION "+json.dumps(report,ensure_ascii=True),flush=True)

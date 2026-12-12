@@ -1268,3 +1268,49 @@ Tests unitaires de mapping et collage ; recette Windows : copier
 plusieurs clips, coller en zone libre, contrôler écarts et effets,
 Ctrl+Z/Y, couper puis annuler/valider, Suppr, Ctrl+B, navigation,
 zoom, K/L, et Ctrl+Z dans une saisie. Aucune dépendance nouvelle.
+
+
+### Lot 08F.3.6.1 — Qualification réelle du chemin HTTP / MLT
+
+CI raccourcis 48959577932 réussie. La recette intégrée opt-in
+`test_native_monitor_real_qualification` utilise le serveur local de
+test, son profil temporaire et les vrais imports, FFprobe, copies
+contrôlées, proxies, FFmpeg PCM, MLT et mémoire partagée Windows.
+Aucun fournisseur, projet utilisateur, média privé ou serveur externe.
+Pas de mock du lecteur. Trois vidéos 720p synthétiques (dont une
+avec audio intégré), deux WAV, six clips vidéo visibles sur deux
+pistes, pistes audio superposées, piste muette, piste vidéo masquée,
+espaces noirs, coupes source et changements de couleur internes.
+11,5 secondes, 345 images à 30 i/s, proxy 960x540.
+Toutes les images sont vérifiées par leur couleur au centre ; les
+positions non séquentielles sont vérifiées également. PCM stéréo
+48 kHz : contrôle fréquentiel par canal sur fenêtres de silence,
+tonalité seule, mixage, piste masquée/muette. Après save, undo,
+redo HTTP : ancienne capacité refusée pour image et audio, arrêt
+du lecteur, préparation de la révision suivante, images et PCM
+contrôlés, historique intact. Vérification finale arrêt du worker
+et aucune opération budgétaire.
+
+Recette UCRT64 depuis la racine du dépôt (fermer Desktop pour ne
+pas concurrencer le benchmark) :
+
+    git pull --ff-only origin migration/react-frontend
+    PYTHONPATH=tests HQ_REAL_MLT_CHECK=1 python -m unittest discover -s tests/integration -p test_studio_project_local_transport.py -k test_native_monitor_real_qualification -v
+
+Ne pas utiliser -I ici : le module de test partagé test_server est
+résolu par PYTHONPATH. Sur un environnement sans moteur réel, la
+recette explicitement activée échoue ; en CI ordinaire elle est
+ignorée et le test HTTP à worker simulé reste exécuté.
+Le rapport MLT_QUALIFICATION contient les latences médianes et
+P95 de décodage, IPC, serveur et aller-retour HTTP, préparation
+des quatre révisions et débit séquentiel. Le débit mesuré est un
+benchmark de requêtes successives, pas le FPS d'affichage.
+Aucun seuil matériel arbitraire : l'intégrité est bloquante, les
+mesures servent de référence pour les optimisations.
+La génération de la source rouge/jaune et le changement à l'image
+60 ont été vérifiés avec FFmpeg local ; MLT 7 n'est pas disponible
+dans cet environnement de développement. Exécution UCRT64 réelle
+à confirmer par le propriétaire. Pas de qualification WebView2,
+sortie sonore physique, dérive audio/vidéo réelle, 29,97 i/s,
+montage avec images/texte/effets ou superpositions dans ce sous-lot.
+Aucun changement du code de production.
