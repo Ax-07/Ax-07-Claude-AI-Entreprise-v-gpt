@@ -11,7 +11,7 @@ export function findClip(d:Doc,id:string|null){for(const track of d.tracks){cons
 export const points=(d:Doc)=>[...new Set([0,...d.tracks.flatMap(t=>t.clips.flatMap(c=>[c.start,c.start+c.duration]))])].sort((a,b)=>a-b);
 export function streamHref(id:string){if(!ident(id))throw Error('Média invalide.');return '/api/studio-edit/assets/'+id+'/stream';}
 export function clipLabel(c:Clip,a:Map<string,Asset>){return c.asset_id===null?c.text??'Texte':a.get(c.asset_id)?.filename??'Média indisponible';}
-type Op={kind:'track';type:Track['type'];id:string}|{kind:'toggle';id:string;field:'locked'|'muted'|'hidden'}|{kind:'insert';trackId:string;assetId:string;id:string;start:number}|{kind:'caption';id:string;trackId:string;start:number;duration:number;text:string}|{kind:'update';id:string;trackId:string;start:number;source_in:number;duration:number;text?:string;effects?:Record<string,number>}|{kind:'split';id:string;newId:string;position:number}|{kind:'delete';id:string}|{kind:'move-group';ids:string[];delta:number}|{kind:'delete-group';ids:string[]};
+type Op={kind:'track';type:Track['type'];id:string}|{kind:'toggle';id:string;field:'locked'|'muted'|'hidden'}|{kind:'insert';trackId:string;assetId:string;id:string;start:number}|{kind:'caption';id:string;trackId:string;start:number;duration:number;text:string}|{kind:'update';id:string;trackId:string;start:number;source_in:number;duration:number;text?:string;effects?:Record<string,number>}|{kind:'split';id:string;newId:string;position:number}|{kind:'delete';id:string}|{kind:'move-group';ids:string[];delta:number}|{kind:'delete-group';ids:string[]}|{kind:'paste';items:{trackId:string;clip:Clip}[]};
 export type Edit=Op;
 export const MAX_SELECTION=100;
 function require(ok:unknown,msg:string):asserts ok {if(!ok)throw Error(msg);}
@@ -41,6 +41,19 @@ export function editDoc(base:Doc,assets:Map<string,Asset>,op:Edit):{document:Doc
   validateClip(t,c,assets);if(!d.asset_ids.includes(a.id)){require(d.asset_ids.length<500,'Trop de médias.');d.asset_ids.push(a.id);}t.clips.push(c);selected=c.id;
  }else if(op.kind==='caption'){
   fresh(op.id);const t=track(op.trackId);unlocked(t);const c:Clip={id:op.id,asset_id:null,start:op.start,source_in:0,duration:op.duration,text:op.text};validateClip(t,c,assets);d.schema_version=2;t.clips.push(c);selected=c.id;
+ }else if(op.kind==='paste'){
+  require(op.items.length>0&&op.items.length<=MAX_SELECTION,'Presse-papiers hors limites.');
+  for(const item of op.items){
+   const t=track(item.trackId),c=structuredClone(item.clip);
+   unlocked(t);fresh(c.id);require(t.clips.length<500,'Piste pleine.');
+   validateClip(t,c,assets);
+   if(c.asset_id!==null&&!d.asset_ids.includes(c.asset_id)){
+    require(d.asset_ids.length<500,'Trop de médias.');d.asset_ids.push(c.asset_id);
+   }
+   if(c.asset_id===null||c.effects!==undefined)d.schema_version=2;
+   t.clips.push(c);
+  }
+  selected=op.items[0].clip.id;
  }else if(op.kind==='move-group'||op.kind==='delete-group'){
   const ids=new Set(op.ids);
   require(ids.size>=2&&ids.size<=MAX_SELECTION&&ids.size===op.ids.length&&op.ids.every(ident),'Sélection multiple invalide.');

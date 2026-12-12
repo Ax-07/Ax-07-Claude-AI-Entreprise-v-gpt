@@ -5,6 +5,7 @@ import {sampleNativeFrame,nativeFrameRGBA,getNativePCM,type NativePCM,type Monit
 import {TICKS} from './model';
 import {NativeClock,framePosition} from './native-clock';
 import {NativeAudio} from './native-audio';
+import {transportShortcut} from './montage-shortcuts';
 
 export default function NativePlayback({session,head,playing,setHead,setPlaying,scrubbing,setScrubbing}:{
  session:MonitorSession;head:number;playing:boolean;setHead:(ticks:number)=>void;setPlaying:(value:boolean)=>void;scrubbing:boolean;setScrubbing:(value:boolean)=>void;
@@ -148,9 +149,12 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
   const visibility=()=>{if(document.hidden)pause();};
   function keyboard(e:KeyboardEvent){
    const el=e.target instanceof Element?e.target:null;
-   if(e.code!=='Space'||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.defaultPrevented||
-      document.querySelector('dialog[open]')||el?.closest('input,textarea,select,button,a,[contenteditable="true"],[role="button"],[role="slider"]'))return;
-   e.preventDefault();void toggle();
+   const interactive=!!el?.closest('input,textarea,select,button,a,summary,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="combobox"],[role="spinbutton"],[role="slider"],[role="tab"]');
+   const action=transportShortcut(e,interactive||!!document.querySelector('dialog[open],[role="dialog"][aria-modal="true"],[data-clip-gesture="active"],[data-montage-gesture="active"]'));
+   if(!action||e.repeat||(!el||el!==document.body&&el!==document.documentElement&&!el.closest('#main'))||action==='toggle'&&el.closest('[role="button"]'))return;
+   e.preventDefault();
+   if(action==='pause')pause();
+   else if(action==='toggle'||!playing&&!starting)void toggle();
   }
   document.addEventListener('keydown',keyboard);
   document.addEventListener('visibilitychange',visibility);

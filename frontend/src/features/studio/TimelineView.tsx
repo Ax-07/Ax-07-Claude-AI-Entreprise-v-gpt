@@ -49,6 +49,7 @@ export default function Timeline({doc,assets,head,zoom,selected,editable,magnet,
  }
  function begin(e:PointerEvent<SVGGElement>,track:Track,clip:Clip){
   if(e.button!==0||drag.current||rulerDrag.current)return;
+  e.currentTarget.focus({preventScroll:true});
   const extend=e.ctrlKey||e.metaKey||e.shiftKey;
   const ids=selectClips(selected,clip.id,extend);
   onSelect(ids);setNotice('');
@@ -83,16 +84,16 @@ export default function Timeline({doc,assets,head,zoom,selected,editable,magnet,
  }
  const ghosts=preview?('items' in preview?preview.items.map(({clip,trackId,start})=>({id:clip.id,trackId,start,duration:clip.duration})):[preview.op]):[];
  const ghostIds=new Set(ghosts.map(c=>c.id));
- return <div className="grid gap-1"><div className="overflow-auto rounded-lg border"><svg ref={svg} onDragOver={over} onDrop={insert} onDragLeave={e=>{if(!(e.relatedTarget instanceof Node)||!e.currentTarget.contains(e.relatedTarget))setDrop(null);}} data-clip-gesture={dragging?'active':undefined} width={w} height={h} viewBox={'0 0 '+w+' '+h} className="max-w-none select-none" aria-label="Timeline multipiste, sélection et déplacement des clips">
+ return <div className="grid gap-1"><div className="overflow-auto rounded-lg border"><svg ref={svg} tabIndex={0} onDragOver={over} onDrop={insert} onDragLeave={e=>{if(!(e.relatedTarget instanceof Node)||!e.currentTarget.contains(e.relatedTarget))setDrop(null);}} data-clip-gesture={dragging?'active':undefined} width={w} height={h} viewBox={'0 0 '+w+' '+h} className="max-w-none select-none" aria-label="Timeline multipiste, sélection et déplacement des clips">
  <rect width={w} height={h} fill="var(--background)"/>
  {Array.from({length:11},(_,i)=>{const t=Math.round(horizon*i/10),x=HEADER+t*scale;return <g key={i}><line x1={x} y1={TOP} x2={x} y2={h} stroke="var(--border)"/><text x={x+3} y={21} fontSize="11" fill="var(--muted-foreground)">{seconds(t)} s</text></g>;})}
  <rect x={HEADER} width={w-HEADER} height={TOP} fill="transparent" className="cursor-ew-resize touch-none"
-  onPointerDown={e=>{if(e.button!==0||rulerDrag.current||drag.current)return;const p=position(e);if(!p)return;rulerDrag.current={pointer:e.pointerId,scale,horizon};e.currentTarget.setPointerCapture(e.pointerId);onScrubChange(true);onSeek(snap(doc,Math.max(0,Math.min(horizon,(p.x-HEADER)/scale))));}}
+  onPointerDown={e=>{if(e.button!==0||rulerDrag.current||drag.current)return;const p=position(e);if(!p)return;svg.current?.focus({preventScroll:true});rulerDrag.current={pointer:e.pointerId,scale,horizon};e.currentTarget.setPointerCapture(e.pointerId);onScrubChange(true);onSeek(snap(doc,Math.max(0,Math.min(horizon,(p.x-HEADER)/scale))));}}
   onPointerMove={e=>{const d=rulerDrag.current,p=position(e);if(d&&d.pointer===e.pointerId&&p)onSeek(snap(doc,Math.max(0,Math.min(d.horizon,(p.x-HEADER)/d.scale))));}}
   onPointerUp={e=>{const d=rulerDrag.current,p=position(e);if(!d||d.pointer!==e.pointerId)return;rulerDrag.current=null;if(p)onSeek(snap(doc,Math.max(0,Math.min(d.horizon,(p.x-HEADER)/d.scale))));onScrubChange(false);if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}}
   onPointerCancel={e=>{if(rulerDrag.current?.pointer===e.pointerId){rulerDrag.current=null;onScrubChange(false);}}}
   onLostPointerCapture={e=>{if(rulerDrag.current?.pointer===e.pointerId){rulerDrag.current=null;onScrubChange(false);}}}/>
- {doc.tracks.map((t,i)=><g key={t.id}><rect x="0" y={TOP+i*ROW} width={w} height={ROW} onPointerDown={e=>{if(e.button===0&&!drag.current&&!rulerDrag.current)onSelect([]);}} fill={i%2?'var(--muted)':'var(--card)'} opacity=".55"/><text x="8" y={TOP+i*ROW+19} fill="var(--foreground)" fontSize="12">{t.name.slice(0,19)}</text><text x="8" y={TOP+i*ROW+34} fill="var(--muted-foreground)" fontSize="10">{trackLabels[t.type]}{t.locked?' · verrouillée':''}</text>
+ {doc.tracks.map((t,i)=><g key={t.id}><rect x="0" y={TOP+i*ROW} width={w} height={ROW} onPointerDown={e=>{if(e.button===0&&!drag.current&&!rulerDrag.current){svg.current?.focus({preventScroll:true});onSelect([]);}}} fill={i%2?'var(--muted)':'var(--card)'} opacity=".55"/><text x="8" y={TOP+i*ROW+19} fill="var(--foreground)" fontSize="12">{t.name.slice(0,19)}</text><text x="8" y={TOP+i*ROW+34} fill="var(--muted-foreground)" fontSize="10">{trackLabels[t.type]}{t.locked?' · verrouillée':''}</text>
  {t.clips.map(c=>{
   const x=HEADER+c.start*scale,y=TOP+i*ROW+6,cw=Math.max(3,c.duration*scale);
   const handle=Math.min(8,cw/3);

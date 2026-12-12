@@ -11,7 +11,7 @@ import {getProject,getAssets,saveMontage,execute} from '@/api/studio';
 import {ApiError} from '@/api/agents';
 import {UncertainWriteError} from '@/api/owner-write';
 import {duration,trackTypes,TICKS,MAX_TIME,montageHref,equal,type Asset,type Project,type Doc,type Clip,type Track} from './model';
-import {trackLabels,compatible,editDoc,findClip,frame,snap,ticks,seconds,streamHref,clipLabel,points,type Edit} from './timeline';
+import {trackLabels,compatible,editDoc,findClip,frame,snap,ticks,seconds,streamHref,clipLabel,points,MAX_SELECTION,type Edit} from './timeline';
 import Timeline from './TimelineView';
 import {MEDIA_DRAG_TYPE,type MediaDrag} from './media-drop';
 import ExportPanel from './ExportPanel';
@@ -19,11 +19,12 @@ import ArrangementPanel from './ArrangementPanel';
 import ProgramMonitor from './ProgramMonitor';
 import NativeLaunch from './NativeLaunch';
 import NativeMonitor from './NativeMonitor';
-import {historyShortcut} from './montage-shortcuts';
+import {montageShortcut} from './montage-shortcuts';
+import {copyClips,pasteClips,lastFrame,type ClipClipboard} from './clip-clipboard';
 import {editConfirmation} from './montage-confirmation';
 import ClipEffects,{toEffectDraft,readEffects} from './ClipEffects';
 const uid=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
-type Intent={kind:'save';base:Project;document:Doc;selected:string|null;selection?:string[];label:string}|{kind:'undo'|'redo';base:Project;label:string};
+type Intent={kind:'save';base:Project;document:Doc;selected:string|null;selection?:string[];clipboardAfter?:ClipClipboard;label:string}|{kind:'undo'|'redo';base:Project;label:string};
 function Inspector({doc,track,clip,assets,disabled,prepare}:{doc:Doc;track:Track;clip:Clip;assets:Map<string,Asset>;disabled:boolean;prepare:(op:Edit,label:string)=>void}){
  const [tid,setTid]=useState(track.id),[start,setStart]=useState(seconds(clip.start)),[source,setSource]=useState(seconds(clip.source_in)),[length,setLength]=useState(seconds(clip.duration)),[error,setError]=useState('');
  const a=clip.asset_id===null?null:assets.get(clip.asset_id);
@@ -43,6 +44,7 @@ export default function MontagePage({id}:{id:string}){
  const [scrubbing,setScrubbing]=useState(false),[magnet,setMagnet]=useState(true);
  const [saving,setSaving]=useState(false),[mediaDrag,setMediaDrag]=useState<MediaDrag|null>(null);
  const dragRef=useRef<MediaDrag|null>(null);
+ const [clipboard,setClipboard]=useState<ClipClipboard|null>(null);
  const lock=useRef(false),writing=useIsMutating({mutationKey:['studio-write']})>0;
  const selected=selection.length===1?selection[0]:null;
  const p=q.isSuccess?q.data:null,doc=p?.document,assets=useMemo(()=>new Map((a.data??[]).map(x=>[x.id,x])),[a.data]),found=doc?findClip(doc,selected):null,source=assets.get(sourceId??'')??null;
@@ -50,18 +52,19 @@ export default function MontagePage({id}:{id:string}){
  const busy=writing||m.isPending||checking||saving,disabled=busy||!!intent||blocked||!p||!a.isSuccess||!!doc?.archived;
  useEffect(()=>{if(disabled){setPlaying(false);setScrubbing(false);dragRef.current=null;setMediaDrag(null);}},[disabled]);
  useEffect(()=>{dragRef.current=null;setMediaDrag(null);},[p?.id,p?.revision]);
+ useEffect(()=>{setClipboard(null);setSelection([]);},[id]);
  useEffect(()=>{const end=()=>setScrubbing(false);window.addEventListener('pointerup',end);window.addEventListener('pointercancel',end);window.addEventListener('blur',end);return()=>{window.removeEventListener('pointerup',end);window.removeEventListener('pointercancel',end);window.removeEventListener('blur',end);};},[]);
  const valid=!!intent&&!!p&&p.id===intent.base.id&&p.revision===intent.base.revision&&equal(p.document,intent.base.document);
  useEffect(()=>{if(!busy)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[busy]);
  function select(ids:string[]){setSelection(ids);const c=doc&&ids.length===1?findClip(doc,ids[0]):null;if(c)setSourceId(c.clip.asset_id);}
  const selectionValid=!!doc&&selection.length>0&&selection.every(id=>{const f=findClip(doc,id);return !!f&&!f.track.locked;});
- function prepare(op:Edit,label:string){
+ function prepare(op:Edit,label:string,clipboardAfter?:ClipClipboard){
   if(disabled||!p||lock.current)return;
   setError('');setFeedback('');
   try{
    const next=editDoc(p.document,assets,op);
    if(equal(next.document,p.document))throw Error('Aucun changement.');
-   const command:Intent={kind:'save',base:p,...next,label,...(op.kind==='move-group'?{selection:op.ids}:{})};
+   const command:Intent={kind:'save',base:p,...next,label,clipboardAfter,...(op.kind==='move-group'?{selection:op.ids}:op.kind==='paste'?{selection:op.items.map(i=>i.clip.id)}:{})};
    if(editConfirmation(op)==='confirm'){setIntent(command);setChecked(false);}
    else void commit(command);
   }catch(e){setError(e instanceof Error?e.message:'Commande invalide.');}
@@ -70,16 +73,60 @@ export default function MontagePage({id}:{id:string}){
   if(disabled||!p||lock.current||!(kind==='undo'?p.can_undo:p.can_redo))return;
   void commit({kind,base:p,label:kind==='undo'?'Annuler la dernière modification':'Rétablir'});
  }
+ function remove(cut=false){
+  if(disabled||!p||!selectionValid||lock.current)return;
+  try{
+   const nextClipboard=cut?copyClips(p.id,p.document,selection):undefined;
+   const op:Edit=selection.length>1?{kind:'delete-group',ids:selection}:{kind:'delete',id:selection[0]};
+   prepare(op,(cut?'Couper ':'Retirer ')+selection.length+' clip(s) du montage (médias conservés)',nextClipboard);
+  }catch(e){setError(e instanceof Error?e.message:'Sélection invalide.');}
+ }
+ function copy(){
+  if(disabled||!p||!selection.length)return;
+  try{const c=copyClips(p.id,p.document,selection);setClipboard(c);setFeedback(c.items.length+' clip(s) copié(s).');setError('');}
+  catch(e){setError(e instanceof Error?e.message:'Copie impossible.');}
+ }
+ function paste(){
+  if(disabled||!p||!clipboard)return;
+  try{prepare(pasteClips(clipboard,p.id,p.document,head,uid),'Coller les clips à la tête');}
+  catch(e){setError(e instanceof Error?e.message:'Collage impossible.');}
+ }
+ function selectAll(){
+  if(!doc||disabled)return;
+  const ids=doc.tracks.flatMap(t=>t.clips.map(c=>c.id));
+  if(ids.length>MAX_SELECTION){setError('Sélection limitée à '+MAX_SELECTION+' clips.');return;}
+  setSelection(ids);
+ }
+ function split(){if(found&&!disabled&&!found.track.locked)prepare({kind:'split',id:found.clip.id,newId:uid(),position:head},'Scinder à la tête de lecture');}
  useEffect(()=>{
   function keydown(e:KeyboardEvent){
    const el=e.target instanceof Element?e.target:document.activeElement;
    // Ne jamais détourner l'historique de saisie ni les contrôles d'un dialogue.
    const interactive=!!el?.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="combobox"],[role="spinbutton"]');
-   const kind=historyShortcut(e,interactive||!!document.querySelector('dialog[open],[role="dialog"][aria-modal="true"]'));
-   if(!kind)return;
+   const control=!!el?.closest('button,a,summary,[role="slider"],[role="menuitem"],[role="tab"],[role="checkbox"]');
+   const kind=montageShortcut(e,interactive||!!document.querySelector('dialog[open],[role="dialog"][aria-modal="true"]'),control);
+   if(!kind||!doc||!p||(!el||el!==document.body&&el!==document.documentElement&&!el.closest('#main')))return;
+   if((kind==='copy'||kind==='cut')&&(!selection.length||window.getSelection()?.isCollapsed===false)||kind==='paste'&&!clipboard)return;
+   if(scrubbing||dragRef.current||document.querySelector('[data-clip-gesture="active"]'))return;
    e.preventDefault();
-   if(e.repeat||scrubbing||dragRef.current||document.querySelector('[data-clip-gesture="active"]'))return;
-   history(kind);
+   if(disabled||lock.current||e.repeat&&!['previous','next','zoom-in','zoom-out'].includes(kind))return;
+   const end=lastFrame(duration(doc),frame(doc));
+   switch(kind){
+    case 'undo':case 'redo':history(kind);break;
+    case 'select-all':selectAll();break;
+    case 'copy':copy();break;
+    case 'cut':remove(true);break;
+    case 'paste':paste();break;
+    case 'delete':remove();break;
+    case 'split':split();break;
+    case 'previous':seek(Math.min(end,Math.max(0,snap(doc,head)-frame(doc))));break;
+    case 'next':seek(Math.min(end,snap(doc,head)+frame(doc)));break;
+    case 'first':seek(0);break;
+    case 'last':seek(end);break;
+    case 'zoom-in':setZoom(v=>Math.min(4,v+1));break;
+    case 'zoom-out':setZoom(v=>Math.max(1,v-1));break;
+    case 'deselect':setSelection([]);break;
+   }
   }
   window.addEventListener('keydown',keydown);
   return()=>window.removeEventListener('keydown',keydown);
@@ -92,6 +139,7 @@ export default function MontagePage({id}:{id:string}){
   try{
    const r=await m.mutateAsync(command);
    setSelection(command.kind==='save'?(command.selection??(command.selected?[command.selected]:[])):[]);
+   if(command.kind==='save'&&command.clipboardAfter)setClipboard(command.clipboardAfter);
    setFeedback('Révision '+r.revision+' enregistrée.');
   }catch(e){
    if(e instanceof UncertainWriteError||e instanceof ApiError&&e.status===409)setBlocked(true);
@@ -109,7 +157,7 @@ export default function MontagePage({id}:{id:string}){
  }
  const seek=(v:number)=>{setPlaying(false);setHead(Math.max(0,Math.min(MAX_TIME,v)));};
  const compatibleTracks=doc&&source?doc.tracks.filter(t=>!t.locked&&compatible(t,source)):[];
- return <main id="main" tabIndex={-1} className="grid min-w-0 content-start gap-3"><header className="flex flex-wrap items-center justify-between gap-2"><div><a className="text-sm text-primary underline" href="/react-preview/index.html#/studio">← Projets Studio</a><h1 className="text-2xl font-semibold">{doc?.name??'Montage vidéo'}</h1><p className="text-sm text-muted-foreground">{p?'Révision '+p.revision+' · '+doc?.settings.width+'×'+doc?.settings.height:'Chargement du projet'}</p></div><div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy||!!intent} onClick={()=>void reload()}>Relire</Button><a className="text-sm text-primary underline self-center" href={montageHref(id)}>Éditeur historique complet</a></div></header>
+ return <main id="main" data-montage-gesture={scrubbing||mediaDrag?'active':undefined} tabIndex={-1} className="grid min-w-0 content-start gap-3"><header className="flex flex-wrap items-center justify-between gap-2"><div><a className="text-sm text-primary underline" href="/react-preview/index.html#/studio">← Projets Studio</a><h1 className="text-2xl font-semibold">{doc?.name??'Montage vidéo'}</h1><p className="text-sm text-muted-foreground">{p?'Révision '+p.revision+' · '+doc?.settings.width+'×'+doc?.settings.height:'Chargement du projet'}</p></div><div className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={busy||!!intent} onClick={()=>void reload()}>Relire</Button><a className="text-sm text-primary underline self-center" href={montageHref(id)}>Éditeur historique complet</a></div></header>
  {p&&<NativeLaunch key={p.id} project={p} disabled={disabled} onLaunch={()=>setPlaying(false)}/>}
  {(q.isPending||a.isPending)&&<Skeleton className="h-48"/>}{q.isError&&<p role="alert">{q.error.message}</p>}{a.isError&&<p role="alert">{a.error.message}</p>}
  {doc&&p&&<>{doc.archived&&<p role="note">Projet archivé : lecture seule.</p>}
@@ -117,8 +165,10 @@ export default function MontagePage({id}:{id:string}){
  <Card><CardHeader><CardTitle>Médias</CardTitle><CardDescription>Glisse un média sur la timeline ou utilise l’insertion à la tête.</CardDescription></CardHeader><CardContent className="grid gap-2"><Input aria-label="Rechercher un média" value={search} onChange={e=>setSearch(e.target.value)}/><div className="max-h-64 overflow-auto grid gap-1">{(a.data??[]).filter(x=>x.filename.toLowerCase().includes(search.toLowerCase())).map(x=><Button type="button" variant={sourceId===x.id?'default':'outline'} key={x.id} draggable={!disabled} onDragStart={e=>startMediaDrag(e,x)} onDragEnd={endMediaDrag} title="Glisser le média sur une piste" className="justify-start whitespace-normal h-auto wrap-anywhere cursor-grab active:cursor-grabbing" onClick={()=>{setSourceId(x.id);setTarget('');}}>{x.filename}</Button>)}</div><label className="grid gap-1 text-sm">Piste de destination<NativeSelect value={compatibleTracks.some(t=>t.id===target)?target:''} disabled={disabled} onChange={e=>setTarget(e.target.value)}><NativeSelectOption value="">Choisir</NativeSelectOption>{compatibleTracks.map(t=><NativeSelectOption key={t.id} value={t.id}>{t.name}</NativeSelectOption>)}</NativeSelect></label><Button type="button" disabled={disabled||!source||!compatibleTracks.some(t=>t.id===target)} onClick={()=>{if(source)prepare({kind:'insert',id:uid(),trackId:target,assetId:source.id,start:snap(doc,head)},'Insérer le média à la tête de lecture');}}>Insérer à la tête</Button></CardContent></Card>
  <div className="grid content-start gap-2"><div role="group" aria-label="Moniteur" className="flex gap-2"><Button type="button" variant={monitor==='source'?'default':'outline'} onClick={()=>{setPlaying(false);setMonitor('source');}}>Source</Button><Button type="button" variant={monitor==='program'?'default':'outline'} onClick={()=>{setPlaying(false);setMonitor('program');}}>Aperçu navigateur</Button><Button type="button" variant={monitor==='native'?'default':'outline'} onClick={()=>{setPlaying(false);setMonitor('native');}}>Natif MLT</Button></div>{monitor==='native'?<NativeMonitor key={p.id} project={p} disabled={disabled} head={head} playing={playing} setHead={setHead} setPlaying={setPlaying} scrubbing={scrubbing} setScrubbing={setScrubbing}/>:monitor==='source'?<SourceMonitor key={sourceId??'none'} asset={busy||!!intent?null:source}/>:<ProgramMonitor key={p.revision} doc={doc} assets={assets} head={head} playing={playing} setHead={setHead} setPlaying={setPlaying} disabled={busy||!!intent||blocked||!a.isSuccess}/>}</div>
  <Card><CardHeader><CardTitle>Inspecteur</CardTitle></CardHeader><CardContent>{selection.length>1?<p className="text-sm">{selection.length} clips sélectionnés. Les propriétés et trims individuels nécessitent un seul clip.</p>:found?<Inspector key={p.revision+':'+found.clip.id} doc={doc} track={found.track} clip={found.clip} assets={assets} disabled={disabled} prepare={prepare}/>:<p className="text-sm text-muted-foreground">Sélectionne un clip dans la timeline.</p>}</CardContent></Card></div>
- <Card><CardHeader><CardTitle>Timeline multipiste</CardTitle><CardDescription>Déplace ou ajuste un clip à la souris. Les modifications courantes sont enregistrées automatiquement ; le retrait d’un clip demande confirmation.</CardDescription></CardHeader><CardContent className="grid gap-3"><div className="flex flex-wrap items-end gap-2"><label className="grid gap-1 text-sm">Type de piste<NativeSelect value={trackType} disabled={disabled} onChange={e=>setTrackType(e.target.value as Track['type'])}>{trackTypes.map(t=><NativeSelectOption key={t} value={t}>{trackLabels[t]}</NativeSelectOption>)}</NativeSelect></label><Button type="button" disabled={disabled||doc.tracks.length>=32} onClick={()=>prepare({kind:'track',type:trackType,id:uid()},'Ajouter une piste')}>Ajouter une piste</Button><Button type="button" variant="outline" disabled={disabled||!p.can_undo} aria-keyshortcuts="Control+Z Meta+Z" title="Annuler (Ctrl+Z)" onClick={()=>history('undo')}>Annuler <kbd className="text-xs opacity-70">Ctrl+Z</kbd></Button><Button type="button" variant="outline" disabled={disabled||!p.can_redo} aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z" title="Rétablir (Ctrl+Y ou Ctrl+Maj+Z)" onClick={()=>history('redo')}>Rétablir <kbd className="text-xs opacity-70">Ctrl+Y</kbd></Button><Button type="button" variant="outline" disabled={disabled||!found||found.track.locked} onClick={()=>{if(found)prepare({kind:'split',id:found.clip.id,newId:uid(),position:head},'Scinder à la tête de lecture');}}>Scinder</Button><Button type="button" variant="outline" disabled={disabled||!selectionValid} onClick={()=>{if(selection.length>1)prepare({kind:'delete-group',ids:selection},'Retirer '+selection.length+' clips du montage (médias conservés)');else if(found)prepare({kind:'delete',id:found.clip.id},'Retirer le clip du montage (média conservé)');}}>{selection.length>1?'Retirer '+selection.length+' clips':'Retirer le clip'}</Button>{selection.length>0&&<Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={()=>setSelection([])}>Désélectionner ({selection.length})</Button>}</div>
+ <Card><CardHeader><CardTitle>Timeline multipiste</CardTitle><CardDescription>Déplace ou ajuste un clip à la souris. Les modifications courantes sont enregistrées automatiquement ; le retrait d’un clip demande confirmation.</CardDescription></CardHeader><CardContent className="grid gap-3"><div className="flex flex-wrap items-end gap-2"><label className="grid gap-1 text-sm">Type de piste<NativeSelect value={trackType} disabled={disabled} onChange={e=>setTrackType(e.target.value as Track['type'])}>{trackTypes.map(t=><NativeSelectOption key={t} value={t}>{trackLabels[t]}</NativeSelectOption>)}</NativeSelect></label><Button type="button" disabled={disabled||doc.tracks.length>=32} onClick={()=>prepare({kind:'track',type:trackType,id:uid()},'Ajouter une piste')}>Ajouter une piste</Button><Button type="button" variant="outline" disabled={disabled||!p.can_undo} aria-keyshortcuts="Control+Z Meta+Z" title="Annuler (Ctrl+Z)" onClick={()=>history('undo')}>Annuler <kbd className="text-xs opacity-70">Ctrl+Z</kbd></Button><Button type="button" variant="outline" disabled={disabled||!p.can_redo} aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z" title="Rétablir (Ctrl+Y ou Ctrl+Maj+Z)" onClick={()=>history('redo')}>Rétablir <kbd className="text-xs opacity-70">Ctrl+Y</kbd></Button><Button type="button" variant="outline" disabled={disabled||!found||found.track.locked} aria-keyshortcuts="Control+B Meta+B" title="Scinder (Ctrl+B)" onClick={split}>Scinder</Button><Button type="button" variant="outline" disabled={disabled||!selectionValid} aria-keyshortcuts="Delete" onClick={()=>remove()}>{selection.length>1?'Retirer '+selection.length+' clips':'Retirer le clip'}</Button>{selection.length>0&&<Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={()=>setSelection([])}>Désélectionner ({selection.length})</Button>}</div>
  <div className="flex flex-wrap items-center gap-2"><Button type="button" size="sm" variant="outline" onClick={()=>seek(0)}>Début</Button><Button type="button" size="sm" variant="outline" onClick={()=>seek(head-frame(doc))}>−1 image</Button><Button type="button" size="sm" variant="outline" onClick={()=>seek(head+frame(doc))}>+1 image</Button><Button type="button" size="sm" variant="outline" onClick={()=>seek(points(doc).find(t=>t>head)??duration(doc))}>Point suivant</Button><label className="text-sm">Tête : {seconds(head)} s<input aria-label="Position de lecture" className="block accent-primary" type="range" min={0} max={Math.max(duration(doc),head,TICKS*10)} step={1} value={head} onPointerDown={e=>{if(e.button===0){setPlaying(false);setScrubbing(true);}}} onPointerUp={()=>setScrubbing(false)} onPointerCancel={()=>setScrubbing(false)} onLostPointerCapture={()=>setScrubbing(false)} onBlur={()=>setScrubbing(false)} onChange={e=>seek(snap(doc,Number(e.target.value)))}/></label><Button type="button" size="sm" variant={magnet?'default':'outline'} aria-pressed={magnet} title="Magnétisme des clips et de la tête" onClick={()=>setMagnet(v=>!v)}><Magnet/>Magnétisme</Button><label className="text-sm">Zoom ×{zoom}<input aria-label="Zoom timeline" type="range" min="1" max="4" step="1" value={zoom} className="block accent-primary" onChange={e=>setZoom(Number(e.target.value))}/></label></div>
+ <div className="flex flex-wrap gap-2 items-center"><Button type="button" size="sm" variant="outline" disabled={disabled} onClick={selectAll}>Tout sélectionner</Button><Button type="button" size="sm" variant="outline" disabled={disabled||!selection.length} onClick={copy}>Copier</Button><Button type="button" size="sm" variant="outline" disabled={disabled||!selectionValid} onClick={()=>remove(true)}>Couper</Button><Button type="button" size="sm" variant="outline" disabled={disabled||!clipboard||clipboard.projectId!==p.id} onClick={paste}>Coller à la tête</Button>{clipboard&&clipboard.projectId===p.id&&<span className="text-xs text-muted-foreground">{clipboard.items.length} clip(s) dans le presse-papiers</span>}</div>
+ <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Raccourcis clavier</summary><p className="pt-2">Ctrl+A tout sélectionner · Ctrl+C copier · Ctrl+X couper · Ctrl+V coller · Suppr retirer · Ctrl+B scinder · Ctrl+Z annuler · Ctrl+Y rétablir · ←/→ image précédente/suivante · Début/Fin · +/− zoom · Échap désélectionner · Espace lecture/pause · K pause · L lecture avant.</p></details>
  <form className="grid gap-2 sm:grid-cols-[1fr_2fr_1fr_auto] items-end" onSubmit={e=>{e.preventDefault();try{prepare({kind:'caption',id:uid(),trackId:captionTrack,start:snap(doc,head),duration:ticks(captionDuration),text:caption},'Ajouter un texte ou sous-titre');}catch(e){setError(e instanceof Error?e.message:'Texte invalide.');}}}><label className="grid gap-1 text-sm">Piste texte<NativeSelect value={doc.tracks.some(t=>t.id===captionTrack&&!t.locked&&['text','subtitle'].includes(t.type))?captionTrack:''} disabled={disabled} onChange={e=>setCaptionTrack(e.target.value)}><NativeSelectOption value="">Choisir</NativeSelectOption>{doc.tracks.filter(t=>!t.locked&&['text','subtitle'].includes(t.type)).map(t=><NativeSelectOption key={t.id} value={t.id}>{t.name}</NativeSelectOption>)}</NativeSelect></label><label className="grid gap-1 text-sm">Texte / sous-titre<Input value={caption} maxLength={160} disabled={disabled} onChange={e=>setCaption(e.target.value)}/></label><label className="grid gap-1 text-sm">Durée (s)<Input value={captionDuration} inputMode="decimal" disabled={disabled} onChange={e=>setCaptionDuration(e.target.value)}/></label><Button type="submit" disabled={disabled||!caption.trim()||!doc.tracks.some(t=>t.id===captionTrack&&!t.locked&&['text','subtitle'].includes(t.type))}>Insérer à la tête</Button></form>
  <Timeline key={p.id+':'+p.revision} doc={doc} assets={assets} head={head} zoom={zoom} selected={selection} editable={!disabled} magnet={magnet} onSeek={seek} onScrubChange={setScrubbing} onSelect={select} onEditStart={()=>{setPlaying(false);setScrubbing(false);}} onEdit={prepare} mediaDrag={mediaDrag} projectId={p.id} revision={p.revision} onMediaDrop={(assetId,trackId,start)=>{const drag=dragRef.current;endMediaDrag();if(drag?.assetId===assetId&&drag.projectId===p.id&&drag.revision===p.revision)prepare({kind:'insert',id:uid(),assetId,trackId,start},'Insérer le média sur la timeline');}}/>
  <div className="grid gap-2">{doc.tracks.map(t=><div key={t.id} className="flex flex-wrap items-center gap-2 border rounded-lg p-2"><span className="text-sm font-medium">{t.name}</span>{(['locked','muted','hidden'] as const).map(field=><Button type="button" size="sm" variant="outline" key={field} disabled={disabled} aria-pressed={t[field]} onClick={()=>prepare({kind:'toggle',id:t.id,field},'Modifier l’état de la piste '+t.name)}>{field==='locked'?(t.locked?'Déverrouiller':'Verrouiller'):field==='muted'?(t.muted?'Réactiver le son':'Couper le son'):(t.hidden?'Afficher':'Masquer')}</Button>)}</div>)}</div></CardContent></Card></>}

@@ -1242,3 +1242,29 @@ Recette Windows : glisser une vidéo sur piste vidéo libre, vérifier
 fantôme et magnétisme, Ctrl+Z/Y, refuser collision et piste audio,
 annuler hors timeline, tester audio sur piste audio. Vérifier rendu
 MLT automatique sur montage compatible ; limites MLT inchangées.
+
+
+### Lot 08F.3.5.5 — Raccourcis complémentaires
+
+CI glisser-déposer 48874161711 réussie. Ctrl+A sélectionne tous
+les clips dans la limite existante de 100 (refus explicite au-delà).
+Ctrl+C copie un instantané des clips dans un presse-papiers local
+au montage ; Ctrl+V colle à la tête sur les pistes d'origine,
+avec identifiants neufs, écarts, effets, sources et durées conservés.
+Collage atomique validé par editDoc et CAS, sans modale ; collision,
+piste absente/verrouillée et limite refusent tout le groupe.
+Ctrl+X ouvre la même confirmation de retrait que Suppr ; le
+presse-papiers est remplacé seulement après retrait confirmé.
+Ctrl+B scinde un clip sélectionné. Flèches, Début/Fin (dernière
+image), +/− zoom et Échap désélectionnent hors geste en cours.
+Espace, K et L utilisent les contrôles de lecture existants ;
+K pause, L lecture avant à vitesse normale. J / lecture arrière
+et vitesses multiples non implémentés. Les champs, dialogues,
+contrôles et gestes actifs conservent leurs comportements.
+Pas de clipboard système ni collage inter-projets. Les raccourcis
+sont visibles dans un panneau replié et les actions copier/couper/
+coller/tout sélectionner restent accessibles par bouton.
+Tests unitaires de mapping et collage ; recette Windows : copier
+plusieurs clips, coller en zone libre, contrôler écarts et effets,
+Ctrl+Z/Y, couper puis annuler/valider, Suppr, Ctrl+B, navigation,
+zoom, K/L, et Ctrl+Z dans une saisie. Aucune dépendance nouvelle.
