@@ -6,7 +6,7 @@ import {TICKS,type Asset,type Doc} from './model';
 
 export type TransformControls={doc:Doc;assets:Map<string,Asset>;selected:string|null;onSelect:(id:string)=>void;onTransform:(item:Visual,effects:Record<string,number>)=>void};
 type Gesture={item:Visual;initial:Transform;value:Transform;pointer:number;sx:number;sy:number;mode:'move'|'scale'|'rotate'};
-export default function MonitorTransform({controls,head,width:w,height:h}:{controls:TransformControls;head:number;width:number;height:number}){
+export default function MonitorTransform({controls,head,width:w,height:h,editable}:{controls:TransformControls;head:number;width:number;height:number;editable:boolean}){
  const {doc,assets,selected,onSelect,onTransform}=controls;
  const items=visuals(doc,assets,head),item=items.find(v=>v.clip.id===selected);
  const svg=useRef<SVGSVGElement>(null),preview=useRef<HTMLCanvasElement>(null),gesture=useRef<Gesture|null>(null);
@@ -32,7 +32,7 @@ export default function MonitorTransform({controls,head,width:w,height:h}:{contr
  },[mediaKey,head,doc,assets]);
  function cancel(){gesture.current=null;setDraft(null);}
  useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&gesture.current){e.preventDefault();e.stopImmediatePropagation();cancel();}};window.addEventListener('keydown',key,true);window.addEventListener('blur',cancel);return()=>{window.removeEventListener('keydown',key,true);window.removeEventListener('blur',cancel);};},[]);
- useEffect(()=>{cancel();},[head,doc,assets]);
+ useEffect(()=>{cancel();},[head,doc,assets,editable]);
  useEffect(()=>{
   if(!draft||!loaded)return;
   const ctx=preview.current?.getContext('2d');if(!ctx)return;
@@ -47,7 +47,7 @@ export default function MonitorTransform({controls,head,width:w,height:h}:{contr
  },[draft,loaded,head,doc,assets,w,h]);
  function point(e:PointerEvent){const r=svg.current!.getBoundingClientRect();return {x:(e.clientX-r.left)*w/r.width,y:(e.clientY-r.top)*h/r.height};}
  function begin(e:PointerEvent,item:Visual,mode:Gesture['mode']){
-  if(e.button!==0||gesture.current)return;e.preventDefault();e.stopPropagation();onSelect(item.clip.id);
+  if(!editable||e.button!==0||gesture.current)return;e.preventDefault();e.stopPropagation();onSelect(item.clip.id);
   if(item.track.locked)return;
   const {x,y}=point(e),initial=transform(item.clip);
   const g={item,initial,value:initial,pointer:e.pointerId,sx:x,sy:y,mode};gesture.current=g;setDraft(g);svg.current!.setPointerCapture(e.pointerId);
@@ -62,11 +62,11 @@ export default function MonitorTransform({controls,head,width:w,height:h}:{contr
  const chosen=draft?.item??item,t=draft?.value??(chosen?transform(chosen.clip):null),b=chosen&&t?geometry(w,h,chosen.asset,t):null;
  const handle=Math.max(w,h)/90;
  return <>
-  {draft&&loaded&&<canvas ref={preview} width={w} height={h} className="absolute inset-0 size-full pointer-events-none" aria-label="Aperçu local de transformation"/>}
-  <svg ref={svg} viewBox={`0 0 ${w} ${h}`} className="absolute inset-0 size-full touch-none select-none" aria-label="Transformation des clips" data-montage-gesture={draft?'active':undefined} onPointerMove={move} onPointerUp={end} onPointerCancel={cancel} onLostPointerCapture={cancel}>
-   {items.map(i=>{const g=geometry(w,h,i.asset,transform(i.clip));return <rect key={i.clip.id} x={g.cx-g.width/2} y={g.cy-g.height/2} width={g.width} height={g.height} fill="transparent" className={i.track.locked?'cursor-not-allowed':'cursor-move'} onPointerDown={e=>begin(e,i,'move')}/>;})}
+  {draft&&loaded&&<canvas ref={preview} width={w} height={h} className="hq-native-transform-preview" aria-label="Aperçu local de transformation"/>}
+  <svg ref={svg} viewBox={`0 0 ${w} ${h}`} className="hq-native-transform-overlay" aria-label="Transformation des clips" data-montage-gesture={draft?'active':undefined} onPointerMove={move} onPointerUp={end} onPointerCancel={cancel} onLostPointerCapture={cancel}>
+   {items.map(i=>{const g=geometry(w,h,i.asset,transform(i.clip));return <rect key={i.clip.id} x={g.cx-g.width/2} y={g.cy-g.height/2} width={g.width} height={g.height} fill="transparent" pointerEvents="all" className={i.track.locked?'cursor-not-allowed':'cursor-move'} onPointerDown={e=>begin(e,i,'move')}/>;})}
    {chosen&&b&&<g>
-    <rect x={b.cx-b.width/2} y={b.cy-b.height/2} width={b.width} height={b.height} stroke="white" fill="none" strokeWidth="1.5" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+    <rect x={b.cx-b.width/2} y={b.cy-b.height/2} width={b.width} height={b.height} stroke="#fff" fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
     {!chosen.track.locked&&<>
      {[-1,0,1].flatMap(x=>[-1,0,1].filter(y=>x!==0||y!==0).map(y=><rect key={x+':'+y} x={b.cx+x*b.width/2-handle/2} y={b.cy+y*b.height/2-handle/2} width={handle} height={handle} fill="white" stroke="#111" vectorEffect="non-scaling-stroke" className="cursor-nwse-resize" onPointerDown={e=>begin(e,chosen,'scale')}/>))}
      <line x1={b.cx} y1={b.cy-b.height/2} x2={b.cx} y2={b.cy-b.height/2-handle*2} stroke="white" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
@@ -74,6 +74,6 @@ export default function MonitorTransform({controls,head,width:w,height:h}:{contr
     </>}
    </g>}
   </svg>
-  {draft&&<span className="absolute bottom-1 left-1 bg-black/80 text-white text-xs px-1 pointer-events-none">{draft.value.x} / {draft.value.y} % · {draft.value.scale} % · {draft.value.rotation}°{!loaded?' · cadre seul (média non prêt)':' · aperçu local'}</span>}
+  {draft&&<span className="absolute z-30 bottom-1 left-1 bg-black/80 text-white text-xs px-1 pointer-events-none">{draft.value.x} / {draft.value.y} % · {draft.value.scale} % · {draft.value.rotation}°{!loaded?' · cadre seul (média non prêt)':' · aperçu local'}</span>}
  </>;
 }

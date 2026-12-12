@@ -221,9 +221,10 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
  });
  return <div className="grid gap-2">
   <div className="relative min-h-48 bg-black rounded-lg flex items-center justify-center overflow-hidden">
-   <div className="relative max-w-full"><canvas ref={canvas} width={width} height={height} className="block w-auto h-auto max-w-full max-h-80 object-contain" aria-label="Moniteur MLT natif"/>{transformControls&&!playing&&!starting&&!scrubbing&&!probeRunning&&!error&&shown===position&&<MonitorTransform controls={transformControls} head={position*step} width={width} height={height}/>}</div>
+   <div className="hq-native-frame"><canvas ref={canvas} width={width} height={height} className="hq-native-frame-image" aria-label="Moniteur MLT natif"/>{transformControls&&!playing&&!starting&&!scrubbing&&!probeRunning&&!error&&shown!==null&&<MonitorTransform controls={transformControls} head={shown*step} width={width} height={height} editable={shown===position}/>}</div>
    {shown===null&&!error&&<p role="status" className="absolute text-sm text-white p-3">Décodage de l’image…</p>}
   </div>
+  {transformControls&&<p className="text-xs text-muted-foreground" role="status">{playing?"Transformations : mettre en pause.":shown===null||shown!==position||scrubbing||starting||probeRunning?"Transformations : attendre l’image finale.":error?"Transformations indisponibles.":"Transformations : clique sur un média dans l’image pour le sélectionner et le déplacer."}</p>}
   <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Commandes de lecture native">
    <Button type="button" size="icon-sm" variant="outline" aria-label="Première image" title="Première image" onClick={()=>seek(0)}><SkipBack/></Button>
    <Button type="button" size="icon-sm" variant="outline" aria-label="Image précédente" title="Image précédente" onClick={()=>seek(position-1)}><StepBack/></Button>
