@@ -186,16 +186,91 @@ def check_formats():
                           "cases":len(cases),"override_ms":timings,"max_ms":max(timings)}))
 
 
+def check_gestures():
+    """Experimental native angle and scale: same graph, no source conversion during gesture."""
+    import math
+    import struct
+    import zlib
+    from statistics import median
+    ffmpeg=shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("FFmpeg absent")
+    colors=((255,0,0),(0,255,0),(0,0,255),(255,255,0))
+    def chunk(tag,data):
+        return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data)&0xffffffff)
+    with tempfile.TemporaryDirectory(prefix="studio-native-gestures-") as name:
+        folder=Path(name)
+        for file,color in (("black.mp4","black"),("white.mp4","white")):
+            subprocess.run([ffmpeg,"-nostdin","-v","error","-f","lavfi","-i",
+                            f"color={color}:s=320x180:r=25:d=2","-an","-c:v","libx264",
+                            "-g","1","-threads","1","-pix_fmt","yuv420p",str(folder/file)],check=True,timeout=30)
+        w,h=160,90
+        rows=[]
+        for y in range(h):
+            row=b"".join(bytes((*colors[(y>=h//2)*2+(x>=w//2)],255)) for x in range(w))
+            rows.append(b"\x00"+row)
+        (folder/"marker.png").write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,6,0,0,0))+
+                         chunk(b"IDAT",zlib.compress(b"".join(rows)))+chunk(b"IEND",b""))
+        layout={"width":320,"height":180,"fps_num":25,"fps_den":1,"total":50,"clips":[
+            {"id":"base","file":"white.mp4","width":320,"height":180,"start":0,"source_in":0,"duration":50},
+            {"id":"top","file":"marker.png","kind":"image","width":w,"height":h,"start":10,"source_in":0,"duration":20,
+             "native_rotation":True,"effects":{"scale":60}}]}
+        graph=DynamicGraph(initialize(folder),layout,folder,folder/"black.mp4")
+        timings=[]
+        def pixel(raw,x,y):
+            i=(y*320+x)*3
+            return tuple(raw[i:i+3])
+        def expect(raw,x,y,expected,case):
+            actual=pixel(raw,x,y)
+            if max(abs(a-b) for a,b in zip(actual,expected))>45:
+                raise RuntimeError(f"{case}: ({x},{y}) attendu {expected}, obtenu {actual}")
+        def check(values):
+            start=time.perf_counter()
+            raw=graph.frame(15,("top",values))
+            timings.append(round((time.perf_counter()-start)*1000,3))
+            angle=math.radians(values.get("rotation",0))
+            c,s=math.cos(angle),math.sin(angle)
+            scale=values.get("scale",60)/100
+            k=min(320*scale/(abs(w*c)+abs(h*s)),180*scale/(abs(w*s)+abs(h*c)))
+            cx=160+round(320*values.get("x",0)/100)
+            cy=90+round(180*values.get("y",0)/100)
+            for (dx,dy),color in zip(((-w/4,-h/4),(w/4,-h/4),(-w/4,h/4),(w/4,h/4)),colors):
+                expect(raw,round(cx+k*(dx*c-dy*s)),round(cy+k*(dx*s+dy*c)),color,values)
+            expect(raw,5,5,(255,255,255),values)
+        try:
+            baseline=graph.frame(15)
+            for angle in (0,15,30,45,60,90,120,180,270,359,0):
+                check({"rotation":angle})
+            for scale in (25,35,50,75,60):
+                check({"scale":scale})
+            for x,y in ((-15,0),(15,0),(0,-10),(0,10),(0,0)):
+                check({"x":x,"y":y,"rotation":30,"scale":40})
+            if graph.frame(15)!=baseline:
+                raise RuntimeError("Le geste temporaire a modifié la composition persistante")
+            if graph.layout["clips"][1]["effects"]!={"scale":60}:
+                raise RuntimeError("Les propriétés persistantes ont changé")
+            expect(graph.frame(9),160,90,(255,255,255),"avant clip")
+            expect(graph.frame(30),160,90,(255,255,255),"après clip")
+        finally:
+            del graph
+            gc.collect()
+        print(json.dumps({"status":"ok","scope":"experimental native affine rotation, scale and XY; transient overrides, same graph",
+                          "cases":len(timings),"median_ms":round(median(timings),3),"max_ms":max(timings),"override_ms":timings}))
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     modes=parser.add_mutually_exclusive_group()
     modes.add_argument("--check-png",action="store_true")
     modes.add_argument("--check-formats",action="store_true")
+    modes.add_argument("--check-gestures",action="store_true")
     args=parser.parse_args()
     if args.check_png:
         check_png()
     elif args.check_formats:
         check_formats()
+    elif args.check_gestures:
+        check_gestures()
     else:
         check_video()
 

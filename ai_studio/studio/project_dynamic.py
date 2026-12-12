@@ -1,7 +1,7 @@
 """Composition MLT affine sur proxies qualifiés, sans export intermédiaire."""
 from copy import deepcopy
 from fractions import Fraction
-from math import gcd
+from math import gcd, sin, cos, radians
 import shutil
 from .project_proxies import input_args,run,probe
 from .effects import DEFAULTS
@@ -13,8 +13,15 @@ def rect(layout,clip,pos,override=None):
     w,h=layout["width"],layout["height"]
     sw,sh=max(2,w*e["scale"]//200*2),max(2,h*e["scale"]//200*2)
     aw,ah=clip["width"],clip["height"]
-    require(e["rotation"]==clip.get("prepared_rotation",0),"Rotation : proxy source orienté requis")
-    k=min(Fraction(sw,aw),Fraction(sh,ah))
+    if clip.get("native_rotation"):
+        angle=integer(e["rotation"],-360,360)
+        a=radians(angle)
+        bw=abs(aw*cos(a))+abs(ah*sin(a))
+        bh=abs(aw*sin(a))+abs(ah*cos(a))
+        k=min(sw/bw,sh/bh)
+    else:
+        require(e["rotation"]==clip.get("prepared_rotation",0),"Rotation : proxy source orienté requis")
+        k=min(Fraction(sw,aw),Fraction(sh,ah))
     fw,fh=max(2,int(aw*k)//2*2),max(2,int(ah*k)//2*2)
     x=(w-fw)//2+round(w*e["x"]/100)
     y=(h-fh)//2+round(h*e["y"]/100)
@@ -246,7 +253,15 @@ class DynamicGraph:
         require(type(pos) is int and 0<=pos<self.layout["total"],"Image hors timeline")
         for cid,(effect,c) in self.transforms.items():
             if c["start"]<=pos<c["start"]+c["duration"]:
-                effect.set("rect",rect(self.layout,c,pos,override[1] if override and override[0]==cid else None))
+                values=override[1] if override and override[0]==cid else None
+                effect.set("rect",rect(self.layout,c,pos,values))
+                if c.get("native_rotation"):
+                    angle=(values or {}).get("rotation",c.get("effects",{}).get("rotation",0))
+                    # MLT affine samples via an inverse transform; qualify sign with colored pixels.
+                    effect.set("fix_rotate_z",-angle)
+                    effect.set("rotate_z",0)
+                    effect.set("mirror_off",1)
+                    effect.set("repeat_off",1)
         self.tractor.seek(pos)
         frame=self.tractor.get_frame()
         require(frame is not None and frame.is_valid(),"Image dynamique indisponible")

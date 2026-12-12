@@ -75,3 +75,13 @@ class DynamicGeometryTest(unittest.TestCase):
         self.assertEqual(a["effects"],{"rotation":90})
         graph.apply_updates({"a":valid})
         self.assertEqual(a["effects"],{"rotation":90,"x":10})
+
+    def test_native_rotation_is_opt_in(self):
+        layout={"width":320,"height":180,"fps_num":25,"fps_den":1}
+        clip={"width":160,"height":90,"start":0,"duration":20,"native_rotation":True,"effects":{"scale":50}}
+        self.assertEqual(rect(layout,clip,0),"80 45 160 90 1.000000")
+        rotated=rect(layout,clip,0,{"rotation":90})
+        x,y,w,h,alpha=rotated.split()
+        self.assertEqual(int(w),90)
+        self.assertEqual(int(h),50)
+        self.assertEqual(clip["effects"],{"scale":50})
