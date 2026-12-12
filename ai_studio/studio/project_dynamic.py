@@ -1,10 +1,11 @@
 """Composition MLT affine sur proxies qualifiés, sans export intermédiaire."""
+from copy import deepcopy
 from fractions import Fraction
 from math import gcd
 import shutil
 from .project_proxies import input_args,run,probe
 from .effects import DEFAULTS
-from .models import require, TICKS
+from .models import require, integer, TICKS
 
 
 def rect(layout,clip,pos,override=None):
@@ -121,6 +122,49 @@ def prepare_layout(layout,snapshot,proxies,cancel,deadline):
     layout["clips"]=clips
     return True
 
+LIVE_FIELDS={"x":(-100,100),"y":(-100,100),"scale":(25,200),"opacity":(0,100)}
+
+
+def revision_delta(before,after,layout):
+    """Only static affine properties may cross a live revision boundary."""
+    if not layout.get("dynamic") or before["id"]!=after["id"] or before["assets"]!=after["assets"]:
+        return None
+    a,b=deepcopy(before["document"]),deepcopy(after["document"])
+    if b["archived"]:
+        return None
+    known={c["id"]:c for c in layout["clips"]}
+    updates={}
+    def strip(doc,collect):
+        for track in doc["tracks"]:
+            for c in track["clips"]:
+                if c["id"] not in known:
+                    continue
+                fx=c.get("effects",{})
+                values={k:fx.get(k,DEFAULTS[k]) for k in LIVE_FIELDS}
+                collect[c["id"]]=values
+                remaining={k:v for k,v in fx.items() if k not in LIVE_FIELDS}
+                if remaining:
+                    c["effects"]=remaining
+                else:
+                    c.pop("effects",None)
+    old,new={},{}
+    strip(a,old)
+    strip(b,new)
+    if a!=b or old.keys()!=new.keys() or old.keys()!=known.keys():
+        return None
+    from .effects import VISUAL
+    for track in after["document"]["tracks"]:
+        for c in track["clips"]:
+            if c["id"] not in known:
+                continue
+            meta=known[c["id"]]
+            if meta["kind"]=="video" and not any(c.get("effects",{}).get(k,DEFAULTS[k])!=DEFAULTS[k] for k in VISUAL):
+                if meta["width"]*layout["height"]!=meta["height"]*layout["width"]:
+                    return None
+            if old[c["id"]]!=new[c["id"]]:
+                updates[c["id"]]=new[c["id"]]
+    return updates
+
 
 class DynamicGraph:
     def __init__(self,mlt,layout,folder,black):
@@ -184,6 +228,19 @@ class DynamicGraph:
         playlist.set("hide",2)
         require(self.tractor.set_track(playlist,index)==0,"Piste dynamique refusée")
         self.refs.extend((source,playlist))
+
+    def apply_updates(self,updates):
+        require(isinstance(updates,dict) and set(updates)<=set(self.transforms),"Clips dynamiques inconnus")
+        prepared=[]
+        for cid,values in updates.items():
+            require(isinstance(values,dict) and set(values)==set(LIVE_FIELDS),"Propriétés dynamiques invalides")
+            for k,(lo,hi) in LIVE_FIELDS.items():
+                integer(values[k],lo,hi)
+            _,clip=self.transforms[cid]
+            effects={**clip.get("effects",{}),**values}
+            prepared.append((clip,{k:v for k,v in effects.items() if v!=DEFAULTS[k]}))
+        for clip,effects in prepared:
+            clip["effects"]=effects
 
     def frame(self,pos,override=None):
         require(type(pos) is int and 0<=pos<self.layout["total"],"Image hors timeline")

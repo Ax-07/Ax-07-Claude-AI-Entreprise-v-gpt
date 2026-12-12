@@ -42,3 +42,36 @@ class DynamicGeometryTest(unittest.TestCase):
         proxies["a"]["width"]=180
         self.assertFalse(prepare_layout(fresh,snapshot,proxies,None,10**20))
         self.assertNotIn("dynamic",fresh)
+
+    def test_revision_delta_only_affine_properties(self):
+        from copy import deepcopy
+        from ai_studio.studio.project_dynamic import revision_delta
+        clip={"id":"c","asset_id":"a","start":0,"source_in":0,"duration":TICKS}
+        before={"id":"p","revision":1,"assets":{"a":{"kind":"image"}},"document":{
+            "archived":False,"tracks":[{"hidden":False,"clips":[clip]}]}}
+        layout={"dynamic":True,"width":320,"height":180,"clips":[{"id":"c","kind":"image","width":120,"height":120}]}
+        after=deepcopy(before)
+        after["revision"]=2
+        c=after["document"]["tracks"][0]["clips"][0]
+        c["effects"]={"x":20}
+        self.assertEqual(revision_delta(before,after,layout),{"c":{"x":20,"y":0,"scale":100,"opacity":100}})
+        self.assertEqual(revision_delta(after,before,layout),{"c":{"x":0,"y":0,"scale":100,"opacity":100}})
+        c["effects"]["rotation"]=90
+        self.assertIsNone(revision_delta(before,after,layout))
+        c["effects"].pop("rotation")
+        c["start"]=1
+        self.assertIsNone(revision_delta(before,after,layout))
+
+    def test_update_is_atomic(self):
+        from ai_studio.studio.project_dynamic import DynamicGraph
+        from ai_studio.studio.models import StudioError
+        graph=DynamicGraph.__new__(DynamicGraph)
+        a={"effects":{"rotation":90}}
+        b={"effects":{}}
+        graph.transforms={"a":(None,a),"b":(None,b)}
+        valid={"x":10,"y":0,"scale":100,"opacity":100}
+        with self.assertRaises(StudioError):
+            graph.apply_updates({"a":valid,"b":{**valid,"scale":0}})
+        self.assertEqual(a["effects"],{"rotation":90})
+        graph.apply_updates({"a":valid})
+        self.assertEqual(a["effects"],{"rotation":90,"x":10})

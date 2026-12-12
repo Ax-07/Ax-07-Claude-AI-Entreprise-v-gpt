@@ -99,3 +99,21 @@ class PlayerTest(unittest.TestCase):
             p.publish_json(folder,"ready.json",{"schema":2})
             with self.assertRaisesRegex(StudioError,"Protocole MLT divergent"):
                 p.exchange(Proc(),folder,LAYOUT,p.Mailbox(),lambda:None)
+
+    def test_live_update_invalidates_old_frames_and_preserves_pcm(self):
+        box=p.Mailbox(memory=True)
+        layout={**LAYOUT,"dynamic":True}
+        pcm=b"audio"
+        box.ready(layout,pcm)
+        box.request(4,seek=True)
+        old=box.take()
+        self.assertTrue(box.queue_update({"clip":{"x":25}}))
+        self.assertIsNone(box.request(4))
+        box.deliver(old,b"old")
+        self.assertIsNone(box.view()[3])
+        serial,_=box.update
+        box.updated(serial)
+        self.assertEqual(box.view()[0],"ready")
+        self.assertEqual(box.audio_data(),pcm)
+        self.assertEqual(box.update_count,1)
+        self.assertGreater(box.request(4,seek=True),old[0])

@@ -16,7 +16,7 @@ import uuid
 from .. import auth
 from . import project_player as player, project_mlt, project_audio
 from .models import require, fields, integer, ident, Conflict, StudioError
-from .native_projects import snapshot
+from .native_projects import snapshot, media_manifest
 from .project_local_transport import ProjectSession
 from .proxy_cache import ProxyCache
 
@@ -35,11 +35,13 @@ def available(server):
 
 
 class Monitor:
-    def __init__(self,owner,port,snap,cache=None):
+    def __init__(self,owner,port,snap,cache=None,media=None):
         self.id=uuid.uuid4().hex
         self.owner=owner
         self.project=snap["id"]
         self.revision=snap["revision"]
+        self.snapshot=snap
+        self.media=media
         self.box=player.Mailbox(memory=sys.platform=="win32")
         self.target=None
         self.stale=False
@@ -89,8 +91,18 @@ def _current(server,store,token):
         try:
             latest=snapshot(store,current.project)
             if latest["revision"]!=current.revision:
-                current.stale=True
-                current.box.stop.set()
+                from .project_dynamic import revision_delta
+                state,_,layout,_=current.box.view()
+                updates=revision_delta(current.snapshot,latest,layout) if layout and state=="ready" else None
+                if (updates is not None and current.media is not None and
+                        media_manifest(store,current.project,str(latest["revision"]))["media"]==current.media and
+                        current.box.queue_update(updates)):
+                    current.snapshot=latest
+                    current.revision=latest["revision"]
+                    current.target=None
+                else:
+                    current.stale=True
+                    current.box.stop.set()
         except StudioError:
             current.stale=True
             current.box.stop.set()
@@ -137,7 +149,8 @@ def command(handler,store,parts,data):
                     previous.close()
                 server.native_proxy_cache=ProxyCache()
                 server.native_proxy_scope=(token,pid)
-            current=Monitor(token,server.server_port,snap,server.native_proxy_cache)
+            media=media_manifest(store,pid,str(rev))["media"]
+            current=Monitor(token,server.server_port,snap,server.native_proxy_cache,media)
             server.native_monitor=current
             current.thread.start()
         elif len(parts)==2 and parts[1] in ("seek","close"):

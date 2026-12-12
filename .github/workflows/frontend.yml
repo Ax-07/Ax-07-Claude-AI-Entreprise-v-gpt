@@ -271,7 +271,9 @@ jobs:
         run: python -m unittest discover -s tests/modules/studio -p test_studio_project_proxies.py -v
       - name: Studio natif (plan MLT réel et coupes, sans bindings natifs)
         working-directory: .
-        run: python -m unittest discover -s tests/modules/studio -p test_studio_project_mlt.py -v
+        run: |
+          python -m unittest discover -s tests/modules/studio -p test_studio_project_mlt.py -v
+          python -m unittest discover -s tests/modules/studio -p test_studio_project_dynamic.py -v
       - name: Studio natif (lecteur interactif MLT, protocole et horloge sans bindings)
         working-directory: .
         run: |

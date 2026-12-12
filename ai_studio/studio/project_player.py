@@ -40,12 +40,37 @@ class Mailbox:
         self.epoch=0
         self.pcm=None
         self.unconfirmed=False
+        self.update=None
+        self.update_count=0
 
     def ready(self,layout,pcm=None):
         with self.lock:
             self.layout=layout
             self.pcm=pcm
             self.state="ready"
+            self.changed.notify_all()
+
+    def queue_update(self,updates):
+        with self.changed:
+            if not self.memory or self.state!="ready" or self.stop.is_set() or not self.layout.get("dynamic"):
+                return False
+            self.epoch+=1
+            self.serial+=1
+            self.pending=self.result=self.timing=None
+            self.update=(self.serial,updates)
+            self.state="preparing"
+            self.message="Actualisation des transformations…"
+            self.changed.notify_all()
+            return True
+
+    def updated(self,serial):
+        with self.changed:
+            require(self.update is not None and self.update[0]==serial,"Accusé de transformation divergent")
+            self.update=None
+            if not self.stop.is_set():
+                self.state="ready"
+                self.update_count+=1
+                self.message=f"Graphe conservé · {self.update_count} actualisation(s)"
             self.changed.notify_all()
 
     def request(self,pos,*,seek=False):
@@ -84,7 +109,7 @@ class Mailbox:
     def finish(self,state,message=""):
         with self.lock:
             self.state,self.message=state,message
-            self.pending=self.result=self.pcm=self.timing=None
+            self.pending=self.result=self.pcm=self.timing=self.update=None
             self.changed.notify_all()
 
 
@@ -182,7 +207,14 @@ def project_sources(session,snapshot,cancel,cache=None):
     require(layout is not None,"Projet vide : aucune image à lire")
     first=manifest(session,snapshot)
     def recheck():
-        require(manifest(session,snapshot)==first,"Projet modifié : rouvre le moniteur")
+        if layout.get("dynamic"):
+            # Revalider l’autorisation et les médias de la révision courante.
+            from .project_dynamic import revision_delta
+            latest=session.project(snapshot["id"])
+            require(revision_delta(snapshot,latest,layout) is not None and
+                    manifest(session,latest)["media"]==first["media"],"Projet modifié : rouvre le moniteur")
+        else:
+            require(manifest(session,snapshot)==first,"Projet modifié : rouvre le moniteur")
     with prepared_proxies(session,snapshot,cancel=cancel,cache=cache) as proxies:
         pm.validate_sources(layout,proxies)
         from .project_dynamic import prepare_layout

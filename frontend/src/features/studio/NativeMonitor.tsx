@@ -77,7 +77,7 @@ export default function NativeMonitor({project,disabled,head,playing,setHead,set
   <details className="text-xs text-muted-foreground">
    <summary className="cursor-pointer">Diagnostics du moteur</summary>
    <div className="grid gap-2 pt-2">
-    {s&&<div className="grid gap-1"><p>{labels[s.state]} · révision {s.revision}{!matches?' · autre projet ou révision':''}</p>
+    {s&&<div className="grid gap-1"><p>Session : {s.id.slice(0,8)}</p><p>{labels[s.state]} · révision {s.revision}{!matches?' · autre projet ou révision':''}</p>
      {s.layout&&<p>{s.layout.width} × {s.layout.height} · {s.layout.fps_num}/{s.layout.fps_den} i/s · {s.layout.total} images</p>}
      <p>Image demandée : {s.target??'—'} · Image décodée : {s.delivered??'—'}</p>
      {s.message&&<p>{s.message}</p>}

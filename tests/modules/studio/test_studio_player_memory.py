@@ -123,3 +123,42 @@ with m.Channel.attach(sys.argv[1],{"width":2,"height":2}) as channel:
                 with self.assertRaisesRegex(StudioError,"Réponse mémoire MLT divergente"):
                     m.exchange(proc,channel,LAYOUT,box,check)
                 self.assertIsNone(box.view()[3])
+
+    @unittest.skipUnless(os.name=="nt","IPC Windows")
+    def test_live_update_child_roundtrip(self):
+        layout={**LAYOUT,"dynamic":True}
+        child=CHILD.replace('class Graph:', 'layout["dynamic"]=True\nclass Graph:').replace('self.layout=layout','self.layout=layout\n        self.x=0').replace('    def frame(self,pos):','    def apply_updates(self,updates):\n        self.x=updates["clip"]["x"]\n    def frame(self,pos):').replace('bytes((255,pos,0))','bytes((255,pos,self.x))')
+        box=p.Mailbox(memory=True)
+        errors=[]
+        with m.Channel.create(layout) as channel:
+            with managed_process([sys.executable,"-c",child,channel.name],subprocess.DEVNULL,subprocess.DEVNULL,cwd=str(ROOT)) as proc:
+                def run():
+                    try:
+                        m.exchange(proc,channel,layout,box,lambda:None,b"pcm")
+                    except BaseException as e:
+                        errors.append(e)
+                        box.finish("error")
+                thread=Thread(target=run)
+                thread.start()
+                def wait(predicate):
+                    deadline=time.monotonic()+10
+                    with box.changed:
+                        while not predicate():
+                            if errors or time.monotonic()>=deadline:
+                                self.fail("IPC dynamique non confirmé : "+str(errors))
+                            box.changed.wait(.05)
+                try:
+                    wait(lambda:box.state=="ready")
+                    for x in (10,30,0):
+                        self.assertTrue(box.queue_update({"clip":{"x":x}}))
+                        wait(lambda:box.state=="ready")
+                        epoch=box.request(5,seek=True)
+                        wait(lambda:box.result is not None and box.result[0]==epoch)
+                        self.assertEqual(box.view()[3][3],bytes((255,5,x))*4)
+                        self.assertEqual(box.audio_data(),b"pcm")
+                    self.assertEqual(box.update_count,3)
+                finally:
+                    box.stop.set()
+                    thread.join(3)
+                self.assertFalse(thread.is_alive())
+                self.assertEqual(errors,[])

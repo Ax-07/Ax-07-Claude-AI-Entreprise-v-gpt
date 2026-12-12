@@ -9,6 +9,7 @@ accès au tampon. Le mode historique de fichiers reste indépendant.
 from contextlib import ExitStack
 from multiprocessing.shared_memory import SharedMemory
 import os
+import json
 import re
 import struct
 import time
@@ -18,7 +19,8 @@ from .models import require
 
 HEADER=struct.Struct("<4sIQQQQ")
 MAGIC=b"HQF1"
-READY,REQUEST,RESULT=1,2,3
+READY,REQUEST,RESULT,UPDATE,UPDATED=1,2,3,4,5
+MAX_UPDATE=8192
 MAX_BYTES=960*540*3
 WAIT_MS=50
 
@@ -36,7 +38,7 @@ def packet(kind,serial=0,pos=0,size=0,decode_ns=0):
 
 def unpack(raw):
     magic,kind,serial,pos,size,decode_ns=HEADER.unpack(raw)
-    require(magic==MAGIC and kind in (READY,REQUEST,RESULT),"Protocole mémoire MLT divergent")
+    require(magic==MAGIC and kind in (READY,REQUEST,RESULT,UPDATE,UPDATED),"Protocole mémoire MLT divergent")
     return kind,serial,pos,size,decode_ns
 
 
@@ -91,9 +93,9 @@ class Channel:
         self.size=capacity(layout)
         self.stack=ExitStack()
         try:
-            self.memory=SharedMemory(name=name,create=create,size=HEADER.size+self.size if create else 0)
+            self.memory=SharedMemory(name=name,create=create,size=HEADER.size+max(self.size,MAX_UPDATE) if create else 0)
             self.stack.callback(self.memory.close)
-            require(self.memory.size>=HEADER.size+self.size,"Tampon IPC trop court")
+            require(self.memory.size>=HEADER.size+max(self.size,MAX_UPDATE),"Tampon IPC trop court")
             self.request=EventHandle("Local\\"+name+"_request",create)
             self.stack.callback(self.request.close)
             self.reply=EventHandle("Local\\"+name+"_reply",create)
@@ -124,6 +126,16 @@ class Channel:
             self.memory.buf[HEADER.size:HEADER.size+self.size]=raw
         self.memory.buf[:HEADER.size]=packet(kind,serial,pos,len(raw) if raw is not None else 0,decode_ns)
 
+    def write_update(self,serial,updates):
+        raw=json.dumps(updates,separators=(",",":"),ensure_ascii=True).encode("ascii")
+        require(0<len(raw)<=MAX_UPDATE,"Message de transformation hors limites")
+        self.memory.buf[HEADER.size:HEADER.size+len(raw)]=raw
+        self.memory.buf[:HEADER.size]=packet(UPDATE,serial,0,len(raw),0)
+
+    def read_update(self,size):
+        require(0<size<=MAX_UPDATE,"Message de transformation hors limites")
+        return json.loads(bytes(self.memory.buf[HEADER.size:HEADER.size+size]))
+
     def header(self):
         return unpack(bytes(self.memory.buf[:HEADER.size]))
 
@@ -141,6 +153,13 @@ def serve(graph,channel):
         if not channel.request.wait(250):
             continue
         kind,serial,pos,size,decode_ns=channel.header()
+        if kind==UPDATE:
+            require(serial>last and pos==0 and decode_ns==0 and graph.layout.get("dynamic"),"Transformation IPC invalide")
+            graph.apply_updates(channel.read_update(size))
+            last=serial
+            channel.write(UPDATED,serial)
+            channel.reply.signal()
+            continue
         require(kind==REQUEST and serial>last and size==0 and decode_ns==0
                 and 0<=pos<graph.layout["total"],"Demande mémoire MLT invalide")
         last=serial
@@ -176,10 +195,21 @@ def exchange(proc,channel,layout,box,check_revision,pcm=None):
             check_revision()
             next_check=time.monotonic()+RECHECK_SECONDS
         with box.changed:
+            update=box.update
             request,box.pending=box.pending,None
-            if request is None:
+            if request is None and update is None:
                 box.changed.wait(timeout=.05)
                 continue
+        if update is not None:
+            serial,values=update
+            channel.write_update(serial,values)
+            channel.request.signal()
+            if not wait_reply(time.monotonic()+FRAME_TIMEOUT):
+                return
+            require(channel.header()==(UPDATED,serial,0,0,0),"Accusé de transformation IPC divergent")
+            check_revision()
+            box.updated(serial)
+            continue
         _,serial,pos=request
         start=time.monotonic_ns()
         channel.write(REQUEST,serial,pos)
