@@ -1,0 +1,79 @@
+import {useEffect,useRef,useState,type PointerEvent} from 'react';
+import {geometry,moveTransform,rotationTransform,scaleTransform,transform,transformedEffects,visuals,type Transform,type Visual} from './monitor-transform';
+import {previewOpacity} from './effects';
+import {streamHref} from './timeline';
+import {TICKS,type Asset,type Doc} from './model';
+
+export type TransformControls={doc:Doc;assets:Map<string,Asset>;selected:string|null;onSelect:(id:string)=>void;onTransform:(item:Visual,effects:Record<string,number>)=>void};
+type Gesture={item:Visual;initial:Transform;value:Transform;pointer:number;sx:number;sy:number;mode:'move'|'scale'|'rotate'};
+export default function MonitorTransform({controls,head,width:w,height:h}:{controls:TransformControls;head:number;width:number;height:number}){
+ const {doc,assets,selected,onSelect,onTransform}=controls;
+ const items=visuals(doc,assets,head),item=items.find(v=>v.clip.id===selected);
+ const svg=useRef<SVGSVGElement>(null),preview=useRef<HTMLCanvasElement>(null),gesture=useRef<Gesture|null>(null);
+ const [draft,setDraft]=useState<Gesture|null>(null),[loaded,setLoaded]=useState(false);
+ const nodes=useRef(new Map<string,HTMLImageElement|HTMLVideoElement>());
+ const mediaKey=JSON.stringify(items.map(i=>[i.clip.id,i.asset.id,i.clip.source_in,i.clip.start]));
+ useEffect(()=>{
+  let alive=true;setLoaded(false);
+  const local=new Map<string,HTMLImageElement|HTMLVideoElement>();nodes.current=local;
+  const ready=()=>{if(alive)setLoaded([...local.values()].every(el=>el instanceof HTMLImageElement?el.complete&&el.naturalWidth>0:el.readyState>=2&&!el.seeking));};
+  for(const i of visuals(doc,assets,head)){
+   const el=i.asset.kind==='image'?new Image():document.createElement('video');local.set(i.clip.id,el);
+   if(el instanceof HTMLVideoElement){
+    el.muted=true;el.preload='auto';el.playsInline=true;
+    el.onloadedmetadata=()=>{el.currentTime=Math.max(0,Math.min(Math.max(0,el.duration-.001),(i.clip.source_in+head-i.clip.start)/TICKS));};
+    el.onseeked=ready;el.onloadeddata=ready;
+   }else el.onload=ready;
+   el.onerror=()=>{if(alive)setLoaded(false);};
+   el.src=streamHref(i.asset.id);
+  }
+  ready();
+  return()=>{alive=false;for(const el of local.values()){el.onerror=null;if(el instanceof HTMLVideoElement){el.onloadedmetadata=null;el.onseeked=null;el.onloadeddata=null;el.pause();el.removeAttribute('src');el.load();}else{el.onload=null;el.removeAttribute('src');}}};
+ },[mediaKey,head,doc,assets]);
+ function cancel(){gesture.current=null;setDraft(null);}
+ useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&gesture.current){e.preventDefault();e.stopImmediatePropagation();cancel();}};window.addEventListener('keydown',key,true);window.addEventListener('blur',cancel);return()=>{window.removeEventListener('keydown',key,true);window.removeEventListener('blur',cancel);};},[]);
+ useEffect(()=>{cancel();},[head,doc,assets]);
+ useEffect(()=>{
+  if(!draft||!loaded)return;
+  const ctx=preview.current?.getContext('2d');if(!ctx)return;
+  ctx.fillStyle='black';ctx.fillRect(0,0,w,h);
+  for(const i of items){
+   const el=nodes.current.get(i.clip.id);if(!el)continue;
+   const t=i.clip.id===draft.item.clip.id?draft.value:transform(i.clip),g=geometry(w,h,i.asset,t);
+   // Les vidéos neutres occupent le cadre opaque ; les images gardent leur alpha.
+   if(i.asset.kind==='video'&&!Object.keys(i.clip.effects??{}).some(k=>['x','y','scale','rotation','opacity','video_in','video_out'].includes(k))&&i.clip.id!==draft.item.clip.id){ctx.fillStyle='black';ctx.fillRect(0,0,w,h);}
+   ctx.save();ctx.globalAlpha=previewOpacity(i.clip,head);ctx.translate(g.cx,g.cy);ctx.rotate(t.rotation*Math.PI/180);ctx.drawImage(el,-g.dw/2,-g.dh/2,g.dw,g.dh);ctx.restore();
+  }
+ },[draft,loaded,head,doc,assets,w,h]);
+ function point(e:PointerEvent){const r=svg.current!.getBoundingClientRect();return {x:(e.clientX-r.left)*w/r.width,y:(e.clientY-r.top)*h/r.height};}
+ function begin(e:PointerEvent,item:Visual,mode:Gesture['mode']){
+  if(e.button!==0||gesture.current)return;e.preventDefault();e.stopPropagation();onSelect(item.clip.id);
+  if(item.track.locked)return;
+  const {x,y}=point(e),initial=transform(item.clip);
+  const g={item,initial,value:initial,pointer:e.pointerId,sx:x,sy:y,mode};gesture.current=g;setDraft(g);svg.current!.setPointerCapture(e.pointerId);
+ }
+ function move(e:PointerEvent){const g=gesture.current;if(!g||g.pointer!==e.pointerId)return;const {x,y}=point(e),b=geometry(w,h,g.item.asset,g.initial);
+  const value=g.mode==='move'?moveTransform(g.initial,x-g.sx,y-g.sy,w,h):g.mode==='scale'?scaleTransform(g.initial,b.cx,b.cy,g.sx,g.sy,x,y):rotationTransform(g.initial,b.cx,b.cy,g.sx,g.sy,x,y);
+  gesture.current={...g,value};setDraft(gesture.current);
+ }
+ function end(e:PointerEvent){const g=gesture.current;if(!g||g.pointer!==e.pointerId)return;move(e);const final=gesture.current!;cancel();if(svg.current?.hasPointerCapture(e.pointerId))svg.current.releasePointerCapture(e.pointerId);
+  if(Object.keys(final.initial).some(k=>final.initial[k as keyof Transform]!==final.value[k as keyof Transform]))onTransform(final.item,transformedEffects(final.item.clip,final.value));
+ }
+ const chosen=draft?.item??item,t=draft?.value??(chosen?transform(chosen.clip):null),b=chosen&&t?geometry(w,h,chosen.asset,t):null;
+ const handle=Math.max(w,h)/90;
+ return <>
+  {draft&&loaded&&<canvas ref={preview} width={w} height={h} className="absolute inset-0 size-full pointer-events-none" aria-label="Aperçu local de transformation"/>}
+  <svg ref={svg} viewBox={`0 0 ${w} ${h}`} className="absolute inset-0 size-full touch-none select-none" aria-label="Transformation des clips" data-montage-gesture={draft?'active':undefined} onPointerMove={move} onPointerUp={end} onPointerCancel={cancel} onLostPointerCapture={cancel}>
+   {items.map(i=>{const g=geometry(w,h,i.asset,transform(i.clip));return <rect key={i.clip.id} x={g.cx-g.width/2} y={g.cy-g.height/2} width={g.width} height={g.height} fill="transparent" className={i.track.locked?'cursor-not-allowed':'cursor-move'} onPointerDown={e=>begin(e,i,'move')}/>;})}
+   {chosen&&b&&<g>
+    <rect x={b.cx-b.width/2} y={b.cy-b.height/2} width={b.width} height={b.height} stroke="white" fill="none" strokeWidth="1.5" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+    {!chosen.track.locked&&<>
+     {[-1,0,1].flatMap(x=>[-1,0,1].filter(y=>x!==0||y!==0).map(y=><rect key={x+':'+y} x={b.cx+x*b.width/2-handle/2} y={b.cy+y*b.height/2-handle/2} width={handle} height={handle} fill="white" stroke="#111" vectorEffect="non-scaling-stroke" className="cursor-nwse-resize" onPointerDown={e=>begin(e,chosen,'scale')}/>))}
+     <line x1={b.cx} y1={b.cy-b.height/2} x2={b.cx} y2={b.cy-b.height/2-handle*2} stroke="white" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+     <circle cx={b.cx} cy={b.cy-b.height/2-handle*2} r={handle*.65} fill="white" stroke="#111" className="cursor-crosshair" onPointerDown={e=>begin(e,chosen,'rotate')}/>
+    </>}
+   </g>}
+  </svg>
+  {draft&&<span className="absolute bottom-1 left-1 bg-black/80 text-white text-xs px-1 pointer-events-none">{draft.value.x} / {draft.value.y} % · {draft.value.scale} % · {draft.value.rotation}°{!loaded?' · cadre seul (média non prêt)':' · aperçu local'}</span>}
+ </>;
+}

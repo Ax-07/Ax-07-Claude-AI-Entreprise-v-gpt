@@ -3,14 +3,15 @@ import {Pause,Play,SkipBack,SkipForward,StepBack,StepForward,Volume2,VolumeX} fr
 import {Button} from '@/components/ui/button';
 import {sampleNativeFrame,nativeFrameRGBA,getNativePCM,type NativePCM,type MonitorSession,type NativeTiming} from '@/api/studio';
 import {TICKS} from './model';
+import MonitorTransform,{type TransformControls} from './MonitorTransform';
 import {NativeClock,framePosition} from './native-clock';
 import {NativeAudio} from './native-audio';
 import {transportShortcut} from './montage-shortcuts';
 import {PlaybackMeasurement,ScrubMeasurement,type PlaybackReport} from './playback-measurement';
 import {runScrubProbe,type ProbeState,type ScrubProbeReport} from './scrub-probe';
 
-export default function NativePlayback({session,head,playing,setHead,setPlaying,scrubbing,setScrubbing}:{
- session:MonitorSession;head:number;playing:boolean;setHead:(ticks:number)=>void;setPlaying:(value:boolean)=>void;scrubbing:boolean;setScrubbing:(value:boolean)=>void;
+export default function NativePlayback({session,head,playing,setHead,setPlaying,scrubbing,setScrubbing,transformControls}:{
+ session:MonitorSession;head:number;playing:boolean;setHead:(ticks:number)=>void;setPlaying:(value:boolean)=>void;scrubbing:boolean;setScrubbing:(value:boolean)=>void;transformControls?:TransformControls;
 }){
  const {width,height,total,fps_num,fps_den}=session.layout!;
  const step=Math.round(TICKS*fps_den/fps_num);
@@ -220,7 +221,7 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
  });
  return <div className="grid gap-2">
   <div className="relative min-h-48 bg-black rounded-lg flex items-center justify-center overflow-hidden">
-   <canvas ref={canvas} width={width} height={height} className="max-w-full max-h-80 object-contain" aria-label="Moniteur MLT natif"/>
+   <div className="relative max-w-full"><canvas ref={canvas} width={width} height={height} className="block w-auto h-auto max-w-full max-h-80 object-contain" aria-label="Moniteur MLT natif"/>{transformControls&&!playing&&!starting&&!scrubbing&&!probeRunning&&!error&&shown===position&&<MonitorTransform controls={transformControls} head={position*step} width={width} height={height}/>}</div>
    {shown===null&&!error&&<p role="status" className="absolute text-sm text-white p-3">Décodage de l’image…</p>}
   </div>
   <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Commandes de lecture native">
