@@ -257,8 +257,8 @@ class DynamicGraph:
                 effect.set("rect",rect(self.layout,c,pos,values))
                 if c.get("native_rotation"):
                     angle=(values or {}).get("rotation",c.get("effects",{}).get("rotation",0))
-                    # MLT affine samples via an inverse transform; qualify sign with colored pixels.
-                    effect.set("fix_rotate_z",-angle)
+                    # Screen coordinates: positive angles are clockwise. Real pixel recipe verifies this.
+                    effect.set("fix_rotate_z",angle)
                     effect.set("rotate_z",0)
                     effect.set("mirror_off",1)
                     effect.set("repeat_off",1)
