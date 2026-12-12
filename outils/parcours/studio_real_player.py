@@ -18,7 +18,11 @@ def serve(folder,root,memory_name=None):
     runpy.run_path(str(HERE/"studio_native_poc.py"))["isolate_audio_plugins"](folder)
     import mlt7
     black=folder/"background-black.mp4" if pm.longest_gap(layout) else None
-    graph=pm.Graph(mlt7,layout,root,black)
+    if layout.get("dynamic"):
+        from ai_studio.studio.project_dynamic import DynamicGraph
+        graph=DynamicGraph(mlt7,layout,root,black)
+    else:
+        graph=pm.Graph(mlt7,layout,root,black)
     if memory_name is None:
         player.serve_frames(graph,folder)
     else:

@@ -23,6 +23,16 @@ SOURCE_IN = 30
 
 def isolate_audio_plugins(folder: Path) -> None:
     """Pas de découverte des plugins audio tiers dans ce processus expérimental."""
+    # UCRT64 : ne corriger le profil par défaut que si le fichier existe.
+    if sys.platform=="win32" and not os.environ.get("MLT_PROFILES_PATH"):
+        for prefix in (Path(sys.prefix),Path(sys.executable).resolve().parent.parent):
+            for sub in ("share/mlt/profiles","share/mlt-7/profiles"):
+                profiles=prefix/sub
+                if (profiles/"dv_pal").is_file():
+                    os.environ["MLT_PROFILES_PATH"]=profiles.as_posix()
+                    break
+            if os.environ.get("MLT_PROFILES_PATH"):
+                break
     empty = folder / "empty-audio-plugins"
     empty.mkdir()
     # MLT 7.42: liste de noms de modules sans extension, séparés par ':'.

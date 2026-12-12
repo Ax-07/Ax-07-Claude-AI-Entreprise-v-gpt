@@ -185,7 +185,9 @@ def project_sources(session,snapshot,cancel,cache=None):
         require(manifest(session,snapshot)==first,"Projet modifié : rouvre le moniteur")
     with prepared_proxies(session,snapshot,cancel=cancel,cache=cache) as proxies:
         pm.validate_sources(layout,proxies)
-        pm.prepare_visual(layout,proxies,cancel,time.monotonic()+120)
+        from .project_dynamic import prepare_layout
+        if not prepare_layout(layout,snapshot,proxies,cancel,time.monotonic()+120):
+            pm.prepare_visual(layout,proxies,cancel,time.monotonic()+120)
         root=next(iter(proxies.values()))["path"].parent
         require(all(p["path"].parent==root for p in proxies.values()),"Dossier proxy divergent")
         layout["audio"]=audio.audio_plan(snapshot,proxies)

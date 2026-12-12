@@ -219,6 +219,8 @@ def prepare_visual(layout,proxies,cancel,deadline):
 
 
 def longest_gap(layout):
+    if layout.get("dynamic"):
+        return layout["total"]
     cursor=0
     longest=0
     for c in visible_segments(layout):

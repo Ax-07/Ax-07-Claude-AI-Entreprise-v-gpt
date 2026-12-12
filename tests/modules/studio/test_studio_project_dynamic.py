@@ -20,3 +20,25 @@ class DynamicGeometryTest(unittest.TestCase):
         from ai_studio.studio.models import StudioError
         with self.assertRaises(StudioError):
             rect(layout,clip,0,{"rotation":180})
+
+    def test_select_dynamic_and_preserve_fallback(self):
+        from pathlib import Path
+        from ai_studio.studio.project_dynamic import prepare_layout
+        from ai_studio.studio.project_mlt import longest_gap
+        layout={"width":320,"height":180,"fps_num":25,"fps_den":1,"total":50,
+                "segments":[{},{}],"visual_layers":[[],[]]}
+        base={"id":"base","asset_id":"a","start":0,"source_in":0,"duration":2*TICKS}
+        top={"id":"top","asset_id":"b","start":0,"source_in":0,"duration":TICKS,
+             "effects":{"scale":50}}
+        snapshot={"document":{"tracks":[{"hidden":False,"clips":[base]},{"hidden":False,"clips":[top]}]}}
+        proxies={"a":{"kind":"video","path":Path("a.mp4"),"width":320,"height":180,
+                      "frames":50,"fps_num":25,"fps_den":1},
+                 "b":{"kind":"image","path":Path("b.png"),"width":240,"height":120}}
+        self.assertTrue(prepare_layout(layout,snapshot,proxies,None,10**20))
+        self.assertEqual([c["id"] for c in layout["clips"]],["base","top"])
+        self.assertEqual(layout["clips"][1]["duration"],25)
+        self.assertEqual(longest_gap(layout),50)
+        fresh={k:v for k,v in layout.items() if k not in ("dynamic","clips")}
+        proxies["a"]["width"]=180
+        self.assertFalse(prepare_layout(fresh,snapshot,proxies,None,10**20))
+        self.assertNotIn("dynamic",fresh)

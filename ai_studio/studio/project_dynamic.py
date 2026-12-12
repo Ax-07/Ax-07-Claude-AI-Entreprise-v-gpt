@@ -1,7 +1,4 @@
-"""Qualification isolée : composition MLT affine, sans export intermédiaire.
-
-Ne pas activer dans le moniteur avant la recette réelle UCRT64.
-"""
+"""Composition MLT affine sur proxies qualifiés, sans export intermédiaire."""
 from fractions import Fraction
 from math import gcd
 import shutil
@@ -31,7 +28,7 @@ def rect(layout,clip,pos,override=None):
 ROTATION_FILTERS={90:"transpose=clock",180:"hflip,vflip",270:"transpose=cclock"}
 
 
-def prepare_rotation(folder,clip,cancel,deadline):
+def prepare_rotation(folder,clip,cancel,deadline,limit=128*1024*1024):
     """Prepare a single oriented source. Never encode the composed timeline."""
     rotation=clip.get("effects",{}).get("rotation",0)
     if not rotation:
@@ -50,7 +47,6 @@ def prepare_rotation(folder,clip,cancel,deadline):
             args+=["-frames:v","1","-c:v","png","-pix_fmt","rgba","-threads","1","-f","image2","-update","1"]
         else:
             args+=["-c:v","libx264","-preset","ultrafast","-g","1","-bf","0","-pix_fmt","yuv420p","-threads","1"]
-        limit=128*1024*1024
         try:
             run(args+["-fs",str(limit),str(target)],cancel,deadline,target=target,limit=limit)
         except BaseException:
@@ -63,7 +59,67 @@ def prepare_rotation(folder,clip,cancel,deadline):
     require(len(streams)==1 and streams[0].get("width")==w and streams[0].get("height")==h
             and streams[0].get("pix_fmt")==("rgba" if still else "yuv420p"),
             "Proxy orienté divergent")
+    require(0<target.stat().st_size<limit,"Quota de rotation atteint")
+    if not still and "frames" in clip:
+        v=streams[0]
+        require(v.get("codec_name")=="h264" and int(v.get("nb_frames",0))==clip["frames"]
+                and Fraction(v["avg_frame_rate"])==Fraction(clip["fps_num"],clip["fps_den"]),
+                "Cadence ou durée du proxy orienté divergente")
     return {**clip,"file":target.name,"width":w,"height":h,"prepared_rotation":rotation}
+
+def prepare_layout(layout,snapshot,proxies,cancel,deadline):
+    """Select the qualified affine path, preserving opaque neutral video semantics."""
+    from .project_media_transport import _check
+    from .effects import VISUAL
+    from . import project_mlt as pm
+    # Keep the qualified playlist for simple neutral projects.
+    if "visual_layers" not in layout:
+        return False
+    clips=[]
+    step=Fraction(TICKS*layout["fps_den"],layout["fps_num"])
+    for track in snapshot["document"]["tracks"]:
+        if track["hidden"]:
+            continue
+        for c in sorted(track["clips"],key=lambda item:item["start"]):
+            aid=c["asset_id"]
+            proxy=proxies[aid]
+            if proxy["kind"]=="audio":
+                continue
+            effects={k:v for k,v in c.get("effects",{}).items() if k in VISUAL and v!=DEFAULTS[k]}
+            w,h=proxy["width"],proxy["height"]
+            # The legacy compositor paints black padding for a neutral video.
+            # An affine layer would reveal lower tracks instead. Keep fallback.
+            if proxy["kind"]=="video" and not effects and w*layout["height"]!=h*layout["width"]:
+                return False
+            clip={"id":c["id"],"file":proxy["path"].name,"kind":proxy["kind"],
+                  "width":w,"height":h,"start":int(c["start"]/step),
+                  "source_in":int(c["source_in"]/step),"duration":int(c["duration"]/step),
+                  "effects":effects}
+            if proxy["kind"]=="video":
+                clip.update(frames=proxy["frames"],fps_num=proxy["fps_num"],fps_den=proxy["fps_den"])
+            clips.append(clip)
+    require(len(clips)==len(layout["segments"]),"Couches dynamiques divergentes")
+    root=next(iter(proxies.values()))["path"].parent
+    remaining=128*1024*1024
+    oriented={}
+    for i,c in enumerate(clips):
+        _check(cancel,deadline)
+        rotation=c["effects"].get("rotation",0)
+        if not rotation:
+            continue
+        key=(c["file"],rotation)
+        if key in oriented:
+            src=oriented[key]
+            clips[i]={**c,**{k:src[k] for k in ("file","width","height","prepared_rotation")}}
+        else:
+            require(remaining>4096,"Quota de rotation atteint")
+            src=prepare_rotation(root,c,cancel,deadline,remaining)
+            remaining-=(root/src["file"]).stat().st_size
+            oriented[key]=src
+            clips[i]=src
+    layout["dynamic"]=True
+    layout["clips"]=clips
+    return True
 
 
 class DynamicGraph:
