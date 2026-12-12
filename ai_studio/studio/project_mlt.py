@@ -45,7 +45,8 @@ def plan(snapshot):
     require(end%step==0,"Fin du montage hors grille image")
     width,height=profile(doc["settings"])
     segments=[]
-    for track in doc["tracks"]:
+    layers={}
+    for layer,track in enumerate(doc["tracks"]):
         if track["hidden"]:
             continue
         for c in track["clips"]:
@@ -59,17 +60,29 @@ def plan(snapshot):
                     "Effets vidéo non qualifiés dans cet aperçu")
             require(all(c[k]%step==0 for k in ("start","source_in","duration")),
                     "Clip hors grille image")
-            segments.append({"asset_id":aid,"start":c["start"]//step,
+            segment={"asset_id":aid,"start":c["start"]//step,
                              "source_in":c["source_in"]//step,"duration":c["duration"]//step,
-                             **({"kind":"image"} if kind=="image" else {})})
+                             **({"kind":"image"} if kind=="image" else {})}
+            segments.append(segment)
+            layers.setdefault(layer,[]).append(segment)
     require(0<len(segments)<=MAX_CLIPS,"Aperçu : 1 à 24 clips vidéo visibles")
     segments.sort(key=lambda c:c["start"])
+    for clips in layers.values():
+        clips.sort(key=lambda c:c["start"])
+        cursor=0
+        for c in clips:
+            require(c["start"]>=cursor,"Superpositions sur une même piste interdites")
+            cursor=c["start"]+c["duration"]
+    layout={"width":width,"height":height,"fps_num":fps.numerator,"fps_den":fps.denominator,
+            "total":end//step,"segments":segments}
     cursor=0
     for c in segments:
-        require(c["start"]>=cursor,"Superpositions vidéo non qualifiées")
+        if c["start"]<cursor:
+            # Même ordre que le plan d'export : la dernière piste est au-dessus.
+            layout["layers"]=[layers[k] for k in sorted(layers)]
+            break
         cursor=c["start"]+c["duration"]
-    return {"width":width,"height":height,"fps_num":fps.numerator,"fps_den":fps.denominator,
-            "total":end//step,"segments":segments}
+    return layout
 
 
 def samples(layout):
@@ -98,8 +111,10 @@ def validate_sources(layout,proxies):
         require(p is not None and p["kind"]=="video" and
                 (p["fps_num"],p["fps_den"])==(layout["fps_num"],layout["fps_den"]) and
                 p["frames"]>=c["source_in"]+c["duration"],"Proxy vidéo hors contrat")
-        require(p["width"]*layout["height"]==p["height"]*layout["width"],
-                "Ratio source différent du projet : cadrage non qualifié")
+        require(type(p["width"]) is int and type(p["height"]) is int and
+                2<=p["width"]<=960 and 2<=p["height"]<=540,"Dimensions de proxy invalides")
+        if p["width"]*layout["height"]!=p["height"]*layout["width"] and "layers" not in layout:
+            layout["layers"]=[layout["segments"]]
         require(p["path"].name==aid+".mp4","Nom interne de proxy divergent")
 
 
@@ -140,6 +155,8 @@ def prepare_stills(layout,proxies,cancel,deadline):
 
 
 def longest_gap(layout):
+    if "layers" in layout:
+        return layout["total"]  # Fond intégral du Tractor.
     cursor=0
     longest=0
     for c in layout["segments"]:
@@ -183,6 +200,9 @@ class Graph:
         p.set_colorspace(709)
         self.playlist=mlt.Playlist(p)
         self.refs=[]
+        if "layers" in layout:
+            self.build_tractor(folder,black_path)
+            return
         required=longest_gap(layout)
         black=None
         if required:
@@ -211,6 +231,56 @@ class Graph:
             cursor=c["start"]+c["duration"]
         append_black(layout["total"]-cursor)
         require(self.playlist.get_length()==layout["total"],"Durée MLT divergente")
+
+    def build_tractor(self,folder,black_path):
+        """Une playlist par clip visible, sur fond noir, transitions affines.
+        Les clips sont opaques à ce stade, comme le rendu neutre FFmpeg.
+        """
+        p,mlt=self.profile,self.mlt
+        total=self.layout["total"]
+        require(black_path is not None,"Source noire requise pour le multipiste")
+        black=mlt.Producer(p,"avformat",black_path.as_posix())
+        require(black.is_valid() and black.get_length()>=total,"Fond MLT invalide")
+        black.set("audio_index",-1)
+        require(self.playlist.append(black,0,total-1)==0,"Fond MLT refusé")
+        self.playlist.set("hide",2)
+        tractor=mlt.Tractor(p)
+        require(tractor.set_track(self.playlist,0)==0,"Piste de fond refusée")
+        self.refs.extend((black,self.playlist))
+        index=0
+        for layer in self.layout["layers"]:
+            for c in layer:
+                index+=1
+                source=mlt.Producer(p,"avformat",(folder/(c["asset_id"]+".mp4")).as_posix())
+                require(source.is_valid() and source.get_length()>=c["source_in"]+c["duration"],
+                        "Source MLT indisponible ou trop courte")
+                source.set("audio_index",-1)
+                playlist=mlt.Playlist(p)
+                if c["start"]:
+                    playlist.blank(c["start"]-1)
+                require(playlist.append(source,c["source_in"],c["source_in"]+c["duration"]-1)==0,
+                        "Coupe MLT refusée")
+                tail=total-c["start"]-c["duration"]
+                if tail:
+                    playlist.blank(tail-1)
+                require(playlist.get_length()==total,"Durée de piste divergente")
+                playlist.set("hide",2)
+                require(tractor.set_track(playlist,index)==0,"Piste MLT refusée")
+                transition=mlt.Transition(p,"affine")
+                require(transition.is_valid(),"Transition affine indisponible")
+                transition.set("rect",f"0 0 {self.layout['width']} {self.layout['height']} 1")
+                transition.set("distort",0)
+                transition.set("fill",1)
+                transition.set("halign","center")
+                transition.set("valign","middle")
+                transition.set_in_and_out(c["start"],c["start"]+c["duration"]-1)
+                tractor.plant_transition(transition,0,index)
+                self.refs.extend((source,playlist,transition))
+        tractor.refresh()
+        tractor.set_in_and_out(0,total-1)
+        require(tractor.get_length()==total,"Durée du Tractor divergente")
+        tractor.set_speed(1)
+        self.playlist=tractor
 
     def frame(self,pos):
         require(type(pos) is int and 0<=pos<self.layout["total"],"Image hors timeline")

@@ -91,17 +91,52 @@ def check_still():
         print(json.dumps({"status":"ok","frames":25,"scope":"MLT still RGB, black padding"}))
 
 
+def check_composite():
+    ffmpeg=shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("FFmpeg absent")
+    with tempfile.TemporaryDirectory(prefix="studio-composite-check-") as name:
+        folder=Path(name)
+        for aid,color,size in (("a"*32,"red","320x180"),("b"*32,"blue","90x160")):
+            subprocess.run([ffmpeg,"-v","error","-f","lavfi","-i",
+                            f"color={color}:s={size}:r=25:d=2","-c:v","libx264",
+                            "-threads","1","-pix_fmt","yuv420p",str(folder/(aid+".mp4"))],
+                           check=True,timeout=30)
+        base={"asset_id":"a"*32,"start":0,"source_in":0,"duration":50}
+        top={"asset_id":"b"*32,"start":10,"source_in":0,"duration":20}
+        layout={"width":320,"height":180,"fps_num":25,"fps_den":1,"total":50,
+                "segments":[base,top],"layers":[[base],[top]]}
+        black=pm.prepare_black(layout,folder,None,time.monotonic()+90)
+        graph=pm.Graph(initialize(folder),layout,folder,black)
+        for pos in (0,9,10,29,30,49,10,0):
+            raw=graph.frame(pos)
+            center=(90*320+160)*3
+            r,g,b=raw[center:center+3]
+            if 10<=pos<30:
+                if b<180 or max(r,g)>45:
+                    raise RuntimeError(f"Superposition divergente à {pos}: {(r,g,b)}")
+            elif r<180 or max(g,b)>45:
+                raise RuntimeError(f"Fond divergent à {pos}: {(r,g,b)}")
+        del graph
+        import gc
+        gc.collect()
+        print(json.dumps({"status":"ok","frames":50,"scope":"MLT composite center, cuts and seeks"}))
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     modes=parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--check",action="store_true")
     modes.add_argument("--check-still",action="store_true")
+    modes.add_argument("--check-composite",action="store_true")
     modes.add_argument("--render",nargs=2,type=Path)
     args=parser.parse_args()
     if args.check:
         check()
     elif args.check_still:
         check_still()
+    elif args.check_composite:
+        check_composite()
     else:
         render(*args.render)
 

@@ -61,9 +61,29 @@ class PlanTest(unittest.TestCase):
         proxy={"kind":"video","fps_num":25,"fps_den":1,"frames":100,"width":320,"height":180,
                "path":Path(self.aid+".mp4")}
         pm.validate_sources(layout,{self.aid:proxy})
-        for change in ({"frames":34},{"height":200},{"fps_num":30},{"path":Path("other.mp4")}):
+        for change in ({"frames":34},{"height":0},{"fps_num":30},{"path":Path("other.mp4")}):
             with self.assertRaises(StudioError):
                 pm.validate_sources(layout,{self.aid:{**proxy,**change}})
+
+    def test_overlap_between_tracks_and_order(self):
+        second=deepcopy(self.track)
+        second["id"]="e"*32
+        second["clips"][0]["id"]="f"*32
+        second["clips"][0]["start"]=10*self.step
+        self.snap["document"]["tracks"].append(second)
+        layout=pm.plan(self.snap)
+        self.assertEqual(len(layout["layers"]),2)
+        self.assertEqual([layer[0]["start"] for layer in layout["layers"]],[5,10])
+        self.assertEqual(pm.longest_gap(layout),layout["total"])
+        second["hidden"]=True
+        self.assertNotIn("layers",pm.plan(self.snap))
+
+    def test_different_ratio_uses_tractor(self):
+        layout=pm.plan(self.snap)
+        proxy={"kind":"video","fps_num":25,"fps_den":1,"frames":100,"width":180,"height":320,
+               "path":Path(self.aid+".mp4")}
+        pm.validate_sources(layout,{self.aid:proxy})
+        self.assertEqual(layout["layers"],[layout["segments"]])
 
     def test_still_plan_and_proxy_contract(self):
         self.snap["assets"][self.aid].update(kind="image",filename="still.png",duration_ticks=0)
