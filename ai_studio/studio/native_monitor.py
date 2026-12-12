@@ -18,6 +18,7 @@ from . import project_player as player, project_mlt, project_audio
 from .models import require, fields, integer, ident, Conflict, StudioError
 from .native_projects import snapshot
 from .project_local_transport import ProjectSession
+from .proxy_cache import ProxyCache
 
 LOCK=Lock()
 FRAME_SLOT=BoundedSemaphore(1)
@@ -34,7 +35,7 @@ def available(server):
 
 
 class Monitor:
-    def __init__(self,owner,port,snap):
+    def __init__(self,owner,port,snap,cache=None):
         self.id=uuid.uuid4().hex
         self.owner=owner
         self.project=snap["id"]
@@ -43,7 +44,7 @@ class Monitor:
         self.target=None
         self.stale=False
         session=ProjectSession(port,f"{auth.cookie_name(port)}={owner}")
-        self.thread=Thread(target=player.worker,args=(self.box,lambda cancel:player.project_sources(session,snap,cancel)),
+        self.thread=Thread(target=player.worker,args=(self.box,lambda cancel:player.project_sources(session,snap,cancel,cache)),
                            name="studio-web-monitor")
 
     def owned(self,owner):
@@ -128,7 +129,15 @@ def command(handler,store,parts,data):
                 raise Conflict("Projet modifié : relis le montage")
             require(not snap["document"]["archived"],"Projet archivé")
             require(project_mlt.plan(snap) is not None,"Projet vide : aucune image à lire")
-            current=Monitor(token,server.server_port,snap)
+            # Une seule session propriétaire/projet ; rotation ou changement de projet purge le cache.
+            scope=getattr(server,"native_proxy_scope",None)
+            if scope!=(token,pid):
+                previous=getattr(server,"native_proxy_cache",None)
+                if previous is not None:
+                    previous.close()
+                server.native_proxy_cache=ProxyCache()
+                server.native_proxy_scope=(token,pid)
+            current=Monitor(token,server.server_port,snap,server.native_proxy_cache)
             server.native_monitor=current
             current.thread.start()
         elif len(parts)==2 and parts[1] in ("seek","close"):
@@ -345,11 +354,15 @@ def close_server(server):
     with LOCK:
         server.native_monitor_shutdown=True
         current=getattr(server,"native_monitor",None)
-        if current is None:
-            return
-        current.box.stop.set()
+        if current is not None:
+            current.box.stop.set()
     # Ne pas tenir le verrou pendant la fin des copies/FFmpeg/MLT.
-    if current.thread.ident is not None:
+    if current is not None and current.thread.ident is not None:
         current.thread.join(timeout=45)
-    if current.alive() or current.box.unconfirmed:
+    if current is not None and (current.alive() or current.box.unconfirmed):
         raise RuntimeError("Arrêt du moniteur non confirmé ; ne relance pas le moteur avant vérification.")
+    cache=getattr(server,"native_proxy_cache",None)
+    if cache is not None:
+        cache.close()
+        server.native_proxy_cache=None
+        server.native_proxy_scope=None

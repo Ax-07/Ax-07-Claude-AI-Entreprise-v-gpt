@@ -160,7 +160,7 @@ def validate_proxy(ffprobe,path,kind,fps,needed,duration,has_audio,cancel,deadli
 
 
 @contextmanager
-def prepared_proxies(session,snapshot,*,cancel=None):
+def prepared_proxies(session,snapshot,*,cancel=None,cache=None):
     fps,used=plan(snapshot)
     first=manifest(session,snapshot)
     if not used:
@@ -178,6 +178,17 @@ def prepared_proxies(session,snapshot,*,cancel=None):
             source=sources[aid]
             asset=snapshot["assets"][aid]
             kind=asset["kind"]
+            target=folder/(aid+{"video":".mp4","audio":".wav","image":".png"}[kind])
+            row=first["media"].get(aid)
+            key=("proxy-v1",row["sha256"],row["size"],row["suffix"],kind,asset["duration_ticks"],fps.numerator,fps.denominator,ffmpeg) if cache is not None and row else None
+            cached=cache.restore(key,target,cancel,deadline) if key is not None else None
+            if cached is not None:
+                size=target.stat().st_size
+                require(0<size<remaining,"Quota de proxy atteint")
+                meta=validate_proxy(ffprobe,target,kind,fps,needed,asset["duration_ticks"],cached.get("audio",False),cancel,deadline)
+                remaining-=size
+                result[aid]={"path":target,"kind":kind,"bytes":size,**meta}
+                continue
             streams=probe(ffprobe,source,cancel,deadline)
             videos=[s for s in streams if s.get("codec_type")=="video"]
             audios=[s for s in streams if s.get("codec_type")=="audio"]
@@ -192,9 +203,10 @@ def prepared_proxies(session,snapshot,*,cancel=None):
                 require(len(audios)==1,"Sources audio multiples non qualifiées")
             has_audio=kind=="video" and bool(audios)
             require(remaining>4096,"Quota de proxy atteint")
-            target=folder/(aid+{"video":".mp4","audio":".wav","image":".png"}[kind])
             run(command(ffmpeg,source,target,kind,fps,remaining,has_audio),cancel,deadline,target=target,limit=remaining)
             meta=validate_proxy(ffprobe,target,kind,fps,needed,asset["duration_ticks"],has_audio,cancel,deadline)
+            if key is not None:
+                cache.remember(key,target,meta,cancel,deadline)
             size=target.stat().st_size
             remaining-=size
             result[aid]={"path":target,"kind":kind,"bytes":size,**meta}

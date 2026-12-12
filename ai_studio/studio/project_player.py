@@ -177,13 +177,13 @@ def exchange(proc,folder,layout,box,check_revision,pcm=None):
 
 
 @contextmanager
-def project_sources(session,snapshot,cancel):
+def project_sources(session,snapshot,cancel,cache=None):
     layout=pm.plan(snapshot)
     require(layout is not None,"Projet vide : aucune image à lire")
     first=manifest(session,snapshot)
     def recheck():
         require(manifest(session,snapshot)==first,"Projet modifié : rouvre le moniteur")
-    with prepared_proxies(session,snapshot,cancel=cancel) as proxies:
+    with prepared_proxies(session,snapshot,cancel=cancel,cache=cache) as proxies:
         pm.validate_sources(layout,proxies)
         pm.prepare_visual(layout,proxies,cancel,time.monotonic()+120)
         root=next(iter(proxies.values()))["path"].parent

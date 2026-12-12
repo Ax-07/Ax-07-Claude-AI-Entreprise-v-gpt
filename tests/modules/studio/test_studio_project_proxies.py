@@ -109,3 +109,46 @@ class ProjectProxyTest(unittest.TestCase):
             bad["document"]["tracks"][0]["clips"][0]["duration"]=3*TICKS
             with self.assertRaises(StudioError):
                 pp.verify_proxies(None,bad)
+
+    def test_cache_reuses_validated_proxy_across_revisions(self):
+        import hashlib
+        from ai_studio.studio.proxy_cache import ProxyCache
+        aid=self.add("video",2*TICKS,".mp4")
+        source=self.folder/"source.mp4"
+        self.ffmpeg("-f","lavfi","-i","testsrc2=size=160x90:rate=25:duration=2",
+                    "-an","-c:v","libx264","-threads","1",str(source))
+        self.files={aid:source}
+        cache=ProxyCache()
+        self.addCleanup(cache.close)
+        row={"sha256":hashlib.sha256(source.read_bytes()).hexdigest(),"size":source.stat().st_size,"suffix":".mp4"}
+        first={"media":{aid:row},"revision":3}
+        with patch.object(pp,"manifest",return_value=first),patch.object(pp,"prepared_media",self.sources):
+            with pp.prepared_proxies(None,self.snapshot,cache=cache) as result:
+                self.assertEqual(result[aid]["frames"],50)
+                original=result[aid]["path"].read_bytes()
+                result[aid]["path"].write_bytes(b"modified session copy")
+            self.snapshot["revision"]=4
+            first["revision"]=4
+            with patch.object(pp,"command",side_effect=AssertionError("conversion répétée")):
+                with pp.prepared_proxies(None,self.snapshot,cache=cache) as result:
+                    self.assertEqual(result[aid]["path"].read_bytes(),original)
+            self.doc["settings"]["fps_num"]=30
+            with pp.prepared_proxies(None,self.snapshot,cache=cache) as result:
+                self.assertEqual(result[aid]["frames"],60)
+            self.assertEqual(len(cache.entries),2)
+
+    def test_cache_integrity_and_quota(self):
+        from ai_studio.studio.proxy_cache import ProxyCache
+        cache=ProxyCache(limit=10)
+        self.addCleanup(cache.close)
+        source=self.folder/"source.bin"
+        target=self.folder/"target.bin"
+        source.write_bytes(b"abcdef")
+        cache.remember(("a",),source,{},None,10**20)
+        cache.remember(("b",),source,{},None,10**20)
+        self.assertNotIn(("a",),cache.entries)
+        self.assertEqual(cache.size,6)
+        cache.entries[("b",)][0].write_bytes(b"xxxxxx")
+        self.assertIsNone(cache.restore(("b",),target,None,10**20))
+        self.assertFalse(target.exists())
+        self.assertEqual(cache.size,0)
