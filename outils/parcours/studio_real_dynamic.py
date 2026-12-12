@@ -1,6 +1,7 @@
 """Recette indépendante du Tractor dynamique, sans modifier le moniteur."""
 import gc
 import json
+import runpy
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,7 +12,7 @@ import time
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE.parents[1]))
 from ai_studio.studio.project_dynamic import DynamicGraph
-from studio_real_mlt import initialize
+initialize=runpy.run_path(str(HERE/"studio_real_mlt.py"))["initialize"]
 
 
 def main():
