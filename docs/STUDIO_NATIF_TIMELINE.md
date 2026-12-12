@@ -1369,3 +1369,38 @@ pas de télémétrie système ni mesure de synchronisation physique.
 Le rapport technique et la recette manuelle ne qualifient pas
 encore les effets, textes, superpositions, 29,97 i/s ni le rendu
 de sortie physique ; aucune affirmation de parité complète.
+
+
+### Lot 08F.3.6.3 — Recette scriptée de scrubbing WebView2
+
+Lecture 08F.3.6.2 confirmée sur le poste du propriétaire :
+345 images dont la première déjà peinte, 344 nouvelles, zéro saut,
+29,8 appels canvas/s, 11 557 ms, PCM 552 000 échantillons par canal.
+Médiane/P95/max HTTP 21,05/30,7/40,3 ms ; canvas 1,3/1,8/2,5 ms ;
+requête+canvas 22,4/32/41,7 ms. Retard horloge audio 0 à 1 image.
+CI 48961694076 réussie. Scrub manuel non mesuré (null), sortie
+physique audio/vidéo non qualifiée.
+
+Dans « Mesures de qualification WebView2 », bouton Mesurer 10
+scrubs (montage >=30 images, lecteur en pause, cible déjà peinte).
+Dix trajectoires bornées, sept positions intermédiaires à 20 ms,
+inversion pendant chaque geste, relâchement à cible exacte.
+Utilise les setters de tête/scrubbing, NativeClock, le pump HTTP
+et le canvas existants. Aucun appel direct au moteur supplémentaire,
+aucun événement souris synthétique, aucune modification persistée.
+Le résultat scripted_scrub sépare les mesures scriptées du
+scrub_release manuel, compte les cibles finales confirmées et
+les appels canvas intermédiaires. Latence observée par polling
+10 ms après demande de relâchement (inclut React et délai
+d'observation ; pas une mesure de présentation physique).
+Délai cible 2 s, délai global 30 s, arrêt sans retry sur erreur.
+Interaction souris/clavier, perte de focus, masquage, démontage
+ou bouton Interrompre annulent le test. La tête reste à la dernière
+position demandée. Pas de lecture sonore automatique.
+Tests unitaires de trajectoire, succès, timeout, annulation et panne.
+Recette Windows : rebuild React, lanceur qualification port 18766,
+lecture en pause, ouvrir diagnostics, Mesurer 10 scrubs, attendre
+le résultat, copier le JSON. Vérifier visuellement les mouvements.
+Objectif P95 <=100 ms ; la recette manuelle reste complémentaire.
+La qualification physique, les cadences fractionnaires et le rendu
+avec effets/superpositions restent ouverts. Aucun changement backend.

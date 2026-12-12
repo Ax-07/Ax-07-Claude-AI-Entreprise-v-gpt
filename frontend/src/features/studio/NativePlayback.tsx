@@ -7,6 +7,7 @@ import {NativeClock,framePosition} from './native-clock';
 import {NativeAudio} from './native-audio';
 import {transportShortcut} from './montage-shortcuts';
 import {PlaybackMeasurement,ScrubMeasurement,type PlaybackReport} from './playback-measurement';
+import {runScrubProbe,type ProbeState,type ScrubProbeReport} from './scrub-probe';
 
 export default function NativePlayback({session,head,playing,setHead,setPlaying,scrubbing,setScrubbing}:{
  session:MonitorSession;head:number;playing:boolean;setHead:(ticks:number)=>void;setPlaying:(value:boolean)=>void;scrubbing:boolean;setScrubbing:(value:boolean)=>void;
@@ -23,6 +24,9 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
  const [report,setReport]=useState<PlaybackReport|null>(null);
  const [scrubMetrics]=useState(()=>new ScrubMeasurement()),[scrubReport,setScrubReport]=useState<ReturnType<ScrubMeasurement['report']>>(null);
  const previousScrubbing=useRef(false),paintedRef=useRef<number|null>(null);
+ const probe=useRef<AbortController|null>(null),draws=useRef(0);
+ const committed=useRef({position,scrubbing,playing});
+ const [probeRunning,setProbeRunning]=useState(false),[probeReport,setProbeReport]=useState<ScrubProbeReport|null>(null);
  function finishMeasurement(now:number){const run=measurement.current;if(!run)return;measurement.current=null;setReport(run.finish(now,reason.current));}
  const audio=useRef<NativeAudio|null>(null),pcm=useRef<NativePCM|null>(null);
  const [audioState,setAudioState]=useState<'loading'|'silent'|'ready'|'error'>('loading');
@@ -41,11 +45,11 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
  },[]);
  useLayoutEffect(()=>{audio.current?.volume(muted?0:volume);},[muted,volume]);
  useLayoutEffect(()=>{
-  current.current=session;
+  current.current=session;committed.current={position,scrubbing,playing};
   const now=performance.now();
   if(!playing&&headRef.current!==position){startToken.current++;setStarting(false);scrubMetrics.cancel();}
   if(playing||scrubbing)scrubMetrics.cancel();
-  else if(previousScrubbing.current){scrubMetrics.release(position,paintedRef.current,now);setScrubReport(scrubMetrics.report());}
+  else if(previousScrubbing.current&&!probe.current){scrubMetrics.release(position,paintedRef.current,now);setScrubReport(scrubMetrics.report());}
   previousScrubbing.current=scrubbing;
   if(!playing)finishMeasurement(now);
   headRef.current=position;
@@ -84,7 +88,7 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
       ctx.putImageData(image,0,0);
       const drawn=performance.now();
       setTiming({native:frame.timing,httpMs:received-requestStarted,paintMs:drawn-drawStarted});
-      paintedRef.current=request.position;
+      paintedRef.current=request.position;draws.current++;
       if(scrubMetrics.painted(request.position,drawn))setScrubReport(scrubMetrics.report());
       setShown(request.position);
       if(clock.playing)setStats({count:clock.count,skipped:clock.skipped,fps:clock.count*1000/Math.max(1,drawn-started.current)});
@@ -128,6 +132,42 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
   raf=requestAnimationFrame(()=>void pump());
   return()=>{disposed=true;cancelAnimationFrame(raf);abort.abort();};
  },[clock,step,width,height,setHead,setPlaying,fps_num,fps_den,total,scrubMetrics]);
+ function cancelProbe(){
+  if(!probe.current||probe.current.signal.aborted)return;
+  probe.current.abort();previousScrubbing.current=false;setScrubbing(false);
+ }
+ useEffect(()=>{
+  const visibility=()=>{if(document.hidden)cancelProbe();};
+  window.addEventListener('pointerdown',cancelProbe,true);
+  window.addEventListener('keydown',cancelProbe,true);
+  window.addEventListener('blur',cancelProbe);
+  window.addEventListener('pagehide',cancelProbe);
+  document.addEventListener('visibilitychange',visibility);
+  return()=>{
+   window.removeEventListener('pointerdown',cancelProbe,true);
+   window.removeEventListener('keydown',cancelProbe,true);
+   window.removeEventListener('blur',cancelProbe);
+   window.removeEventListener('pagehide',cancelProbe);
+   document.removeEventListener('visibilitychange',visibility);
+   if(probe.current){probe.current.abort();probe.current=null;setScrubbing(false);}
+  };
+ },[setScrubbing]);
+ async function startProbe(){
+  if(probe.current||playing||starting||scrubbing||halted.current||shown!==position||total<30||document.hidden)return;
+  const controller=new AbortController();probe.current=controller;setProbeRunning(true);setProbeReport(null);
+  scrubMetrics.cancel();
+  const read=():ProbeState=>({...committed.current,painted:paintedRef.current,failed:halted.current,draws:draws.current});
+  const result=await runScrubProbe(total,{
+   read,move:pos=>{setScrubbing(true);setHead(pos*step);},
+   release:pos=>{setHead(pos*step);setScrubbing(false);},
+   now:()=>performance.now(),wait:ms=>new Promise(resolve=>window.setTimeout(resolve,ms)),
+   cancelled:()=>controller.signal.aborted||!mounted.current||document.hidden
+  });
+  if(probe.current!==controller||!mounted.current)return;
+  probe.current=null;previousScrubbing.current=false;
+  if(!controller.signal.aborted)setScrubbing(false);
+  setProbeReport(result);setProbeRunning(false);
+ }
  function pause(){
   finishMeasurement(performance.now());
   startToken.current++;
@@ -143,7 +183,7 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
  }
  async function toggle(){
   if(playing||starting){pause();return;}
-  if(halted.current||scrubbing||audioState==='loading'||audioState==='error'||shown!==position)return;
+  if((probe.current&&!probe.current.signal.aborted)||halted.current||scrubbing||audioState==='loading'||audioState==='error'||shown!==position)return;
   const token=++startToken.current;
   setAudioError('');
   setStarting(true);
@@ -205,8 +245,13 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
   <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Mesures de qualification WebView2</summary>
    <div className="grid gap-2 pt-2">
     <p>Dernière lecture terminée et latence de stabilisation après relâchement du scrub. Mesures du canvas et de l’horloge audio de rendu, pas de l’écran ou du haut-parleur physique.</p>
-    <textarea aria-label="Rapport de qualification WebView2" readOnly rows={12} className="w-full font-mono border rounded p-2 text-xs" value={JSON.stringify({scope:'canvas calls + audio render clock; not physical output',revision:session.revision,width,height,total_frames:total,fps_num,fps_den,pcm_samples:pcm.current?.samples??null,playback:report,scrub_release:scrubReport},null,2)}/>
-    <Button type="button" size="sm" variant="outline" disabled={playing||starting||scrubbing} onClick={()=>{setReport(null);scrubMetrics.reset();setScrubReport(null);}}>Réinitialiser les mesures</Button>
+    <textarea aria-label="Rapport de qualification WebView2" readOnly rows={12} className="w-full font-mono border rounded p-2 text-xs" value={JSON.stringify({scope:'canvas calls + audio render clock; not physical output',revision:session.revision,width,height,total_frames:total,fps_num,fps_den,pcm_samples:pcm.current?.samples??null,playback:report,scrub_release:scrubReport,scripted_scrub:probeReport},null,2)}/>
+    <div className="flex flex-wrap gap-2">
+     <Button type="button" size="sm" variant="outline" disabled={probeRunning||playing||starting||scrubbing||!!error||shown!==position||total<30} onClick={()=>void startProbe()}>Mesurer 10 scrubs</Button>
+     {probeRunning&&<Button type="button" size="sm" variant="outline" onClick={cancelProbe}>Interrompre</Button>}
+     <Button type="button" size="sm" variant="outline" disabled={probeRunning||playing||starting||scrubbing} onClick={()=>{setReport(null);scrubMetrics.reset();setScrubReport(null);setProbeReport(null);}}>Réinitialiser les mesures</Button>
+    </div>
+    <p role="status">{probeRunning?'Recette en cours : ne pas toucher à la souris ou au clavier.':probeReport?('Recette : '+probeReport.completed+'/10 images finales confirmées · '+(probeReport.status==='ok'?'terminée':probeReport.status==='cancelled'?'interrompue':'échec')+(probeReport.message?' · '+probeReport.message:'')):'Test de scrubbing scripté : déplacements et inversions, sans modifier le montage. Les mesures manuelles restent séparées.'}</p>
    </div>
   </details>
   {error&&<div className="grid gap-2"><p role="alert" className="text-sm text-destructive">{error}</p><Button type="button" variant="outline" onClick={()=>{halted.current=false;clock.invalidate();setError('');}}>Redemander l’image</Button></div>}
