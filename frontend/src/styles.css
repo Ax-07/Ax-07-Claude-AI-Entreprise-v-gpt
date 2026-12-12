@@ -258,3 +258,19 @@ body:has(.hq-confirmation-dialog[open]) { overflow: hidden; }
 @container (max-width: 759px) {
   .hq-studio-upper { grid-template-columns:minmax(0,1fr); margin-bottom:.5rem; }
 }
+
+
+/* Studio 8F.4.1 : densité de montage, identité Command HQ inchangée.
+   Les primitives restent communes ; seules leurs dimensions dans le workspace changent. */
+.hq-studio-workspace .cn-card { border-radius: var(--radius-sm); box-shadow: none; padding-block: .5rem; gap: .5rem; }
+.hq-studio-workspace .cn-card-header { padding-inline: .65rem; }
+.hq-studio-workspace .cn-card-content,
+.hq-studio-workspace .cn-card-footer { padding-inline: .65rem; }
+.hq-studio-workspace .cn-card-title { font-size: .875rem; }
+.hq-studio-workspace .cn-card-description { font-size: .75rem; }
+.hq-studio-workspace .cn-button-size-default,
+.hq-studio-workspace .cn-button-size-sm { min-height: 1.75rem; height: auto; padding: .25rem .5rem; font-size: .75rem; }
+.hq-studio-workspace .cn-input,
+.hq-studio-workspace .cn-native-select { height: 1.875rem; font-size: .75rem; }
+.hq-studio-workspace .cn-input { padding-inline: .5rem; }
+.hq-studio-workspace .cn-native-select { padding-left: .5rem; }
