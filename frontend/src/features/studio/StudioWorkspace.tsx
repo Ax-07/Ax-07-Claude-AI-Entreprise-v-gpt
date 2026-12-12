@@ -1,7 +1,7 @@
 import {useRef,useState,type ReactNode,type PointerEvent,type KeyboardEvent} from 'react';
 import {GripVertical,GripHorizontal,RotateCcw} from 'lucide-react';
 import {Button} from '@/components/ui/button';
-import {defaultLayout,resizeDelta,resizeLayout,sideSizes,heightSizes,type Handle,type WorkspaceLayout} from './workspace-layout';
+import {defaultLayout,resizeDelta,resizeLayout,sizesFor,type Handle,type WorkspaceLayout} from './workspace-layout';
 
 const labels={left:'Largeur de la médiathèque',right:'Largeur de l’inspecteur',height:'Hauteur des panneaux'};
 export default function StudioWorkspace({media,monitor,inspector,timeline}:{media:ReactNode;monitor:ReactNode;inspector:ReactNode;timeline:ReactNode}){
@@ -24,14 +24,14 @@ export default function StudioWorkspace({media,monitor,inspector,timeline}:{medi
   if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
  }
  function keyboard(e:KeyboardEvent<HTMLDivElement>,handle:Handle){
-  const sizes=handle==='height'?heightSizes:sideSizes;
+  const sizes=sizesFor(handle);
   const direction=handle==='height'?(e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0):(e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0)*(handle==='right'?-1:1);
   if(!direction&&e.key!=='Home'&&e.key!=='End')return;
   e.preventDefault();e.stopPropagation();
-  setLayout(l=>resizeLayout(l,handle,e.key==='Home'?sizes[0]:e.key==='End'?sizes[sizes.length-1]:l[handle]+direction*(handle==='height'?40:4)));
+  setLayout(l=>resizeLayout(l,handle,e.key==='Home'?sizes[0]:e.key==='End'?sizes[sizes.length-1]:l[handle]+direction*(handle==='height'?40:handle==='left'?2:4)));
  }
  function handle(kind:Handle){
-  const vertical=kind!=='height',sizes=vertical?sideSizes:heightSizes;
+  const vertical=kind!=='height',sizes=sizesFor(kind);
   return <div role="separator" aria-orientation={vertical?'vertical':'horizontal'} aria-label={labels[kind]} aria-valuemin={sizes[0]} aria-valuemax={sizes[sizes.length-1]} aria-valuenow={layout[kind]} aria-valuetext={layout[kind]+(vertical?' %':' px')} aria-controls={kind==='left'?'studio-media':kind==='right'?'studio-inspector':'studio-upper'} tabIndex={0} title={labels[kind]+' · glisser ou utiliser les flèches'} className={'hq-studio-handle hq-studio-handle-'+kind}
    onPointerDown={e=>begin(e,kind)} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end} onKeyDown={e=>keyboard(e,kind)}>
    {vertical?<GripVertical className="size-4" aria-hidden="true"/>:<GripHorizontal className="size-4" aria-hidden="true"/>}
