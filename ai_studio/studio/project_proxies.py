@@ -179,7 +179,7 @@ def prepared_proxies(session,snapshot,*,cancel=None,cache=None):
             asset=snapshot["assets"][aid]
             kind=asset["kind"]
             target=folder/(aid+{"video":".mp4","audio":".wav","image":".png"}[kind])
-            row=first["media"].get(aid)
+            row=first["media"].get(aid) if cache is not None else None
             key=("proxy-v1",row["sha256"],row["size"],row["suffix"],kind,asset["duration_ticks"],fps.numerator,fps.denominator,ffmpeg) if cache is not None and row else None
             cached=cache.restore(key,target,cancel,deadline) if key is not None else None
             if cached is not None:
