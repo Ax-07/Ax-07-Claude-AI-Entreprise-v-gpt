@@ -220,3 +220,41 @@
 }
 .hq-confirmation-dialog::backdrop { background: rgb(0 0 0 / .65); }
 body:has(.hq-confirmation-dialog[open]) { overflow: hidden; }
+
+
+/* Espace de montage : dimensions discrètes, container query sur la largeur réelle. */
+.hq-studio-workspace { container-type:inline-size; --studio-left:22%; --studio-right:22%; --studio-height:400px; }
+.hq-studio-workspace[data-left="18"] { --studio-left:18%; }
+.hq-studio-workspace[data-left="22"] { --studio-left:22%; }
+.hq-studio-workspace[data-left="26"] { --studio-left:26%; }
+.hq-studio-workspace[data-left="30"] { --studio-left:30%; }
+.hq-studio-workspace[data-right="18"] { --studio-right:18%; }
+.hq-studio-workspace[data-right="22"] { --studio-right:22%; }
+.hq-studio-workspace[data-right="26"] { --studio-right:26%; }
+.hq-studio-workspace[data-right="30"] { --studio-right:30%; }
+.hq-studio-workspace[data-height="280"] { --studio-height:280px; }
+.hq-studio-workspace[data-height="320"] { --studio-height:320px; }
+.hq-studio-workspace[data-height="360"] { --studio-height:360px; }
+.hq-studio-workspace[data-height="400"] { --studio-height:400px; }
+.hq-studio-workspace[data-height="440"] { --studio-height:440px; }
+.hq-studio-workspace[data-height="480"] { --studio-height:480px; }
+.hq-studio-workspace[data-height="520"] { --studio-height:520px; }
+.hq-studio-workspace[data-height="560"] { --studio-height:560px; }
+.hq-studio-workspace[data-height="600"] { --studio-height:600px; }
+.hq-studio-workspace[data-height="640"] { --studio-height:640px; }
+.hq-studio-upper { display:grid; gap:.5rem; min-width:0; }
+.hq-studio-pane { min-width:0; }
+.hq-studio-pane .cn-card { min-width:0; }
+.hq-studio-handle { display:none; }
+@container (min-width: 760px) {
+  .hq-studio-upper { grid-template-columns:clamp(150px,var(--studio-left),320px) 10px minmax(0,1fr) 10px clamp(150px,var(--studio-right),320px); gap:0; height:var(--studio-height); }
+  .hq-studio-pane { overflow:auto; min-height:0; overscroll-behavior:contain; scrollbar-width:thin; }
+  .hq-studio-pane .cn-card { min-height:100%; }
+  .hq-studio-handle { display:flex; align-items:center; justify-content:center; color:var(--muted-foreground); touch-action:none; user-select:none; border-radius:3px; }
+  .hq-studio-handle:hover,.hq-studio-handle:focus-visible { background:var(--accent); color:var(--foreground); }
+  .hq-studio-handle-left,.hq-studio-handle-right { cursor:col-resize; }
+  .hq-studio-handle-height { cursor:row-resize; height:12px; }
+}
+@container (max-width: 759px) {
+  .hq-studio-upper { grid-template-columns:minmax(0,1fr); margin-bottom:.5rem; }
+}

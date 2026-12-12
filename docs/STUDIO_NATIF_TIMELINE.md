@@ -1429,3 +1429,38 @@ l'établit pas. Recompiler le shell .NET Release, relancer le profil
 de qualification et refaire Mesurer 10 scrubs. Si incident, relever
 le diagnostic exact avant fermeture. Pas de changement du pump MLT,
 des permissions, du cloisonnement réseau ni du test de scrubbing.
+
+
+### Lot 08F.4.1 — Espace de montage redimensionnable
+
+Scrubbing 08F.3.6.3 confirmé : 10/10 cibles, 28 images
+intermédiaires, médiane 55,4 ms, P95/max 66,5 ms, durée 2517 ms.
+Correctif shell WebView2 CI 48975514709 réussie. Type exact
+de l'incident initial non fourni. Qualification limitée au
+montage vidéo sans superposition ni effets natifs, 30 i/s ;
+pas de mesure physique de synchronisation.
+
+Le conteneur StudioWorkspace conserve les composants existants
+(médiathèque, moniteur, inspecteur, timeline) et leur cycle
+de vie pendant le redimensionnement. Deux séparateurs
+horizontaux en déplacement (largeurs 18/22/26/30 %, CSS
+bornées 150–320 px), un séparateur vertical en déplacement
+(hauteur 280–640 px par 40 px). Contrôles accessibles par
+flèches/Home/End, réinitialisation. Scroll interne indépendant
+des trois panneaux sur largeur disponible >=760 px ; en dessous,
+empilement sans séparateurs. CSS statique et container query,
+aucun style inline ou changement de CSP. Dimensions conservées
+pendant la session du projet, pas encore persistées au redémarrage.
+Réorganisation : médias avec icônes et durées, recherche/état vide,
+barre d'outils avec icônes shadcn/Lucide et labels, texte et réglages
+de piste repliables sous la timeline, Studio Qt en outils historiques.
+Actions et confirmations existantes conservées ; arrangement/export
+restent sous l'espace de montage. Feedback d'écriture près du titre.
+Aucun changement MLT, API, .NET, dépendance ou pnpm-lock.
+Tests calculs bornés. Recette Windows : agrandir/réduire les
+panneaux à la souris, au clavier, réinitialiser, réduire la fenêtre
+et la sidebar ; vérifier lecture continue sans réouverture,
+drag/drop média, trim, inspecteur, raccourcis, réglages et export.
+Pas encore de docking libre, d'onglets personnalisables, ni de
+persistance globale de la disposition ; qualification visuelle
+Windows nécessaire.
