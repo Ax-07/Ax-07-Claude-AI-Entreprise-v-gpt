@@ -10,8 +10,8 @@ import {transportShortcut} from './montage-shortcuts';
 import {PlaybackMeasurement,ScrubMeasurement,type PlaybackReport} from './playback-measurement';
 import {runScrubProbe,type ProbeState,type ScrubProbeReport} from './scrub-probe';
 
-export default function NativePlayback({session,head,playing,setHead,setPlaying,scrubbing,setScrubbing,transformControls}:{
- session:MonitorSession;head:number;playing:boolean;setHead:(ticks:number)=>void;setPlaying:(value:boolean)=>void;scrubbing:boolean;setScrubbing:(value:boolean)=>void;transformControls?:TransformControls;
+export default function NativePlayback({session,head,playing,setHead,setPlaying,scrubbing,setScrubbing,transformControls,snapEnabled,setSnapEnabled}:{
+ session:MonitorSession;head:number;playing:boolean;setHead:(ticks:number)=>void;setPlaying:(value:boolean)=>void;scrubbing:boolean;setScrubbing:(value:boolean)=>void;transformControls?:TransformControls;snapEnabled:boolean;setSnapEnabled:(v:boolean)=>void;
 }){
  const {width,height,total,fps_num,fps_den}=session.layout!;
  const step=Math.round(TICKS*fps_den/fps_num);
@@ -221,7 +221,7 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
  });
  return <div className="grid gap-2">
   <div className="relative min-h-48 bg-black rounded-lg flex items-center justify-center overflow-hidden">
-   <div className="hq-native-frame"><canvas ref={canvas} width={width} height={height} className="hq-native-frame-image" aria-label="Moniteur MLT natif"/>{transformControls&&!playing&&!starting&&!scrubbing&&!probeRunning&&!error&&shown!==null&&<MonitorTransform controls={transformControls} head={shown*step} width={width} height={height} editable={shown===position}/>}</div>
+   <div className="hq-native-frame"><canvas ref={canvas} width={width} height={height} className="hq-native-frame-image" aria-label="Moniteur MLT natif"/>{transformControls&&!playing&&!starting&&!scrubbing&&!probeRunning&&!error&&shown!==null&&<MonitorTransform controls={transformControls} head={shown*step} width={width} height={height} editable={shown===position} snapEnabled={snapEnabled}/>}</div>
    {shown===null&&!error&&<p role="status" className="absolute text-sm text-white p-3">Décodage de l’image…</p>}
   </div>
   {transformControls&&<p className="text-xs text-muted-foreground" role="status">{playing?"Transformations : mettre en pause.":shown===null||shown!==position||scrubbing||starting||probeRunning?"Transformations : attendre l’image finale.":error?"Transformations indisponibles.":"Transformations : clique sur un média dans l’image pour le sélectionner et le déplacer."}</p>}
@@ -232,6 +232,7 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
    <Button type="button" size="icon-sm" variant="outline" aria-label="Image suivante" title="Image suivante" onClick={()=>seek(position+1)}><StepForward/></Button>
    <Button type="button" size="icon-sm" variant="outline" aria-label="Dernière image" title="Dernière image" onClick={()=>seek(total-1)}><SkipForward/></Button>
    <Button type="button" size="sm" variant="outline" onClick={()=>seek(Math.floor(total/2))}>Image médiane</Button>
+   {transformControls&&<Button type="button" size="sm" variant={snapEnabled?"default":"outline"} aria-pressed={snapEnabled} title="Accrochage aux bords et au centre (Maj : désactiver pendant le geste)" onClick={()=>setSnapEnabled(!snapEnabled)}>Align.</Button>}
    <span className="text-sm tabular-nums">Image {shown??'—'} / {total-1}</span>
   </div>
   <div className="flex flex-wrap items-center gap-2">

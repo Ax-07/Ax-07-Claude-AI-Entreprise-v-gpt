@@ -32,3 +32,13 @@ export function transformedEffects(clip:Clip,t:Transform){
  for(const k of Object.keys(t) as (keyof Transform)[])if(result[k]===defaults[k])delete result[k];
  return result;
 }
+
+/** Même seuil écran que StudioTimelineEdit.qml : 9 pixels, bords et centre. */
+export function snapAxis(raw:number,extent:number,frame:number,viewport:number,bypass=false){
+ const free=clamp(raw,-100,100);
+ if(bypass||viewport<=0||frame<=0)return {value:free,guide:-1};
+ const targets=[(extent/frame-1)*50,0,(1-extent/frame)*50];
+ let value=free,guide=-1,distance=9;
+ targets.forEach((target,i)=>{const gap=Math.abs(raw-target)*viewport/100;if(target>=-100&&target<=100&&gap<distance){distance=gap;value=clamp(target,-100,100);guide=i;}});
+ return {value,guide};
+}

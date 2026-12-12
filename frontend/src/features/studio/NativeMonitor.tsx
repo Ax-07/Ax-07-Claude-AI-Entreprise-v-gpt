@@ -19,6 +19,7 @@ export default function NativeMonitor({project,disabled,head,playing,setHead,set
  const qc=useQueryClient();
  const q=useQuery({queryKey:['studio','native-monitor'],queryFn:({signal})=>getNativeMonitor({signal:AbortSignal.any([signal,AbortSignal.timeout(10000)])}),retry:false,gcTime:0,refetchInterval:query=>query.state.error?false:query.state.data?.busy?1000:5000});
  const [automatic,setAutomatic]=useState(true),[attempt,setAttempt]=useState(0),[working,setWorking]=useState(false),[error,setError]=useState('');
+ const [snapEnabled,setSnapEnabled]=useState(true);
  const lease=useRef<Lease>({session:null}),mount=useRef(0),latest=useRef(project);
  const settled=useRef(''),failure=useRef('');
  latest.current=project;
@@ -65,7 +66,7 @@ export default function NativeMonitor({project,disabled,head,playing,setHead,set
  },[project.id,project.revision,project.document.archived,disabled,automatic,attempt,qc,setPlaying]);
  function restart(){failure.current='';settled.current='';setAutomatic(true);setAttempt(v=>v+1);}
  return <Card><CardHeader><CardTitle>Moniteur montage · MLT natif</CardTitle></CardHeader><CardContent className="grid gap-2">
-  {ready&&s?<NativePlayback key={s.id+':'+s.revision} session={s} head={head} playing={playing} setHead={setHead} setPlaying={setPlaying} scrubbing={scrubbing} setScrubbing={setScrubbing} transformControls={transformControls}/>:<div className="min-h-48 bg-black rounded-lg flex items-center justify-center"><p role="status" className="text-sm text-white p-3">{!hasClips?'Ajoute un clip pour afficher le montage.':project.document.archived?'Projet archivé.':!automatic?'Moniteur arrêté.':error?'Préparation interrompue.':disabled?'Aperçu suspendu pendant la modification.':status&&!status.enabled?'Moniteur natif indisponible.':working?'Préparation / actualisation du moteur…':matches&&s?.state==='preparing'?'Préparation des médias…':matches&&s?.state==='error'?'Préparation impossible.':'En attente du moteur…'}</p></div>}
+  {ready&&s?<NativePlayback key={s.id+':'+s.revision} session={s} head={head} playing={playing} setHead={setHead} setPlaying={setPlaying} scrubbing={scrubbing} setScrubbing={setScrubbing} transformControls={transformControls} snapEnabled={snapEnabled} setSnapEnabled={setSnapEnabled}/>:<div className="min-h-48 bg-black rounded-lg flex items-center justify-center"><p role="status" className="text-sm text-white p-3">{!hasClips?'Ajoute un clip pour afficher le montage.':project.document.archived?'Projet archivé.':!automatic?'Moniteur arrêté.':error?'Préparation interrompue.':disabled?'Aperçu suspendu pendant la modification.':status&&!status.enabled?'Moniteur natif indisponible.':working?'Préparation / actualisation du moteur…':matches&&s?.state==='preparing'?'Préparation des médias…':matches&&s?.state==='error'?'Préparation impossible.':'En attente du moteur…'}</p></div>}
   {ready&&<p role="status" className="text-xs text-muted-foreground">Moteur MLT prêt · révision {project.revision}</p>}
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
   {q.isError&&<p role="alert">{q.error.message}</p>}

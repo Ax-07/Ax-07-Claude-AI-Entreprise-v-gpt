@@ -1,12 +1,12 @@
 import {useEffect,useRef,useState,type PointerEvent} from 'react';
-import {geometry,moveTransform,rotationTransform,scaleTransform,transform,transformedEffects,visuals,type Transform,type Visual} from './monitor-transform';
+import {geometry,snapAxis,rotationTransform,scaleTransform,transform,transformedEffects,visuals,type Transform,type Visual} from './monitor-transform';
 import {previewOpacity} from './effects';
 import {streamHref} from './timeline';
 import {TICKS,type Asset,type Doc} from './model';
 
 export type TransformControls={doc:Doc;assets:Map<string,Asset>;selected:string|null;onSelect:(id:string)=>void;onTransform:(item:Visual,effects:Record<string,number>)=>void};
-type Gesture={item:Visual;initial:Transform;value:Transform;pointer:number;sx:number;sy:number;mode:'move'|'scale'|'rotate'};
-export default function MonitorTransform({controls,head,width:w,height:h,editable}:{controls:TransformControls;head:number;width:number;height:number;editable:boolean}){
+type Gesture={item:Visual;initial:Transform;value:Transform;pointer:number;sx:number;sy:number;guideX?:number;guideY?:number;mode:'move'|'scale'|'rotate'};
+export default function MonitorTransform({controls,head,width:w,height:h,editable,snapEnabled}:{controls:TransformControls;head:number;width:number;height:number;editable:boolean;snapEnabled:boolean}){
  const {doc,assets,selected,onSelect,onTransform}=controls;
  const items=visuals(doc,assets,head),item=items.find(v=>v.clip.id===selected);
  const svg=useRef<SVGSVGElement>(null),preview=useRef<HTMLCanvasElement>(null),gesture=useRef<Gesture|null>(null);
@@ -53,8 +53,15 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
   const g={item,initial,value:initial,pointer:e.pointerId,sx:x,sy:y,mode};gesture.current=g;setDraft(g);svg.current!.setPointerCapture(e.pointerId);
  }
  function move(e:PointerEvent){const g=gesture.current;if(!g||g.pointer!==e.pointerId)return;const {x,y}=point(e),b=geometry(w,h,g.item.asset,g.initial);
-  const value=g.mode==='move'?moveTransform(g.initial,x-g.sx,y-g.sy,w,h):g.mode==='scale'?scaleTransform(g.initial,b.cx,b.cy,g.sx,g.sy,x,y):rotationTransform(g.initial,b.cx,b.cy,g.sx,g.sy,x,y);
-  gesture.current={...g,value};setDraft(gesture.current);
+  let value=g.initial,guideX=-1,guideY=-1;
+  if(g.mode==='move'){
+   const rect=svg.current!.getBoundingClientRect(),bypass=!snapEnabled||e.shiftKey;
+   const sx=snapAxis(g.initial.x+(x-g.sx)*100/w,b.width,w,rect.width,bypass);
+   const sy=snapAxis(g.initial.y+(y-g.sy)*100/h,b.height,h,rect.height,bypass);
+   value={...g.initial,x:sx.value,y:sy.value};guideX=sx.guide;guideY=sy.guide;
+   if(Math.hypot((x-g.sx)*rect.width/w,(y-g.sy)*rect.height/h)<1){value=g.initial;guideX=guideY=-1;}
+  }else value=g.mode==='scale'?scaleTransform(g.initial,b.cx,b.cy,g.sx,g.sy,x,y):rotationTransform(g.initial,b.cx,b.cy,g.sx,g.sy,x,y);
+  gesture.current={...g,value,guideX,guideY};setDraft(gesture.current);
  }
  function end(e:PointerEvent){const g=gesture.current;if(!g||g.pointer!==e.pointerId)return;move(e);const final=gesture.current!;cancel();if(svg.current?.hasPointerCapture(e.pointerId))svg.current.releasePointerCapture(e.pointerId);
   if(Object.keys(final.initial).some(k=>final.initial[k as keyof Transform]!==final.value[k as keyof Transform]))onTransform(final.item,transformedEffects(final.item.clip,final.value));
@@ -65,6 +72,8 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
   {draft&&loaded&&<canvas ref={preview} width={w} height={h} className="hq-native-transform-preview" aria-label="Aperçu local de transformation"/>}
   <svg ref={svg} viewBox={`0 0 ${w} ${h}`} className="hq-native-transform-overlay" aria-label="Transformation des clips" data-montage-gesture={draft?'active':undefined} onPointerMove={move} onPointerUp={end} onPointerCancel={cancel} onLostPointerCapture={cancel}>
    {items.map(i=>{const g=geometry(w,h,i.asset,transform(i.clip));return <rect key={i.clip.id} x={g.cx-g.width/2} y={g.cy-g.height/2} width={g.width} height={g.height} fill="transparent" pointerEvents="all" className={i.track.locked?'cursor-not-allowed':'cursor-move'} onPointerDown={e=>begin(e,i,'move')}/>;})}
+   {draft&&draft.guideX!==undefined&&draft.guideX>=0&&<line x1={Math.max(1,Math.min(w-1,draft.guideX*w/2))} x2={Math.max(1,Math.min(w-1,draft.guideX*w/2))} y1={0} y2={h} stroke="#59e5ca" strokeWidth="1.5" vectorEffect="non-scaling-stroke" pointerEvents="none"/>}
+   {draft&&draft.guideY!==undefined&&draft.guideY>=0&&<line y1={Math.max(1,Math.min(h-1,draft.guideY*h/2))} y2={Math.max(1,Math.min(h-1,draft.guideY*h/2))} x1={0} x2={w} stroke="#59e5ca" strokeWidth="1.5" vectorEffect="non-scaling-stroke" pointerEvents="none"/>}
    {chosen&&b&&<g>
     <rect x={b.cx-b.width/2} y={b.cy-b.height/2} width={b.width} height={b.height} stroke="#fff" fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
     {!chosen.track.locked&&<>
