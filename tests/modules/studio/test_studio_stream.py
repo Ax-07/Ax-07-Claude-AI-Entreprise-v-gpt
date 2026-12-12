@@ -53,6 +53,31 @@ class StreamTest(ServerBase):
         self.assertEqual(self.get({"Range":"bytes=0-2","If-Range":h["ETag"]})[0],206)
         self.assertEqual(self.get({"Range":"bytes=0-2","If-Range":'"old"'})[2],self.data)
 
+    def test_thumbnail_auth_and_audio_refusal(self):
+        path = self.path.replace("/stream", "/thumbnail")
+        self.assertEqual(self.get(path=path, session=False)[0], 401)
+        self.assertEqual(self.get(path=path, headers={"Sec-Fetch-Site":"cross-site"})[0], 403)
+        self.assertEqual(self.get(path=path)[0], 400)
+        self.assertEqual(self.get(path="/api/studio-edit/assets/"+"0"*32+"/thumbnail")[0], 404)
+
+    def test_thumbnail_image_cache_and_integrity(self):
+        from ai_studio.studio import thumbnail
+        data = b"synthetic-image"
+        with patch.object(media,"probe",return_value=("image",0,16,16,"png")):
+            asset = media.import_stream(self.cfg,self.store,io.BytesIO(data),"thumb.png",len(data))
+        path = "/api/studio-edit/assets/"+asset["id"]+"/thumbnail"
+        jpeg = bytes.fromhex("ffd8ffd9")
+        def fake_run(args, **kwargs):
+            Path(args[-1]).write_bytes(jpeg)
+        with patch.object(thumbnail,"tool",return_value="ffmpeg"), patch.object(thumbnail.subprocess,"run",side_effect=fake_run) as run:
+            code,headers,raw = self.get(path=path)
+            self.assertEqual((code,raw),(200,jpeg))
+            self.assertEqual(headers["Content-Type"],"image/jpeg")
+            self.assertEqual(self.get(path=path)[2],jpeg)
+            self.assertEqual(run.call_count,1)
+            (self.store.blobs/(asset["sha256"]+".png")).write_bytes(b"x"*len(data))
+            self.assertEqual(self.get(path=path)[0],400)
+
     def test_invalid_ranges(self):
         for value in ("bytes=999999-","bytes=5-2","bytes=-0","bytes=0-1,4-5","items=0-1","bytes=-","bytes="+("1"*21)+"-"):
             with self.subTest(value=value):
