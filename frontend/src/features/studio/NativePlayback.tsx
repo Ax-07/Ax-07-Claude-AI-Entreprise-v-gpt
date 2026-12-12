@@ -6,6 +6,7 @@ import {TICKS} from './model';
 import {NativeClock,framePosition} from './native-clock';
 import {NativeAudio} from './native-audio';
 import {transportShortcut} from './montage-shortcuts';
+import {PlaybackMeasurement,ScrubMeasurement,type PlaybackReport} from './playback-measurement';
 
 export default function NativePlayback({session,head,playing,setHead,setPlaying,scrubbing,setScrubbing}:{
  session:MonitorSession;head:number;playing:boolean;setHead:(ticks:number)=>void;setPlaying:(value:boolean)=>void;scrubbing:boolean;setScrubbing:(value:boolean)=>void;
@@ -18,6 +19,11 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
  const [shown,setShown]=useState<number|null>(null),[error,setError]=useState(''),[stats,setStats]=useState({count:0,skipped:0,fps:0});
  const [timing,setTiming]=useState<{native?:NativeTiming;httpMs:number;paintMs:number}|null>(null);
  const started=useRef(0);
+ const measurement=useRef<PlaybackMeasurement|null>(null),reason=useRef<'end'|'pause'|'error'>('pause');
+ const [report,setReport]=useState<PlaybackReport|null>(null);
+ const [scrubMetrics]=useState(()=>new ScrubMeasurement()),[scrubReport,setScrubReport]=useState<ReturnType<ScrubMeasurement['report']>>(null);
+ const previousScrubbing=useRef(false),paintedRef=useRef<number|null>(null);
+ function finishMeasurement(now:number){const run=measurement.current;if(!run)return;measurement.current=null;setReport(run.finish(now,reason.current));}
  const audio=useRef<NativeAudio|null>(null),pcm=useRef<NativePCM|null>(null);
  const [audioState,setAudioState]=useState<'loading'|'silent'|'ready'|'error'>('loading');
  const [audioError,setAudioError]=useState(''),[starting,setStarting]=useState(false),[volume,setVolume]=useState(.18),[muted,setMuted]=useState(false);
@@ -37,11 +43,16 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
  useLayoutEffect(()=>{
   current.current=session;
   const now=performance.now();
-  if(!playing&&headRef.current!==position){startToken.current++;setStarting(false);}
+  if(!playing&&headRef.current!==position){startToken.current++;setStarting(false);scrubMetrics.cancel();}
+  if(playing||scrubbing)scrubMetrics.cancel();
+  else if(previousScrubbing.current){scrubMetrics.release(position,paintedRef.current,now);setScrubReport(scrubMetrics.report());}
+  previousScrubbing.current=scrubbing;
+  if(!playing)finishMeasurement(now);
   headRef.current=position;
   if(playing&&!clock.playing){
    try{
     if(pcm.current?.samples){if(!audio.current)throw Error('Sortie audio non initialisée.');audio.current.start(position,fps_num,fps_den);}
+    reason.current='pause';measurement.current=new PlaybackMeasurement(position,paintedRef.current===position,now);setReport(null);
     started.current=now;lag.current=0;setMaxLag(0);setStats({count:0,skipped:0,fps:0});
    }catch(e){audio.current?.stop();clock.update(position,false,now);setAudioError(e instanceof Error?e.message:'Démarrage audio impossible.');setPlaying(false);return;}
   }
@@ -73,12 +84,16 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
       ctx.putImageData(image,0,0);
       const drawn=performance.now();
       setTiming({native:frame.timing,httpMs:received-requestStarted,paintMs:drawn-drawStarted});
+      paintedRef.current=request.position;
+      if(scrubMetrics.painted(request.position,drawn))setScrubReport(scrubMetrics.report());
       setShown(request.position);
       if(clock.playing)setStats({count:clock.count,skipped:clock.skipped,fps:clock.count*1000/Math.max(1,drawn-started.current)});
       if(clock.playing){
+       const audioPosition=pcm.current?.samples&&audio.current?audio.current.position(fps_num,fps_den,total):undefined;
+       measurement.current?.record({position:request.position,httpMs:received-requestStarted,paintMs:drawn-drawStarted,audioPosition});
        setHead(request.position*step);
-       if(pcm.current?.samples&&audio.current){
-        lag.current=Math.max(lag.current,audio.current.position(fps_num,fps_den,total)-request.position);
+       if(audioPosition!==undefined){
+        lag.current=Math.max(lag.current,audioPosition-request.position);
         setMaxLag(lag.current);
        }
       }
@@ -86,6 +101,7 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
     }
     // Ne pas couper la dernière fraction sonore en atteignant la dernière image.
     if(clock.ended&&(!pcm.current?.samples||audio.current?.ended)){
+     reason.current='end';finishMeasurement(performance.now());
      audio.current?.stop();
      clock.update(total-1,false,performance.now());
      setPlaying(false);
@@ -93,7 +109,7 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
     due=!halted.current&&!!clock.next(performance.now(),clock.playing&&pcm.current?.samples?audio.current!.position(fps_num,fps_den,total):undefined);
    }catch(e){
      if(!disposed){
-      halted.current=true;
+      halted.current=true;reason.current='error';finishMeasurement(performance.now());scrubMetrics.cancel();paintedRef.current=null;
       audio.current?.stop();
       clock.update(headRef.current,false,performance.now());
       clock.invalidate();
@@ -111,8 +127,9 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
   }
   raf=requestAnimationFrame(()=>void pump());
   return()=>{disposed=true;cancelAnimationFrame(raf);abort.abort();};
- },[clock,step,width,height,setHead,setPlaying,fps_num,fps_den,total]);
+ },[clock,step,width,height,setHead,setPlaying,fps_num,fps_den,total,scrubMetrics]);
  function pause(){
+  finishMeasurement(performance.now());
   startToken.current++;
   setStarting(false);
   audio.current?.stop();
@@ -185,6 +202,13 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
   {!playing&&shown!==null&&shown!==position&&!error&&<p role="status" className="text-xs text-muted-foreground">{scrubbing?'Scrub : aperçu intermédiaire':'Position finale en cours de décodage'} · image {shown} / cible {position}.</p>}
   <p className="text-xs text-muted-foreground tabular-nums">{playing?(audioState==='ready'?'Lecture audio/vidéo':'Lecture sans piste sonore'):'Pause'} · tête : {position} · {fps_num}/{fps_den} i/s · {stats.count} images affichées / {stats.skipped} sautées lors de la dernière lecture · {stats.fps.toFixed(1)} i/s effectives.{audioState==='ready'?' · retard vidéo max observé : '+maxLag+' image(s).':''}</p>
   {timing&&<p className="text-xs text-muted-foreground tabular-nums">Dernière image : {timing.native?`MLT ${(timing.native.decodeUs/1000).toFixed(1)} ms · IPC ${(timing.native.ipcUs/1000).toFixed(1)} ms · serveur ${(timing.native.serverUs/1000).toFixed(1)} ms · `:''}requête complète {timing.httpMs.toFixed(1)} ms · canvas {timing.paintMs.toFixed(1)} ms.</p>}
+  <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Mesures de qualification WebView2</summary>
+   <div className="grid gap-2 pt-2">
+    <p>Dernière lecture terminée et latence de stabilisation après relâchement du scrub. Mesures du canvas et de l’horloge audio de rendu, pas de l’écran ou du haut-parleur physique.</p>
+    <textarea aria-label="Rapport de qualification WebView2" readOnly rows={12} className="w-full font-mono border rounded p-2 text-xs" value={JSON.stringify({scope:'canvas calls + audio render clock; not physical output',revision:session.revision,width,height,total_frames:total,fps_num,fps_den,pcm_samples:pcm.current?.samples??null,playback:report,scrub_release:scrubReport},null,2)}/>
+    <Button type="button" size="sm" variant="outline" disabled={playing||starting||scrubbing} onClick={()=>{setReport(null);scrubMetrics.reset();setScrubReport(null);}}>Réinitialiser les mesures</Button>
+   </div>
+  </details>
   {error&&<div className="grid gap-2"><p role="alert" className="text-sm text-destructive">{error}</p><Button type="button" variant="outline" onClick={()=>{halted.current=false;clock.invalidate();setError('');}}>Redemander l’image</Button></div>}
  </div>;
 }

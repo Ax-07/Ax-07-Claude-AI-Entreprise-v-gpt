@@ -1314,3 +1314,58 @@ dans cet environnement de développement. Exécution UCRT64 réelle
 sortie sonore physique, dérive audio/vidéo réelle, 29,97 i/s,
 montage avec images/texte/effets ou superpositions dans ce sous-lot.
 Aucun changement du code de production.
+
+
+### Lot 08F.3.6.2 — Qualification WebView2, lecture et scrubbing
+
+Référence 08F.3.6.1 confirmée sur le poste du propriétaire :
+345 images séquentielles, 10 sauts, 36 images de révision,
+108 contrôles PCM, quatre révisions, OK en 24,761 s.
+Débit HTTP 53,08 i/s ; médiane/P95 MLT 3,462/8,696 ms,
+IPC 0,431/0,512, serveur 8,236/13,522, HTTP 16,361/33,679 ms.
+Préparations 3815,6 / 3376,9 / 3341,1 / 3503,1 ms.
+CI 48960302928 réussie.
+
+La fixture est partagée avec la recette HTTP précédente (inchangée
+par défaut). Le nouveau lanceur crée un profil temporaire distinct,
+sans .env réel, sans clés fournisseur héritées, ni moteur d'agents.
+Il ajoute un motif mobile en haut de chaque vidéo pour juger la
+fluidité. FFmpeg local a confirmé la génération de la vidéo
+rouge animée, 120 images et 4 s audio/vidéo ; la CI Ubuntu
+qualifie la fixture entière avec vrais FFmpeg/FFprobe.
+Le lanceur réutilise le shell WebView2, la session propriétaire et
+le nettoyage serveur. Ne pas utiliser le profil temporaire pour
+un travail à conserver. Fermer normalement la fenêtre pour
+nettoyer le profil. Ne pas lancer le Desktop habituel en parallèle.
+
+PowerShell : pnpm run build dans frontend après git pull.
+UCRT64 depuis la racine :
+
+    python -I outils/parcours/studio_desktop_qualification.py --port 18766
+
+Ouvrir Studio > Qualification MLT 30 images. Attendre la première
+image et le PCM. Première image, Play jusqu'à la fin. Ouvrir
+« Mesures de qualification WebView2 », sélectionner et copier
+le JSON (Ctrl+A/C dans la zone). Garder ce premier rapport.
+Faire dix allers-retours sur la tête, relâcher et attendre l'image
+finale entre chaque geste ; recopier le JSON. Vérifier les tonalités,
+la fin de lecture, pause/reprise et les transitions noir/couleur.
+Déplacer de cinq images le premier clip (sans chevauchement),
+vérifier reconstruction, Ctrl+Z puis Ctrl+Y, et refaire une lecture.
+Le rapport est local et réinitialisé au démontage de la session ;
+copier avant de modifier le montage. Aucun identifiant, chemin ni
+donnée média dans le JSON. Mesures bornées (20 000 images par
+lecture, 200 fins de scrub), agrégées à la fin de la lecture.
+Le compteur de sauts ne compte plus l'image initiale si déjà
+affichée. Mesures : appels canvas, pas présentation écran réelle ;
+horloge Web Audio de rendu, pas retard acoustique physique.
+Scrub : temps entre prise en compte du relâchement dans React et
+peinture de la cible finale ; 0 si déjà affichée, gestes annulés
+non comptés. Comparer les appels canvas au budget de 33,33 ms.
+CPU/mémoire : relever dans le Gestionnaire des tâches Windows
+au repos (moteur prêt), en lecture, puis après fermeture (Python,
+CommandHQ.DesktopProbe, WebView2, FFmpeg/MLT). Relevés indicatifs,
+pas de télémétrie système ni mesure de synchronisation physique.
+Le rapport technique et la recette manuelle ne qualifient pas
+encore les effets, textes, superpositions, 29,97 i/s ni le rendu
+de sortie physique ; aucune affirmation de parité complète.

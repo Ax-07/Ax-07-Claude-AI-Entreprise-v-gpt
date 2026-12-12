@@ -258,6 +258,13 @@ jobs:
           PYTHONUTF8: '1'
           STUDIO_TEST_REAL_IMPORT: '1'
         run: python -m unittest discover -s tests/integration -p test_studio_project_local_transport.py -k test_library_real_media_import -v
+      - name: Studio natif (fixture animée de qualification Desktop)
+        working-directory: .
+        env:
+          PYTHONPATH: tests
+          PYTHONUTF8: '1'
+          HQ_FIXTURE_CHECK: '1'
+        run: python -m unittest discover -s tests/integration -p test_studio_project_local_transport.py -k test_native_qualification_motion_fixture -v
       - name: Studio natif (qualification des proxies FFmpeg réels)
         working-directory: .
         run: python -m unittest discover -s tests/modules/studio -p test_studio_project_proxies.py -v

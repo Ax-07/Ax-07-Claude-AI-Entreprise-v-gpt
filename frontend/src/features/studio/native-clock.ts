@@ -48,7 +48,7 @@ export class NativeClock{
  accept(request:PlaybackRequest){
   if(request.generation!==this.generation||!this.running&&!this.dragging&&request.position!==this.wanted)return false;
   if(this.running){
-   this.skipped+=Math.max(0,request.position-(this.count===0?this.origin-1:(this.painted??this.origin-1))-1);
+   this.skipped+=Math.max(0,request.position-(this.count===0?(this.painted===this.origin?this.origin:this.origin-1):(this.painted??this.origin-1))-1);
    this.count++;
   }
   this.painted=request.position;

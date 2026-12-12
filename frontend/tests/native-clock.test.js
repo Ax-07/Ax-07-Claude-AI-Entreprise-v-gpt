@@ -17,7 +17,7 @@ test('lecture monotone saute les demandes intermédiaires, arrêt fin',()=>{
  let r=c.next(200);assert.equal(r.position,3);assert.ok(c.accept(r));
  c.update(3,true,200); // la mise à jour de la tête par le lecteur ne réinitialise pas l'horloge
  r=c.next(600);assert.equal(r.position,15);assert.ok(c.accept(r));
- assert.equal(c.count,2);assert.equal(c.skipped,14);
+ assert.equal(c.count,2);assert.equal(c.skipped,13);
  r=c.next(9000);assert.equal(r.position,179);assert.ok(c.accept(r));assert.equal(c.ended,true);
  c.update(179,false,9001);assert.equal(c.next(9001),null);
 });
