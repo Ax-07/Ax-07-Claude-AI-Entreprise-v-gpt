@@ -4,6 +4,8 @@ Ne pas activer dans le moniteur avant la recette réelle UCRT64.
 """
 from fractions import Fraction
 from math import gcd
+import shutil
+from .project_proxies import input_args,run,probe
 from .effects import DEFAULTS
 from .models import require, TICKS
 
@@ -13,7 +15,7 @@ def rect(layout,clip,pos,override=None):
     w,h=layout["width"],layout["height"]
     sw,sh=max(2,w*e["scale"]//200*2),max(2,h*e["scale"]//200*2)
     aw,ah=clip["width"],clip["height"]
-    require(e["rotation"]==0,"Rotation dynamique non qualifiée")
+    require(e["rotation"]==clip.get("prepared_rotation",0),"Rotation : proxy source orienté requis")
     k=min(Fraction(sw,aw),Fraction(sh,ah))
     fw,fh=max(2,int(aw*k)//2*2),max(2,int(ah*k)//2*2)
     x=(w-fw)//2+round(w*e["x"]/100)
@@ -25,6 +27,43 @@ def rect(layout,clip,pos,override=None):
     if e["video_out"]:
         alpha=min(alpha,max(0,remaining/e["video_out"]))
     return f"{x} {y} {fw} {fh} {float(alpha)*e['opacity']/100:.6f}"
+
+ROTATION_FILTERS={90:"transpose=clock",180:"hflip,vflip",270:"transpose=cclock"}
+
+
+def prepare_rotation(folder,clip,cancel,deadline):
+    """Prepare a single oriented source. Never encode the composed timeline."""
+    rotation=clip.get("effects",{}).get("rotation",0)
+    if not rotation:
+        return dict(clip)
+    require(rotation in ROTATION_FILTERS,"Rotation non qualifiée")
+    source=folder/clip["file"]
+    require(source.parent==folder and source.suffix in (".mp4",".png"),"Source rotation invalide")
+    binary,ffprobe=shutil.which("ffmpeg"),shutil.which("ffprobe")
+    require(binary and ffprobe,"FFmpeg et FFprobe requis")
+    target=source.with_name(source.stem+f"-r{rotation}"+source.suffix)
+    still=source.suffix==".png"
+    if not target.exists():
+        args=[binary,"-nostdin","-v","error","-n","-threads","1",*input_args(source),
+              "-map","0:v:0","-an","-sn","-dn","-filter_threads","1","-vf",ROTATION_FILTERS[rotation]]
+        if still:
+            args+=["-frames:v","1","-c:v","png","-pix_fmt","rgba","-threads","1","-f","image2","-update","1"]
+        else:
+            args+=["-c:v","libx264","-preset","ultrafast","-g","1","-bf","0","-pix_fmt","yuv420p","-threads","1"]
+        limit=128*1024*1024
+        try:
+            run(args+["-fs",str(limit),str(target)],cancel,deadline,target=target,limit=limit)
+        except BaseException:
+            target.unlink(missing_ok=True)
+            raise
+    streams=probe(ffprobe,target,cancel,deadline)
+    w,h=clip["width"],clip["height"]
+    if rotation in (90,270):
+        w,h=h,w
+    require(len(streams)==1 and streams[0].get("width")==w and streams[0].get("height")==h
+            and streams[0].get("pix_fmt")==("rgba" if still else "yuv420p"),
+            "Proxy orienté divergent")
+    return {**clip,"file":target.name,"width":w,"height":h,"prepared_rotation":rotation}
 
 
 class DynamicGraph:
