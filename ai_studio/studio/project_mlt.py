@@ -154,12 +154,61 @@ def prepare_stills(layout,proxies,cancel,deadline):
         remaining-=target.stat().st_size
 
 
+def visible_segments(layout):
+    """Composition neutre opaque : dernière piste visible prioritaire, comme l'export.
+    Une coupe source est calculée pour chaque intervalle, sans décoder les pistes cachées.
+    Le Tractor reste nécessaire pour la future composition alpha/effets.
+    """
+    if "layers" not in layout:
+        return layout["segments"]
+    ordered=[c for layer in layout["layers"] for c in layer]
+    edges=sorted({x for c in ordered for x in (c["start"],c["start"]+c["duration"])})
+    result=[]
+    for start,end in zip(edges,edges[1:]):
+        clip=next((c for c in reversed(ordered) if c["start"]<=start<c["start"]+c["duration"]),None)
+        if clip is None:
+            continue
+        segment={**clip,"start":start,"source_in":clip["source_in"]+start-clip["start"],"duration":end-start}
+        result.append(segment)
+    return result
+
+
+def prepare_framing(layout,proxies,cancel,deadline):
+    """Normalise les ratios dans une copie visuelle ; l'audio original du proxy reste intact."""
+    binary=shutil.which("ffmpeg")
+    remaining=128*1024*1024
+    w,h=layout["width"],layout["height"]
+    for aid,proxy in proxies.items():
+        if proxy["kind"]!="video" or proxy["width"]*h==proxy["height"]*w:
+            continue
+        require(binary and remaining>4096,"Cadrage vidéo indisponible ou hors quota")
+        source=proxy["path"]
+        target=source.with_name(aid+".visual.mp4")
+        run([binary,"-nostdin","-v","error","-n","-max_alloc","67108864",
+             "-protocol_whitelist","file","-format_whitelist","mov","-f","mov",
+             "-enable_drefs","0","-use_absolute_path","0","-i",str(source),
+             "-map","0:v:0","-an","-sn","-dn","-filter_threads","1","-vf",
+             f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1",
+             "-c:v","libx264","-preset","ultrafast","-g","1","-threads","1",
+             "-pix_fmt","yuv420p","-fs",str(remaining),str(target)],
+            cancel,deadline,target=target,limit=remaining)
+        from .project_proxies import probe
+        ffprobe=shutil.which("ffprobe")
+        require(ffprobe,"FFprobe requis")
+        streams=probe(ffprobe,target,cancel,deadline)
+        require(len(streams)==1 and streams[0].get("width")==w and streams[0].get("height")==h
+                and int(streams[0].get("nb_frames",0))==proxy["frames"]
+                and Fraction(streams[0]["avg_frame_rate"])==Fraction(layout["fps_num"],layout["fps_den"]),
+                "Proxy cadré divergent")
+        remaining-=target.stat().st_size
+    layout["framed_assets"]=[aid for aid,p in proxies.items()
+                             if p["kind"]=="video" and p["width"]*h!=p["height"]*w]
+
+
 def longest_gap(layout):
-    if "layers" in layout:
-        return layout["total"]  # Fond intégral du Tractor.
     cursor=0
     longest=0
-    for c in layout["segments"]:
+    for c in visible_segments(layout):
         longest=max(longest,c["start"]-cursor)
         cursor=c["start"]+c["duration"]
     return max(longest,layout["total"]-cursor)
@@ -200,9 +249,6 @@ class Graph:
         p.set_colorspace(709)
         self.playlist=mlt.Playlist(p)
         self.refs=[]
-        if "layers" in layout:
-            self.build_tractor(folder,black_path)
-            return
         required=longest_gap(layout)
         black=None
         if required:
@@ -218,9 +264,10 @@ class Graph:
                         "Espace noir MLT refusé")
 
         cursor=0
-        for c in layout["segments"]:
+        for c in visible_segments(layout):
             append_black(c["start"]-cursor)
-            path=folder/(c["asset_id"]+".mp4")
+            suffix=".visual.mp4" if c["asset_id"] in layout.get("framed_assets",[]) else ".mp4"
+            path=folder/(c["asset_id"]+suffix)
             source=mlt.Producer(p,"avformat",path.as_posix())
             require(source.is_valid() and source.get_length()>=c["source_in"]+c["duration"],
                     "Source MLT indisponible ou trop courte")
@@ -231,56 +278,6 @@ class Graph:
             cursor=c["start"]+c["duration"]
         append_black(layout["total"]-cursor)
         require(self.playlist.get_length()==layout["total"],"Durée MLT divergente")
-
-    def build_tractor(self,folder,black_path):
-        """Une playlist par clip visible, sur fond noir, transitions affines.
-        Les clips sont opaques à ce stade, comme le rendu neutre FFmpeg.
-        """
-        p,mlt=self.profile,self.mlt
-        total=self.layout["total"]
-        require(black_path is not None,"Source noire requise pour le multipiste")
-        black=mlt.Producer(p,"avformat",black_path.as_posix())
-        require(black.is_valid() and black.get_length()>=total,"Fond MLT invalide")
-        black.set("audio_index",-1)
-        require(self.playlist.append(black,0,total-1)==0,"Fond MLT refusé")
-        self.playlist.set("hide",2)
-        tractor=mlt.Tractor(p)
-        require(tractor.set_track(self.playlist,0)==0,"Piste de fond refusée")
-        self.refs.extend((black,self.playlist))
-        index=0
-        for layer in self.layout["layers"]:
-            for c in layer:
-                index+=1
-                source=mlt.Producer(p,"avformat",(folder/(c["asset_id"]+".mp4")).as_posix())
-                require(source.is_valid() and source.get_length()>=c["source_in"]+c["duration"],
-                        "Source MLT indisponible ou trop courte")
-                source.set("audio_index",-1)
-                playlist=mlt.Playlist(p)
-                if c["start"]:
-                    playlist.blank(c["start"]-1)
-                require(playlist.append(source,c["source_in"],c["source_in"]+c["duration"]-1)==0,
-                        "Coupe MLT refusée")
-                tail=total-c["start"]-c["duration"]
-                if tail:
-                    playlist.blank(tail-1)
-                require(playlist.get_length()==total,"Durée de piste divergente")
-                playlist.set("hide",2)
-                require(tractor.set_track(playlist,index)==0,"Piste MLT refusée")
-                transition=mlt.Transition(p,"affine")
-                require(transition.is_valid(),"Transition affine indisponible")
-                transition.set("rect",f"0 0 {self.layout['width']} {self.layout['height']} 1")
-                transition.set("distort",0)
-                transition.set("fill",1)
-                transition.set("halign","center")
-                transition.set("valign","middle")
-                transition.set_in_and_out(c["start"],c["start"]+c["duration"]-1)
-                tractor.plant_transition(transition,0,index)
-                self.refs.extend((source,playlist,transition))
-        tractor.refresh()
-        tractor.set_in_and_out(0,total-1)
-        require(tractor.get_length()==total,"Durée du Tractor divergente")
-        tractor.set_speed(1)
-        self.playlist=tractor
 
     def frame(self,pos):
         require(type(pos) is int and 0<=pos<self.layout["total"],"Image hors timeline")
@@ -303,6 +300,7 @@ def preview(session,snapshot,cancel=None):
     with prepared_proxies(session,snapshot,cancel=cancel) as proxies, tempfile.TemporaryDirectory(prefix="studio-real-mlt-") as directory:
         validate_sources(layout,proxies)
         prepare_stills(layout,proxies,cancel,time.monotonic()+90)
+        prepare_framing(layout,proxies,cancel,time.monotonic()+90)
         folder=Path(directory)
         proxy_root=next(iter(proxies.values()))["path"].parent
         require(all(p["path"].parent==proxy_root for p in proxies.values()),"Dossier proxy divergent")

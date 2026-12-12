@@ -74,7 +74,8 @@ class PlanTest(unittest.TestCase):
         layout=pm.plan(self.snap)
         self.assertEqual(len(layout["layers"]),2)
         self.assertEqual([layer[0]["start"] for layer in layout["layers"]],[5,10])
-        self.assertEqual(pm.longest_gap(layout),layout["total"])
+        self.assertEqual(pm.longest_gap(layout),5)
+        self.assertEqual([(c["start"],c["source_in"],c["duration"]) for c in pm.visible_segments(layout)],[(5,10,5),(10,10,20),(30,30,5)])
         second["hidden"]=True
         self.assertNotIn("layers",pm.plan(self.snap))
 

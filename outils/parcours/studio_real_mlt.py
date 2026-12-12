@@ -106,20 +106,25 @@ def check_composite():
         top={"asset_id":"b"*32,"start":10,"source_in":0,"duration":20}
         layout={"width":320,"height":180,"fps_num":25,"fps_den":1,"total":50,
                 "segments":[base,top],"layers":[[base],[top]]}
+        pm.prepare_framing(layout,{"b"*32:{"kind":"video","width":90,"height":160,"frames":50,"path":folder/("b"*32+".mp4")}},None,time.monotonic()+90)
         black=pm.prepare_black(layout,folder,None,time.monotonic()+90)
         graph=pm.Graph(initialize(folder),layout,folder,black)
-        for pos in (0,9,10,29,30,49,10,0):
-            raw=graph.frame(pos)
-            center=(90*320+160)*3
-            r,g,b=raw[center:center+3]
-            if 10<=pos<30:
-                if b<180 or max(r,g)>45:
-                    raise RuntimeError(f"Superposition divergente à {pos}: {(r,g,b)}")
-            elif r<180 or max(g,b)>45:
-                raise RuntimeError(f"Fond divergent à {pos}: {(r,g,b)}")
-        del graph
-        import gc
-        gc.collect()
+        try:
+            for pos in (0,9,10,29,30,49,10,0):
+                raw=graph.frame(pos)
+                center=(90*320+160)*3
+                r,g,b=raw[center:center+3]
+                if 10<=pos<30:
+                    if b<180 or max(r,g)>45:
+                        raise RuntimeError(f"Superposition divergente à {pos}: {(r,g,b)}")
+                elif r<180 or max(g,b)>45:
+                    raise RuntimeError(f"Fond divergent à {pos}: {(r,g,b)}")
+                if 10<=pos<30 and max(raw[:3])>16:
+                    raise RuntimeError("Bandes noires absentes")
+        finally:
+            del graph
+            import gc
+            gc.collect()
         print(json.dumps({"status":"ok","frames":50,"scope":"MLT composite center, cuts and seeks"}))
 
 
