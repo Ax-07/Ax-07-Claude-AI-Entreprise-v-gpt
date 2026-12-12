@@ -1,4 +1,5 @@
 """Recette indépendante du Tractor dynamique, sans modifier le moniteur."""
+import argparse
 import gc
 import json
 import runpy
@@ -15,7 +16,7 @@ from ai_studio.studio.project_dynamic import DynamicGraph
 initialize=runpy.run_path(str(HERE/"studio_real_mlt.py"))["initialize"]
 
 
-def main():
+def check_video():
     ffmpeg=shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("FFmpeg absent")
@@ -58,6 +59,72 @@ def main():
             gc.collect()
         print(json.dumps({"status":"ok","scope":"MLT Tractor, scale, opacity, X override, cuts and seeks; no re-encoding",
                           "override_ms":timings,"max_ms":max(timings)}))
+
+
+def check_png():
+    ffmpeg=shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("FFmpeg absent")
+    with tempfile.TemporaryDirectory(prefix="studio-dynamic-png-") as name:
+        folder=Path(name)
+        for file,color in (("black.mp4","black"),("red.mp4","red")):
+            subprocess.run([ffmpeg,"-nostdin","-v","error","-f","lavfi","-i",
+                            f"color={color}:s=320x180:r=25:d=2","-an","-c:v","libx264",
+                            "-g","1","-threads","1","-pix_fmt","yuv420p",str(folder/file)],check=True,timeout=30)
+        # Three zones with exact straight alpha: transparent, half, opaque.
+        import struct
+        import zlib
+        def chunk(tag,data):
+            return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data)&0xffffffff)
+        row=bytes([0,0,255,0])*80+bytes([0,0,255,128])*80+bytes([0,0,255,255])*80
+        png=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",240,120,8,6,0,0,0))
+        png+=chunk(b"IDAT",zlib.compress((b"\x00"+row)*120))+chunk(b"IEND",b"")
+        (folder/"alpha.png").write_bytes(png)
+        layout={"width":320,"height":180,"fps_num":25,"fps_den":1,"total":50,"clips":[
+            {"id":"base","file":"red.mp4","width":320,"height":180,"start":0,"source_in":0,"duration":50},
+            {"id":"top","file":"alpha.png","kind":"image","width":240,"height":120,"start":10,"source_in":0,"duration":20,
+             "effects":{"scale":75}}]}
+        graph=DynamicGraph(initialize(folder),layout,folder,folder/"black.mp4")
+        def pixel(raw,x,y):
+            i=(y*320+x)*3
+            return tuple(raw[i:i+3])
+        def expect(raw,x,y,alpha):
+            rgb=pixel(raw,x,y)
+            expected=(254*(1-alpha),0,254*alpha)
+            if max(abs(a-b) for a,b in zip(rgb,expected))>35:
+                raise RuntimeError(f"PNG alpha divergent à ({x},{y}), alpha attendu {alpha}: {rgb}")
+        timings=[]
+        try:
+            for pos in (0,9,10,19,29,30,49,10,0):
+                raw=graph.frame(pos)
+                active=10<=pos<30
+                for x,alpha in ((80,0),(160,.5),(240,1)):
+                    expect(raw,x,90,alpha if active else 0)
+                expect(raw,5,5,0)
+            for x in (-20,20,-20,20):
+                start=time.perf_counter()
+                raw=graph.frame(15,("top",{"x":x,"opacity":50}))
+                timings.append(round((time.perf_counter()-start)*1000,2))
+                center=160+round(320*x/100)
+                expect(raw,center-80,90,0)
+                expect(raw,center,90,.25)
+                expect(raw,center+80,90,.5)
+            expect(graph.frame(15),240,90,1)
+        finally:
+            del graph
+            gc.collect()
+        print(json.dumps({"status":"ok","scope":"MLT native PNG alpha 0/50/100%, clip opacity, X override, cuts and seeks",
+                          "override_ms":timings,"max_ms":max(timings)}))
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check-png",action="store_true")
+    args=parser.parse_args()
+    if args.check_png:
+        check_png()
+    else:
+        check_video()
 
 
 if __name__=="__main__":

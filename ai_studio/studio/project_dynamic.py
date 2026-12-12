@@ -51,7 +51,7 @@ class DynamicGraph:
         require(0<len(clips)<=24,"Nombre de couches hors limites")
         for index,c in enumerate(clips,1):
             require(c["id"] not in self.transforms,"Clip en double")
-            self.attach(folder/c["file"],c["start"],c["source_in"],c["duration"],index)
+            self.attach(folder/c["file"],c["start"],c["source_in"],c["duration"],index,still=c.get("kind")=="image")
             effect=mlt.Transition(p,"affine")
             require(effect.is_valid(),"Transition affine indisponible")
             effect.set_in_and_out(0,total-1)
@@ -69,13 +69,18 @@ class DynamicGraph:
         self.tractor.set_speed(1)
         require(self.tractor.get_length()==total,"Durée Tractor divergente")
 
-    def attach(self,path,start,source_in,duration,index):
+    def attach(self,path,start,source_in,duration,index,*,still=False):
         playlist=self.mlt.Playlist(self.profile)
         total=self.layout["total"]
         if start:
             playlist.blank(start-1)
         source=self.mlt.Producer(self.profile,path.as_posix())
-        require(source.is_valid() and source.get_length()>=source_in+duration,"Source dynamique invalide")
+        require(source.is_valid(),"Source dynamique invalide")
+        if still:
+            require(source_in==0,"Image fixe : entrée source non nulle")
+            source.set("length",duration)
+            source.set_in_and_out(0,duration-1)
+        require(source.get_length()>=source_in+duration,"Source dynamique trop courte")
         require(playlist.append(source,source_in,source_in+duration-1)==0,"Coupe dynamique refusée")
         end=start+duration
         if end<total:
