@@ -47,8 +47,7 @@ class PlanTest(unittest.TestCase):
         self.track["clips"].pop()
         self.snap["document"]["schema_version"]=2
         self.clip["effects"]={"scale":50}
-        with self.assertRaisesRegex(StudioError,"Effets"):
-            pm.plan(self.snap)
+        self.assertEqual(pm.plan(self.snap)["visual_layers"][0][0]["effects"],{"scale":50})
         self.clip.pop("effects")
         self.track["hidden"]=True
         with self.assertRaisesRegex(StudioError,"clips vidéo visibles"):
@@ -163,3 +162,16 @@ class PlanTest(unittest.TestCase):
         layout["total"]=25
         with patch.object(pm,"run",side_effect=AssertionError("conversion inutile")):
             self.assertIsNone(pm.prepare_black(layout,Path("."),None,100))
+
+    def test_visual_filter_contract(self):
+        from ai_studio.studio.project_visual import filters
+        self.snap["document"]["schema_version"]=2
+        self.clip["effects"]={"scale":50,"x":25,"rotation":90,"opacity":50}
+        layout=pm.plan(self.snap)
+        graph=filters(layout)
+        self.assertIn("transpose=clock,scale=480:270",graph)
+        self.assertIn("colorchannelmixer=aa=0.500000",graph)
+        self.assertIn("trim=start_frame=10:end_frame=35",graph)
+        self.assertIn("x=(W-w)/2+(240)",graph)
+        layout["composed"]=True
+        self.assertEqual(pm.longest_gap(layout),0)

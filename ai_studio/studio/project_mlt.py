@@ -56,13 +56,13 @@ def plan(snapshot):
             if kind=="audio":
                 continue # Moniteur explicitement muet.
             require(kind in ("video","image"),"Source visuelle non qualifiée")
-            require(all(c.get("effects",{}).get(k,DEFAULTS[k])==DEFAULTS[k] for k in VISUAL),
-                    "Effets vidéo non qualifiés dans cet aperçu")
+            effects={k:v for k,v in c.get("effects",{}).items() if k in VISUAL and v!=DEFAULTS[k]}
             require(all(c[k]%step==0 for k in ("start","source_in","duration")),
                     "Clip hors grille image")
             segment={"asset_id":aid,"start":c["start"]//step,
                              "source_in":c["source_in"]//step,"duration":c["duration"]//step,
-                             **({"kind":"image"} if kind=="image" else {})}
+                             **({"kind":"image"} if kind=="image" else {}),
+                             **({"effects":effects} if effects else {})}
             segments.append(segment)
             layers.setdefault(layer,[]).append(segment)
     require(0<len(segments)<=MAX_CLIPS,"Aperçu : 1 à 24 clips vidéo visibles")
@@ -82,6 +82,8 @@ def plan(snapshot):
             layout["layers"]=[layers[k] for k in sorted(layers)]
             break
         cursor=c["start"]+c["duration"]
+    if any(c.get("effects") or c.get("kind")=="image" for c in segments):
+        layout["visual_layers"]=[layers[k] for k in sorted(layers)]
     return layout
 
 
@@ -159,6 +161,8 @@ def visible_segments(layout):
     Une coupe source est calculée pour chaque intervalle, sans décoder les pistes cachées.
     Le Tractor reste nécessaire pour la future composition alpha/effets.
     """
+    if layout.get("composed"):
+        return [{"asset_id":"0"*32,"start":0,"source_in":0,"duration":layout["total"]}]
     if "layers" not in layout:
         return layout["segments"]
     ordered=[c for layer in layout["layers"] for c in layer]
@@ -203,6 +207,15 @@ def prepare_framing(layout,proxies,cancel,deadline):
         remaining-=target.stat().st_size
     layout["framed_assets"]=[aid for aid,p in proxies.items()
                              if p["kind"]=="video" and p["width"]*h!=p["height"]*w]
+
+
+def prepare_visual(layout,proxies,cancel,deadline):
+    if "visual_layers" in layout:
+        from .project_visual import compose
+        compose(layout,proxies,cancel,deadline)
+    else:
+        prepare_stills(layout,proxies,cancel,deadline)
+        prepare_framing(layout,proxies,cancel,deadline)
 
 
 def longest_gap(layout):
@@ -267,7 +280,7 @@ class Graph:
         for c in visible_segments(layout):
             append_black(c["start"]-cursor)
             suffix=".visual.mp4" if c["asset_id"] in layout.get("framed_assets",[]) else ".mp4"
-            path=folder/(c["asset_id"]+suffix)
+            path=folder/("visual-composition.mp4" if layout.get("composed") else c["asset_id"]+suffix)
             source=mlt.Producer(p,"avformat",path.as_posix())
             require(source.is_valid() and source.get_length()>=c["source_in"]+c["duration"],
                     "Source MLT indisponible ou trop courte")
@@ -299,8 +312,7 @@ def preview(session,snapshot,cancel=None):
     script=Path(__file__).resolve().parents[2]/"outils"/"parcours"/"studio_real_mlt.py"
     with prepared_proxies(session,snapshot,cancel=cancel) as proxies, tempfile.TemporaryDirectory(prefix="studio-real-mlt-") as directory:
         validate_sources(layout,proxies)
-        prepare_stills(layout,proxies,cancel,time.monotonic()+90)
-        prepare_framing(layout,proxies,cancel,time.monotonic()+90)
+        prepare_visual(layout,proxies,cancel,time.monotonic()+120)
         folder=Path(directory)
         proxy_root=next(iter(proxies.values()))["path"].parent
         require(all(p["path"].parent==proxy_root for p in proxies.values()),"Dossier proxy divergent")

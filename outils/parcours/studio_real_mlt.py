@@ -128,12 +128,51 @@ def check_composite():
         print(json.dumps({"status":"ok","frames":50,"scope":"MLT composite center, cuts and seeks"}))
 
 
+def check_effects():
+    ffmpeg=shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("FFmpeg absent")
+    with tempfile.TemporaryDirectory(prefix="studio-effects-check-") as name:
+        folder=Path(name)
+        a,b="a"*32,"b"*32
+        subprocess.run([ffmpeg,"-v","error","-f","lavfi","-i","color=red:s=320x180:r=25:d=2",
+                        "-c:v","libx264","-threads","1",str(folder/(a+".mp4"))],check=True,timeout=30)
+        subprocess.run([ffmpeg,"-v","error","-f","lavfi","-i","color=blue@0.5:s=320x180,format=rgba",
+                        "-frames:v","1","-threads","1",str(folder/(b+".png"))],check=True,timeout=30)
+        base={"asset_id":a,"start":0,"source_in":0,"duration":50}
+        top={"asset_id":b,"kind":"image","start":10,"source_in":0,"duration":20,
+             "effects":{"scale":50,"opacity":50}}
+        layout={"width":320,"height":180,"fps_num":25,"fps_den":1,"total":50,
+                "segments":[base,top],"visual_layers":[[base],[top]]}
+        proxies={a:{"path":folder/(a+".mp4")},b:{"path":folder/(b+".png")}}
+        pm.prepare_visual(layout,proxies,None,time.monotonic()+120)
+        graph=pm.Graph(initialize(folder),layout,folder)
+        try:
+            for pos in (0,9,10,29,30,49,10,0):
+                raw=graph.frame(pos)
+                center=(90*320+160)*3
+                r,g,blue=raw[center:center+3]
+                if 10<=pos<30:
+                    if not (160<r<225 and g<35 and 35<blue<95):
+                        raise RuntimeError(f"Alpha divergent à {pos}: {(r,g,blue)}")
+                elif r<220 or max(g,blue)>35:
+                    raise RuntimeError(f"Fond divergent à {pos}: {(r,g,blue)}")
+                if raw[0]<220 or max(raw[1:3])>35:
+                    raise RuntimeError("Échelle ou fond divergent")
+        finally:
+            del graph
+            import gc
+            gc.collect()
+        print(json.dumps({"status":"ok","frames":50,"scope":"FFmpeg composition + MLT RGB, scale, PNG alpha, opacity, cuts and seeks"}))
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     modes=parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--check",action="store_true")
     modes.add_argument("--check-still",action="store_true")
     modes.add_argument("--check-composite",action="store_true")
+    modes.add_argument("--check-effects",action="store_true")
     modes.add_argument("--render",nargs=2,type=Path)
     args=parser.parse_args()
     if args.check:
@@ -142,6 +181,8 @@ def main():
         check_still()
     elif args.check_composite:
         check_composite()
+    elif args.check_effects:
+        check_effects()
     else:
         render(*args.render)
 
