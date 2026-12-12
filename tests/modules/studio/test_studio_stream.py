@@ -78,6 +78,32 @@ class StreamTest(ServerBase):
             (self.store.blobs/(asset["sha256"]+".png")).write_bytes(b"x"*len(data))
             self.assertEqual(self.get(path=path)[0],400)
 
+    @unittest.skipUnless(os.environ.get("STUDIO_TEST_REAL_THUMBNAIL") == "1", "Recette FFmpeg opt-in")
+    def test_real_video_thumbnails(self):
+        import subprocess
+        import shutil
+        from ai_studio.studio import thumbnail
+        binary = shutil.which("ffmpeg")
+        self.assertIsNotNone(binary)
+        with tempfile.TemporaryDirectory() as directory:
+            for size in ("320x180", "180x320"):
+                source = Path(directory)/("clip-"+size+".mp4")
+                subprocess.run([binary,"-v","error","-f","lavfi","-i",
+                                "testsrc2=s="+size+":r=30:d=1","-c:v","libx264",
+                                "-threads","1",str(source)],check=True,timeout=15)
+                with source.open("rb") as f:
+                    asset = media.import_stream(self.cfg,self.store,f,source.name,source.stat().st_size)
+                with patch.object(thumbnail,"tool",return_value=binary):
+                    code,headers,raw=self.get(path="/api/studio-edit/assets/"+asset["id"]+"/thumbnail")
+                self.assertEqual(code,200,repr(raw[:200]))
+                self.assertEqual(headers["Content-Type"],"image/jpeg")
+                self.assertTrue(raw.startswith(bytes.fromhex("ffd8")))
+                jpeg=source.with_suffix(".jpg")
+                jpeg.write_bytes(raw)
+                probe=subprocess.check_output([shutil.which("ffprobe"),"-v","error","-show_entries",
+                                              "stream=width,height","-of","csv=p=0",str(jpeg)],timeout=10)
+                self.assertEqual(probe.strip(),b"240,136")
+
     def test_invalid_ranges(self):
         for value in ("bytes=999999-","bytes=5-2","bytes=-0","bytes=0-1,4-5","items=0-1","bytes=-","bytes="+("1"*21)+"-"):
             with self.subTest(value=value):

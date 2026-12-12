@@ -8,7 +8,7 @@ import threading
 
 from .file_identity import descriptor_identity
 from .media import FORMATS
-from .models import StudioError, require
+from .models import StudioError, TICKS, require
 from .render.ffmpeg import tool
 from .stream import verified_blob, CHUNK
 
@@ -50,9 +50,11 @@ def thumbnail(cfg, store, aid):
                     "-threads", "1", "-f", demuxer]
             if demuxer == "mov":
                 args += ["-enable_drefs", "0", "-use_absolute_path", "0"]
+            if asset["kind"] == "video":
+                args += ["-ss", str(asset["duration_ticks"] / TICKS * 0.1)]
             args += ["-i", str(path), "-map", "0:v:0", "-an", "-sn", "-dn", "-frames:v", "1",
                      "-filter_threads", "1", "-vf",
-                     "scale=240:135:force_original_aspect_ratio=decrease,pad=240:135:(ow-iw)/2:(oh-ih)/2",
+                     "scale=240:136:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=240:136:(ow-iw)/2:(oh-ih)/2,setsar=1",
                      "-c:v", "mjpeg", "-threads", "1", "-q:v", "5", "-f", "image2", str(output)]
             try:
                 subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,

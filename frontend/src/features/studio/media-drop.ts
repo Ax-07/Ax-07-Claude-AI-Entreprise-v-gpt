@@ -12,7 +12,7 @@ export function matchesMediaDrag(payload:string,drag:MediaDrag|null,projectId:st
 export function mediaDropPreview(doc:Doc,assets:Map<string,Asset>,assetId:string,track:Track,rawStart:number,scale:number,head:number,magnet:boolean):DropPreview|null{
  const a=assets.get(assetId);
  if(!a||!Number.isFinite(rawStart)||!Number.isFinite(scale)||scale<=0)return null;
- const duration=insertionDuration(a),step=frame(doc),max=Math.floor((MAX_TIME-duration)/step)*step;
+ const duration=insertionDuration(a,doc),step=frame(doc),max=Math.floor((MAX_TIME-duration)/step)*step;
  let start=Math.max(0,Math.min(max,Math.round(rawStart/step)*step)),guide:number|null=null,best=MAGNET_PX+1;
  if(magnet&&max>=0){
   for(const point of [0,head,...track.clips.flatMap(c=>[c.start,c.start+c.duration])]){

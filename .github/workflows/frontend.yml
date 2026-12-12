@@ -248,6 +248,7 @@ jobs:
       - name: Studio natif (rendu FFmpeg synthétique des automations)
         working-directory: .
         run: |
+          PYTHONPATH=tests STUDIO_TEST_REAL_THUMBNAIL=1 python -m unittest discover -s tests/modules/studio -p test_studio_stream.py -k test_real_video_thumbnails -v
           python -I outils/parcours/studio_automation_export.py --check
           python -I outils/parcours/studio_automation_parity.py --ffmpeg-only
           STUDIO_TEST_EXPORT_FFMPEG=1 python -m unittest discover -s tests/modules/studio -p test_studio_native_export_job.py -v

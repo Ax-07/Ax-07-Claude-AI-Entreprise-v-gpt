@@ -36,3 +36,14 @@ test('jeton local et révision obligatoires, aucune donnée externe acceptée',(
  assert.equal(matchesMediaDrag(e,drag,c,4),false);
  assert.equal(matchesMediaDrag(e,null,b,4),false);
 });
+
+test('durée source non entière : insertion et dépôt restent dans la grille sans dépasser le média',()=>{
+ const raw={...asset,duration_ticks:8887999},map=new Map([[a,raw]]);
+ const p=mediaDropPreview(doc,map,a,track,0,1,0,false);
+ assert.equal(p.duration,8880000);assert.equal(p.error,'');
+ const result=editDoc(doc,map,{kind:'insert',id:c,assetId:a,trackId:b,start:0});
+ assert.equal(result.document.tracks[0].clips[0].duration,p.duration);
+ const short=new Map([[a,{...raw,duration_ticks:7999}]]);
+ assert.notEqual(mediaDropPreview(doc,short,a,track,0,1,0,false).error,'');
+ assert.throws(()=>editDoc(doc,short,{kind:'insert',id:c,assetId:a,trackId:b,start:0}));
+});
