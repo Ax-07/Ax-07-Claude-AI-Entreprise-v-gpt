@@ -35,7 +35,7 @@ export async function releaseMonitor(port:LifecyclePort,lease:Lease){
  if(!held)return;
  const status=await port.status();
  const s=status.session;
- if(s?.id===held.id&&s.project_id===held.project_id&&s.revision===held.revision){
+ if(s?.id===held.id&&s.project_id===held.project_id){
   if(s.blocked)throw Error('Arrêt du moteur non confirmé.');
   if(s.active&&s.state!=='stopping'&&s.state!=='stale')await port.close(s);
  }
@@ -73,4 +73,11 @@ export async function reconcileMonitor(port:LifecyclePort,lease:Lease,project:Pr
   await port.wait();
  }
  return 'cancelled';
+}
+
+/** A session ID identifies the immutable media/audio/layout lifetime, not a revision. */
+export function retainedSession(previous:MonitorSession|null,next:MonitorSession|null,project:Project,enabled:boolean):MonitorSession|null{
+ if(!enabled||project.document.archived||!project.document.tracks.some(t=>t.clips.length)||!next||!next.active||next.blocked||next.project_id!==project.id||!['ready','preparing'].includes(next.state))return null;
+ if(next.state==='ready'&&next.revision===project.revision&&next.layout)return next;
+ return previous?.id===next.id&&previous.project_id===project.id&&previous.layout?previous:null;
 }

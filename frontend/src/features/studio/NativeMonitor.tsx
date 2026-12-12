@@ -6,7 +6,7 @@ import {getNativeMonitor,openNativeMonitor,closeNativeMonitor} from '@/api/studi
 import type {Project} from './model';
 import NativePlayback from './NativePlayback';
 import type {TransformControls} from './MonitorTransform';
-import {serialMonitor,reconcileMonitor,releaseMonitor,type Lease,type LifecyclePort} from './monitor-lifecycle';
+import {serialMonitor,reconcileMonitor,releaseMonitor,retainedSession,type Lease,type LifecyclePort} from './monitor-lifecycle';
 
 const labels={preparing:'Préparation',ready:'Prêt',stopping:'Arrêt en cours',closed:'Fermé',error:'Erreur',stale:'Révision obsolète'};
 const port:LifecyclePort={
@@ -26,7 +26,10 @@ export default function NativeMonitor({project,disabled,head,playing,setHead,set
  const hasClips=project.document.tracks.some(t=>t.clips.length>0);
  const status=q.isSuccess?q.data:null,s=status?.session??null;
  const matches=s?.project_id===project.id&&s.revision===project.revision;
+ const retained=useRef<import('@/api/studio').MonitorSession|null>(null);
  const ready=!!s&&matches&&s.state==='ready'&&s.active&&!!s.layout&&!disabled&&automatic&&!working&&!error;
+ const visible=retainedSession(retained.current,s,project,automatic&&!!status?.enabled&&!error&&!q.isError);
+ useEffect(()=>{retained.current=visible;},[visible]);
  useEffect(()=>{if(!ready)setPlaying(false);},[ready,setPlaying]);
  // Le lecteur appartient à la vue native. Une sortie de cette vue libère
  // uniquement sa session connue ; la file attend un éventuel POST en cours.
@@ -66,7 +69,7 @@ export default function NativeMonitor({project,disabled,head,playing,setHead,set
  },[project.id,project.revision,project.document.archived,disabled,automatic,attempt,qc,setPlaying]);
  function restart(){failure.current='';settled.current='';setAutomatic(true);setAttempt(v=>v+1);}
  return <Card><CardHeader><CardTitle>Moniteur montage · MLT natif</CardTitle></CardHeader><CardContent className="grid gap-2">
-  {ready&&s?<NativePlayback key={s.id+':'+s.revision} session={s} head={head} playing={playing} setHead={setHead} setPlaying={setPlaying} scrubbing={scrubbing} setScrubbing={setScrubbing} transformControls={transformControls} snapEnabled={snapEnabled} setSnapEnabled={setSnapEnabled}/>:<div className="min-h-48 bg-black rounded-lg flex items-center justify-center"><p role="status" className="text-sm text-white p-3">{!hasClips?'Ajoute un clip pour afficher le montage.':project.document.archived?'Projet archivé.':!automatic?'Moniteur arrêté.':error?'Préparation interrompue.':disabled?'Aperçu suspendu pendant la modification.':status&&!status.enabled?'Moniteur natif indisponible.':working?'Préparation / actualisation du moteur…':matches&&s?.state==='preparing'?'Préparation des médias…':matches&&s?.state==='error'?'Préparation impossible.':'En attente du moteur…'}</p></div>}
+  {visible?<NativePlayback key={visible.id} session={visible} suspended={!ready} head={head} playing={ready&&playing} setHead={setHead} setPlaying={setPlaying} scrubbing={scrubbing} setScrubbing={setScrubbing} transformControls={transformControls} snapEnabled={snapEnabled} setSnapEnabled={setSnapEnabled}/>:<div className="min-h-48 bg-black rounded-lg flex items-center justify-center"><p role="status" className="text-sm text-white p-3">{!hasClips?'Ajoute un clip pour afficher le montage.':project.document.archived?'Projet archivé.':!automatic?'Moniteur arrêté.':error?'Préparation interrompue.':disabled?'Aperçu suspendu pendant la modification.':status&&!status.enabled?'Moniteur natif indisponible.':working?'Préparation / actualisation du moteur…':matches&&s?.state==='preparing'?'Préparation des médias…':matches&&s?.state==='error'?'Préparation impossible.':'En attente du moteur…'}</p></div>}
   {ready&&<p role="status" className="text-xs text-muted-foreground">Moteur MLT prêt · révision {project.revision}</p>}
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
   {q.isError&&<p role="alert">{q.error.message}</p>}

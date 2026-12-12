@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {monitorAction,reconcileMonitor,releaseMonitor,serialMonitor} from '../src/features/studio/monitor-lifecycle.ts';
+import {monitorAction,reconcileMonitor,releaseMonitor,serialMonitor,retainedSession} from '../src/features/studio/monitor-lifecycle.ts';
 const id='a'.repeat(32),other='b'.repeat(32),sid='c'.repeat(32),next='d'.repeat(32);
 const project={id,revision:5,document:{archived:false,tracks:[{clips:[{}]}]}};
 const session=(patch={})=>({id:sid,project_id:id,revision:5,state:'ready',active:true,blocked:false,message:'',...patch});
@@ -57,4 +57,20 @@ test('échec de commande : aucun renvoi et file sérialisée même après rejet'
  const first=serialMonitor(async()=>{order.push(1);throw Error('échec');});
  const second=serialMonitor(async()=>{order.push(2);return true;});
  await assert.rejects(first);assert.equal(await second,true);assert.deepEqual(order,[1,2]);
+});
+
+test('canvas retained only within the same active session and project',()=>{
+ const old=session({layout:{width:320,height:180,total:50,fps_num:25,fps_den:1}});
+ const newer={...project,revision:6};
+ assert.equal(retainedSession(old,old,newer,true),old);
+ assert.equal(retainedSession(old,{...old,revision:6,state:'preparing'},newer,true),old);
+ const ready={...old,revision:6};assert.equal(retainedSession(old,ready,newer,true),ready);
+ assert.equal(retainedSession(old,{...old,id:next,state:'preparing'},newer,true),null);
+ assert.equal(retainedSession(old,{...old,state:'stale'},newer,true),null);
+ assert.equal(retainedSession(old,old,newer,false),null);
+});
+test('release a retained capability even after its revision changes',async()=>{
+ const lease={session:session()};let closed=0;
+ const port={status:async()=>status(session({revision:6})),close:async s=>{assert.equal(s.revision,6);closed++;},wait:async()=>{},open:async()=>assert.fail()};
+ await releaseMonitor(port,lease);assert.equal(closed,1);
 });

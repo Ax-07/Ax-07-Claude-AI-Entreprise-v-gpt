@@ -10,14 +10,15 @@ import {transportShortcut} from './montage-shortcuts';
 import {PlaybackMeasurement,ScrubMeasurement,type PlaybackReport} from './playback-measurement';
 import {runScrubProbe,type ProbeState,type ScrubProbeReport} from './scrub-probe';
 
-export default function NativePlayback({session,head,playing,setHead,setPlaying,scrubbing,setScrubbing,transformControls,snapEnabled,setSnapEnabled}:{
- session:MonitorSession;head:number;playing:boolean;setHead:(ticks:number)=>void;setPlaying:(value:boolean)=>void;scrubbing:boolean;setScrubbing:(value:boolean)=>void;transformControls?:TransformControls;snapEnabled:boolean;setSnapEnabled:(v:boolean)=>void;
+export default function NativePlayback({session,suspended=false,head,playing,setHead,setPlaying,scrubbing,setScrubbing,transformControls,snapEnabled,setSnapEnabled}:{
+ session:MonitorSession;suspended?:boolean;head:number;playing:boolean;setHead:(ticks:number)=>void;setPlaying:(value:boolean)=>void;scrubbing:boolean;setScrubbing:(value:boolean)=>void;transformControls?:TransformControls;snapEnabled:boolean;setSnapEnabled:(v:boolean)=>void;
 }){
  const {width,height,total,fps_num,fps_den}=session.layout!;
  const step=Math.round(TICKS*fps_den/fps_num);
  const position=framePosition(head,step,total);
  const [clock]=useState(()=>new NativeClock(total,fps_num,fps_den));
  const canvas=useRef<HTMLCanvasElement>(null),current=useRef(session),halted=useRef(false);
+ const activeRevision=useRef(session.revision),suspendedRef=useRef(suspended);
  const [shown,setShown]=useState<number|null>(null),[error,setError]=useState(''),[stats,setStats]=useState({count:0,skipped:0,fps:0});
  const [timing,setTiming]=useState<{native?:NativeTiming;httpMs:number;paintMs:number}|null>(null);
  const started=useRef(0);
@@ -36,17 +37,31 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
  const [maxLag,setMaxLag]=useState(0);
  useLayoutEffect(()=>{
   mounted.current=true;
-  const abort=new AbortController();
-  // Différer le lancement d'une microtâche pour le montage/démontage StrictMode.
-  void Promise.resolve().then(()=>abort.signal.aborted?null:getNativePCM(current.current,{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(60000)])})).then(data=>{
-   if(abort.signal.aborted||!data)return;
-   pcm.current=data;setAudioState(data.samples?'ready':'silent');
-  }).catch(e=>{if(!abort.signal.aborted){setAudioState('error');setAudioError(e instanceof Error?e.message:'Mixage non reçu.');}});
-  return()=>{mounted.current=false;startToken.current++;abort.abort();audio.current?.close();audio.current=null;pcm.current=null;};
+  return()=>{mounted.current=false;startToken.current++;audio.current?.close();audio.current=null;pcm.current=null;};
  },[]);
+ useEffect(()=>{
+  if(suspended||pcm.current)return;
+  const abort=new AbortController();
+  setAudioState('loading');setAudioError('');
+  const requested=session;
+  void Promise.resolve().then(()=>abort.signal.aborted?null:getNativePCM(requested,{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(60000)])})).then(data=>{
+   if(abort.signal.aborted||!data||suspendedRef.current||current.current.revision!==requested.revision)return;
+   pcm.current=data;setAudioState(data.samples?'ready':'silent');
+  }).catch(e=>{if(!abort.signal.aborted&&!suspendedRef.current&&current.current.revision===requested.revision){setAudioState('error');setAudioError(e instanceof Error?e.message:'Mixage non reçu.');}});
+  return()=>abort.abort();
+ },[session.id,session.revision,suspended]);
  useLayoutEffect(()=>{audio.current?.volume(muted?0:volume);},[muted,volume]);
  useLayoutEffect(()=>{
-  current.current=session;committed.current={position,scrubbing,playing};
+  const revisionChanged=activeRevision.current!==session.revision;
+  const resumed=suspendedRef.current&&!suspended;
+  current.current=session;activeRevision.current=session.revision;suspendedRef.current=suspended;
+  committed.current={position,scrubbing,playing};
+  if(revisionChanged||resumed||suspended){
+   clock.invalidate();paintedRef.current=null;startToken.current++;setStarting(false);setShown(null);
+   scrubMetrics.cancel();audio.current?.stop();
+   if(probe.current){probe.current.abort();probe.current=null;setProbeRunning(false);setScrubbing(false);}
+   if(revisionChanged||resumed){halted.current=false;setError('');}
+  }
   const now=performance.now();
   if(!playing&&headRef.current!==position){startToken.current++;setStarting(false);scrubMetrics.cancel();}
   if(playing||scrubbing)scrubMetrics.cancel();
@@ -63,7 +78,7 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
   }
   if(!playing)audio.current?.stop();
   clock.update(position,playing,now,scrubbing);
- },[clock,position,playing,session,fps_num,fps_den,setPlaying,scrubbing]);
+ },[clock,position,playing,session,fps_num,fps_den,setPlaying,scrubbing,suspended,setScrubbing]);
  useEffect(()=>{
   let disposed=false,raf=0;
   const abort=new AbortController();
@@ -71,17 +86,19 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
   async function pump(){
    if(disposed)return;
    let due=false;
+   const requestedSession=current.current;
    try{
+    if(suspendedRef.current){raf=requestAnimationFrame(()=>void pump());return;}
     const audioPos=clock.playing&&pcm.current?.samples?audio.current!.position(fps_num,fps_den,total):undefined;
     const request=halted.current?null:clock.next(performance.now(),audioPos);
     if(request){
      const requestStarted=performance.now();
-     const frame=await sampleNativeFrame(current.current,request.position,{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(25000)])});
+     const frame=await sampleNativeFrame(requestedSession,request.position,{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(25000)])});
      const received=performance.now();
      if(disposed)return;
      // Le geste courant accepte des images intermédiaires ; pause, inversion,
      // fin du geste et seek discret invalident les anciennes générations.
-     if(clock.accept(request)){
+     if(!suspendedRef.current&&requestedSession.revision===current.current.revision&&clock.accept(request)){
       const ctx=canvas.current?.getContext('2d');
       if(!ctx)throw Error('Canvas natif indisponible.');
       const drawStarted=performance.now();
@@ -111,9 +128,9 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
      clock.update(total-1,false,performance.now());
      setPlaying(false);
     }
-    due=!halted.current&&!!clock.next(performance.now(),clock.playing&&pcm.current?.samples?audio.current!.position(fps_num,fps_den,total):undefined);
+    due=!suspendedRef.current&&!halted.current&&!!clock.next(performance.now(),clock.playing&&pcm.current?.samples?audio.current!.position(fps_num,fps_den,total):undefined);
    }catch(e){
-     if(!disposed){
+     if(!disposed&&!suspendedRef.current&&requestedSession.revision===current.current.revision){
       halted.current=true;reason.current='error';finishMeasurement(performance.now());scrubMetrics.cancel();paintedRef.current=null;
       audio.current?.stop();
       clock.update(headRef.current,false,performance.now());
@@ -154,7 +171,7 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
   };
  },[setScrubbing]);
  async function startProbe(){
-  if(probe.current||playing||starting||scrubbing||halted.current||shown!==position||total<30||document.hidden)return;
+  if(suspended||probe.current||playing||starting||scrubbing||halted.current||shown!==position||total<30||document.hidden)return;
   const controller=new AbortController();probe.current=controller;setProbeRunning(true);setProbeReport(null);
   scrubMetrics.cancel();
   const read=():ProbeState=>({...committed.current,painted:paintedRef.current,failed:halted.current,draws:draws.current});
@@ -183,6 +200,7 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
   setHead(Math.max(0,Math.min(total-1,pos))*step);
  }
  async function toggle(){
+  if(suspended)return;
   if(playing||starting){pause();return;}
   if((probe.current&&!probe.current.signal.aborted)||halted.current||scrubbing||audioState==='loading'||audioState==='error'||shown!==position)return;
   const token=++startToken.current;
@@ -209,7 +227,7 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
    const el=e.target instanceof Element?e.target:null;
    const interactive=!!el?.closest('input,textarea,select,button,a,summary,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="combobox"],[role="spinbutton"],[role="slider"],[role="tab"]');
    const action=transportShortcut(e,interactive||!!document.querySelector('dialog[open],[role="dialog"][aria-modal="true"],[data-clip-gesture="active"],[data-montage-gesture="active"]'));
-   if(!action||e.repeat||(!el||el!==document.body&&el!==document.documentElement&&!el.closest('#main'))||action==='toggle'&&el.closest('[role="button"]'))return;
+   if(suspended||!action||e.repeat||(!el||el!==document.body&&el!==document.documentElement&&!el.closest('#main'))||action==='toggle'&&el.closest('[role="button"]'))return;
    e.preventDefault();
    if(action==='pause')pause();
    else if(action==='toggle'||!playing&&!starting)void toggle();
@@ -219,11 +237,12 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
   window.addEventListener('pagehide',pause);
   return()=>{document.removeEventListener('keydown',keyboard);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',pause);};
  });
- return <div className="grid gap-2">
+ return <div className="grid gap-2" aria-busy={suspended}>
   <div className="relative min-h-48 bg-black rounded-lg flex items-center justify-center overflow-hidden">
-   <div className="hq-native-frame"><canvas ref={canvas} width={width} height={height} className="hq-native-frame-image" aria-label="Moniteur MLT natif"/>{transformControls&&!playing&&!starting&&!scrubbing&&!probeRunning&&!error&&shown!==null&&<MonitorTransform controls={transformControls} head={shown*step} width={width} height={height} editable={shown===position} snapEnabled={snapEnabled}/>}</div>
-   {shown===null&&!error&&<p role="status" className="absolute text-sm text-white p-3">Décodage de l’image…</p>}
+   <div className="hq-native-frame"><canvas ref={canvas} width={width} height={height} className="hq-native-frame-image" aria-label="Moniteur MLT natif"/>{!suspended&&transformControls&&!playing&&!starting&&!scrubbing&&!probeRunning&&!error&&shown!==null&&<MonitorTransform controls={transformControls} head={shown*step} width={width} height={height} editable={shown===position} snapEnabled={snapEnabled}/>}</div>
+   {(suspended||shown===null)&&!error&&<p role="status" className="absolute bottom-2 right-2 rounded bg-black/70 text-xs text-white p-2">{suspended?"Actualisation du montage…":"Décodage de l’image…"}</p>}
   </div>
+  <fieldset disabled={suspended} className="grid gap-2 min-w-0 border-0 p-0 m-0">
   {transformControls&&<p className="text-xs text-muted-foreground" role="status">{playing?"Transformations : mettre en pause.":shown===null||shown!==position||scrubbing||starting||probeRunning?"Transformations : attendre l’image finale.":error?"Transformations indisponibles.":"Transformations : clique sur un média dans l’image pour le sélectionner et le déplacer."}</p>}
   <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Commandes de lecture native">
    <Button type="button" size="icon-sm" variant="outline" aria-label="Première image" title="Première image" onClick={()=>seek(0)}><SkipBack/></Button>
@@ -258,5 +277,6 @@ export default function NativePlayback({session,head,playing,setHead,setPlaying,
    </div>
   </details>
   {error&&<div className="grid gap-2"><p role="alert" className="text-sm text-destructive">{error}</p><Button type="button" variant="outline" onClick={()=>{halted.current=false;clock.invalidate();setError('');}}>Redemander l’image</Button></div>}
+  </fieldset>
  </div>;
 }
