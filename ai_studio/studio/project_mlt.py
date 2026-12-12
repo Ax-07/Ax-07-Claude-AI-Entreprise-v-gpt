@@ -54,13 +54,14 @@ def plan(snapshot):
             kind=snapshot["assets"][aid]["kind"]
             if kind=="audio":
                 continue # Moniteur explicitement muet.
-            require(kind=="video","Images fixes non qualifiées dans MLT")
+            require(kind in ("video","image"),"Source visuelle non qualifiée")
             require(all(c.get("effects",{}).get(k,DEFAULTS[k])==DEFAULTS[k] for k in VISUAL),
                     "Effets vidéo non qualifiés dans cet aperçu")
             require(all(c[k]%step==0 for k in ("start","source_in","duration")),
                     "Clip hors grille image")
             segments.append({"asset_id":aid,"start":c["start"]//step,
-                             "source_in":c["source_in"]//step,"duration":c["duration"]//step})
+                             "source_in":c["source_in"]//step,"duration":c["duration"]//step,
+                             **({"kind":"image"} if kind=="image" else {})})
     require(0<len(segments)<=MAX_CLIPS,"Aperçu : 1 à 24 clips vidéo visibles")
     segments.sort(key=lambda c:c["start"])
     cursor=0
@@ -90,12 +91,52 @@ def validate_sources(layout,proxies):
     for c in layout["segments"]:
         aid=c["asset_id"]
         p=proxies.get(aid)
+        if c.get("kind")=="image":
+            require(p is not None and p["kind"]=="image" and p["path"].name==aid+".png"
+                    and p["alpha"] is True and c["source_in"]==0,"Proxy image hors contrat")
+            continue
         require(p is not None and p["kind"]=="video" and
                 (p["fps_num"],p["fps_den"])==(layout["fps_num"],layout["fps_den"]) and
                 p["frames"]>=c["source_in"]+c["duration"],"Proxy vidéo hors contrat")
         require(p["width"]*layout["height"]==p["height"]*layout["width"],
                 "Ratio source différent du projet : cadrage non qualifié")
         require(p["path"].name==aid+".mp4","Nom interne de proxy divergent")
+
+
+def prepare_stills(layout,proxies,cancel,deadline):
+    """Image fixe -> proxy vidéo opaque cadré, sans toucher aux originaux.
+
+    La playlist existante conserve ses coupes exactes et son transport RGB.
+    Les superpositions et la transparence entre pistes restent hors contrat.
+    """
+    needed={}
+    for c in layout["segments"]:
+        if c.get("kind")=="image":
+            needed[c["asset_id"]]=max(needed.get(c["asset_id"],0),c["duration"])
+    if not needed:
+        return
+    binary=shutil.which("ffmpeg")
+    require(binary,"FFmpeg requis pour les images fixes")
+    remaining=128*1024*1024
+    for aid,frames in sorted(needed.items()):
+        source=proxies[aid]["path"]
+        target=source.with_suffix(".mp4")
+        w,h=layout["width"],layout["height"]
+        fps=f'{layout["fps_num"]}/{layout["fps_den"]}'
+        require(remaining>4096,"Quota des images fixes atteint")
+        # Fond noir explicite : alpha composé avant conversion YUV.
+        graph=(f"[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease:"
+               f"force_divisible_by=2,format=rgba[fg];[1:v][fg]"
+               "overlay=(W-w)/2:(H-h)/2:shortest=1,setsar=1[out]")
+        run([binary,"-nostdin","-v","error","-n","-max_alloc","67108864",
+             "-protocol_whitelist","file","-format_whitelist","image2","-f","image2",
+             "-pattern_type","none","-loop","1","-framerate",fps,"-i",str(source),
+             "-f","lavfi","-i",f"color=c=black:s={w}x{h}:r={fps}",
+             "-filter_complex_threads","1","-filter_complex",graph,"-map","[out]",
+             "-frames:v",str(frames),"-an","-c:v","libx264","-preset","ultrafast",
+             "-g","1","-threads","1","-pix_fmt","yuv420p","-fs",str(remaining),str(target)],
+            cancel,deadline,target=target,limit=remaining)
+        remaining-=target.stat().st_size
 
 
 def longest_gap(layout):
@@ -191,6 +232,7 @@ def preview(session,snapshot,cancel=None):
     script=Path(__file__).resolve().parents[2]/"outils"/"parcours"/"studio_real_mlt.py"
     with prepared_proxies(session,snapshot,cancel=cancel) as proxies, tempfile.TemporaryDirectory(prefix="studio-real-mlt-") as directory:
         validate_sources(layout,proxies)
+        prepare_stills(layout,proxies,cancel,time.monotonic()+90)
         folder=Path(directory)
         proxy_root=next(iter(proxies.values()))["path"].parent
         require(all(p["path"].parent==proxy_root for p in proxies.values()),"Dossier proxy divergent")

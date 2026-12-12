@@ -65,6 +65,17 @@ class PlanTest(unittest.TestCase):
             with self.assertRaises(StudioError):
                 pm.validate_sources(layout,{self.aid:{**proxy,**change}})
 
+    def test_still_plan_and_proxy_contract(self):
+        self.snap["assets"][self.aid].update(kind="image",filename="still.png",duration_ticks=0)
+        self.clip["source_in"]=0
+        layout=pm.plan(self.snap)
+        self.assertEqual(layout["segments"][0]["kind"],"image")
+        self.assertEqual(layout["segments"][0]["duration"],25)
+        proxy={"kind":"image","path":Path(self.aid+".png"),"alpha":True,"width":200,"height":300}
+        pm.validate_sources(layout,{self.aid:proxy})
+        with self.assertRaises(StudioError):
+            pm.validate_sources(layout,{self.aid:{**proxy,"alpha":False}})
+
     def test_graph_inclusive_cuts_and_blanks(self):
         class Profile:
             def __getattr__(self,key):

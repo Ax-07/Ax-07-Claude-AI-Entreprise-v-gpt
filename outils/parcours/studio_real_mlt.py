@@ -66,14 +66,42 @@ def check():
         print(json.dumps({"status":"ok","frames":110,"fps":25,"checks":10,"scope":"MLT RGB, no audio"}))
 
 
+def check_still():
+    ffmpeg=shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("FFmpeg absent")
+    with tempfile.TemporaryDirectory(prefix="studio-still-check-") as name:
+        folder=Path(name)
+        aid="a"*32
+        source=folder/(aid+".png")
+        subprocess.run([ffmpeg,"-v","error","-f","lavfi","-i","color=red:s=90x160",
+                        "-frames:v","1","-threads","1",str(source)],check=True,timeout=15)
+        layout={"width":320,"height":180,"fps_num":25,"fps_den":1,"total":25,
+                "segments":[{"asset_id":aid,"kind":"image","start":0,"source_in":0,"duration":25}]}
+        pm.prepare_stills(layout,{aid:{"path":source}},None,time.monotonic()+60)
+        graph=pm.Graph(initialize(folder),layout,folder)
+        for pos in (0,24,12,0):
+            raw=graph.frame(pos)
+            center=(90*320+160)*3
+            if raw[center]<180 or max(raw[center+1:center+3])>45 or max(raw[:3])>16:
+                raise RuntimeError("Cadrage ou couleur image fixe incorrect")
+        del graph
+        import gc
+        gc.collect()
+        print(json.dumps({"status":"ok","frames":25,"scope":"MLT still RGB, black padding"}))
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     modes=parser.add_mutually_exclusive_group(required=True)
     modes.add_argument("--check",action="store_true")
+    modes.add_argument("--check-still",action="store_true")
     modes.add_argument("--render",nargs=2,type=Path)
     args=parser.parse_args()
     if args.check:
         check()
+    elif args.check_still:
+        check_still()
     else:
         render(*args.render)
 
