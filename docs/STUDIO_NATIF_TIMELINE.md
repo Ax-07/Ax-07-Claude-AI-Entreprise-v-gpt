@@ -1404,3 +1404,28 @@ le résultat, copier le JSON. Vérifier visuellement les mouvements.
 Objectif P95 <=100 ms ; la recette manuelle reste complémentaire.
 La qualification physique, les cadences fractionnaires et le rendu
 avec effets/superpositions restent ouverts. Aucun changement backend.
+
+
+#### Correctif shell Desktop après incident au lancement du scrub scripté
+
+CI 48974188801 réussie. Sur le poste du propriétaire, le bouton
+Mesurer 10 scrubs a été suivi du retour au login avec message
+générique Processus WebView2 interrompu. La nature précise de
+l'événement n'a pas été capturée par l'ancien shell. Le gestionnaire
+traitait tous les ProcessFailed comme fatals, alors que Microsoft
+documente la récupération automatique de GpuProcessExited et
+UtilityProcessExited :
+https://learn.microsoft.com/fr-fr/microsoft-edge/webview2/concepts/process-related-events
+Ces deux types (hors ProfileDeleted/Unresponsive) ne ferment plus
+la session locale ; le runtime gère leur recréation. Tout autre
+type reste bloquant, sans reload ni rejeu automatique. Menu
+Application > Dernier incident WebView2 : compteur, type, raison,
+code de sortie, décision ; aucun lien, cookie, chemin ou description
+libre. L'écran d'échec fatal affiche les mêmes informations.
+Une interruption fatale pendant le bootstrap ne réactive pas la
+session après les await. Tests de classification dans --self-test.
+Ne pas conclure que l'incident observé était GPU : la capture ne
+l'établit pas. Recompiler le shell .NET Release, relancer le profil
+de qualification et refaire Mesurer 10 scrubs. Si incident, relever
+le diagnostic exact avant fermeture. Pas de changement du pump MLT,
+des permissions, du cloisonnement réseau ni du test de scrubbing.

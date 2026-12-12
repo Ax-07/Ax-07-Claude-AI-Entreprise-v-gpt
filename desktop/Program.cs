@@ -11,6 +11,7 @@ internal static class Program
         if (args.SequenceEqual(new[] { "--self-test" }))
         {
             LocalContract.SelfTest();
+            WebViewFailure.SelfTest();
             return 0;
         }
         string? initialLink = null;
@@ -35,6 +36,9 @@ internal sealed class Desktop : Form
 {
     private readonly TextBox link = new() { UseSystemPasswordChar = true, MaxLength = 256, Width = 430 };
     private readonly Button connect = new() { Text = "Connecter", AutoSize = true, Enabled = false };
+    private readonly ToolStripMenuItem incidents = new("Dernier incident WebView2") { Enabled = false };
+    private string? lastIncident;
+    private int incidentCount;
     private readonly ToolStripMenuItem home = new("Accueil React") { Enabled = false };
     private readonly ToolStripMenuItem studio = new("Studio vidéo") { Enabled = false };
     private readonly ToolStripMenuItem reload = new("Actualiser la page") { Enabled = false, ShortcutKeys = Keys.F5 };
@@ -68,7 +72,7 @@ internal sealed class Desktop : Form
         var menu = new MenuStrip { BackColor = surface, ForeColor = foreground, Renderer = new DarkRenderer(surface, foreground) };
         var application = new ToolStripMenuItem("Application");
         var close = new ToolStripMenuItem("Quitter") { ShortcutKeys = Keys.Alt | Keys.F4, ShowShortcutKeys = true };
-        application.DropDownItems.AddRange(new ToolStripItem[] { home, studio, reload, new ToolStripSeparator(), reconnect, close });
+        application.DropDownItems.AddRange(new ToolStripItem[] { home, studio, reload, new ToolStripSeparator(), reconnect, incidents, close });
         menu.Items.Add(application);
         MainMenuStrip = menu;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty, Padding = Padding.Empty };
@@ -112,6 +116,7 @@ internal sealed class Desktop : Form
         studio.Click += (_, _) => Navigate("#/studio");
         reload.Click += (_, _) => { if (connected) web.Reload(); };
         reconnect.Click += (_, _) => Reconnect();
+        incidents.Click += (_, _) => { if (lastIncident is not null) MessageBox.Show(lastIncident, "Diagnostic WebView2", MessageBoxButtons.OK, MessageBoxIcon.Information); };
         close.Click += (_, _) => Close();
         link.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter && connect.Enabled) { e.SuppressKeyPress = true; connect.PerformClick(); } };
         FormClosing += (_, _) => lifetime.Cancel();
@@ -175,8 +180,18 @@ internal sealed class Desktop : Form
                     status.Text = "Chargement initial non confirmé (HTTP " + e.HttpStatusCode + "). Vérifie le serveur et le build React.";
                 }
             };
-            core.ProcessFailed += (_, _) =>
+            core.ProcessFailed += (_, e) =>
             {
+                if (IsDisposed || lifetime.IsCancellationRequested) return;
+                // Ne journaliser que des valeurs typées : ni URL, ni cookie,
+                // ni description libre du processus ni chemin de fichier.
+                var kind = e.ProcessFailedKind;
+                var reason = e.Reason;
+                bool recoverable = WebViewFailure.IsRecoverable(kind, reason);
+                lastIncident = $"Incident {++incidentCount} : {kind} / {reason} / code {e.ExitCode}. "
+                    + (recoverable ? "Récupération gérée par WebView2." : "Redémarrage manuel requis.");
+                incidents.Enabled = true;
+                if (recoverable) return;
                 ready = false;
                 connected = false;
                 awaitingPage = false;
@@ -184,7 +199,7 @@ internal sealed class Desktop : Form
                 web.Visible = false;
                 login.Visible = true;
                 UpdateControls();
-                status.Text = "Processus WebView2 interrompu. Ferme et relance Command HQ.";
+                status.Text = lastIncident + " Ferme et relance Command HQ.";
             };
             ready = true;
             status.Text = "WebView2 " + version + " · profil InPrivate · colle un lien à usage unique.";
@@ -237,7 +252,7 @@ internal sealed class Desktop : Form
             web.CoreWebView2.Stop();
             web.CoreWebView2.CookieManager.DeleteAllCookies();
             string value = await LocalContract.Bootstrap(nextPort, token, lifetime.Token);
-            if (IsDisposed || lifetime.IsCancellationRequested) return;
+            if (IsDisposed || lifetime.IsCancellationRequested || !ready) return;
             var manager = web.CoreWebView2.CookieManager;
             var cookie = manager.CreateCookie(LocalContract.CookieName(nextPort), value, "127.0.0.1", "/");
             cookie.IsHttpOnly = true;
@@ -245,7 +260,7 @@ internal sealed class Desktop : Form
             // Cookie de session seulement, pas d'expiration persistante.
             manager.AddOrUpdateCookie(cookie);
             var cookies = await manager.GetCookiesAsync(LocalContract.Origin(nextPort) + "/");
-            if (IsDisposed || lifetime.IsCancellationRequested) return;
+            if (IsDisposed || lifetime.IsCancellationRequested || !ready) return;
             if (!cookies.Any(c => c.Name == cookie.Name && c.Value == value && c.IsHttpOnly && c.IsSession))
                 throw new InvalidOperationException();
             port = nextPort;
@@ -255,7 +270,7 @@ internal sealed class Desktop : Form
         }
         catch (Exception)
         {
-            if (!IsDisposed && !lifetime.IsCancellationRequested)
+            if (!IsDisposed && !lifetime.IsCancellationRequested && ready)
             {
                 ResetSession();
                 status.Text = "Connexion non confirmée. Génère un nouveau lien, sans relance automatique.";
