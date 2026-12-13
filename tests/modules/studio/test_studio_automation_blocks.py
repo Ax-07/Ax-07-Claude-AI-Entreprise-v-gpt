@@ -27,7 +27,14 @@ class BlocksTest(unittest.TestCase):
                 seen+=src["count"]
         self.assertEqual(seen,600)
         self.assertEqual(layout,before)
-        self.assertEqual(b[-1]["inputs"],[])
+        for block in b:
+            a=max(block["start"],100)
+            z=min(block["start"]+block["count"],700)
+            self.assertEqual(sum(v["count"] for v in block["inputs"]),max(0,z-a))
+        # Explicit empty-block fixture, independently of partition choices.
+        empty=list(blocks(layout,max_frames=50))
+        self.assertEqual(empty[0]["inputs"],[])
+        self.assertEqual(empty[-1]["inputs"],[])
     def test_exact_original_time_at_boundary(self):
         layout=fixture()
         layout["clips"][0]["effects"].pop("rotation")
@@ -45,3 +52,16 @@ class BlocksTest(unittest.TestCase):
         layout=fixture()
         layout["clips"][0]["automation"]["volume"]=layout["clips"][0]["automation"]["x"]
         with self.assertRaises(StudioError):list(blocks(layout))
+
+    def test_rotation_canvas_independent_of_partition(self):
+        import re
+        layout=fixture()
+        sizes=set()
+        for limit in (47,100,360):
+            for block in blocks(layout,max_frames=limit):
+                graph=";".join(block["filters"])
+                sizes.update(re.findall(r"pad=(\d+):(\d+):",graph))
+        self.assertEqual(len(sizes),1)
+        w,h=next(iter(sizes))
+        self.assertEqual(w,h)
+        self.assertEqual(int(w)%4,0)

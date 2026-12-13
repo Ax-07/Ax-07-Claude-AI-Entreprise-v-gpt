@@ -83,7 +83,8 @@ def _visual_filters(layout, *, frame_rows=None):
             # canvas avoids rotate/pad reinitialization as animated scale changes.
             # Bounded by MAX_ROTATED_FRAMES; no long-timeline qualification here.
             from math import ceil,hypot
-            side=2*ceil(max(hypot(row[2],row[3]) for row in rows)/2)
+            # Fixed across every partition, with stable chroma alignment.
+            side=4*ceil(hypot(2*w,2*h)/4)
             require(side<=4400,"Surface de rotation excessive")
             inputs="".join(f"[rot{i}_{j}]" for j in range(count))
             filters.append(f"[{i}:v]trim=start_frame={source}:end_frame={source+count},"
