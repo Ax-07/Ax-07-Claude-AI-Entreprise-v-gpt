@@ -258,12 +258,119 @@ def check_gestures():
                           "cases":len(timings),"median_ms":round(median(timings),3),"max_ms":max(timings),"override_ms":timings}))
 
 
+def check_rotation_matrix():
+    """Qualify native rotation against FFmpeg on multiple source formats."""
+    import math
+    import struct
+    import zlib
+    from statistics import median
+    from ai_studio.studio.rotation import rotation_filter
+    ffmpeg=shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("FFmpeg absent")
+    colors=((255,0,0),(0,255,0),(0,0,255),(255,255,0))
+    def chunk(tag,data):
+        return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data)&0xffffffff)
+    def png(path,w,h,alphas):
+        rows=[]
+        for y in range(h):
+            row=bytearray()
+            for x in range(w):
+                q=(y>=h//2)*2+(x>=w//2)
+                row.extend((*colors[q],alphas[q]))
+            rows.append(b"\x00"+row)
+        path.write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,6,0,0,0))+
+                         chunk(b"IDAT",zlib.compress(b"".join(rows)))+chunk(b"IEND",b""))
+    def video(args,target):
+        subprocess.run([ffmpeg,"-nostdin","-v","error",*args,"-an","-c:v","libx264",
+                        "-g","1","-threads","1","-pix_fmt","yuv420p",str(target)],check=True,timeout=30)
+    def pixel(raw,x,y):
+        i=(y*320+x)*3
+        return tuple(raw[i:i+3])
+    def expect(raw,x,y,expected,case,tolerance=45):
+        actual=pixel(raw,x,y)
+        if max(abs(a-b) for a,b in zip(actual,expected))>tolerance:
+            raise RuntimeError(f"{case}: ({x},{y}) attendu {expected}, obtenu {actual}")
+    with tempfile.TemporaryDirectory(prefix="studio-native-rotation-matrix-") as name:
+        folder=Path(name)
+        for file,color in (("black.mp4","black"),("white.mp4","white")):
+            video(["-f","lavfi","-i",f"color={color}:s=320x180:r=25:d=2"],folder/file)
+        cases=[]
+        for label,w,h,alphas in (("landscape",160,90,(255,)*4),
+                                  ("portrait",90,160,(255,)*4),
+                                  ("square",120,120,(255,)*4),
+                                  ("alpha",160,90,(0,128,255,255))):
+            file=label+".png"
+            png(folder/file,w,h,alphas)
+            cases.append((file,w,h,alphas))
+            if label in ("landscape","portrait"):
+                target=label+".mp4"
+                video(["-loop","1","-framerate","25","-i",str(folder/file),"-frames:v","50"],folder/target)
+                cases.append((target,w,h,alphas))
+        mlt=initialize(folder)
+        timings=[]
+        results=[]
+        for file,w,h,alphas in cases:
+            top={"id":"top","file":file,"kind":"image" if file.endswith(".png") else "video",
+                 "width":w,"height":h,"start":10,"source_in":0,"duration":20,
+                 "native_rotation":True,"effects":{"scale":60}}
+            layout={"width":320,"height":180,"fps_num":25,"fps_den":1,"total":50,"dynamic":True,"clips":[
+                {"id":"base","file":"white.mp4","width":320,"height":180,"start":0,"source_in":0,"duration":50},top]}
+            graph=DynamicGraph(mlt,layout,folder,folder/"black.mp4")
+            values_list=[{"rotation":a,"scale":60} for a in (0,15,30,45,90,135,180,270,359)]
+            values_list += [{"rotation":a,"scale":50,"x":x,"y":y,"opacity":opacity}
+                            for a,x,y,opacity in ((30,-15,10,50),(135,15,-10,75),(270,0,0,100))]
+            try:
+                baseline=graph.frame(15)
+                for values in values_list:
+                    case=f"{file} {values}"
+                    start=time.perf_counter()
+                    raw=graph.preview(15,{"clip":"top","values":values})
+                    timings.append(round((time.perf_counter()-start)*1000,3))
+                    a=math.radians(values["rotation"])
+                    c,s=math.cos(a),math.sin(a)
+                    scale=values["scale"]/100
+                    k=min(320*scale/(abs(w*c)+abs(h*s)),180*scale/(abs(w*s)+abs(h*c)))
+                    xoff=round(320*values.get("x",0)/100)
+                    yoff=round(180*values.get("y",0)/100)
+                    cx,cy=160+xoff,90+yoff
+                    opacity=values.get("opacity",100)/100
+                    sw,sh=int(320*scale)//2*2,int(180*scale)//2*2
+                    f=rotation_filter(values["rotation"])+f"scale={sw}:{sh}:force_original_aspect_ratio=decrease:force_divisible_by=2,format=rgba,colorchannelmixer=aa={opacity:.6f}"
+                    ffraw=subprocess.check_output([ffmpeg,"-nostdin","-v","error","-filter_complex_threads","1",
+                        "-f","lavfi","-i","color=white:s=320x180:r=25","-i",str(folder/file),
+                        "-filter_complex",f"[1:v]{f}[top];[0:v][top]overlay=x=(W-w)/2+({xoff}):y=(H-h)/2+({yoff}),format=rgb24[out]",
+                        "-map","[out]","-frames:v","1","-threads","1","-f","rawvideo","-"],timeout=20)
+                    if len(ffraw)!=320*180*3:
+                        raise RuntimeError(f"FFmpeg RGB divergent : {case}")
+                    for q,(dx,dy) in enumerate(((-w/4,-h/4),(w/4,-h/4),(-w/4,h/4),(w/4,h/4))):
+                        x,y=round(cx+k*(dx*c-dy*s)),round(cy+k*(dx*s+dy*c))
+                        alpha=alphas[q]/255*opacity
+                        expected=tuple(round(255*(1-alpha)+v*alpha) for v in colors[q])
+                        expect(raw,x,y,expected,"MLT "+case)
+                        expect(ffraw,x,y,expected,"FFmpeg "+case)
+                        expect(raw,x,y,pixel(ffraw,x,y),"Parité "+case,50)
+                    expect(raw,5,5,(255,255,255),case)
+                    expect(ffraw,5,5,(255,255,255),case)
+                if graph.frame(15)!=baseline or top["effects"]!={"scale":60}:
+                    raise RuntimeError(f"Restauration divergente : {file}")
+                for pos in (9,30):
+                    expect(graph.frame(pos),160,90,(255,255,255),f"{file} coupe {pos}")
+                results.append({"source":file,"cases":len(values_list)})
+            finally:
+                del graph
+                gc.collect()
+        print(json.dumps({"status":"ok","scope":"native rotation and FFmpeg sampled pixel parity; not full frame equivalence",
+                          "sources":results,"cases":len(timings),"median_ms":round(median(timings),3),"max_ms":max(timings)}))
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     modes=parser.add_mutually_exclusive_group()
     modes.add_argument("--check-png",action="store_true")
     modes.add_argument("--check-formats",action="store_true")
     modes.add_argument("--check-gestures",action="store_true")
+    modes.add_argument("--check-rotation-matrix",action="store_true")
     args=parser.parse_args()
     if args.check_png:
         check_png()
@@ -271,6 +378,8 @@ def main():
         check_formats()
     elif args.check_gestures:
         check_gestures()
+    elif args.check_rotation_matrix:
+        check_rotation_matrix()
     else:
         check_video()
 
