@@ -52,3 +52,54 @@ export function upsertPoint(curve:Curve|undefined,offset:number,value:number,dur
  if(!validCurve(next,duration,param))throw Error('Image clé hors limites.');
  return next;
 }
+
+const MAX_TIME=6*3600*240000;
+// Python round uses ties-to-even. Match its canonical integer boundaries.
+function rounded(v:number){const n=Math.floor(v),f=v-n;return f===.5?n+(Math.abs(n)%2):Math.round(v);}
+function slope(a:number,b:number,c:number,d:number,t:number){const s=1-t;return 3*(s*s*(b-a)+2*s*t*(c-b)+t*t*(d-c));}
+/** Restrict or extend a curve in clip-local ticks, with constant edge values. */
+export function sliceCurve(curve:Curve,oldDuration:number,start:number,duration:number,param:Parameter):Curve{
+ if(!validCurve(curve,oldDuration,param)||!integer(start,-MAX_TIME,MAX_TIME)||!integer(duration,1,MAX_TIME))throw Error('Découpe de courbe invalide.');
+ if(start===0&&duration===oldDuration)return structuredClone(curve);
+ const end=start+duration,offsets=[...new Set([start,end,...curve.points.filter(p=>start<p.offset&&p.offset<end).map(p=>p.offset)])].sort((a,b)=>a-b);
+ const bezier=curve.interpolation==='bezier'||curve.interpolation==='mixed';
+ const points:Point[]=offsets.map(offset=>{const value=rounded(evaluate(curve,offset));return {offset:offset-start,value,...(bezier?{in_value:value,out_value:value}:{}),...(curve.interpolation==='mixed'?{segment:'linear' as const}:{})};});
+ if(bezier){
+  for(let i=0;i<offsets.length-1;i++){
+   const a=offsets[i],b=offsets[i+1];
+   for(let j=1;j<curve.points.length;j++){
+    const l=curve.points[j-1],r=curve.points[j];
+    if(!(l.offset<=a&&a<b&&b<=r.offset))continue;
+    const m=mode(curve,l);if(curve.interpolation==='mixed')points[i].segment=m;
+    if(m!=='bezier')break;
+    const span=r.offset-l.offset,ra=(a-l.offset)/span,rb=(b-l.offset)/span;
+    const ta=timeParameter(l,r,ra),tb=timeParameter(l,r,rb),delta=(tb-ta)/3;
+    const cv=(t:number)=>cubic(l.value,l.out_value!,r.in_value!,r.value,t);
+    const dv=(t:number)=>slope(l.value,l.out_value!,r.in_value!,r.value,t);
+    points[i].out_value=rounded(cv(ta)+delta*dv(ta));points[i+1].in_value=rounded(cv(tb)-delta*dv(tb));
+    const x1=l.out_time??DEFAULT_HANDLE,x2=r.in_time??DEFAULT_HANDLE;
+    if(x1!==DEFAULT_HANDLE||x2!==DEFAULT_HANDLE){
+     const outgoing=rounded(delta*slope(0,x1,HANDLE_UNIT-x2,HANDLE_UNIT,ta)/(rb-ra));
+     const incoming=rounded(delta*slope(0,x1,HANDLE_UNIT-x2,HANDLE_UNIT,tb)/(rb-ra));
+     points[i].out_time=Math.max(0,Math.min(HANDLE_UNIT,outgoing));
+     points[i+1].in_time=Math.max(0,Math.min(HANDLE_UNIT-points[i].out_time!,incoming));
+    }
+    break;
+   }
+  }
+ }else{
+  const reduced:Point[]=[];
+  for(const p of points){
+   reduced.push(p);
+   while(reduced.length>=3){
+    const [a,b,c]=reduced.slice(-3);
+    const same=curve.interpolation==='hold'?a.value===b.value:BigInt(b.value-a.value)*BigInt(c.offset-a.offset)===BigInt(c.value-a.value)*BigInt(b.offset-a.offset);
+    if(!same)break;reduced.splice(reduced.length-2,1);
+   }
+  }
+  points.splice(0,points.length,...reduced);
+ }
+ const result:Curve={interpolation:curve.interpolation,points};
+ if(!validCurve(result,duration,param))throw Error('Découpe hors limites de points ou de poignées.');
+ return result;
+}
