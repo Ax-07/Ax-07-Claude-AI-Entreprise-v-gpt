@@ -133,7 +133,10 @@ class Store:
             self._expect(p, expected)
             doc = self.current(conn, pid)["document"]
             doc["name"], doc["archived"] = label(name), False
-            return self._create(conn, doc)
+            result=self._create(conn, doc)
+            from .automation_persistence import carry_revision
+            carry_revision(self,conn,pid,p["head"],1,doc,target_pid=result["id"])
+            return result
 
     @staticmethod
     def _expect(p, expected):
@@ -190,6 +193,10 @@ class Store:
         now = stamp()
         conn.execute("INSERT INTO studio_revisions VALUES(?,?,?,?,?,?,?)",
                      (pid, head, parent, action, cursor, raw, now))
+        # Carry sidecar curves atomically; undo/redo/restore use historical state.
+        from .automation_persistence import carry_revision
+        source_revision=p["head"] if action=="save" else target if action=="restore" else cursor
+        carry_revision(self,conn,pid,source_revision,head,json.loads(raw),structural=action=="save")
         conn.execute("UPDATE studio_projects SET head=?,cursor=?,redo=?,updated=? WHERE id=?",
                      (head, cursor, json.dumps(redo), now, pid))
         return self.current(conn, pid)

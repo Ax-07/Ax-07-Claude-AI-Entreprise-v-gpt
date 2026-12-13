@@ -47,4 +47,27 @@ class PersistenceTest(unittest.TestCase):
         self.assertEqual(load(self.s,self.pid,2,self.cid)["document"],self.doc)
         self.s.change(self.pid,2,"save",{**self.base["document"],"name":"New"})
         with self.assertRaises(Conflict):load(self.s,self.pid,2,self.cid)
-        self.assertIsNone(load(self.s,self.pid,3,self.cid)["document"])
+        carried=load(self.s,self.pid,3,self.cid)["document"]
+        self.assertEqual(carried["name"],"New")
+        self.assertEqual(carried["tracks"][0]["clips"][0]["automation"],self.doc["tracks"][0]["clips"][0]["automation"])
+    def test_move_history_and_duplicate(self):
+        save(self.s,self.pid,2,self.cid,0,self.doc)
+        moved=deepcopy(self.base["document"])
+        moved["tracks"][0]["clips"][0]["start"]=TICKS
+        self.s.change(self.pid,2,"save",moved)
+        self.assertEqual(load(self.s,self.pid,3,self.cid)["document"]["tracks"][0]["clips"][0]["automation"],
+                         self.doc["tracks"][0]["clips"][0]["automation"])
+        self.s.change(self.pid,3,"undo")
+        self.assertEqual(load(self.s,self.pid,4,self.cid)["document"],self.doc)
+        self.s.change(self.pid,4,"redo")
+        self.assertEqual(load(self.s,self.pid,5,self.cid)["document"]["tracks"][0]["clips"][0]["start"],TICKS)
+        copy=self.s.duplicate(self.pid,"Copie",5)
+        self.assertEqual(load(self.s,copy["id"],1,self.cid)["document"]["name"],"Copie")
+    def test_ambiguous_still_trim_is_atomic(self):
+        save(self.s,self.pid,2,self.cid,0,self.doc)
+        changed=deepcopy(self.base["document"])
+        changed["tracks"][0]["clips"][0]["duration"]=TICKS
+        with self.assertRaises(Conflict):self.s.change(self.pid,2,"save",changed)
+        self.assertEqual(self.s.get(self.pid),self.base)
+        self.assertEqual(load(self.s,self.pid,2,self.cid)["document"],self.doc)
+
