@@ -103,6 +103,9 @@ def _handle(handler, cfg, db, method, parts, q):
             if len(parts) == 3 and parts[0] == "assets" and parts[2] == "stream":
                 from .stream import serve
                 return serve(handler, store, parts[1])
+            if len(parts) == 3 and parts[0] == "assets" and parts[2] == "waveform":
+                from .waveform import serve
+                return serve(handler,cfg,store,parts[1])
             if len(parts) == 3 and parts[0] == "assets" and parts[2] == "thumbnail":
                 from .thumbnail import serve
                 return serve(handler, cfg, store, parts[1])

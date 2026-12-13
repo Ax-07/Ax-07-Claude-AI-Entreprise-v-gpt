@@ -4,6 +4,7 @@ import {clipLabel,snap,seconds,trackLabels,type Edit} from './timeline';
 import {gesturePreview,type GestureMode,type GesturePreview} from './clip-gesture';
 import {groupPreview,selectClips,type GroupPreview} from './group-gesture';
 import {MEDIA_DRAG_TYPE,mediaDropPreview,matchesMediaDrag,type MediaDrag,type DropPreview} from './media-drop';
+import ClipWaveform from './ClipWaveform';
 import {trackCode,rulerTicks,rulerLabel} from './timeline-appearance';
 const HEADER=184,ROW=58,TOP=32;
 type TrackField='locked'|'muted'|'hidden';
@@ -112,6 +113,7 @@ export default function Timeline({doc,assets,head,zoom,selected,editable,magnet,
  {t.clips.map(c=>{
   const x=HEADER+c.start*scale,y=TOP+i*ROW+6,cw=Math.max(3,c.duration*scale);
   const handle=Math.min(8,cw/3);
+  const asset=c.asset_id?assets.get(c.asset_id):undefined;
   const audio=['audio','music','narration'].includes(t.type),caption=['text','subtitle'].includes(t.type);
   const color=audio?'#145e52':caption?'#73531f':'#244e79',stripe=audio?'#58b9a2':caption?'#e1b45e':'#64a4e1';
   const showHandles=editable&&!t.locked&&cw>=12&&!(selected.length>1&&selected.includes(c.id));
@@ -124,6 +126,7 @@ export default function Timeline({doc,assets,head,zoom,selected,editable,magnet,
    <rect x={x+1} y={y+1} width={Math.max(1,cw-2)} height="17" rx="2" fill={stripe} opacity=".22" pointerEvents="none"/>
    {cw>12&&<line x1={x+2} x2={x+cw-2} y1={y+19} y2={y+19} stroke={stripe} opacity=".5" pointerEvents="none"/>}
    {cw>25&&<text x={x+Math.min(11,handle+4)} y={y+13} fontSize="10" fill="#ffffff" pointerEvents="none">{clipLabel(c,assets).slice(0,Math.max(1,Math.floor((cw-20)/7)))}</text>}
+   {asset?.kind==='audio'&&cw>=20&&<ClipWaveform asset={asset} clip={c} x={x+2} y={y+21} width={cw-4} height={ROW-35}/>}
    {showHandles&&<><rect data-trim="left" x={x} y={y} width={handle} height={ROW-12} rx="2" fill={stripe} opacity={selected.includes(c.id) ? .8 : .35} className="cursor-ew-resize"><title>Ajuster le début</title></rect><rect data-trim="right" x={x+cw-handle} y={y} width={handle} height={ROW-12} rx="2" fill={stripe} opacity={selected.includes(c.id) ? .8 : .35} className="cursor-ew-resize"><title>Ajuster la fin</title></rect></>}
    <title>{clipLabel(c,assets)} · {seconds(c.duration)} s</title>
   </g>;

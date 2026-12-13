@@ -7,6 +7,7 @@ import type {Asset} from '../features/studio/model.ts';
 import {parseAnimatedDoc,type AnimatedDoc} from '../features/studio/automation-document.ts';
 import * as Templates from '../features/studio/templates.ts';
 import * as Arrangements from '../features/studio/arrangements.ts';
+import {parseWaveform} from '../features/studio/waveform.ts';
 type IO={signal?:AbortSignal;fetcher?:typeof fetch};
 const root='/api/studio-edit';
 function projectPath(id:string){if(!ident(id))throw new ApiError(400,'Projet invalide.');return '/projects/'+id;}
@@ -247,4 +248,9 @@ export function loadAutomation(base:Project,clip:string,assets:Map<string,Asset>
 export function saveAutomation(base:Project,clip:string,version:number,document:AnimatedDoc,assets:Map<string,Asset>,io:IO={}){
  if(!parseAnimatedDoc(document,assets)||!Number.isSafeInteger(version)||version<0)throw new ApiError(400,'Brouillon invalide.');
  return request(automationPath(base,clip),x=>{const r=parseSavedAutomation(x,base,clip,assets);return r&&r.version>=version&&r.version<=version+1&&equal(r.document,document)?r:null;},io,{expected_revision:base.revision,expected_version:version,document});
+}
+
+export function getWaveform(asset:Asset,io:IO={}){
+ if(!ident(asset.id)||asset.kind!=='audio')throw new ApiError(400,'Source audio invalide.');
+ return request('/assets/'+asset.id+'/waveform',x=>parseWaveform(x,asset),io);
 }
