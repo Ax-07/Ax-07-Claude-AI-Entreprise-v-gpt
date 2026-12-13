@@ -1,4 +1,4 @@
-import {useRef,useState,type PointerEvent} from 'react';
+import {useMemo,useRef,useState,type PointerEvent} from 'react';
 import {Button} from '@/components/ui/button';
 import {Diamond,Trash2,ChevronLeft,ChevronRight} from 'lucide-react';
 import ClipWaveform from './ClipWaveform';
@@ -17,6 +17,11 @@ export default function AudioAutomationEditor({doc,clip,track,asset,assets,candi
  const current=candidate?.tracks.flatMap(t=>t.clips).find(c=>c.id===clip.id)??clip;
  const curve='automation' in current?(current as import('./automation-document').AnimatedClip).automation?.[param]:undefined;
  const shown=preview??curve,base=effectiveValue(current,param,0),[lo,hi]=BOUNDS[param];
+ const envelopes=(current as import('./automation-document').AnimatedClip).automation;
+ const effectiveEnvelope=useMemo(()=>({
+  volume:param==='volume'?shown:envelopes?.volume,
+  gain_db:param==='gain_db'?shown:envelopes?.gain_db,
+ }),[param,shown,envelopes]);
  const step=240000*doc.settings.fps_den/doc.settings.fps_num;
  const blocked=disabled||doc.archived||track.locked||track.hidden||!Number.isSafeInteger(step);
  const x=(offset:number)=>offset*W/clip.duration,y=(value:number)=>(hi-value/UNIT)*H/(hi-lo);
@@ -45,7 +50,7 @@ export default function AudioAutomationEditor({doc,clip,track,asset,assets,candi
     <div className="min-w-0">
      <svg ref={svg} viewBox={'0 0 '+W+' '+H} preserveAspectRatio="none" className="hq-automation-svg" aria-label="Courbe et forme d’onde audio" onDoubleClick={add} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();cancel();}if(e.key==='Delete'){e.preventDefault();e.stopPropagation();remove();}}}>
       <rect width={W} height={H} fill="var(--background)"/>
-      <ClipWaveform asset={asset} clip={clip} x={0} y={0} width={W} height={H}/>
+      <ClipWaveform asset={asset} clip={current} x={0} y={0} width={W} height={H} envelope={effectiveEnvelope}/>
       {Array.from({length:11},(_,i)=><line key={'v'+i} x1={i*W/10} x2={i*W/10} y1={0} y2={H} stroke="var(--border)" pointerEvents="none"/>)}
       {Array.from({length:5},(_,i)=><line key={'h'+i} x1={0} x2={W} y1={i*H/4} y2={i*H/4} stroke="var(--border)" pointerEvents="none"/>)}
       <path d={graphPath(shown,base,clip.duration,param,W,H)} fill="none" stroke="#f87171" strokeWidth="2" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
@@ -56,7 +61,7 @@ export default function AudioAutomationEditor({doc,clip,track,asset,assets,candi
     </div>
    </div>
   </div>
-  <p className="text-xs text-muted-foreground">Double-clic : ajouter une clé · Glisser : modifier temps et valeur · Suppr : supprimer la clé sélectionnée. Enregistre pour actualiser le rendu natif.</p>
+  <p className="text-xs text-muted-foreground">Forme d’onde effective (volume × gain × fondus, avant limiteur). Double-clic : ajouter une clé · Glisser : modifier temps et valeur · Suppr : supprimer la clé sélectionnée. Enregistre pour actualiser le son natif.</p>
   {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
  </section>;
 }

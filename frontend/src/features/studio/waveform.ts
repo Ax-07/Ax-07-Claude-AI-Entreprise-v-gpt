@@ -1,4 +1,22 @@
-import type {Asset} from './model.ts';
+import type {Asset,Clip} from './model.ts';
+import {evaluate,UNIT,type Curve} from './automation-curves.ts';
+export type AudioEnvelope={volume?:Curve;gain_db?:Curve};
+/** Same pre-limiter gain law as the native PCM automation compiler, in clip-local ticks. */
+export function waveformGain(clip:Pick<Clip,'duration'|'effects'>,offset:number,curves:AudioEnvelope={}){
+ const t=Math.max(0,Math.min(clip.duration,offset)),e=clip.effects??{};
+ const volume=curves.volume?evaluate(curves.volume,t)/UNIT:e.volume??100;
+ const gain=curves.gain_db?evaluate(curves.gain_db,t)/UNIT:e.gain_db??0;
+ const fade=Math.min(1,e.audio_in?t/e.audio_in:1,e.audio_out?(clip.duration-t)/e.audio_out:1);
+ return volume/100*Math.pow(10,gain/20)*fade;
+}
+/** Display approximation: apply the gain at each column's center. Keep signed
+ * over-range peaks for diagnostics; the renderer clips them to its channel lane. */
+export function effectiveColumns(source:readonly Peak[],clip:Pick<Clip,'duration'|'effects'>,curves:AudioEnvelope):Peak[]{
+ return source.map((p,i)=>{
+  const gain=waveformGain(clip,(i+.5)*clip.duration/source.length,curves);
+  return [p[0]*gain,p[1]*gain,p[2]*gain,p[3]*gain];
+ });
+}
 export type Peak=[number,number,number,number];
 export type Waveform={schema:1;asset_id:string;sha256:string;duration_ticks:number;peaks:Peak[]};
 export function parseWaveform(x:unknown,asset:Asset):Waveform|null{
