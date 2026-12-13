@@ -107,29 +107,18 @@ def prepare_layout(layout,snapshot,proxies,cancel,deadline):
                 clip.update(frames=proxy["frames"],fps_num=proxy["fps_num"],fps_den=proxy["fps_den"])
             clips.append(clip)
     require(len(clips)==len(layout["segments"]),"Couches dynamiques divergentes")
-    root=next(iter(proxies.values()))["path"].parent
-    remaining=128*1024*1024
-    oriented={}
-    for i,c in enumerate(clips):
+    for c in clips:
         _check(cancel,deadline)
-        rotation=c["effects"].get("rotation",0)
-        if not rotation:
-            continue
-        key=(c["file"],rotation)
-        if key in oriented:
-            src=oriented[key]
-            clips[i]={**c,**{k:src[k] for k in ("file","width","height","prepared_rotation")}}
-        else:
-            require(remaining>4096,"Quota de rotation atteint")
-            src=prepare_rotation(root,c,cancel,deadline,remaining)
-            remaining-=(root/src["file"]).stat().st_size
-            oriented[key]=src
-            clips[i]=src
+        c["native_rotation"]=True
     layout["dynamic"]=True
     layout["clips"]=clips
     return True
 
 LIVE_FIELDS={"x":(-100,100),"y":(-100,100),"scale":(25,200),"opacity":(0,100)}
+
+
+def live_fields(clip):
+    return {**LIVE_FIELDS,"rotation":(0,359)} if clip.get("native_rotation") else LIVE_FIELDS
 
 
 def revision_delta(before,after,layout):
@@ -147,9 +136,10 @@ def revision_delta(before,after,layout):
                 if c["id"] not in known:
                     continue
                 fx=c.get("effects",{})
-                values={k:fx.get(k,DEFAULTS[k]) for k in LIVE_FIELDS}
+                fields=live_fields(known[c["id"]])
+                values={k:fx.get(k,DEFAULTS[k]) for k in fields}
                 collect[c["id"]]=values
-                remaining={k:v for k,v in fx.items() if k not in LIVE_FIELDS}
+                remaining={k:v for k,v in fx.items() if k not in fields}
                 if remaining:
                     c["effects"]=remaining
                 else:
@@ -240,10 +230,11 @@ class DynamicGraph:
         require(isinstance(updates,dict) and set(updates)<=set(self.transforms),"Clips dynamiques inconnus")
         prepared=[]
         for cid,values in updates.items():
-            require(isinstance(values,dict) and set(values)==set(LIVE_FIELDS),"Propriétés dynamiques invalides")
-            for k,(lo,hi) in LIVE_FIELDS.items():
-                integer(values[k],lo,hi)
             _,clip=self.transforms[cid]
+            fields=live_fields(clip)
+            require(isinstance(values,dict) and set(values)==set(fields),"Propriétés dynamiques invalides")
+            for k,(lo,hi) in fields.items():
+                integer(values[k],lo,hi)
             effects={**clip.get("effects",{}),**values}
             prepared.append((clip,{k:v for k,v in effects.items() if v!=DEFAULTS[k]}))
         for clip,effects in prepared:

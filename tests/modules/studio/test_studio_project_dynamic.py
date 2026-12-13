@@ -37,6 +37,11 @@ class DynamicGeometryTest(unittest.TestCase):
         self.assertTrue(prepare_layout(layout,snapshot,proxies,None,10**20))
         self.assertEqual([c["id"] for c in layout["clips"]],["base","top"])
         self.assertEqual(layout["clips"][1]["duration"],25)
+        self.assertTrue(all(c["native_rotation"] for c in layout["clips"]))
+        top["effects"]["rotation"]=90
+        self.assertTrue(prepare_layout(layout,snapshot,proxies,None,10**20))
+        self.assertEqual(layout["clips"][1]["file"],"b.png")
+        self.assertEqual(layout["clips"][1]["width"],240)
         self.assertEqual(longest_gap(layout),50)
         fresh={k:v for k,v in layout.items() if k not in ("dynamic","clips")}
         proxies["a"]["width"]=180
@@ -58,6 +63,9 @@ class DynamicGeometryTest(unittest.TestCase):
         self.assertEqual(revision_delta(after,before,layout),{"c":{"x":0,"y":0,"scale":100,"opacity":100}})
         c["effects"]["rotation"]=90
         self.assertIsNone(revision_delta(before,after,layout))
+        layout["clips"][0]["native_rotation"]=True
+        self.assertEqual(revision_delta(before,after,layout),{"c":{"x":20,"y":0,"scale":100,"opacity":100,"rotation":90}})
+        self.assertEqual(revision_delta(after,before,layout),{"c":{"x":0,"y":0,"scale":100,"opacity":100,"rotation":0}})
         c["effects"].pop("rotation")
         c["start"]=1
         self.assertIsNone(revision_delta(before,after,layout))
@@ -85,3 +93,19 @@ class DynamicGeometryTest(unittest.TestCase):
         self.assertEqual(int(w),90)
         self.assertEqual(int(h),50)
         self.assertEqual(clip["effects"],{"scale":50})
+
+    def test_native_rotation_updates_atomic(self):
+        from ai_studio.studio.project_dynamic import DynamicGraph
+        from ai_studio.studio.models import StudioError
+        graph=DynamicGraph.__new__(DynamicGraph)
+        clip={"native_rotation":True,"effects":{"scale":60}}
+        graph.transforms={"c":(None,clip)}
+        values={"x":0,"y":0,"scale":60,"opacity":100,"rotation":45}
+        graph.apply_updates({"c":values})
+        self.assertEqual(clip["effects"],{"scale":60,"rotation":45})
+        for bad in (-1,360,True):
+            with self.assertRaises(StudioError):
+                graph.apply_updates({"c":{**values,"rotation":bad}})
+        self.assertEqual(clip["effects"],{"scale":60,"rotation":45})
+        graph.apply_updates({"c":{**values,"rotation":0}})
+        self.assertEqual(clip["effects"],{"scale":60})

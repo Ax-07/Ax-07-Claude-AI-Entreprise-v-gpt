@@ -356,7 +356,15 @@ def check_rotation_matrix():
                     raise RuntimeError(f"Restauration divergente : {file}")
                 for pos in (9,30):
                     expect(graph.frame(pos),160,90,(255,255,255),f"{file} coupe {pos}")
-                results.append({"source":file,"cases":len(values_list)})
+                committed={"x":0,"y":0,"scale":60,"opacity":100,"rotation":45}
+                expected=graph.preview(15,{"clip":"top","values":committed})
+                graph.apply_updates({"top":committed})
+                if graph.frame(15)!=expected:
+                    raise RuntimeError(f"Révision native divergente : {file}")
+                graph.apply_updates({"top":{**committed,"rotation":0}})
+                if graph.frame(15)!=baseline:
+                    raise RuntimeError(f"Annulation native divergente : {file}")
+                results.append({"source":file,"cases":len(values_list),"live_revision":True})
             finally:
                 del graph
                 gc.collect()
