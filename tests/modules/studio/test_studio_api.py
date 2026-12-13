@@ -42,3 +42,48 @@ class StudioApiTest(ServerBase):
         self.assertEqual(self.post(path,payload)[0],200)
         self.assertEqual(self.post(path,payload)[0],409)
         self.assertEqual(self.req("GET","/api/studio-edit/assets")[1][0]["license"],doc)
+
+    def test_native_preview_route_owner_and_origin(self):
+        from unittest.mock import patch
+        from ai_studio.studio import native_monitor
+        path="/api/studio-edit/native-monitor/"+"a"*32+"/preview"
+        data={"position":0,"expected_revision":1,"clip":"b"*32,"values":{"x":10}}
+        with patch.object(native_monitor,"preview",side_effect=lambda handler,store,sid,body:handler._send(200,body)) as call:
+            self.assertEqual(self.req("POST",path,data,session=False)[0],401)
+            self.assertEqual(self.req("POST",path,data,{"X-AI-Studio":"1","Origin":"https://other.invalid"})[0],403)
+            self.assertEqual(self.post(path,data)[0],200)
+            self.assertEqual(call.call_count,1)
+
+    def test_native_preview_contract(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from ai_studio.studio import native_monitor as nm, project_player as player
+        from ai_studio.studio.models import StudioError, Conflict
+        sid,cid,pid="a"*32,"b"*32,"c"*32
+        layout={"width":2,"height":2,"total":30,"dynamic":True,"clips":[{"id":cid,"start":0,"duration":30,"native_rotation":True}]}
+        box=player.Mailbox(memory=True)
+        box.ready(layout)
+        track={"locked":False,"hidden":False,"clips":[{"id":cid}]}
+        current=SimpleNamespace(id=sid,project=pid,revision=1,stale=False,box=box,target=0,alive=lambda:True,snapshot={"document":{"tracks":[track]}})
+        handler=SimpleNamespace(server=SimpleNamespace(server_port=1))
+        store=SimpleNamespace(cfg=self.cfg)
+        data={"position":0,"expected_revision":1,"clip":cid,"values":{"rotation":30}}
+        original=box.request_preview
+        def request(pos,override):
+            serial=original(pos,override)
+            box.deliver_preview(box.preview_pending,b"x"*12,(1,1))
+            return serial
+        with patch.object(nm,"owner",return_value="token"),patch.object(nm,"available",return_value=True),patch.object(nm.auth,"browser_valid",return_value=True),patch.object(nm,"_current",return_value=current),patch.object(box,"request_preview",side_effect=request),patch.object(nm,"_send_rgb") as send:
+            nm.preview(handler,store,sid,data)
+            self.assertEqual(send.call_args.kwargs,{"preview":True})
+            self.assertEqual(send.call_args.args[1],b"x"*12)
+            self.assertIsNone(box.view()[3])
+            with self.assertRaises(Conflict):
+                nm.preview(handler,store,sid,{**data,"expected_revision":2})
+            track["locked"]=True
+            with self.assertRaises(StudioError):
+                nm.preview(handler,store,sid,data)
+            track["locked"]=False
+            with self.assertRaises(StudioError):
+                nm.preview(handler,store,sid,{**data,"values":{"scale":0}})
+            self.assertEqual(send.call_count,1)

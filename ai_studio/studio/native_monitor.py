@@ -271,7 +271,7 @@ def serve_audio(handler,store,sid,revision):
         AUDIO_SLOT.release()
 
 
-def _send_rgb(handler,raw,metadata,timing=None):
+def _send_rgb(handler,raw,metadata,timing=None,*,preview=False):
     # Hors verrou : un client lent ne bloque ni seek ni fermeture.
     # Le client vérifie les métadonnées et ignore toute réponse devenue obsolète.
     handler.connection.settimeout(10)
@@ -289,6 +289,8 @@ def _send_rgb(handler,raw,metadata,timing=None):
                     ("X-Studio-Position",str(metadata[4])),("X-Studio-Width",str(metadata[5])),
                     ("X-Studio-Height",str(metadata[6]))):
             handler.send_header(k,v)
+        if preview:
+            handler.send_header("X-Studio-Preview","1")
         if timing is not None:
             for k,v in zip(("X-Studio-Decode-Us","X-Studio-IPC-Us","X-Studio-Server-Us"),timing):
                 handler.send_header(k,str(v))
@@ -359,6 +361,69 @@ def sample(handler,store,sid,data):
         if timing is not None:
             timing=(*timing,(time.monotonic_ns()-start_ns)//1000)
         return _send_rgb(handler,raw,metadata,timing)
+    finally:
+        FRAME_SLOT.release()
+
+
+def preview(handler,store,sid,data):
+    """Read-only gesture frame. No document mutation, no ordinary frame publication."""
+    start_ns=time.monotonic_ns()
+    ident(sid)
+    fields(data,("position","expected_revision","clip","values"))
+    revision=integer(data["expected_revision"],1,2**53-1)
+    cid=ident(data["clip"])
+    if not FRAME_SLOT.acquire(blocking=False):
+        return handler._send(503,{"error":"Décodage ou transfert déjà en cours"})
+    try:
+        server=handler.server
+        token=owner(handler)
+        with LOCK:
+            require(available(server),"Moniteur natif indisponible")
+            require(auth.browser_valid(store.cfg,token,server.server_port),"Session propriétaire expirée")
+            current=_current(server,store,token)
+            require(current is not None and current.id==sid,"Session de lecture inconnue")
+            if current.revision!=revision or current.stale:
+                raise Conflict("Révision de lecture divergente")
+            state,_,layout,_=current.box.view()
+            if state!="ready" or not current.alive() or current.box.stop.is_set():
+                raise Conflict("Moniteur non prêt")
+            require(current.box.memory and layout.get("dynamic"),"Aperçu temporaire indisponible")
+            tracks=current.snapshot["document"]["tracks"]
+            require(any(not track["locked"] and not track["hidden"] and
+                        any(c["id"]==cid for c in track["clips"]) for track in tracks),
+                    "Clip verrouillé, masqué ou inconnu")
+            pos=integer(data["position"],0,layout["total"]-1)
+            serial=current.box.request_preview(pos,{"clip":cid,"values":data["values"]})
+            require(serial is not None,"Moniteur non prêt")
+            with current.box.lock:
+                epoch=current.box.epoch
+            current.target=None
+        deadline=time.monotonic()+SAMPLE_TIMEOUT
+        while time.monotonic()<deadline:
+            with current.box.changed:
+                if current.box.stop.is_set() or current.box.state!="ready" or not current.alive():
+                    raise Conflict("Aperçu interrompu")
+                if current.box.epoch!=epoch:
+                    raise Conflict("Aperçu remplacé")
+                result=current.box.preview_result
+                if result is not None and result[:3]==(epoch,serial,pos):
+                    break
+                current.box.changed.wait(timeout=min(.05,max(0,deadline-time.monotonic())))
+        else:
+            raise Conflict("Aperçu non reçu dans le délai")
+        with LOCK:
+            require(auth.browser_valid(store.cfg,token,server.server_port),"Session propriétaire expirée")
+            if _current(server,store,token) is not current or current.revision!=revision or current.stale or current.box.stop.is_set():
+                raise Conflict("Session ou révision modifiée")
+            with current.box.lock:
+                if current.box.state!="ready" or not current.alive() or current.box.preview_result is not result or current.box.epoch!=epoch:
+                    raise Conflict("Aperçu remplacé")
+                raw,timing=result[3:]
+                width=integer(layout["width"],1,960)
+                height=integer(layout["height"],1,540)
+                require(isinstance(raw,bytes) and len(raw)==width*height*3,"Image RGB tronquée")
+                metadata=(current.id,current.project,revision,serial,pos,width,height)
+        return _send_rgb(handler,raw,metadata,(*timing,(time.monotonic_ns()-start_ns)//1000),preview=True)
     finally:
         FRAME_SLOT.release()
 

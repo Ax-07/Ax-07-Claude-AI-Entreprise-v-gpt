@@ -125,6 +125,8 @@ def _handle(handler, cfg, db, method, parts, q):
                 from . import native_monitor
                 if len(parts)==3 and parts[2]=="sample":
                     return native_monitor.sample(handler,store,parts[1],data)
+                if len(parts)==3 and parts[2]=="preview":
+                    return native_monitor.preview(handler,store,parts[1],data)
                 return handler._send(202,native_monitor.command(handler,store,parts[1:],data))
             if parts==["native-launch"]:
                 from .native_launch import launch
