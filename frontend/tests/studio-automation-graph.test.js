@@ -24,3 +24,14 @@ test('Bezier temporal handles clamp to opposite handle and preserve other keys',
  assert.throws(()=>moveGraphHandle(c,0,'in',0,0,24000,'volume'));
  assert.match(graphPath(c,0,24000,'volume',90,100),/C30 100 60 0 90 0/);
 });
+
+test('visual graph uses signed position, scale and opacity ranges',()=>{
+ assert.deepEqual(graphPosition(50,50,100,100,0,32000,8000,'x'),{offset:16000,value:0});
+ assert.equal(graphPosition(0,0,100,100,0,32000,8000,'scale').value,200000);
+ assert.equal(graphPosition(0,100,100,100,0,32000,8000,'scale').value,25000);
+ assert.equal(graphPosition(0,100,100,100,0,32000,8000,'opacity').value,0);
+ const c=smoothGraph({interpolation:'linear',points:[{offset:0,value:-100000},{offset:24000,value:100000}]});
+ const n=moveGraphHandle(c,0,'out',8000,200000,32000,'x');
+ assert.equal(n.points[0].out_value,100000);
+ assert.match(graphPath(c,0,24000,'x',90,100),/C30 100 60 0 90 0/);
+});
