@@ -65,6 +65,8 @@ class Monitor:
         elif not active and state in ("preparing","ready"):
             state,message="error","Lecteur interrompu."
         info=None if layout is None else {k:layout[k] for k in ("width","height","fps_num","fps_den","total")}
+        if info is not None and self.box.memory and layout.get("dynamic"):
+            info["preview"]=True
         return {"id":self.id,"project_id":self.project,"revision":self.revision,
                 "state":state,"message":message,"layout":info,"target":self.target,
                 "delivered":result[2] if state=="ready" and result is not None else None,

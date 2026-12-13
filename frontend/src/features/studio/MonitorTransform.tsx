@@ -5,8 +5,8 @@ import {streamHref} from './timeline';
 import {TICKS,type Asset,type Doc} from './model';
 
 export type TransformControls={doc:Doc;assets:Map<string,Asset>;selected:string|null;onSelect:(id:string)=>void;onTransform:(item:Visual,effects:Record<string,number>)=>void};
-type Gesture={item:Visual;initial:Transform;value:Transform;pointer:number;sx:number;sy:number;guideX?:number;guideY?:number;mode:'move'|'scale'|'rotate'};
-export default function MonitorTransform({controls,head,width:w,height:h,editable,snapEnabled,revision,confirmedRevision,pendingWrite,onLatency}:{controls:TransformControls;head:number;width:number;height:number;editable:boolean;snapEnabled:boolean;revision:number;confirmedRevision:number|null;pendingWrite:boolean;onLatency:(ms:number)=>void}){
+type Gesture={item:Visual;initial:Transform;value:Transform;pointer:number;sx:number;sy:number;guideX?:number;guideY?:number;mode:'move'|'scale'|'rotate';native?:boolean};
+export default function MonitorTransform({controls,head,width:w,height:h,editable,snapEnabled,revision,confirmedRevision,pendingWrite,onLatency,nativePreview,onPreview,onPreviewEnd}:{controls:TransformControls;head:number;width:number;height:number;editable:boolean;snapEnabled:boolean;revision:number;confirmedRevision:number|null;pendingWrite:boolean;onLatency:(ms:number)=>void;nativePreview:boolean;onPreview:(clip:string,value:Transform)=>void;onPreviewEnd:()=>void}){
  const {doc,assets,selected,onSelect,onTransform}=controls;
  const items=visuals(doc,assets,head),item=items.find(v=>v.clip.id===selected);
  const svg=useRef<SVGSVGElement>(null),preview=useRef<HTMLCanvasElement>(null),gesture=useRef<Gesture|null>(null);
@@ -35,7 +35,9 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
   ready();
   return()=>{alive=false;for(const el of local.values()){el.onerror=null;if(el instanceof HTMLVideoElement){el.onloadedmetadata=null;el.onseeked=null;el.onloadeddata=null;el.pause();el.removeAttribute('src');el.load();}else{el.onload=null;el.removeAttribute('src');}}};
  },[mediaKey]);
- function cancel(){gesture.current=null;setDraft(null);}
+ const endPreviewRef=useRef(onPreviewEnd);endPreviewRef.current=onPreviewEnd;
+ function cancel(){if(gesture.current?.native)endPreviewRef.current();gesture.current=null;setDraft(null);}
+ useEffect(()=>()=>endPreviewRef.current(),[]);
  useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&gesture.current){e.preventDefault();e.stopImmediatePropagation();cancel();}};window.addEventListener('keydown',key,true);window.addEventListener('blur',cancel);return()=>{window.removeEventListener('keydown',key,true);window.removeEventListener('blur',cancel);};},[]);
  useEffect(()=>{cancel();},[head,revision,editable]);
  useLayoutEffect(()=>{
@@ -47,7 +49,7 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
  },[held,head,revision,confirmedRevision,pendingWrite,onLatency]);
  useEffect(()=>{if(!held)return;const timeout=window.setTimeout(()=>setHeld(null),15000);return()=>window.clearTimeout(timeout);},[held]);
  useLayoutEffect(()=>{
-  if(!display||!loaded)return;
+  if(!display||display.native||!loaded)return;
   const ctx=preview.current?.getContext('2d');if(!ctx)return;
   ctx.fillStyle='black';ctx.fillRect(0,0,w,h);
   for(const i of items){
@@ -63,7 +65,7 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
   if(!editable||heldRef.current||e.button!==0||gesture.current)return;e.preventDefault();e.stopPropagation();onSelect(item.clip.id);
   if(item.track.locked)return;
   const {x,y}=point(e),initial=transform(item.clip);
-  const g={item,initial,value:initial,pointer:e.pointerId,sx:x,sy:y,mode};gesture.current=g;setDraft(g);svg.current!.setPointerCapture(e.pointerId);
+  const g={item,initial,value:initial,pointer:e.pointerId,sx:x,sy:y,mode,native:nativePreview&&mode!=='rotate'};gesture.current=g;setDraft(g);svg.current!.setPointerCapture(e.pointerId);
  }
  function move(e:PointerEvent){const g=gesture.current;if(!g||g.pointer!==e.pointerId)return;const {x,y}=point(e),b=geometry(w,h,g.item.asset,g.initial);
   let value=g.initial,guideX=-1,guideY=-1;
@@ -75,6 +77,7 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
    if(Math.hypot((x-g.sx)*rect.width/w,(y-g.sy)*rect.height/h)<1){value=g.initial;guideX=guideY=-1;}
   }else value=g.mode==='scale'?scaleTransform(g.initial,b.cx,b.cy,g.sx,g.sy,x,y):rotationTransform(g.initial,b.cx,b.cy,g.sx,g.sy,x,y);
   gesture.current={...g,value,guideX,guideY};setDraft(gesture.current);
+  if(g.native&&(g.value.x!==value.x||g.value.y!==value.y||g.value.scale!==value.scale))onPreview(g.item.clip.id,value);
  }
  function end(e:PointerEvent){const g=gesture.current;if(!g||g.pointer!==e.pointerId)return;move(e);const final=gesture.current!;cancel();if(svg.current?.hasPointerCapture(e.pointerId))svg.current.releasePointerCapture(e.pointerId);
   if(Object.keys(final.initial).some(k=>final.initial[k as keyof Transform]!==final.value[k as keyof Transform])){
@@ -85,7 +88,7 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
  const chosen=display?.item??item,t=display?.value??(chosen?transform(chosen.clip):null),b=chosen&&t?geometry(w,h,chosen.asset,t):null;
  const handle=Math.max(w,h)/90;
  return <>
-  {display&&loaded&&<canvas ref={preview} width={w} height={h} className="hq-native-transform-preview" aria-label="Aperçu local de transformation"/>}
+  {display&&!display.native&&loaded&&<canvas ref={preview} width={w} height={h} className="hq-native-transform-preview" aria-label="Aperçu local de transformation"/>}
   <svg ref={svg} viewBox={`0 0 ${w} ${h}`} className="hq-native-transform-overlay" style={{pointerEvents:editable&&!held?undefined:"none"}} aria-label="Transformation des clips" data-montage-gesture={draft?'active':undefined} onPointerMove={move} onPointerUp={end} onPointerCancel={cancel} onLostPointerCapture={cancel}>
    {items.map(i=>{const g=geometry(w,h,i.asset,transform(i.clip));return <rect key={i.clip.id} x={g.cx-g.width/2} y={g.cy-g.height/2} width={g.width} height={g.height} fill="transparent" pointerEvents={editable&&!held?"all":"none"} className={i.track.locked?'cursor-not-allowed':'cursor-move'} onPointerDown={e=>begin(e,i,'move')}/>;})}
    {draft&&draft.guideX!==undefined&&draft.guideX>=0&&<line x1={Math.max(1,Math.min(w-1,draft.guideX*w/2))} x2={Math.max(1,Math.min(w-1,draft.guideX*w/2))} y1={0} y2={h} stroke="#59e5ca" strokeWidth="1.5" vectorEffect="non-scaling-stroke" pointerEvents="none"/>}
@@ -99,6 +102,6 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
     </>}
    </g>}
   </svg>
-  {draft&&<span className="absolute z-30 bottom-1 left-1 bg-black/80 text-white text-xs px-1 pointer-events-none">{draft.value.x} / {draft.value.y} % · {draft.value.scale} % · {draft.value.rotation}°{!loaded?' · cadre seul (média non prêt)':' · aperçu local'}</span>}
+  {draft&&<span className="absolute z-30 bottom-1 left-1 bg-black/80 text-white text-xs px-1 pointer-events-none">{draft.value.x} / {draft.value.y} % · {draft.value.scale} % · {draft.value.rotation}°{draft.native?' · aperçu MLT':!loaded?' · cadre seul (média non prêt)':' · aperçu local'}</span>}
  </>;
 }

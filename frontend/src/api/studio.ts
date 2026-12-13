@@ -106,7 +106,7 @@ export async function launchNative(p:Project,confirmed:boolean,io:IO={}){
  return request('/native-launch',x=>record(x)&&Object.keys(x).length===4&&x.schema===1&&x.id===p.id&&x.revision===p.revision&&x.status==='started'?{id:p.id,revision:p.revision,status:'started' as const}:null,io,{id:p.id,expected_revision:p.revision,confirm:true});
 }
 
-export type MonitorLayout={width:number;height:number;fps_num:number;fps_den:number;total:number};
+export type MonitorLayout={width:number;height:number;fps_num:number;fps_den:number;total:number;preview?:boolean};
 export type MonitorState='preparing'|'ready'|'stopping'|'closed'|'error'|'stale';
 export type MonitorSession={id:string;project_id:string;revision:number;state:MonitorState;message:string;layout:MonitorLayout|null;target:number|null;delivered:number|null;frame_serial:number|null;active:boolean;blocked:boolean};
 export type MonitorStatus={schema:1;enabled:boolean;busy:boolean;session:MonitorSession|null};
@@ -120,8 +120,8 @@ function parseMonitor(x:unknown):MonitorStatus|null{
  if(typeof s.state!=='string'||!states.includes(s.state as MonitorState))return null;
  let layout:MonitorLayout|null=null;
  if(s.layout!==null){
-  const l=s.layout;if(!record(l)||Object.keys(l).length!==5||!monitorInt(l.width,1,960)||!monitorInt(l.height,1,540)||!monitorInt(l.fps_num,1,240000)||!monitorInt(l.fps_den,1,100000)||!monitorInt(l.total,1,72000000))return null;
-  layout={width:l.width,height:l.height,fps_num:l.fps_num,fps_den:l.fps_den,total:l.total};
+  const l=s.layout;if(!record(l)||(Object.keys(l).length!==5&&!(Object.keys(l).length===6&&l.preview===true))||!monitorInt(l.width,1,960)||!monitorInt(l.height,1,540)||!monitorInt(l.fps_num,1,240000)||!monitorInt(l.fps_den,1,100000)||!monitorInt(l.total,1,72000000))return null;
+  layout={width:l.width,height:l.height,fps_num:l.fps_num,fps_den:l.fps_den,total:l.total,...(l.preview===true?{preview:true}:{})};
  }
  if(s.state==='ready'&&(!layout||!s.active)||s.target!==null&&(!layout||!monitorInt(s.target,0,layout.total-1))||s.delivered!==null&&(!layout||!monitorInt(s.delivered,0,layout.total-1)||s.state!=='ready'||s.target!==s.delivered))return null;
  if(s.delivered===null?s.frame_serial!==null:!monitorInt(s.frame_serial,1,Number.MAX_SAFE_INTEGER))return null;
@@ -153,12 +153,18 @@ export async function sampleNativeFrame(s:MonitorSession,position:number,io:IO={
  const r=await (io.fetcher??globalThis.fetch)(root+'/native-monitor/'+s.id+'/sample',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal:io.signal,headers:{Accept:'application/octet-stream','Content-Type':'application/json','X-AI-Studio':'1'},body:JSON.stringify({position,expected_revision:s.revision})});
  return readNativeRGB(r,s,position,null);
 }
-async function readNativeRGB(r:Response,s:MonitorSession,position:number,serial:number|null):Promise<NativeFrame>{
+export async function previewNativeFrame(s:MonitorSession,position:number,clip:string,values:{x:number;y:number;scale:number},io:IO={}):Promise<NativeFrame>{
+ if(!ident(s.id)||!ident(s.project_id)||!ident(clip)||!monitorInt(s.revision,1,Number.MAX_SAFE_INTEGER)||s.state!=='ready'||!s.active||!s.layout?.preview||!monitorInt(position,0,s.layout.total-1)||!monitorInt(values.x,-100,100)||!monitorInt(values.y,-100,100)||!monitorInt(values.scale,25,200))throw new ApiError(400,'Aperçu de geste indisponible.');
+ const r=await (io.fetcher??globalThis.fetch)(root+'/native-monitor/'+s.id+'/preview',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',signal:io.signal,headers:{Accept:'application/octet-stream','Content-Type':'application/json','X-AI-Studio':'1'},body:JSON.stringify({position,expected_revision:s.revision,clip,values:{x:values.x,y:values.y,scale:values.scale}})});
+ return readNativeRGB(r,s,position,null,true);
+}
+async function readNativeRGB(r:Response,s:MonitorSession,position:number,serial:number|null,preview=false):Promise<NativeFrame>{
  const {width,height}=s.layout!,size=width*height*3;
  const invalid=()=>new ApiError(502,'Contrat RGB inattendu.');
  try{
   if(r.status!==200)throw new ApiError(r.status,'Image native non disponible ('+r.status+'). Relis l’état.');
   const expected={'Content-Type':'application/octet-stream','Content-Length':String(size),'X-Studio-Session':s.id,'X-Studio-Project':s.project_id,'X-Studio-Revision':String(s.revision),'X-Studio-Position':String(position),'X-Studio-Width':String(width),'X-Studio-Height':String(height)};
+  if(r.headers.get('X-Studio-Preview')!==(preview?'1':null))throw invalid();
   const decoded=r.headers.get('X-Studio-Serial');
   if(!decoded||!/^[1-9][0-9]{0,15}$/.test(decoded)||!monitorInt(Number(decoded),1,Number.MAX_SAFE_INTEGER)||serial!==null&&decoded!==String(serial))throw invalid();
   if(Object.entries(expected).some(([k,v])=>r.headers.get(k)!==v)||r.headers.has('Content-Encoding')||!r.body)throw invalid();

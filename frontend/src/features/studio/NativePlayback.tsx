@@ -1,9 +1,11 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Pause,Play,SkipBack,SkipForward,StepBack,StepForward,Volume2,VolumeX} from 'lucide-react';
 import {Button} from '@/components/ui/button';
-import {sampleNativeFrame,nativeFrameRGBA,getNativePCM,type NativePCM,type MonitorSession,type NativeTiming} from '@/api/studio';
+import {sampleNativeFrame,previewNativeFrame,nativeFrameRGBA,getNativePCM,type NativePCM,type MonitorSession,type NativeTiming} from '@/api/studio';
 import {TICKS} from './model';
 import MonitorTransform,{type TransformControls} from './MonitorTransform';
+import {GestureQueue} from './gesture-queue';
+import type {Transform} from './monitor-transform';
 import {NativeClock,framePosition} from './native-clock';
 import {NativeAudio} from './native-audio';
 import {transportShortcut} from './montage-shortcuts';
@@ -21,6 +23,8 @@ export default function NativePlayback({session,suspended=false,projectRevision,
  const activeRevision=useRef(session.revision),suspendedRef=useRef(suspended);
  const [confirmedRevision,setConfirmedRevision]=useState<number|null>(null),[transformLatency,setTransformLatency]=useState<number|null>(null);
  const recordLatency=useCallback((ms:number)=>setTransformLatency(Math.round(ms*10)/10),[]);
+ const gestureActive=useRef(false),gestureQueue=useRef<GestureQueue<{session:MonitorSession;position:number;clip:string;value:Transform},import('@/api/studio').NativeFrame>|null>(null);
+ const [gestureBusy,setGestureBusy]=useState(false),[gestureError,setGestureError]=useState('');
  const [shown,setShown]=useState<number|null>(null),[error,setError]=useState(''),[stats,setStats]=useState({count:0,skipped:0,fps:0});
  const [timing,setTiming]=useState<{native?:NativeTiming;httpMs:number;paintMs:number}|null>(null);
  const started=useRef(0);
@@ -85,12 +89,19 @@ export default function NativePlayback({session,suspended=false,projectRevision,
   let disposed=false,raf=0;
   const abort=new AbortController();
   const image=new ImageData(width,height);
+  const queue=new GestureQueue<{session:MonitorSession;position:number;clip:string;value:Transform},import('@/api/studio').NativeFrame>(
+   job=>previewNativeFrame(job.session,job.position,job.clip,job.value,{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(25000)])}),
+   (frame,job)=>{if(!disposed&&!suspendedRef.current&&current.current.revision===job.session.revision&&headRef.current===job.position){const ctx=canvas.current?.getContext('2d');if(ctx){nativeFrameRGBA(frame,image.data);ctx.putImageData(image,0,0);}}},
+   e=>{if(!disposed)setGestureError(e instanceof Error?e.message:'Aperçu natif interrompu.');},
+   ()=>{if(!disposed&&!gestureActive.current){setGestureBusy(false);clock.invalidate();}}
+  );
+  gestureQueue.current=queue;
   async function pump(){
    if(disposed)return;
    let due=false;
    const requestedSession=current.current;
    try{
-    if(suspendedRef.current){raf=requestAnimationFrame(()=>void pump());return;}
+    if(suspendedRef.current||gestureActive.current||queue.busy){raf=requestAnimationFrame(()=>void pump());return;}
     const audioPos=clock.playing&&pcm.current?.samples?audio.current!.position(fps_num,fps_den,total):undefined;
     const request=halted.current?null:clock.next(performance.now(),audioPos);
     if(request){
@@ -100,7 +111,7 @@ export default function NativePlayback({session,suspended=false,projectRevision,
      if(disposed)return;
      // Le geste courant accepte des images intermédiaires ; pause, inversion,
      // fin du geste et seek discret invalident les anciennes générations.
-     if(!suspendedRef.current&&requestedSession.revision===current.current.revision&&clock.accept(request)){
+     if(!suspendedRef.current&&!gestureActive.current&&requestedSession.revision===current.current.revision&&clock.accept(request)){
       const ctx=canvas.current?.getContext('2d');
       if(!ctx)throw Error('Canvas natif indisponible.');
       const drawStarted=performance.now();
@@ -150,8 +161,19 @@ export default function NativePlayback({session,suspended=false,projectRevision,
    }
   }
   raf=requestAnimationFrame(()=>void pump());
-  return()=>{disposed=true;cancelAnimationFrame(raf);abort.abort();};
+  return()=>{disposed=true;queue.close();gestureQueue.current=null;gestureActive.current=false;cancelAnimationFrame(raf);abort.abort();};
  },[clock,step,width,height,setHead,setPlaying,fps_num,fps_den,total,scrubMetrics]);
+ function previewGesture(clip:string,value:Transform){
+  if(suspendedRef.current||!current.current.layout?.preview||!gestureQueue.current)return;
+  gestureActive.current=true;setGestureBusy(true);setGestureError('');
+  gestureQueue.current.push({session:current.current,position:headRef.current,clip,value});
+ }
+ function finishGesture(){
+  if(!gestureActive.current)return;
+  gestureActive.current=false;gestureQueue.current?.cancel();
+  if(!gestureQueue.current?.busy){setGestureBusy(false);clock.invalidate();}
+ }
+ useLayoutEffect(()=>{if(suspended||playing||scrubbing)finishGesture();},[suspended,playing,scrubbing,position,projectRevision]);
  function cancelProbe(){
   if(!probe.current||probe.current.signal.aborted)return;
   probe.current.abort();previousScrubbing.current=false;setScrubbing(false);
@@ -202,7 +224,7 @@ export default function NativePlayback({session,suspended=false,projectRevision,
   setHead(Math.max(0,Math.min(total-1,pos))*step);
  }
  async function toggle(){
-  if(suspended)return;
+  if(suspended||gestureBusy)return;
   if(playing||starting){pause();return;}
   if((probe.current&&!probe.current.signal.aborted)||halted.current||scrubbing||audioState==='loading'||audioState==='error'||shown!==position)return;
   const token=++startToken.current;
@@ -241,10 +263,11 @@ export default function NativePlayback({session,suspended=false,projectRevision,
  });
  return <div className="grid gap-2" aria-busy={suspended}>
   <div className="relative min-h-48 bg-black rounded-lg flex items-center justify-center overflow-hidden">
-   <div className="hq-native-frame"><canvas ref={canvas} width={width} height={height} className="hq-native-frame-image" aria-label="Moniteur MLT natif"/>{transformControls&&!playing&&!starting&&!scrubbing&&!probeRunning&&!error&&<MonitorTransform controls={transformControls} head={position*step} width={width} height={height} editable={!suspended&&shown===position} snapEnabled={snapEnabled} revision={projectRevision} confirmedRevision={!suspended&&shown===position?confirmedRevision:null} pendingWrite={pendingWrite} onLatency={recordLatency}/>}</div>
+   <div className="hq-native-frame"><canvas ref={canvas} width={width} height={height} className="hq-native-frame-image" aria-label="Moniteur MLT natif"/>{transformControls&&!playing&&!starting&&!scrubbing&&!probeRunning&&!error&&<MonitorTransform controls={transformControls} head={position*step} width={width} height={height} editable={!suspended&&shown===position} snapEnabled={snapEnabled} revision={projectRevision} confirmedRevision={!suspended&&shown===position?confirmedRevision:null} pendingWrite={pendingWrite} onLatency={recordLatency} nativePreview={session.layout?.preview===true} onPreview={previewGesture} onPreviewEnd={finishGesture}/>}</div>
    {(suspended||shown===null)&&!error&&<p role="status" className="absolute bottom-2 right-2 rounded bg-black/70 text-xs text-white p-2">{suspended?"Actualisation du montage…":"Décodage de l’image…"}</p>}
   </div>
-  <fieldset disabled={suspended} className="grid gap-2 min-w-0 border-0 p-0 m-0">
+  {gestureError&&<p role="status" className="text-xs text-destructive">{gestureError}</p>}
+  <fieldset disabled={suspended||gestureBusy} className="grid gap-2 min-w-0 border-0 p-0 m-0">
   {transformControls&&<p className="text-xs text-muted-foreground" role="status">{playing?"Transformations : mettre en pause.":shown===null||shown!==position||scrubbing||starting||probeRunning?"Transformations : attendre l’image finale.":error?"Transformations indisponibles.":"Transformations : clique sur un média dans l’image pour le sélectionner et le déplacer."}</p>}
   <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Commandes de lecture native">
    <Button type="button" size="icon-sm" variant="outline" aria-label="Première image" title="Première image" onClick={()=>seek(0)}><SkipBack/></Button>
