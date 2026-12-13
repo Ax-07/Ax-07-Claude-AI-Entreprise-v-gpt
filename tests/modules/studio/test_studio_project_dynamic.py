@@ -90,8 +90,10 @@ class DynamicGeometryTest(unittest.TestCase):
         self.assertEqual(rect(layout,clip,0),"80 45 160 90 1.000000")
         rotated=rect(layout,clip,0,{"rotation":90})
         x,y,w,h,alpha=rotated.split()
-        self.assertEqual(int(w),90)
-        self.assertEqual(int(h),50)
+        self.assertEqual(int(w),160)
+        self.assertEqual(int(h),90)
+        for angle in (1,45,90,135,180,270,359):
+            self.assertEqual(rect(layout,clip,0,{"rotation":angle}),rect(layout,clip,0))
         self.assertEqual(clip["effects"],{"scale":50})
 
     def test_native_rotation_updates_atomic(self):

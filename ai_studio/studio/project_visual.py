@@ -6,7 +6,7 @@ from fractions import Fraction
 import shutil
 from .models import require, TICKS
 from .effects import DEFAULTS
-from .rotation import rotation_filter
+from .rotation import scaled_rotation_filter
 from .project_proxies import input_args, run, probe
 
 LIMIT=128*1024*1024
@@ -20,7 +20,6 @@ def filters(layout):
         e={**DEFAULTS,**c.get("effects",{})}
         start,end=c["start"],c["start"]+c["duration"]
         sw,sh=max(2,w*e["scale"]//200*2),max(2,h*e["scale"]//200*2)
-        rotation=rotation_filter(e["rotation"])
         local=f"trim=start_frame={c['source_in']}:end_frame={c['source_in']+c['duration']},setpts=PTS-STARTPTS,"
         fx=f"colorchannelmixer=aa={e['opacity']/100:.6f},"
         if e["video_in"]:
@@ -29,9 +28,8 @@ def filters(layout):
             fx+=f"fade=t=out:st={float(Fraction(c['duration'],1)/fps)-e['video_out']/TICKS:.9f}:d={e['video_out']/TICKS:.9f}:alpha=1,"
         # Un clip vidéo neutre conserve les bandes noires du chemin playlist.
         opaque=c.get("kind")!="image" and not c.get("effects")
-        pad="black" if opaque else "black@0"
-        chains.append(f"[{n}:v]{local}{rotation}scale={sw}:{sh}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
-                      f"format=rgba,pad={sw}:{sh}:(ow-iw)/2:(oh-ih)/2:color={pad},setsar=1,"
+        geometry=scaled_rotation_filter(sw,sh,e["rotation"],opaque=opaque)
+        chains.append(f"[{n}:v]{local}{geometry}"
                       f"{fx}setpts=PTS+{start}*{fps.denominator}/{fps.numerator}/TB[v{n}]")
         x,y=round(w*e["x"]/100),round(h*e["y"]/100)
         chains.append(f"[b{n-1}][v{n}]overlay=x=(W-w)/2+({x}):y=(H-h)/2+({y}):"

@@ -1,7 +1,7 @@
 """Graphe généré uniquement à partir de valeurs numériques et labels internes."""
 from ..models import TICKS
 from ..effects import DEFAULTS
-from ..rotation import rotation_filter
+from ..rotation import scaled_rotation_filter
 
 
 def secs(ticks):
@@ -33,15 +33,13 @@ def video_filters(plan, indexes):
         e={**DEFAULTS,**c.get("effects",{})}
         if any(e[k]!=DEFAULTS[k] for k in ("scale","x","y","rotation","opacity","video_in","video_out")):
             sw,sh=max(2,w*e["scale"]//200*2),max(2,h*e["scale"]//200*2)
-            rotate=rotation_filter(e["rotation"])
+            geometry=scaled_rotation_filter(sw,sh,e["rotation"])
             fx=f"colorchannelmixer=aa={e['opacity']/100:.6f},"
             if e["video_in"]:
                 fx+=f"fade=t=in:st=0:d={secs(e['video_in'])}:alpha=1,"
             if e["video_out"]:
                 fx+=f"fade=t=out:st={secs(c['duration']-e['video_out'])}:d={secs(e['video_out'])}:alpha=1,"
-            filters.append(f"[{i}:v:0]{trim},setpts=PTS-STARTPTS,fps={fps},{rotate}"
-                           f"scale={sw}:{sh}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
-                           f"format=rgba,pad={sw}:{sh}:(ow-iw)/2:(oh-ih)/2:color=black@0,setsar=1,"
+            filters.append(f"[{i}:v:0]{trim},setpts=PTS-STARTPTS,fps={fps},{geometry}"
                            +fx+f"setpts=PTS+{start}/TB[v{n}]")
             x,y=round(w*e["x"]/100),round(h*e["y"]/100)
             filters.append(f"[{previous}][v{n}]overlay=x=(W-w)/2+({x}):y=(H-h)/2+({y}):"

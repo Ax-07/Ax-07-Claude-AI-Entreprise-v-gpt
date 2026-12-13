@@ -2,7 +2,7 @@
 import shutil
 import subprocess
 import unittest
-from ai_studio.studio.rotation import rotation_filter
+from ai_studio.studio.rotation import rotation_filter, scaled_rotation_filter
 from ai_studio.studio.models import StudioError
 
 class RotationFiltersTest(unittest.TestCase):
@@ -36,3 +36,16 @@ class RotationFiltersTest(unittest.TestCase):
         for angle in (-1,360,True,45.5):
             with self.assertRaises(StudioError):
                 validate_effects({"rotation":angle},240000,"image")
+
+    @unittest.skipUnless(shutil.which("ffmpeg"),"FFmpeg absent")
+    def test_scale_independent_of_angle(self):
+        import math
+        for angle in (0,15,45,90,135,270,359):
+            f=scaled_rotation_filter(160,120,angle).rstrip(",")
+            # Count opaque pixels on a large transparent canvas: rotation may
+            # alter edge sampling, but must not shrink the red rectangle.
+            f+=",pad=320:320:(ow-iw)/2:(oh-ih)/2:color=black@0"
+            raw=subprocess.check_output([shutil.which("ffmpeg"),"-nostdin","-v","error","-filter_threads","1","-f","lavfi","-i","color=red:s=100x60:r=25","-vf",f,"-frames:v","1","-threads","1","-pix_fmt","rgba","-f","rawvideo","-"],timeout=20)
+            self.assertEqual(len(raw),320*320*4)
+            opaque=sum(v>200 for v in raw[3::4])
+            self.assertAlmostEqual(opaque,160*96,delta=800,msg=str(angle))

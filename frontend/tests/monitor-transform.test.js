@@ -34,5 +34,6 @@ test('free rotation, shift snap and rotated handles',()=>{
  assert.equal(rotationTransform(t,0,0,100,0,100*Math.cos(a),100*Math.sin(a),true).rotation,30);
  assert.equal(resizeCursor(1,0,90),'ns-resize');
  const b=geometry(320,180,{width:160,height:90},{...t,rotation:45});
- assert.ok(Math.abs(b.width-180)<1e-8&&Math.abs(b.height-180)<1e-8);
+ assert.equal(b.dw,320);assert.equal(b.dh,180);
+ assert.ok(Math.abs(b.width-500/Math.sqrt(2))<1e-8&&Math.abs(b.height-500/Math.sqrt(2))<1e-8);
 });

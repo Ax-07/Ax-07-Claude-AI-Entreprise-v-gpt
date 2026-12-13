@@ -50,7 +50,7 @@ export class MontagePreview{
    const item=active.visual,n=this.nodes.get('v:'+item.clip.id),el=n?.el;
    if(el instanceof HTMLImageElement&&el.complete&&el.naturalWidth||el instanceof HTMLVideoElement&&el.readyState>=2&&el.videoWidth){
     const sw=el instanceof HTMLImageElement?el.naturalWidth:el.videoWidth,sh=el instanceof HTMLImageElement?el.naturalHeight:el.videoHeight,e:Record<EffectKey,number>={...defaults,...item.clip.effects};
-    const angle=e.rotation*Math.PI/180,co=Math.abs(Math.cos(angle)),si=Math.abs(Math.sin(angle)),k=Math.min(c.width/(sw*co+sh*si),c.height/(sw*si+sh*co))*e.scale/100;
+    const k=Math.min(c.width/sw,c.height/sh)*e.scale/100;
     ctx.save();ctx.globalAlpha=previewOpacity(item.clip,this.t);ctx.translate(c.width*(.5+e.x/100),c.height*(.5+e.y/100));ctx.rotate(e.rotation*Math.PI/180);ctx.drawImage(el,-sw*k/2,-sh*k/2,sw*k,sh*k);ctx.restore();
    }
   }

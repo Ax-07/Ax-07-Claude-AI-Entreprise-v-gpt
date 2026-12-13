@@ -1,7 +1,7 @@
 """Composition MLT affine sur proxies qualifiés, sans export intermédiaire."""
 from copy import deepcopy
 from fractions import Fraction
-from math import gcd, sin, cos, radians
+from math import gcd
 import shutil
 from .project_proxies import input_args,run,probe
 from .effects import DEFAULTS
@@ -14,11 +14,8 @@ def rect(layout,clip,pos,override=None):
     sw,sh=max(2,w*e["scale"]//200*2),max(2,h*e["scale"]//200*2)
     aw,ah=clip["width"],clip["height"]
     if clip.get("native_rotation"):
-        angle=integer(e["rotation"],-360,360)
-        a=radians(angle)
-        bw=abs(aw*cos(a))+abs(ah*sin(a))
-        bh=abs(aw*sin(a))+abs(ah*cos(a))
-        k=min(sw/bw,sh/bh)
+        integer(e["rotation"],-360,360)
+        k=min(Fraction(sw,aw),Fraction(sh,ah))
     else:
         require(e["rotation"]==clip.get("prepared_rotation",0),"Rotation : proxy source orienté requis")
         k=min(Fraction(sw,aw),Fraction(sh,ah))

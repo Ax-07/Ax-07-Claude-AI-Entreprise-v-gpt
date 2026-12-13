@@ -13,7 +13,7 @@ export function geometry(w:number,h:number,asset:Asset,t:Transform){
  const aw=asset.width||w,ah=asset.height||h;
  const a=t.rotation*Math.PI/180,c=Math.abs(Math.cos(a))<1e-12?0:Math.abs(Math.cos(a)),s=Math.abs(Math.sin(a))<1e-12?0:Math.abs(Math.sin(a));
  const bw=aw*c+ah*s,bh=aw*s+ah*c;
- const k=Math.min(w/bw,h/bh)*t.scale/100;
+ const k=Math.min(w/aw,h/ah)*t.scale/100;
  const dw=aw*k,dh=ah*k,cx=w*(.5+t.x/100),cy=h*(.5+t.y/100);
  return {cx,cy,dw,dh,width:bw*k,height:bh*k};
 }

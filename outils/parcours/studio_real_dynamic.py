@@ -231,7 +231,7 @@ def check_gestures():
             angle=math.radians(values.get("rotation",0))
             c,s=math.cos(angle),math.sin(angle)
             scale=values.get("scale",60)/100
-            k=min(320*scale/(abs(w*c)+abs(h*s)),180*scale/(abs(w*s)+abs(h*c)))
+            k=min(320*scale/w,180*scale/h)
             cx=160+round(320*values.get("x",0)/100)
             cy=90+round(180*values.get("y",0)/100)
             for (dx,dy),color in zip(((-w/4,-h/4),(w/4,-h/4),(-w/4,h/4),(w/4,h/4)),colors):
@@ -264,7 +264,7 @@ def check_rotation_matrix():
     import struct
     import zlib
     from statistics import median
-    from ai_studio.studio.rotation import rotation_filter
+    from ai_studio.studio.rotation import scaled_rotation_filter
     ffmpeg=shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("FFmpeg absent")
@@ -330,13 +330,13 @@ def check_rotation_matrix():
                     a=math.radians(values["rotation"])
                     c,s=math.cos(a),math.sin(a)
                     scale=values["scale"]/100
-                    k=min(320*scale/(abs(w*c)+abs(h*s)),180*scale/(abs(w*s)+abs(h*c)))
+                    k=min(320*scale/w,180*scale/h)
                     xoff=round(320*values.get("x",0)/100)
                     yoff=round(180*values.get("y",0)/100)
                     cx,cy=160+xoff,90+yoff
                     opacity=values.get("opacity",100)/100
                     sw,sh=int(320*scale)//2*2,int(180*scale)//2*2
-                    f=rotation_filter(values["rotation"])+f"scale={sw}:{sh}:force_original_aspect_ratio=decrease:force_divisible_by=2,format=rgba,colorchannelmixer=aa={opacity:.6f}"
+                    f=scaled_rotation_filter(sw,sh,values["rotation"])+f"colorchannelmixer=aa={opacity:.6f}"
                     ffraw=subprocess.check_output([ffmpeg,"-nostdin","-v","error","-filter_complex_threads","1",
                         "-f","lavfi","-i","color=white:s=320x180:r=25","-i",str(folder/file),
                         "-filter_complex",f"[1:v]{f}[top];[0:v][top]overlay=x=(W-w)/2+({xoff}):y=(H-h)/2+({yoff}),format=rgb24[out]",
