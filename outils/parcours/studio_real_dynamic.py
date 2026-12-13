@@ -502,6 +502,8 @@ def check_rotated_automation():
                     for x in range(160)) for y in range(90))
         png=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",160,90,8,6,0,0,0))+chunk(b"IDAT",zlib.compress(pixels))+chunk(b"IEND",b"")
         (folder/"alpha.png").write_bytes(png)
+        # Initialize plugin isolation once for this temporary directory.
+        mlt=initialize(folder)
         results=[]
         for angle in (0,45,90,135,270,359):
             top={"id":"top","file":"alpha.png","kind":"image","width":160,"height":90,
@@ -513,6 +515,7 @@ def check_rotated_automation():
                     "dynamic":True,"automation_preview":True,"clips":[
                     {"id":"base","file":"red.mp4","kind":"video","width":320,"height":180,
                      "start":0,"source_in":0,"duration":50},top]}
+            print(f"Qualification rotation {angle}°",file=sys.stderr,flush=True)
             original=deepcopy(layout)
             graph_file=folder/"automation.ffgraph"
             graph_file.write_text(";\n".join(visual_filters(layout)),encoding="ascii")
@@ -533,7 +536,7 @@ def check_rotated_automation():
             size=320*180*3
             if len(exported)!=50*size:
                 raise RuntimeError("Nombre d'images divergent")
-            graph=DynamicGraph(initialize(folder),layout,folder,folder/"black.mp4")
+            graph=DynamicGraph(mlt,layout,folder,folder/"black.mp4")
             metrics=[]
             try:
                 for pos in reversed(range(50)):
