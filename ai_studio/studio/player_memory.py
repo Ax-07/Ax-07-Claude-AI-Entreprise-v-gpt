@@ -19,7 +19,7 @@ from .models import require
 
 HEADER=struct.Struct("<4sIQQQQ")
 MAGIC=b"HQF1"
-READY,REQUEST,RESULT,UPDATE,UPDATED=1,2,3,4,5
+READY,REQUEST,RESULT,UPDATE,UPDATED,PREVIEW,PREVIEW_RESULT=1,2,3,4,5,6,7
 MAX_UPDATE=8192
 MAX_BYTES=960*540*3
 WAIT_MS=50
@@ -38,7 +38,7 @@ def packet(kind,serial=0,pos=0,size=0,decode_ns=0):
 
 def unpack(raw):
     magic,kind,serial,pos,size,decode_ns=HEADER.unpack(raw)
-    require(magic==MAGIC and kind in (READY,REQUEST,RESULT,UPDATE,UPDATED),"Protocole mémoire MLT divergent")
+    require(magic==MAGIC and kind in (READY,REQUEST,RESULT,UPDATE,UPDATED,PREVIEW,PREVIEW_RESULT),"Protocole mémoire MLT divergent")
     return kind,serial,pos,size,decode_ns
 
 
@@ -132,6 +132,12 @@ class Channel:
         self.memory.buf[HEADER.size:HEADER.size+len(raw)]=raw
         self.memory.buf[:HEADER.size]=packet(UPDATE,serial,0,len(raw),0)
 
+    def write_preview(self,serial,pos,override):
+        raw=json.dumps(override,separators=(",",":"),ensure_ascii=True).encode("ascii")
+        require(0<len(raw)<=MAX_UPDATE,"Message de geste hors limites")
+        self.memory.buf[HEADER.size:HEADER.size+len(raw)]=raw
+        self.memory.buf[:HEADER.size]=packet(PREVIEW,serial,pos,len(raw),0)
+
     def read_update(self,size):
         require(0<size<=MAX_UPDATE,"Message de transformation hors limites")
         return json.loads(bytes(self.memory.buf[HEADER.size:HEADER.size+size]))
@@ -158,6 +164,16 @@ def serve(graph,channel):
             graph.apply_updates(channel.read_update(size))
             last=serial
             channel.write(UPDATED,serial)
+            channel.reply.signal()
+            continue
+        if kind==PREVIEW:
+            require(serial>last and decode_ns==0,"Demande de geste IPC invalide")
+            override=channel.read_update(size)
+            start=time.monotonic_ns()
+            raw=graph.preview(pos,override)
+            decode=time.monotonic_ns()-start
+            last=serial
+            channel.write(PREVIEW_RESULT,serial,pos,raw,decode)
             channel.reply.signal()
             continue
         require(kind==REQUEST and serial>last and size==0 and decode_ns==0
@@ -196,8 +212,9 @@ def exchange(proc,channel,layout,box,check_revision,pcm=None):
             next_check=time.monotonic()+RECHECK_SECONDS
         with box.changed:
             update=box.update
+            preview,box.preview_pending=box.preview_pending,None
             request,box.pending=box.pending,None
-            if request is None and update is None:
+            if request is None and update is None and preview is None:
                 box.changed.wait(timeout=.05)
                 continue
         if update is not None:
@@ -210,14 +227,20 @@ def exchange(proc,channel,layout,box,check_revision,pcm=None):
             check_revision()
             box.updated(serial)
             continue
-        _,serial,pos=request
+        if preview is not None:
+            _,serial,pos,override=preview
+        else:
+            _,serial,pos=request
         start=time.monotonic_ns()
-        channel.write(REQUEST,serial,pos)
+        if preview is not None:
+            channel.write_preview(serial,pos,override)
+        else:
+            channel.write(REQUEST,serial,pos)
         channel.request.signal()
         if not wait_reply(time.monotonic()+FRAME_TIMEOUT):
             return
         kind,actual_serial,actual_pos,size,decode_ns=channel.header()
-        require(kind==RESULT and actual_serial==serial and actual_pos==pos
+        require(kind==(PREVIEW_RESULT if preview is not None else RESULT) and actual_serial==serial and actual_pos==pos
                 and size==channel.size,"Réponse mémoire MLT divergente")
         raw=channel.pixels()
         elapsed=time.monotonic_ns()-start
@@ -225,4 +248,8 @@ def exchange(proc,channel,layout,box,check_revision,pcm=None):
         if time.monotonic()>=next_check:
             check_revision()
             next_check=time.monotonic()+RECHECK_SECONDS
-        box.deliver(request,raw,(decode_ns//1000,(elapsed-decode_ns)//1000))
+        timing=(decode_ns//1000,(elapsed-decode_ns)//1000)
+        if preview is not None:
+            box.deliver_preview(preview,raw,timing)
+        else:
+            box.deliver(request,raw,timing)

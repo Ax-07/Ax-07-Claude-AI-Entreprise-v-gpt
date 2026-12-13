@@ -117,3 +117,32 @@ class PlayerTest(unittest.TestCase):
         self.assertEqual(box.audio_data(),pcm)
         self.assertEqual(box.update_count,1)
         self.assertGreater(box.request(4,seek=True),old[0])
+
+    def test_preview_coalesces_and_never_replaces_regular_result(self):
+        layout={**LAYOUT,"dynamic":True,"clips":[{"id":"c","start":0,"duration":150,"native_rotation":True}]}
+        box=p.Mailbox(memory=True)
+        box.ready(layout,b"pcm")
+        first=box.request_preview(4,{"clip":"c","values":{"x":1}})
+        old=box.preview_pending
+        for x in range(2,100):
+            serial=box.request_preview(4,{"clip":"c","values":{"x":x}})
+        self.assertGreater(serial,first)
+        self.assertEqual(box.preview_pending[3]["values"],{"x":99})
+        box.deliver_preview(old,b"old",(1,2))
+        self.assertIsNone(box.preview_result)
+        latest=box.preview_pending
+        box.deliver_preview(latest,b"preview",(1,2))
+        self.assertEqual(box.preview_result[3],b"preview")
+        self.assertIsNone(box.view()[3])
+        box.request(4,seek=True)
+        self.assertIsNone(box.preview_pending)
+        self.assertIsNone(box.preview_result)
+        box.deliver_preview(latest,b"late",(1,2))
+        self.assertIsNone(box.preview_result)
+        self.assertEqual(box.audio_data(),b"pcm")
+        with self.assertRaises(StudioError):
+            box.request_preview(4,{"clip":"c","values":{"scale":0}})
+        with self.assertRaises(StudioError):
+            box.request_preview(4,{"clip":"c","values":{"rotation":True}})
+        with self.assertRaises(StudioError):
+            box.request_preview(4,{"clip":"other","values":{"x":1}})

@@ -249,6 +249,10 @@ class DynamicGraph:
         for clip,effects in prepared:
             clip["effects"]=effects
 
+    def preview(self,pos,override):
+        cid,values=validate_preview(self.layout,pos,override)
+        return self.frame(pos,(cid,values))
+
     def frame(self,pos,override=None):
         require(type(pos) is int and 0<=pos<self.layout["total"],"Image hors timeline")
         for cid,(effect,c) in self.transforms.items():
@@ -277,3 +281,22 @@ class DynamicGraph:
         raw=bytes(frame.get_image(self.mlt.mlt_image_rgb,w,h))
         require(len(raw)==w*h*3,"RGB dynamique divergent")
         return raw
+
+
+PREVIEW_FIELDS={**LIVE_FIELDS,"rotation":(-360,360)}
+
+
+def validate_preview(layout,pos,override):
+    require(layout.get("dynamic") and type(pos) is int and 0<=pos<layout["total"],"Position de geste invalide")
+    require(isinstance(override,dict) and set(override)=={"clip","values"},"Geste invalide")
+    cid=override["clip"]
+    require(isinstance(cid,str) and 0<len(cid)<=32,"Identifiant de geste invalide")
+    clip=next((c for c in layout["clips"] if c["id"]==cid),None)
+    require(clip is not None and clip["start"]<=pos<clip["start"]+clip["duration"],"Clip absent de cette image")
+    values=override["values"]
+    require(isinstance(values,dict) and 0<len(values)<=len(PREVIEW_FIELDS) and set(values)<=set(PREVIEW_FIELDS),"Propriétés de geste invalides")
+    for key,value in values.items():
+        integer(value,*PREVIEW_FIELDS[key])
+    if "rotation" in values:
+        require(clip.get("native_rotation") or values["rotation"]==clip.get("prepared_rotation",0),"Rotation temporaire non qualifiée")
+    return cid,dict(values)

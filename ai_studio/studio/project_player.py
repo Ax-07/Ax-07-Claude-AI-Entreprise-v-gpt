@@ -35,6 +35,8 @@ class Mailbox:
         self.message=""
         self.layout=None
         self.pending=None
+        self.preview_pending=None
+        self.preview_result=None
         self.result=None
         self.serial=0
         self.epoch=0
@@ -56,7 +58,7 @@ class Mailbox:
                 return False
             self.epoch+=1
             self.serial+=1
-            self.pending=self.result=self.timing=None
+            self.pending=self.result=self.timing=self.preview_pending=self.preview_result=None
             self.update=(self.serial,updates)
             self.state="preparing"
             self.message="Actualisation des transformations…"
@@ -78,6 +80,7 @@ class Mailbox:
             if self.state!="ready" or self.stop.is_set():
                 return None
             require(type(pos) is int and 0<=pos<self.layout["total"],"Image hors timeline")
+            self.preview_pending=self.preview_result=None
             if seek:
                 self.epoch+=1
                 self.result=self.timing=None
@@ -85,6 +88,26 @@ class Mailbox:
             self.pending=(self.epoch,self.serial,pos)
             self.changed.notify_all()
             return self.epoch
+
+    def request_preview(self,pos,override):
+        """One transient request in flight, one replaceable slot, never a saved edit."""
+        from .project_dynamic import validate_preview
+        with self.changed:
+            if not self.memory or self.state!="ready" or self.stop.is_set():
+                return None
+            cid,values=validate_preview(self.layout,pos,override)
+            self.epoch+=1
+            self.serial+=1
+            self.pending=self.result=self.timing=self.preview_result=None
+            self.preview_pending=(self.epoch,self.serial,pos,{"clip":cid,"values":values})
+            self.changed.notify_all()
+            return self.serial
+
+    def deliver_preview(self,request,raw,timing):
+        with self.changed:
+            if not self.stop.is_set() and self.state=="ready" and request[0]==self.epoch:
+                self.preview_result=(*request[:3],raw,timing)
+                self.changed.notify_all()
 
     def take(self):
         with self.lock:
@@ -109,7 +132,7 @@ class Mailbox:
     def finish(self,state,message=""):
         with self.lock:
             self.state,self.message=state,message
-            self.pending=self.result=self.pcm=self.timing=self.update=None
+            self.pending=self.result=self.pcm=self.timing=self.update=self.preview_pending=self.preview_result=None
             self.changed.notify_all()
 
 
