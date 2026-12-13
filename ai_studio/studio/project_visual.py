@@ -6,6 +6,7 @@ from fractions import Fraction
 import shutil
 from .models import require, TICKS
 from .effects import DEFAULTS
+from .rotation import rotation_filter
 from .project_proxies import input_args, run, probe
 
 LIMIT=128*1024*1024
@@ -19,7 +20,7 @@ def filters(layout):
         e={**DEFAULTS,**c.get("effects",{})}
         start,end=c["start"],c["start"]+c["duration"]
         sw,sh=max(2,w*e["scale"]//200*2),max(2,h*e["scale"]//200*2)
-        rotation={0:"",90:"transpose=clock,",180:"hflip,vflip,",270:"transpose=cclock,"}[e["rotation"]]
+        rotation=rotation_filter(e["rotation"])
         local=f"trim=start_frame={c['source_in']}:end_frame={c['source_in']+c['duration']},setpts=PTS-STARTPTS,"
         fx=f"colorchannelmixer=aa={e['opacity']/100:.6f},"
         if e["video_in"]:

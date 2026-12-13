@@ -1,6 +1,7 @@
 """Graphe généré uniquement à partir de valeurs numériques et labels internes."""
 from ..models import TICKS
 from ..effects import DEFAULTS
+from ..rotation import rotation_filter
 
 
 def secs(ticks):
@@ -32,7 +33,7 @@ def video_filters(plan, indexes):
         e={**DEFAULTS,**c.get("effects",{})}
         if any(e[k]!=DEFAULTS[k] for k in ("scale","x","y","rotation","opacity","video_in","video_out")):
             sw,sh=max(2,w*e["scale"]//200*2),max(2,h*e["scale"]//200*2)
-            rotate={0:"",90:"transpose=clock,",180:"hflip,vflip,",270:"transpose=cclock,"}[e["rotation"]]
+            rotate=rotation_filter(e["rotation"])
             fx=f"colorchannelmixer=aa={e['opacity']/100:.6f},"
             if e["video_in"]:
                 fx+=f"fade=t=in:st=0:d={secs(e['video_in'])}:alpha=1,"
