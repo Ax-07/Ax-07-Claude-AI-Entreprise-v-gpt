@@ -411,3 +411,14 @@ html[data-studio-transform-cursor="rotate"],html[data-studio-transform-cursor="r
 .hq-timeline-track-control { cursor:pointer; }
 .hq-timeline-track-control[aria-disabled="true"] { cursor:default; opacity:.5; }
 .hq-timeline-track-control:focus-visible { outline:2px solid var(--ring); }
+
+/* Studio: selected clip automation detail, separate from ordinary trim gestures. */
+.hq-automation-editor { display:grid; gap:.5rem; border:1px solid var(--border); background:var(--card); padding:.5rem; border-radius:var(--radius-sm); min-width:0; }
+.hq-automation-header { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; font-size:.8rem; }
+.hq-automation-body { display:grid; grid-template-columns:150px minmax(0,1fr); gap:.5rem; }
+.hq-automation-tools { display:flex; flex-direction:column; gap:.25rem; padding-right:.5rem; border-right:1px solid var(--border); }
+.hq-automation-plot { display:grid; grid-template-columns:48px minmax(0,1fr); min-width:0; gap:.25rem; }
+.hq-automation-axis { height:210px; display:flex; flex-direction:column; justify-content:space-between; text-align:right; font-size:.65rem; color:var(--muted-foreground); }
+.hq-automation-svg { width:100%; height:210px; display:block; touch-action:none; user-select:none; border:1px solid var(--border); }
+.hq-automation-point { cursor:move; touch-action:none; }
+@container (max-width:550px) { .hq-automation-body { grid-template-columns:minmax(0,1fr); } .hq-automation-tools { flex-direction:row; flex-wrap:wrap; border:0; } }

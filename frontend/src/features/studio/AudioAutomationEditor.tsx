@@ -1,0 +1,62 @@
+import {useRef,useState,type PointerEvent} from 'react';
+import {Button} from '@/components/ui/button';
+import {Diamond,Trash2,ChevronLeft,ChevronRight} from 'lucide-react';
+import ClipWaveform from './ClipWaveform';
+import {candidateDocument,effectiveValue,replaceEnvelope,setKeyframe,type AnimatedDoc} from './automation-document';
+import {BOUNDS,UNIT,type Curve,type Parameter} from './automation-curves';
+import {graphPosition,graphPath,moveGraphPoint} from './automation-graph';
+import {convertInterpolation} from './bezier-handles';
+import {seconds} from './timeline';
+import type {Asset,Clip,Doc,Track} from './model';
+const W=900,H=200;
+type Props={doc:Doc;clip:Clip;track:Track;asset:Asset;assets:Map<string,Asset>;candidate:AnimatedDoc|null;head:number;seek:(n:number)=>void;disabled:boolean;dirty:boolean;setCandidate:(d:AnimatedDoc)=>void;save:()=>void;pause:()=>void};
+export default function AudioAutomationEditor({doc,clip,track,asset,assets,candidate,head,seek,disabled,dirty,setCandidate,save,pause}:Props){
+ const [param,setParam]=useState<Parameter>('volume'),[selected,setSelected]=useState<number|null>(null),[error,setError]=useState(''),[preview,setPreview]=useState<Curve|null>(null);
+ const svg=useRef<SVGSVGElement>(null);
+ const drag=useRef<{pointer:number;offset:number;curve:Curve;document:AnimatedDoc}|null>(null);
+ const current=candidate?.tracks.flatMap(t=>t.clips).find(c=>c.id===clip.id)??clip;
+ const curve='automation' in current?(current as import('./automation-document').AnimatedClip).automation?.[param]:undefined;
+ const shown=preview??curve,base=effectiveValue(current,param,0),[lo,hi]=BOUNDS[param];
+ const step=240000*doc.settings.fps_den/doc.settings.fps_num;
+ const blocked=disabled||doc.archived||track.locked||track.hidden||!Number.isSafeInteger(step);
+ const x=(offset:number)=>offset*W/clip.duration,y=(value:number)=>(hi-value/UNIT)*H/(hi-lo);
+ const source=()=>candidate??candidateDocument(doc,assets);
+ function edit(fn:()=>AnimatedDoc){if(blocked)return;try{pause();setCandidate(fn());setError('');}catch(e){setError(e instanceof Error?e.message:'Automation invalide.');}}
+ function coordinate(e:{clientX:number;clientY:number}){const matrix=svg.current?.getScreenCTM();if(!matrix)throw Error('Graphique indisponible.');const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());return graphPosition(p.x,p.y,W,H,clip.start,clip.duration,step,param);}
+ function add(e:{clientX:number;clientY:number}){if(blocked)return;try{const p=coordinate(e);edit(()=>setKeyframe(source(),assets,clip.id,param,clip.start+p.offset,p.value/UNIT));setSelected(p.offset);seek(clip.start+p.offset);}catch(e){setError(e instanceof Error?e.message:'Point invalide.');}}
+ function begin(e:PointerEvent<SVGCircleElement>,offset:number){if(blocked||e.button!==0||!curve||drag.current)return;e.stopPropagation();e.preventDefault();e.currentTarget.focus();pause();setSelected(offset);drag.current={pointer:e.pointerId,offset,curve,document:source()};e.currentTarget.setPointerCapture(e.pointerId);}
+ function move(e:PointerEvent<SVGCircleElement>){const d=drag.current;if(!d||d.pointer!==e.pointerId||blocked)return;try{setPreview(moveGraphPoint(d.curve,d.offset,coordinate(e),clip.duration,param));setError('');}catch(e){setError(e instanceof Error?e.message:'Déplacement invalide.');}}
+ function cancel(){drag.current=null;setPreview(null);}
+ function finish(e:PointerEvent<SVGCircleElement>){const d=drag.current;if(!d||d.pointer!==e.pointerId)return;cancel();if(blocked)return;try{const p=coordinate(e),next=moveGraphPoint(d.curve,d.offset,p,clip.duration,param);edit(()=>replaceEnvelope(d.document,assets,clip.id,param,next));setSelected(p.offset);seek(clip.start+p.offset);}catch(e){setError(e instanceof Error?e.message:'Déplacement invalide.');}}
+ function remove(){if(selected===null||!curve)return;if(curve.interpolation==='bezier'||curve.interpolation==='mixed'){setError('Passe en linéaire avant de supprimer une clé Bézier.');return;}edit(()=>{const points=curve.points.filter(p=>p.offset!==selected);return replaceEnvelope(source(),assets,clip.id,param,points.length?{...curve,points}:null);});setSelected(null);}
+ function navigate(direction:number){const points=curve?.points??[],offset=head-clip.start;const p=direction<0?points.filter(p=>p.offset<offset).at(-1):points.find(p=>p.offset>offset&&p.offset<clip.duration);if(p){pause();seek(clip.start+p.offset);setSelected(p.offset);}}
+ return <section className="hq-automation-editor" aria-label="Éditeur graphique d’automation audio">
+  <header className="hq-automation-header"><strong>Automation audio</strong><span className="truncate text-xs text-muted-foreground" title={asset.filename}>{asset.filename}</span><span className="ml-auto text-xs">{dirty?'Brouillon non enregistré':'Courbe enregistrée ou valeur de base'}</span><Button type="button" size="sm" disabled={blocked||!dirty} onClick={save}>Enregistrer</Button></header>
+  <div className="hq-automation-body">
+   <div className="hq-automation-tools">
+    <span className="text-xs text-muted-foreground">Paramètre</span>
+    <div className="flex flex-wrap gap-1">{(['volume','gain_db'] as const).map(p=><Button key={p} type="button" size="sm" variant={p===param?'default':'outline'} aria-pressed={p===param} onClick={()=>{cancel();setParam(p);setSelected(null);setError('');}}>{p==='volume'?'Volume':'Gain'}</Button>)}</div>
+    <span className="text-xs text-muted-foreground">Interpolation</span>
+    {(['linear','hold','bezier'] as const).map(mode=><Button key={mode} type="button" size="sm" variant={curve?.interpolation===mode?'secondary':'outline'} disabled={blocked||!curve} onClick={()=>edit(()=>replaceEnvelope(source(),assets,clip.id,param,convertInterpolation(curve!,mode)))}>{mode==='linear'?'Linéaire':mode==='hold'?'Maintien':'Bézier'}</Button>)}
+    <div className="flex flex-wrap gap-1"><Button type="button" size="icon-sm" variant="outline" aria-label="Clé précédente" onClick={()=>navigate(-1)}><ChevronLeft/></Button><Button type="button" size="icon-sm" variant="outline" aria-label="Ajouter une clé à la tête" disabled={blocked||head<clip.start||head>=clip.start+clip.duration} onClick={()=>edit(()=>setKeyframe(source(),assets,clip.id,param,head,effectiveValue(current,param,head-clip.start)))}><Diamond/></Button><Button type="button" size="icon-sm" variant="outline" aria-label="Clé suivante" onClick={()=>navigate(1)}><ChevronRight/></Button><Button type="button" size="icon-sm" variant="outline" aria-label="Supprimer la clé sélectionnée" disabled={blocked||selected===null} onClick={remove}><Trash2/></Button></div>
+   </div>
+   <div className="hq-automation-plot">
+    <div className="hq-automation-axis">{Array.from({length:5},(_,i)=><span key={i}>{Number((hi-(hi-lo)*i/4).toFixed(2))}{param==='volume'?' %':' dB'}</span>)}</div>
+    <div className="min-w-0">
+     <svg ref={svg} viewBox={'0 0 '+W+' '+H} preserveAspectRatio="none" className="hq-automation-svg" aria-label="Courbe et forme d’onde audio" onDoubleClick={add} onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();cancel();}if(e.key==='Delete'){e.preventDefault();e.stopPropagation();remove();}}}>
+      <rect width={W} height={H} fill="var(--background)"/>
+      <ClipWaveform asset={asset} clip={clip} x={0} y={0} width={W} height={H}/>
+      {Array.from({length:11},(_,i)=><line key={'v'+i} x1={i*W/10} x2={i*W/10} y1={0} y2={H} stroke="var(--border)" pointerEvents="none"/>)}
+      {Array.from({length:5},(_,i)=><line key={'h'+i} x1={0} x2={W} y1={i*H/4} y2={i*H/4} stroke="var(--border)" pointerEvents="none"/>)}
+      <path d={graphPath(shown,base,clip.duration,param,W,H)} fill="none" stroke="#f87171" strokeWidth="2" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+      {head>=clip.start&&head<clip.start+clip.duration&&<line x1={x(head-clip.start)} x2={x(head-clip.start)} y1={0} y2={H} stroke="#38bdf8" vectorEffect="non-scaling-stroke" pointerEvents="none"/>}
+      {curve?.points.map((p,i)=>{const drawn=shown?.points[i]??p;return <circle key={p.offset} cx={Math.max(5,Math.min(W-5,x(drawn.offset)))} cy={Math.max(5,Math.min(H-5,y(drawn.value)))} r="5" fill={selected===p.offset?'#fff':'#f87171'} stroke="#ef4444" strokeWidth="2" role="button" tabIndex={0} aria-label={'Clé '+seconds(p.offset)+' s, '+p.value/UNIT} className="hq-automation-point" onDoubleClick={e=>e.stopPropagation()} onPointerDown={e=>begin(e,p.offset)} onPointerMove={move} onPointerUp={finish} onPointerCancel={cancel} onLostPointerCapture={cancel} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();setSelected(p.offset);pause();seek(clip.start+p.offset);}}}/>;})}
+     </svg>
+     <div className="flex justify-between text-xs text-muted-foreground tabular-nums">{Array.from({length:6},(_,i)=><span key={i}>{seconds(clip.start+clip.duration*i/5)} s</span>)}</div>
+    </div>
+   </div>
+  </div>
+  <p className="text-xs text-muted-foreground">Double-clic : ajouter une clé · Glisser : modifier temps et valeur · Suppr : supprimer la clé sélectionnée. Enregistre pour actualiser le rendu natif.</p>
+  {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
+ </section>;
+}
