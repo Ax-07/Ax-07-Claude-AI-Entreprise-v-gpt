@@ -84,3 +84,24 @@ class PersistenceTest(unittest.TestCase):
         self.s.change(self.pid,2,"save",moved)
         self.assertEqual(monitor_curves(self.s,self.pid,3),{self.cid:expected})
         with self.assertRaises(Conflict):monitor_curves(self.s,self.pid,2)
+
+    def test_export_refuses_active_curves_but_accepts_removed_curves(self):
+        from ai_studio.studio.render.planner import snapshot
+        from ai_studio.studio.render.jobs import Queue
+        self.assertTrue(snapshot(self.s,self.pid,2,"standard")["clips"])
+        save(self.s,self.pid,2,self.cid,0,self.doc)
+        with self.assertRaisesRegex(Conflict,"automations actives"):
+            Queue(self.s).enqueue(self.pid,2,"standard")
+        self.assertEqual(Queue(self.s).list(self.pid),[])
+        cleared=deepcopy(self.doc)
+        del cleared["tracks"][0]["clips"][0]["automation"]
+        save(self.s,self.pid,2,self.cid,1,cleared)
+        self.assertTrue(snapshot(self.s,self.pid,2,"standard")["clips"])
+
+    def test_export_guard_ignores_inactive_ids(self):
+        from ai_studio.studio.automation_persistence import require_static_export
+        save(self.s,self.pid,2,self.cid,0,self.doc)
+        with self.s.transaction() as conn:
+            require_static_export(conn,self.pid,2,set())
+            with self.assertRaises(Conflict):
+                require_static_export(conn,self.pid,2,{self.cid})

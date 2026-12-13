@@ -41,6 +41,8 @@ def snapshot(store, pid, expected, name):
         store._expect(row, expected)
         document = json.loads(store.revision(conn, pid, expected)["document"])
         result=plan(document, store.assets(conn), name)
+        from ..automation_persistence import require_static_export
+        require_static_export(conn,pid,expected,{c["id"] for c in result["clips"]})
         from ..provenance import history
         from ..templates.models import ALLOWED_LICENSES
         versions={}

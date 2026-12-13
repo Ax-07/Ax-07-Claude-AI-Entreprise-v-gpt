@@ -68,6 +68,19 @@ def save(store,pid,revision,cid,version,document):
             raise Conflict("Brouillon modifié : relis avant de sauvegarder")
         if old["document"]==document:
             return old
+        # Enforce the aggregate budget before committing any individual draft.
+        combined=deepcopy(base)
+        combined["schema_version"]=3
+        clips=_clips(combined)
+        for row in conn.execute("SELECT clip_id,document FROM studio_automation_drafts WHERE project_id=? AND revision=? AND clip_id<>?",
+                                (pid,revision,cid)):
+            other=_clips(json.loads(row["document"]))[row["clip_id"]]
+            if other.get("automation"):
+                clips[row["clip_id"]]["automation"]=deepcopy(other["automation"])
+        curves=_clips(document)[cid].get("automation")
+        if curves:
+            clips[cid]["automation"]=deepcopy(curves)
+        validate_preview_document(combined,store.assets(conn))
         conn.execute("""INSERT INTO studio_automation_drafts VALUES(?,?,?,?,?)
             ON CONFLICT(project_id,revision,clip_id) DO UPDATE SET version=excluded.version,document=excluded.document""",
             (pid,revision,cid,version+1,raw))
@@ -165,3 +178,16 @@ def monitor_curves(store,pid,revision):
                 result[cid]=curves
         validate_preview_document(base,assets)
         return result
+
+
+def require_static_export(conn,pid,revision,active_ids):
+    """E1 cannot consume saved automation: reject active curves in its snapshot."""
+    if not _exists(conn):
+        return
+    for row in conn.execute("SELECT clip_id,document FROM studio_automation_drafts WHERE project_id=? AND revision=?",
+                            (pid,revision)):
+        if row["clip_id"] not in active_ids:
+            continue
+        saved=_clips(json.loads(row["document"]))[row["clip_id"]]
+        if saved.get("automation"):
+            raise Conflict("Export E1 indisponible : ce montage contient des automations actives. Le rendu animé de production n'est pas encore qualifié.")
