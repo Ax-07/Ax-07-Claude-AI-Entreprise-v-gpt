@@ -106,6 +106,11 @@ def _handle(handler, cfg, db, method, parts, q):
             if len(parts) == 3 and parts[0] == "assets" and parts[2] == "thumbnail":
                 from .thumbnail import serve
                 return serve(handler, cfg, store, parts[1])
+            if len(parts)==4 and parts[0]=="projects" and parts[2]=="automation":
+                from .automation_persistence import load
+                revision=q("revision")
+                require(isinstance(revision,str) and re.fullmatch(r"[1-9][0-9]{0,15}",revision),"Révision invalide")
+                return handler._send(200,load(store,parts[1],int(revision),parts[3]))
             if parts == ["projects"]:
                 return handler._send(200, store.list())
             if parts == ["assets"]:
@@ -120,7 +125,7 @@ def _handle(handler, cfg, db, method, parts, q):
                 require(handler.headers.get_content_type() == "application/octet-stream", "Fichier binaire attendu")
                 length = content_length(handler, MAX_BYTES)
                 return handler._send(200, import_stream(cfg, store, handler.rfile, q("name"), length))
-            data = body(handler,strict=bool(parts and parts[0] in ("arrangements","native-projects","native-library","native-launch","native-monitor")))
+            data = body(handler,strict=bool(parts and parts[0] in ("arrangements","native-projects","native-library","native-launch","native-monitor") or len(parts)==4 and parts[0]=="projects" and parts[2]=="automation"))
             if parts and parts[0]=="native-monitor":
                 from . import native_monitor
                 if len(parts)==3 and parts[2]=="sample":
@@ -162,6 +167,10 @@ def _handle(handler, cfg, db, method, parts, q):
             if len(parts) == 3 and parts[0] == "assets" and parts[2] == "license":
                 fields(data, ("document", "expected"))
                 return handler._send(200, store.set_license(parts[1], data["document"], data["expected"]))
+            if len(parts)==4 and parts[0]=="projects" and parts[2]=="automation":
+                from .automation_persistence import save
+                fields(data,("expected_revision","expected_version","document"))
+                return handler._send(200,save(store,parts[1],data["expected_revision"],parts[3],data["expected_version"],data["document"]))
             if parts == ["projects"]:
                 fields(data, ("name", "preset"))
                 return handler._send(201, store.create(data["name"], data["preset"]))

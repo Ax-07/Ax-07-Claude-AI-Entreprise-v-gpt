@@ -1,0 +1,50 @@
+import io
+import tempfile
+import unittest
+from copy import deepcopy
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from ai_studio.studio import media
+from ai_studio.studio.repository import Store
+from ai_studio.studio.models import Conflict,StudioError,TICKS
+from ai_studio.studio.automation_persistence import load,save
+
+class PersistenceTest(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cfg=SimpleNamespace(data_dir=Path(tmp.name))
+        self.s=Store(self.cfg)
+        with patch.object(media,"probe",return_value=("image",0,160,90,"png")):
+            asset=media.import_stream(self.cfg,self.s,io.BytesIO(b"candidate fixture"),"fixture.png",17)
+        p=self.s.create("Fixture")
+        self.pid=p["id"]
+        self.cid="b"*32
+        doc=deepcopy(p["document"])
+        doc["asset_ids"]=[asset["id"]]
+        doc["tracks"]=[{"id":"a"*32,"type":"overlay","name":"V1","locked":False,"muted":False,"hidden":False,
+            "clips":[{"id":self.cid,"asset_id":asset["id"],"start":0,"source_in":0,"duration":2*TICKS}]}]
+        self.base=self.s.change(self.pid,1,"save",doc)
+        self.doc=deepcopy(doc)
+        self.doc["schema_version"]=3
+        self.doc["tracks"][0]["clips"][0]["automation"]={"x":{"interpolation":"bezier","points":[
+            {"offset":0,"value":0,"in_value":0,"out_value":10000},
+            {"offset":TICKS,"value":30000,"in_value":20000,"out_value":30000}]}}
+    def test_persistent_and_legacy_unchanged(self):
+        self.assertEqual(load(self.s,self.pid,2,self.cid)["version"],0)
+        result=save(self.s,self.pid,2,self.cid,0,self.doc)
+        self.assertEqual(result["version"],1)
+        self.assertEqual(load(Store(self.cfg),self.pid,2,self.cid),result)
+        self.assertEqual(self.s.get(self.pid),self.base)
+        self.assertEqual(save(self.s,self.pid,2,self.cid,1,self.doc),result)
+    def test_conflict_and_no_structural_edit(self):
+        save(self.s,self.pid,2,self.cid,0,self.doc)
+        with self.assertRaises(Conflict):save(self.s,self.pid,2,self.cid,0,self.doc)
+        bad=deepcopy(self.doc)
+        bad["name"]="Different"
+        with self.assertRaises(StudioError):save(self.s,self.pid,2,self.cid,1,bad)
+        self.assertEqual(load(self.s,self.pid,2,self.cid)["document"],self.doc)
+        self.s.change(self.pid,2,"save",{**self.base["document"],"name":"New"})
+        with self.assertRaises(Conflict):load(self.s,self.pid,2,self.cid)
+        self.assertIsNone(load(self.s,self.pid,3,self.cid)["document"])

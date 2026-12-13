@@ -4,6 +4,7 @@ import {record} from '../features/missions/model.ts';
 import {ident,parseDoc,parseProject,parseProjects,parseHistory,parseAsset,parseAssets,projectName,presets,changedDoc,equal,uploadValid,type Command,type Project,type Doc} from '../features/studio/model.ts';
 import {parseJob,parseJobs,validProfile,cancellable,preflight,type Profile,type Job} from '../features/studio/exports.ts';
 import type {Asset} from '../features/studio/model.ts';
+import {parseAnimatedDoc,type AnimatedDoc} from '../features/studio/automation-document.ts';
 import * as Templates from '../features/studio/templates.ts';
 import * as Arrangements from '../features/studio/arrangements.ts';
 type IO={signal?:AbortSignal;fetcher?:typeof fetch};
@@ -223,4 +224,27 @@ export async function getNativePCM(s:MonitorSession,io:IO={}):Promise<NativePCM>
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
   return {samples,pcm};
  }catch(e){if(!r.bodyUsed)await r.body?.cancel().catch(()=>{});throw e;}
+}
+
+export type SavedAutomation={version:number;document:AnimatedDoc|null};
+function automationPath(base:Project,clip:string){
+ if(!parseProject(base)||!ident(clip))throw new ApiError(400,'Brouillon invalide.');
+ return projectPath(base.id)+'/automation/'+clip;
+}
+function parseSavedAutomation(x:unknown,base:Project,clip:string,assets:Map<string,Asset>):SavedAutomation|null{
+ if(!record(x)||x.project_id!==base.id||x.revision!==base.revision||x.clip_id!==clip||typeof x.version!=='number'||!Number.isSafeInteger(x.version)||x.version<0)return null;
+ if(x.document===null)return x.version===0?{version:0,document:null}:null;
+ const d=parseAnimatedDoc(x.document,assets);
+ if(!d||x.version===0)return null;
+ const stripped=structuredClone(d);
+ for(const t of stripped.tracks)for(const c of t.clips){if(c.id!==clip&&c.automation)return null;delete c.automation;}
+ if(!equal({...stripped,schema_version:base.document.schema_version},base.document))return null;
+ return {version:x.version,document:d};
+}
+export function loadAutomation(base:Project,clip:string,assets:Map<string,Asset>,io:IO={}){
+ return request(automationPath(base,clip)+'?revision='+base.revision,x=>parseSavedAutomation(x,base,clip,assets),io);
+}
+export function saveAutomation(base:Project,clip:string,version:number,document:AnimatedDoc,assets:Map<string,Asset>,io:IO={}){
+ if(!parseAnimatedDoc(document,assets)||!Number.isSafeInteger(version)||version<0)throw new ApiError(400,'Brouillon invalide.');
+ return request(automationPath(base,clip),x=>{const r=parseSavedAutomation(x,base,clip,assets);return r&&r.version>=version&&r.version<=version+1&&equal(r.document,document)?r:null;},io,{expected_revision:base.revision,expected_version:version,document});
 }
