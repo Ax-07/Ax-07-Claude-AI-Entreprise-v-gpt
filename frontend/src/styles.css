@@ -358,11 +358,11 @@ body:has(.hq-confirmation-dialog[open]) { overflow: hidden; }
 
 
 /* Studio: gesture cursor follows pointer capture even outside the monitor. */
-.hq-studio-rotate-cursor { cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M25 13 A10 10 0 1 0 23 24 M25 5 V14 H16' fill='none' stroke='black' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M25 13 A10 10 0 1 0 23 24 M25 5 V14 H16' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") 16 16, crosshair; }
+.hq-studio-rotate-cursor { cursor:url("./assets/studio-rotate.png") 16 16, crosshair; }
 .hq-native-snap-guide { filter:drop-shadow(0 0 1px #000); }
 html[data-studio-transform-cursor="move"],html[data-studio-transform-cursor="move"] * { cursor:move !important; }
 html[data-studio-transform-cursor="ew-resize"],html[data-studio-transform-cursor="ew-resize"] * { cursor:ew-resize !important; }
 html[data-studio-transform-cursor="ns-resize"],html[data-studio-transform-cursor="ns-resize"] * { cursor:ns-resize !important; }
 html[data-studio-transform-cursor="nwse-resize"],html[data-studio-transform-cursor="nwse-resize"] * { cursor:nwse-resize !important; }
 html[data-studio-transform-cursor="nesw-resize"],html[data-studio-transform-cursor="nesw-resize"] * { cursor:nesw-resize !important; }
-html[data-studio-transform-cursor="rotate"],html[data-studio-transform-cursor="rotate"] * { cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M25 13 A10 10 0 1 0 23 24 M25 5 V14 H16' fill='none' stroke='black' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M25 13 A10 10 0 1 0 23 24 M25 5 V14 H16' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") 16 16, crosshair !important; }
+html[data-studio-transform-cursor="rotate"],html[data-studio-transform-cursor="rotate"] * { cursor:url("./assets/studio-rotate.png") 16 16, crosshair !important; }
