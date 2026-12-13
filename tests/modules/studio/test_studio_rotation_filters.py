@@ -28,3 +28,11 @@ class RotationFiltersTest(unittest.TestCase):
                 self.assertGreater(center[0],200)
                 self.assertEqual(center[3],255)
                 self.assertEqual(raw[3],0)
+
+    def test_saved_effect_angles(self):
+        from ai_studio.studio.effects import validate_effects
+        for angle in (0,1,45,90,359):
+            self.assertEqual(validate_effects({"rotation":angle},240000,"image")["rotation"],angle)
+        for angle in (-1,360,True,45.5):
+            with self.assertRaises(StudioError):
+                validate_effects({"rotation":angle},240000,"image")

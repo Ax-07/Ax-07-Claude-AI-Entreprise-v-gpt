@@ -11,7 +11,8 @@ const track={id:tid,type:'video',name:'Vidéo',locked:false,muted:false,hidden:f
 const doc={schema_version:1,name:'Fixture',archived:false,settings:{width:1920,height:1080,fps_num:30,fps_den:1},asset_ids:[aid,img],tracks:[track,{id:txt,type:'subtitle',name:'Sous-titres',locked:false,muted:false,hidden:false,clips:[]}]};
 test('contrat F1 : rotation, bornes, compatibilité et somme des fondus',()=>{
  assert.ok(validEffects({scale:200,rotation:270,gain_db:-24},240000,'video'));
- for(const e of [{rotation:45},{rotation:-90},{opacity:101},{gain_db:13},{scale:24},{x:101},{audio_in:200000,audio_out:100000},{arbitrary:1}])assert.equal(validEffects(e,240000,'video'),false);
+ assert.ok(validEffects({rotation:45},240000,'video'));
+ for(const e of [{rotation:360},{rotation:-90},{opacity:101},{gain_db:13},{scale:24},{x:101},{audio_in:200000,audio_out:100000},{arbitrary:1}])assert.equal(validEffects(e,240000,'video'),false);
  assert.equal(validEffects({gain_db:1},240000,'image'),false);assert.equal(validEffects({scale:100},240000,'audio'),false);
  assert.ok(validEffects({video_in:240000},240000,'image'));
 });
@@ -20,7 +21,7 @@ test('effets : upgrade v2, conservation des temps, reset, refus des valeurs hors
  const next=editDoc(doc,assets,{...op,effects:{rotation:270,scale:110,gain_db:-3}}).document;
  assert.equal(next.schema_version,2);assert.ok(parseDoc(next));assert.equal(doc.schema_version,1);assert.equal(next.tracks[0].clips[0].source_in,120000);
  const reset=editDoc(next,assets,{...op,effects:{}}).document;assert.equal(reset.tracks[0].clips[0].effects,undefined);
- assert.throws(()=>editDoc(doc,assets,{...op,effects:{rotation:45}}));assert.equal(parseDoc({...next,tracks:[{...track,clips:[{...clip,effects:{rotation:45}}]}]}),null);
+ const arbitrary=editDoc(doc,assets,{...op,effects:{rotation:45}}).document;assert.equal(arbitrary.tracks[0].clips[0].effects.rotation,45);assert.ok(parseDoc(arbitrary));assert.throws(()=>editDoc(doc,assets,{...op,effects:{rotation:360}}));assert.equal(parseDoc({...next,tracks:[{...track,clips:[{...clip,effects:{rotation:360}}]}]}),null);
 });
 test('texte et sous-titres : upgrade v2, chevauchement et validation',()=>{
  assert.equal(validCaption('Bonjour 🌍'),true);for(const s of ['',' ','a\nb','a\u00a0b','x'.repeat(161)])assert.equal(validCaption(s),false);

@@ -70,7 +70,7 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
   if(mode==='rotate')setRotationPointer({x:e.clientX,y:e.clientY});
   else setRotationPointer(null);
   const {x,y}=point(e),initial=transform(item.clip);
-  const g={item,initial,value:initial,pointer:e.pointerId,sx:x,sy:y,mode,cursor,native:nativePreview&&mode!=='rotate'};gesture.current=g;setDraft(g);svg.current!.setPointerCapture(e.pointerId);
+  const g={item,initial,value:initial,pointer:e.pointerId,sx:x,sy:y,mode,cursor,native:nativePreview};gesture.current=g;setDraft(g);svg.current!.setPointerCapture(e.pointerId);
  }
  function move(e:PointerEvent){const g=gesture.current;if(!g||g.pointer!==e.pointerId)return;if(g.mode==='rotate')setRotationPointer({x:e.clientX,y:e.clientY});const {x,y}=point(e),b=geometry(w,h,g.item.asset,g.initial);
   let value=g.initial,guideX=-1,guideY=-1;
@@ -80,9 +80,9 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
    const sy=snapAxis(g.initial.y+(y-g.sy)*100/h,b.height,h,rect.height,bypass);
    value={...g.initial,x:sx.value,y:sy.value};guideX=sx.guide;guideY=sy.guide;
    if(Math.hypot((x-g.sx)*rect.width/w,(y-g.sy)*rect.height/h)<1){value=g.initial;guideX=guideY=-1;}
-  }else value=g.mode==='scale'?scaleTransform(g.initial,b.cx,b.cy,g.sx,g.sy,x,y):rotationTransform(g.initial,b.cx,b.cy,g.sx,g.sy,x,y);
+  }else value=g.mode==='scale'?scaleTransform(g.initial,b.cx,b.cy,g.sx,g.sy,x,y):rotationTransform(g.initial,b.cx,b.cy,g.sx,g.sy,x,y,e.shiftKey);
   gesture.current={...g,value,guideX,guideY};setDraft(gesture.current);
-  if(g.native&&(g.value.x!==value.x||g.value.y!==value.y||g.value.scale!==value.scale))onPreview(g.item.clip.id,value);
+  if(g.native&&(g.value.x!==value.x||g.value.y!==value.y||g.value.scale!==value.scale||g.value.rotation!==value.rotation))onPreview(g.item.clip.id,value);
  }
  function end(e:PointerEvent){const g=gesture.current;if(!g||g.pointer!==e.pointerId)return;move(e);const final=gesture.current!;cancel();if(svg.current?.hasPointerCapture(e.pointerId))svg.current.releasePointerCapture(e.pointerId);
   if(Object.keys(final.initial).some(k=>final.initial[k as keyof Transform]!==final.value[k as keyof Transform])){
@@ -95,13 +95,13 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
  return <>
   {display&&!display.native&&loaded&&<canvas ref={preview} width={w} height={h} className="hq-native-transform-preview" aria-label="Aperçu local de transformation"/>}
   <svg ref={svg} viewBox={`0 0 ${w} ${h}`} className="hq-native-transform-overlay" style={{pointerEvents:editable&&!held?undefined:"none"}} aria-label="Transformation des clips" data-montage-gesture={draft?'active':undefined} onPointerMove={move} onPointerUp={end} onPointerCancel={cancel} onLostPointerCapture={cancel}>
-   {items.map(i=>{const g=geometry(w,h,i.asset,transform(i.clip));return <rect key={i.clip.id} x={g.cx-g.width/2} y={g.cy-g.height/2} width={g.width} height={g.height} fill="transparent" pointerEvents={editable&&!held?"all":"none"} className={i.track.locked?'cursor-not-allowed':'cursor-move'} onPointerDown={e=>begin(e,i,'move','move')}/>;})}
-   {chosen&&b&&<g>
-    <rect x={b.cx-b.width/2} y={b.cy-b.height/2} width={b.width} height={b.height} stroke="#fff" fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+   {items.map(i=>{const v=transform(i.clip),g=geometry(w,h,i.asset,v);return <rect key={i.clip.id} transform={`rotate(${v.rotation} ${g.cx} ${g.cy})`} x={g.cx-g.dw/2} y={g.cy-g.dh/2} width={g.dw} height={g.dh} fill="transparent" pointerEvents={editable&&!held?"all":"none"} className={i.track.locked?'cursor-not-allowed':'cursor-move'} onPointerDown={e=>begin(e,i,'move','move')}/>;})}
+   {chosen&&b&&t&&<g transform={`rotate(${t.rotation} ${b.cx} ${b.cy})`}>
+    <rect x={b.cx-b.dw/2} y={b.cy-b.dh/2} width={b.dw} height={b.dh} stroke="#fff" fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
     {!chosen.track.locked&&(editable||held)&&<>
-     {[-1,0,1].flatMap(x=>[-1,0,1].filter(y=>x!==0||y!==0).map(y=><rect key={x+':'+y} x={b.cx+x*b.width/2-handle/2} y={b.cy+y*b.height/2-handle/2} width={handle} height={handle} fill="white" stroke="#111" vectorEffect="non-scaling-stroke" style={{cursor:resizeCursor(x,y)}} onPointerDown={e=>begin(e,chosen,'scale',resizeCursor(x,y))}/>))}
-     <line x1={b.cx} y1={b.cy-b.height/2} x2={b.cx} y2={b.cy-b.height/2-handle*2} stroke="white" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
-     <circle cx={b.cx} cy={b.cy-b.height/2-handle*2} r={handle*.65} fill="white" stroke="#111" className="hq-studio-rotate-cursor" onPointerEnter={e=>{if(editable&&!held&&!gesture.current&&e.pointerType!=='touch')setRotationPointer({x:e.clientX,y:e.clientY});}} onPointerMove={e=>{if(editable&&!held&&!gesture.current&&e.pointerType!=='touch')setRotationPointer({x:e.clientX,y:e.clientY});}} onPointerLeave={()=>{if(gesture.current?.mode!=='rotate')setRotationPointer(null);}} onPointerDown={e=>begin(e,chosen,'rotate','rotate')}/>
+     {[-1,0,1].flatMap(x=>[-1,0,1].filter(y=>x!==0||y!==0).map(y=><rect key={x+':'+y} x={b.cx+x*b.dw/2-handle/2} y={b.cy+y*b.dh/2-handle/2} width={handle} height={handle} fill="white" stroke="#111" vectorEffect="non-scaling-stroke" style={{cursor:resizeCursor(x,y,t.rotation)}} onPointerDown={e=>begin(e,chosen,'scale',resizeCursor(x,y,t.rotation))}/>))}
+     <line x1={b.cx} y1={b.cy-b.dh/2} x2={b.cx} y2={b.cy-b.dh/2-handle*2} stroke="white" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
+     <circle cx={b.cx} cy={b.cy-b.dh/2-handle*2} r={handle*.65} fill="white" stroke="#111" className="hq-studio-rotate-cursor" onPointerEnter={e=>{if(editable&&!held&&!gesture.current&&e.pointerType!=='touch')setRotationPointer({x:e.clientX,y:e.clientY});}} onPointerMove={e=>{if(editable&&!held&&!gesture.current&&e.pointerType!=='touch')setRotationPointer({x:e.clientX,y:e.clientY});}} onPointerLeave={()=>{if(gesture.current?.mode!=='rotate')setRotationPointer(null);}} onPointerDown={e=>begin(e,chosen,'rotate','rotate')}/>
     </>}
    </g>}
    {draft&&draft.guideX!==undefined&&draft.guideX>=0&&<line x1={Math.max(1,Math.min(w-1,draft.guideX*w/2))} x2={Math.max(1,Math.min(w-1,draft.guideX*w/2))} y1={0} y2={h} stroke="#59e5ca" strokeWidth="2" strokeDasharray="6 3" vectorEffect="non-scaling-stroke" pointerEvents="none" className="hq-native-snap-guide"/>}

@@ -21,7 +21,7 @@ def validate_effects(effects, duration, kind):
     integer(e["x"],-100,100)
     integer(e["y"],-100,100)
     integer(e["opacity"],0,100)
-    require(type(e["rotation"]) is int and e["rotation"] in (0,90,180,270),"Rotation invalide")
+    integer(e["rotation"],0,359)
     for a,b in (("audio_in","audio_out"),("video_in","video_out")):
         require(integer(e[a],0,duration)+integer(e[b],0,duration)<=duration,"Fondus plus longs que le clip")
     return e

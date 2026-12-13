@@ -10,10 +10,12 @@ export function visuals(doc:Doc,assets:Map<string,Asset>,head:number):Visual[]{
  }));
 }
 export function geometry(w:number,h:number,asset:Asset,t:Transform){
- const aw=asset.width||w,ah=asset.height||h,rot=t.rotation===90||t.rotation===270;
- const k=Math.min(w/(rot?ah:aw),h/(rot?aw:ah))*t.scale/100;
+ const aw=asset.width||w,ah=asset.height||h;
+ const a=t.rotation*Math.PI/180,c=Math.abs(Math.cos(a))<1e-12?0:Math.abs(Math.cos(a)),s=Math.abs(Math.sin(a))<1e-12?0:Math.abs(Math.sin(a));
+ const bw=aw*c+ah*s,bh=aw*s+ah*c;
+ const k=Math.min(w/bw,h/bh)*t.scale/100;
  const dw=aw*k,dh=ah*k,cx=w*(.5+t.x/100),cy=h*(.5+t.y/100);
- return {cx,cy,dw,dh,width:rot?dh:dw,height:rot?dw:dh};
+ return {cx,cy,dw,dh,width:bw*k,height:bh*k};
 }
 const clamp=(v:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,Math.round(v)));
 export function moveTransform(t:Transform,dx:number,dy:number,w:number,h:number):Transform{
@@ -23,9 +25,11 @@ export function scaleTransform(t:Transform,cx:number,cy:number,sx:number,sy:numb
  const before=Math.hypot(sx-cx,sy-cy);
  return {...t,scale:before>0?clamp(t.scale*Math.hypot(x-cx,y-cy)/before,25,200):t.scale};
 }
-export function rotationTransform(t:Transform,cx:number,cy:number,sx:number,sy:number,x:number,y:number):Transform{
+export function rotationTransform(t:Transform,cx:number,cy:number,sx:number,sy:number,x:number,y:number,snap=false):Transform{
+ if(Math.hypot(x-cx,y-cy)<1)return t;
  const angle=(Math.atan2(y-cy,x-cx)-Math.atan2(sy-cy,sx-cx))*180/Math.PI;
- return {...t,rotation:((Math.round((t.rotation+angle)/90)*90)%360+360)%360};
+ const step=snap?15:1;
+ return {...t,rotation:((Math.round((t.rotation+angle)/step)*step)%360+360)%360};
 }
 export function transformedEffects(clip:Clip,t:Transform){
  const result={...clip.effects,...t};
@@ -50,8 +54,8 @@ export function visualMediaKey(items:Visual[],head:number){
 }
 
 /** Eight handles, with opposite corners sharing the correct diagonal. */
-export function resizeCursor(x:number,y:number):'ew-resize'|'ns-resize'|'nwse-resize'|'nesw-resize'{
- if(x===0)return 'ns-resize';
- if(y===0)return 'ew-resize';
- return x===y?'nwse-resize':'nesw-resize';
+export function resizeCursor(x:number,y:number,rotation=0):'ew-resize'|'ns-resize'|'nwse-resize'|'nesw-resize'{
+ const a=Math.atan2(y,x)*180/Math.PI+rotation;
+ const sector=((Math.round(a/45)%4)+4)%4;
+ return (['ew-resize','nwse-resize','ns-resize','nesw-resize'] as const)[sector];
 }
