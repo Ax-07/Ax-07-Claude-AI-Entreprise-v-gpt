@@ -4,7 +4,13 @@ export class GestureQueue<T,R>{
  private running=false;
  private generation=0;
  private closed=false;
- constructor(private send:(value:T)=>Promise<R>,private paint:(result:R,value:T)=>void,private failed:(error:unknown)=>void,private idle:()=>void){}
+ private readonly send:(value:T)=>Promise<R>;
+ private readonly paint:(result:R,value:T)=>void;
+ private readonly failed:(error:unknown)=>void;
+ private readonly idle:()=>void;
+ constructor(send:(value:T)=>Promise<R>,paint:(result:R,value:T)=>void,failed:(error:unknown)=>void,idle:()=>void){
+  this.send=send;this.paint=paint;this.failed=failed;this.idle=idle;
+ }
  push(value:T){if(this.closed)return;this.pending={value,generation:this.generation};void this.pump();}
  cancel(){this.generation++;this.pending=null;}
  close(){this.closed=true;this.cancel();}
