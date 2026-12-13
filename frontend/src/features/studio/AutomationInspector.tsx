@@ -23,7 +23,7 @@ function ValueField({value,disabled,param,apply}:{value:number;disabled:boolean;
 export default function AutomationInspector({doc,clip,track,assets,head,seek,disabled,candidate,setCandidate,dirty,onKeep,saved,storageError}:Props){
  const [error,setError]=useState(''),[auto,setAuto]=useState(false);
  const asset=clip.asset_id?assets.get(clip.asset_id):undefined;
- const parameters=asset?allowedParameters(track.type,asset.kind).filter(p=>['x','y','scale','opacity'].includes(p)):[];
+ const parameters=asset?allowedParameters(track.type,asset.kind):[];
  if(!parameters.length)return null;
  const blocked=disabled||track.locked||doc.archived;
  const current=candidate?.tracks.flatMap(t=>t.clips).find(c=>c.id===clip.id)??clip;
@@ -33,9 +33,9 @@ export default function AutomationInspector({doc,clip,track,assets,head,seek,dis
   try{setCandidate(fn(candidate??candidateDocument(doc,assets)));setError('');}
   catch(e){setError(e instanceof Error?e.message:'Automation invalide.');}
  }
- return <details className="mt-3 rounded-lg border p-2"><summary className="cursor-pointer text-sm font-medium">Images clés · expérimental</summary>
+ return <details className="mt-3 rounded-lg border p-2"><summary className="cursor-pointer text-sm font-medium">Images clés {asset?.kind==='audio'?'audio':'vidéo'} · expérimental</summary>
   <div className="mt-2 grid gap-2">
-   <p className="text-xs text-muted-foreground">Automation enregistrable sur disque pour cette révision. Trajectoire indicative : le rendu natif et l’export ne consomment pas encore ces courbes.</p>
+   <p className="text-xs text-muted-foreground">Enregistre les images clés pour les appliquer au moniteur natif. L’export de production ne consomme pas encore ces courbes.</p>
    <div className="flex items-center justify-between gap-1"><span className="text-xs tabular-nums">Tête : {seconds(head)} s</span><Button type="button" variant="ghost" size="icon-sm" title="Revenir à la version enregistrée" aria-label="Revenir à la version enregistrée" disabled={!dirty||blocked} onClick={()=>{setCandidate(null);setAuto(false);setError('');}}><RotateCcw/></Button></div>
    {candidate&&<div className="flex flex-wrap items-center gap-1"><span className="text-xs text-muted-foreground">{dirty?'Modifications non enregistrées':saved?'Enregistré sur disque':'Brouillon local'}</span><Button type="button" size="sm" variant="outline" disabled={!dirty||blocked} onClick={onKeep}>Enregistrer</Button></div>}
    <Button type="button" size="sm" variant={auto?'default':'outline'} aria-pressed={auto} disabled={blocked} onClick={()=>setAuto(v=>!v)} className="justify-start"><Diamond fill={auto?'currentColor':'none'}/>Auto Keyframe : {auto?'activé':'désactivé'}</Button>
@@ -50,7 +50,7 @@ export default function AutomationInspector({doc,clip,track,assets,head,seek,dis
     </div>
     {curve&&<div className="flex flex-wrap gap-1"><Button type="button" size="sm" variant={curve.interpolation==='linear'?'secondary':'ghost'} disabled={blocked} onClick={()=>edit(d=>replaceEnvelope(d,assets,clip.id,param,convertInterpolation(curve,'linear')))}>Linéaire</Button><Button type="button" size="sm" variant={curve.interpolation==='hold'?'secondary':'ghost'} disabled={blocked} onClick={()=>edit(d=>replaceEnvelope(d,assets,clip.id,param,convertInterpolation(curve,'hold')))}>Maintien</Button><Button type="button" size="sm" variant={curve.interpolation==='bezier'?'secondary':'ghost'} disabled={blocked} onClick={()=>edit(d=>replaceEnvelope(d,assets,clip.id,param,convertInterpolation(curve,'bezier')))}>Bézier</Button></div>}
    </div>;})}
-   <p className="text-xs text-muted-foreground">Tangentes spatiales : X et Y en Bézier, mêmes instants de clés et mêmes poignées temporelles. Place la tête sur une clé commune.</p>
+   {asset?.kind!=='audio'&&<p className="text-xs text-muted-foreground">Tangentes spatiales : X et Y en Bézier, mêmes instants de clés et mêmes poignées temporelles. Place la tête sur une clé commune.</p>}
    {storageError&&<p role="alert" className="text-xs text-destructive">{storageError}</p>}
    {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
   </div>
