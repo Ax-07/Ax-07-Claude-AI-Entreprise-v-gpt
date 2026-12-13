@@ -557,6 +557,64 @@ def check_rotated_automation():
                             "max_large_error_fraction":round(max(m[1] for m in metrics),5)})
         print(json.dumps({"status":"ok","scope":"candidate PNG alpha, animated position/scale/opacity and static rotation","cases":results}))
 
+
+def check_automation_blocks():
+    """Compare exact block joins with a single qualified graph on the same proxies."""
+    from ai_studio.studio.render.automation_blocks import blocks
+    from ai_studio.studio.render.automation import visual_filters
+    from ai_studio.studio.models import TICKS
+    ffmpeg=shutil.which("ffmpeg")
+    if not ffmpeg:raise RuntimeError("FFmpeg absent")
+    with tempfile.TemporaryDirectory(prefix="studio-blocks-") as name:
+        folder=Path(name)
+        source=folder/"source.mp4"
+        subprocess.run([ffmpeg,"-nostdin","-v","error","-f","lavfi","-i",
+            "testsrc2=s=160x90:r=25:d=16","-c:v","libx264","-g","1","-threads","1",
+            "-pix_fmt","yuv420p",str(source)],check=True,timeout=60)
+        step=TICKS//25
+        clip={"id":"top","kind":"video","width":160,"height":90,"start":13,"duration":380,
+              "source_in":7,"native_rotation":True,"effects":{"rotation":45,"video_in":20*step,"video_out":20*step},
+              "automation":{"x":{"interpolation":"linear","points":[{"offset":0,"value":-20000},{"offset":379*step,"value":20000}]},
+                            "scale":{"interpolation":"linear","points":[{"offset":0,"value":40000},{"offset":379*step,"value":80000}]}}}
+        layout={"width":160,"height":90,"fps_num":25,"fps_den":1,"total":410,"dynamic":True,
+                "automation_preview":True,"clips":[clip]}
+        import re
+        version=subprocess.check_output([ffmpeg,"-version"],text=True,timeout=10).splitlines()[0]
+        match=re.search(r"ffmpeg version\s+(\d+)",version)
+        option="-/filter_complex" if match and int(match.group(1))>=7 else "-filter_complex_script"
+        def render(limit):
+            result=bytearray()
+            n=0
+            for block in blocks(layout,max_frames=limit):
+                graph=folder/"block.ffgraph"
+                graph.write_text(";\n".join(block["filters"]),encoding="ascii")
+                args=[ffmpeg,"-nostdin","-v","error","-filter_complex_threads","1","-f","lavfi","-i",
+                      f"color=black:s=160x90:r=25:d={block['count']/25:.8f}"]
+                for src in block["inputs"]:
+                    args+=["-ss",f"{src['source_in']/25:.8f}","-i",str(source)]
+                raw=subprocess.check_output(args+[option,str(graph),"-map","[vout]","-frames:v",str(block["count"]),
+                       "-an","-threads","1","-pix_fmt","rgb24","-f","rawvideo","-"],timeout=120)
+                if len(raw)!=block["count"]*160*90*3:raise RuntimeError("Bloc incomplet")
+                result.extend(raw)
+                n+=1
+            return result,n
+        a,na=render(100)
+        b,nb=render(47)
+        # Rotation padding can differ across blocks; compare all frames with same thresholds.
+        size=160*90*3
+        maximum=0
+        large_max=0
+        for i in range(layout["total"]):
+            left,right=a[i*size:(i+1)*size],b[i*size:(i+1)*size]
+            mae=sum(abs(x-y) for x,y in zip(left,right))/size
+            large=sum(max(abs(left[j+k]-right[j+k]) for k in range(3))>48 for j in range(0,size,3))/(160*90)
+            if mae>12 or large>.10:raise RuntimeError(f"Jonction divergente image {i}: {mae}, {large}")
+            maximum=max(maximum,mae)
+            large_max=max(large_max,large)
+        print(json.dumps({"status":"ok","frames":layout["total"],"blocks":[na,nb],
+                          "max_rgb_mae":round(maximum,4),"max_large_error_fraction":round(large_max,5),
+                          "scope":"two independent block partitions; no audio or final production mux"}))
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     modes=parser.add_mutually_exclusive_group()
@@ -567,6 +625,7 @@ def main():
     modes.add_argument("--check-automation",action="store_true")
     modes.add_argument("--check-automation-export",action="store_true")
     modes.add_argument("--check-rotated-automation",action="store_true")
+    modes.add_argument("--check-automation-blocks",action="store_true")
     args=parser.parse_args()
     if args.check_png:
         check_png()
@@ -582,6 +641,8 @@ def main():
         check_automation(export=True)
     elif args.check_rotated_automation:
         check_rotated_automation()
+    elif args.check_automation_blocks:
+        check_automation_blocks()
     else:
         check_video()
 

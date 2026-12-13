@@ -36,6 +36,10 @@ def video_tables(layout,clip):
 
 
 def visual_filters(layout):
+    return _visual_filters(layout)
+
+
+def _visual_filters(layout, *, frame_rows=None):
     """Input 0: black timeline; inputs 1..n: qualified proxies in layer order."""
     require(layout.get("dynamic") is True and layout.get("automation_preview") is True,
             "Export candidat non activé")
@@ -46,7 +50,7 @@ def visual_filters(layout):
     require(Fraction(TICKS*den,num).denominator==1,"Cadence non qualifiée")
     total=integer(layout["total"],1,MAX_FRAMES)
     clips=layout["clips"]
-    require(isinstance(clips,list) and 0<len(clips)<=24,"Nombre de couches invalide")
+    require(isinstance(clips,list) and (0 if frame_rows is not None else 1)<=len(clips)<=24,"Nombre de couches invalide")
     budget=0
     rotated_budget=0
     for c in clips:
@@ -72,7 +76,7 @@ def visual_filters(layout):
     filters=[f"[0:v]settb={tb},setpts=N,setsar=1,format=yuv420p[base0]"]
     for i,c in enumerate(clips,1):
         start,count,source=c["start"],c["duration"],c["source_in"]
-        rows=video_tables(layout,c)
+        rows=video_tables(layout,c) if frame_rows is None else frame_rows[i-1]
         angle=c.get("effects",{}).get("rotation",0)
         if angle:
             # One independent static-size branch per frame. A constant transparent
@@ -83,7 +87,7 @@ def visual_filters(layout):
             require(side<=4400,"Surface de rotation excessive")
             inputs="".join(f"[rot{i}_{j}]" for j in range(count))
             filters.append(f"[{i}:v]trim=start_frame={source}:end_frame={source+count},"
-                           f"settb={tb},setpts=N,format=gbrap,split={count}{inputs}")
+                           f"settb={tb},setpts=N,format=gbrap"+(f",split={count}" if count>1 else "")+inputs)
             labels=[]
             for j,(x,y,fw,fh,a) in enumerate(rows):
                 label=f"rotout{i}_{j}"
@@ -94,7 +98,7 @@ def visual_filters(layout):
                     f"pad={side}:{side}:(ow-iw)/2:(oh-ih)/2:color=black@0,"
                     f"rotate={angle}*PI/180:ow=iw:oh=ih:c=black@0,"
                     f"format=yuva420p[{label}]")
-            filters.append("".join(labels)+f"concat=n={count}:v=1:a=0,settb={tb},setpts=N+{start}[layer{i}]")
+            filters.append("".join(labels)+(f"concat=n={count}:v=1:a=0," if count>1 else "")+f"settb={tb},setpts=N+{start}[layer{i}]")
             # Center of the rotated layer must be identical to native rect center.
             rows=[(x+(fw-side)//2,y+(fh-side)//2,fw,fh,a) for x,y,fw,fh,a in rows]
         else:
