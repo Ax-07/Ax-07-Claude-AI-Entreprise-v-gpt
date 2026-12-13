@@ -4,8 +4,10 @@ import {geometry,snapAxis,resizeCursor,rotationTransform,scaleTransform,transfor
 import {previewOpacity} from './effects';
 import {streamHref} from './timeline';
 import {TICKS,type Asset,type Doc} from './model';
+import type {AnimatedClip} from './automation-document';
+import AutomationTrajectory from './AutomationTrajectory';
 
-export type TransformControls={doc:Doc;assets:Map<string,Asset>;selected:string|null;onSelect:(id:string)=>void;onTransform:(item:Visual,effects:Record<string,number>)=>void};
+export type TransformControls={doc:Doc;assets:Map<string,Asset>;selected:string|null;animatedClip?:AnimatedClip;onSelect:(id:string)=>void;onTransform:(item:Visual,effects:Record<string,number>)=>void};
 type Gesture={item:Visual;initial:Transform;value:Transform;pointer:number;sx:number;sy:number;guideX?:number;guideY?:number;mode:'move'|'scale'|'rotate';native?:boolean;cursor:string};
 export default function MonitorTransform({controls,head,width:w,height:h,editable,snapEnabled,revision,confirmedRevision,pendingWrite,onLatency,nativePreview,onPreview,onPreviewEnd}:{controls:TransformControls;head:number;width:number;height:number;editable:boolean;snapEnabled:boolean;revision:number;confirmedRevision:number|null;pendingWrite:boolean;onLatency:(ms:number)=>void;nativePreview:boolean;onPreview:(clip:string,value:Transform)=>void;onPreviewEnd:()=>void}){
  const {doc,assets,selected,onSelect,onTransform}=controls;
@@ -96,6 +98,7 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
   {display&&!display.native&&loaded&&<canvas ref={preview} width={w} height={h} className="hq-native-transform-preview" aria-label="Aperçu local de transformation"/>}
   <svg ref={svg} viewBox={`0 0 ${w} ${h}`} className="hq-native-transform-overlay" style={{pointerEvents:editable&&!held?undefined:"none"}} aria-label="Transformation des clips" data-montage-gesture={draft?'active':undefined} onPointerMove={move} onPointerUp={end} onPointerCancel={cancel} onLostPointerCapture={cancel}>
    {items.map(i=>{const v=transform(i.clip),g=geometry(w,h,i.asset,v);return <rect key={i.clip.id} transform={`rotate(${v.rotation} ${g.cx} ${g.cy})`} x={g.cx-g.dw/2} y={g.cy-g.dh/2} width={g.dw} height={g.dh} fill="transparent" pointerEvents={editable&&!held?"all":"none"} className={i.track.locked?'cursor-not-allowed':'cursor-move'} onPointerDown={e=>begin(e,i,'move','move')}/>;})}
+   {item&&controls.animatedClip?.id===item.clip.id&&!draft&&!held&&<AutomationTrajectory clip={controls.animatedClip} head={head} width={w} height={h}/>}
    {chosen&&b&&t&&<g transform={`rotate(${t.rotation} ${b.cx} ${b.cy})`}>
     <rect x={b.cx-b.dw/2} y={b.cy-b.dh/2} width={b.dw} height={b.dh} stroke="#fff" fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
     {!chosen.track.locked&&(editable||held)&&<>
@@ -107,6 +110,7 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
    {draft&&draft.guideX!==undefined&&draft.guideX>=0&&<line x1={Math.max(1,Math.min(w-1,draft.guideX*w/2))} x2={Math.max(1,Math.min(w-1,draft.guideX*w/2))} y1={0} y2={h} stroke="#59e5ca" strokeWidth="2" strokeDasharray="6 3" vectorEffect="non-scaling-stroke" pointerEvents="none" className="hq-native-snap-guide"/>}
    {draft&&draft.guideY!==undefined&&draft.guideY>=0&&<line y1={Math.max(1,Math.min(h-1,draft.guideY*h/2))} y2={Math.max(1,Math.min(h-1,draft.guideY*h/2))} x1={0} x2={w} stroke="#59e5ca" strokeWidth="2" strokeDasharray="6 3" vectorEffect="non-scaling-stroke" pointerEvents="none" className="hq-native-snap-guide"/>}
   </svg>
+  {item&&controls.animatedClip?.id===item.clip.id&&(controls.animatedClip.automation?.x||controls.animatedClip.automation?.y)&&!draft&&!held&&<span className="absolute top-1 left-1 bg-black/80 text-white text-xs px-1 pointer-events-none">Trajectoire candidate · image non animée</span>}
   {rotationPointer&&editable&&!held&&createPortal(<svg aria-hidden="true" className="hq-studio-rotation-pointer" style={{left:rotationPointer.x,top:rotationPointer.y}} viewBox="0 0 32 32"><path d="M25 13 A10 10 0 1 0 23 24 M25 5 V14 H16" fill="none" stroke="#111" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round"/><path d="M25 13 A10 10 0 1 0 23 24 M25 5 V14 H16" fill="none" stroke="white" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/></svg>,document.body)}
   {draft&&<span className="absolute z-30 bottom-1 left-1 bg-black/80 text-white text-xs px-1 pointer-events-none">{draft.value.x} / {draft.value.y} % · {draft.value.scale} % · {draft.value.rotation}°{draft.native?' · aperçu MLT':!loaded?' · cadre seul (média non prêt)':' · aperçu local'}</span>}
  </>;
