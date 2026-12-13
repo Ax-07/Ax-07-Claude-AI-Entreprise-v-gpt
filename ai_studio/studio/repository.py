@@ -103,8 +103,11 @@ class Store:
                 "can_undo": self.revision(conn, pid, p["cursor"])["parent_edit"] is not None,
                 "can_redo": bool(json.loads(p["redo"])), "updated": p["updated"]}
 
+    def _validate_document(self, document, assets):
+        return validate(document, assets)
+
     def _create(self, conn, document):
-        raw = validate(document, self.assets(conn))
+        raw = self._validate_document(document, self.assets(conn))
         from .provenance import require_no_creative_use
         require_no_creative_use(conn,json.loads(raw)["asset_ids"])
         pid, now = uid(), stamp()
@@ -149,7 +152,7 @@ class Store:
         head, cursor, redo = p["head"] + 1, p["cursor"], json.loads(p["redo"])
         parent = None
         if action == "save":
-            raw = validate(document, self.assets(conn))
+            raw = self._validate_document(document, self.assets(conn))
             # Même validation, y compris pour un rejeu sans modification.
             from .provenance import require_no_creative_use
             if _creative_guard is None:
@@ -174,11 +177,11 @@ class Store:
         elif action == "restore":
             target = integer(document, 1, p["head"])
             raw = self.revision(conn, pid, target)["document"]
-            validate(json.loads(raw), self.assets(conn))
             parent, cursor, redo = cursor, head, []
         else:
             raise StudioError("Opération inconnue")
         if action != "save":
+            self._validate_document(json.loads(raw), self.assets(conn))
             if _creative_guard is None:
                 from .provenance import require_no_creative_use
                 require_no_creative_use(conn,json.loads(raw)["asset_ids"])
