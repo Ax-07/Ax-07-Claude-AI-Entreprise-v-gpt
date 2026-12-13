@@ -90,7 +90,7 @@ export default function Timeline({doc,assets,head,zoom,selected,editable,magnet,
  <rect width={w} height={h} fill="var(--background)"/>
  <rect width={w} height={TOP} fill="var(--muted)"/>
  <text x="10" y="20" fontSize="11" fill="var(--muted-foreground)" fontWeight="600">PISTES · {doc.tracks.length}</text>
- {rulerTicks(horizon,scale).map(({tick,major})=>{const x=HEADER+tick*scale;return <g key={tick} pointerEvents="none"><line x1={x} y1={major?15:24} x2={x} y2={TOP} stroke="var(--muted-foreground)" opacity={major?.8:.45}/>{major&&<text x={x+4} y={12} fontSize="10" fill="var(--foreground)">{rulerLabel(tick)}</text>}</g>;})}
+ {rulerTicks(horizon,scale).map(({tick,major})=>{const x=HEADER+tick*scale;return <g key={tick} pointerEvents="none"><line x1={x} y1={major?15:24} x2={x} y2={TOP} stroke="var(--muted-foreground)" opacity={major ? .8 : .45}/>{major&&<text x={x+4} y={12} fontSize="10" fill="var(--foreground)">{rulerLabel(tick)}</text>}</g>;})}
  <rect x={HEADER} width={w-HEADER} height={TOP} fill="transparent" className="cursor-ew-resize touch-none"
   onPointerDown={e=>{if(e.button!==0||rulerDrag.current||drag.current)return;const p=position(e);if(!p)return;svg.current?.focus({preventScroll:true});rulerDrag.current={pointer:e.pointerId,scale,horizon};e.currentTarget.setPointerCapture(e.pointerId);onScrubChange(true);onSeek(snap(doc,Math.max(0,Math.min(horizon,(p.x-HEADER)/scale))));}}
   onPointerMove={e=>{const d=rulerDrag.current,p=position(e);if(d&&d.pointer===e.pointerId&&p)onSeek(snap(doc,Math.max(0,Math.min(d.horizon,(p.x-HEADER)/d.scale))));}}
@@ -120,9 +120,9 @@ export default function Timeline({doc,assets,head,zoom,selected,editable,magnet,
    onPointerDown={e=>begin(e,t,c)} onPointerMove={move} onPointerUp={finish}
    onPointerCancel={e=>{if(drag.current?.pointer===e.pointerId)cancel();}}
    onLostPointerCapture={e=>{if(drag.current?.pointer===e.pointerId)cancel();}}>
-   <rect x={x} y={y} width={cw} height={ROW-12} rx="3" fill={color} stroke={selected.includes(c.id)?'#f8fafc':stripe} strokeWidth={selected.includes(c.id)?2:1} opacity={ghostIds.has(c.id) ? .45 : t.hidden?.35:1}/>
+   <rect x={x} y={y} width={cw} height={ROW-12} rx="3" fill={color} stroke={selected.includes(c.id)?'#f8fafc':stripe} strokeWidth={selected.includes(c.id)?2:1} opacity={ghostIds.has(c.id) ? .45 : t.hidden ? .35 : 1}/>
    <rect x={x+1} y={y+1} width={Math.max(1,cw-2)} height="17" rx="2" fill={stripe} opacity=".22" pointerEvents="none"/>
-   {cw>12&&<line x1={x+2} x2={x+cw-2} y1={y+19} y2={y+19} stroke={stripe} opacity=".5" pointerEvents="none"/>
+   {cw>12&&<line x1={x+2} x2={x+cw-2} y1={y+19} y2={y+19} stroke={stripe} opacity=".5" pointerEvents="none"/>}
    {cw>25&&<text x={x+Math.min(11,handle+4)} y={y+13} fontSize="10" fill="#ffffff" pointerEvents="none">{clipLabel(c,assets).slice(0,Math.max(1,Math.floor((cw-20)/7)))}</text>}
    {showHandles&&<><rect data-trim="left" x={x} y={y} width={handle} height={ROW-12} rx="2" fill={stripe} opacity={selected.includes(c.id) ? .8 : .35} className="cursor-ew-resize"><title>Ajuster le début</title></rect><rect data-trim="right" x={x+cw-handle} y={y} width={handle} height={ROW-12} rx="2" fill={stripe} opacity={selected.includes(c.id) ? .8 : .35} className="cursor-ew-resize"><title>Ajuster la fin</title></rect></>}
    <title>{clipLabel(c,assets)} · {seconds(c.duration)} s</title>
