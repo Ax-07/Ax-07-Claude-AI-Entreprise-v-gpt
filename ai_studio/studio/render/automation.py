@@ -1,7 +1,8 @@
 """Bounded candidate export for qualified dynamic visual proxies, not E1 jobs.
 
 The only graph expressions are generated from validated numeric frame tables.
-Static rotation and audio automation are deliberately refused at this stage.
+Static rotation is supported through bounded constant-canvas frame runs.
+Audio automation remains deliberately refused at this stage.
 """
 from fractions import Fraction
 from ..models import integer, require, TICKS
@@ -9,6 +10,7 @@ from ..project_dynamic import rect, validate_animation_layout
 
 MAX_FRAMES=360
 MAX_LAYER_FRAMES=4096
+MAX_ROTATED_FRAMES=120
 
 
 def table_expression(values, variable):
@@ -46,6 +48,7 @@ def visual_filters(layout):
     clips=layout["clips"]
     require(isinstance(clips,list) and 0<len(clips)<=24,"Nombre de couches invalide")
     budget=0
+    rotated_budget=0
     for c in clips:
         require(c.get("kind") in ("video","image"),"Source visuelle requise")
         start=integer(c["start"],0,total-1)
@@ -53,11 +56,15 @@ def visual_filters(layout):
         integer(c["source_in"],0,MAX_FRAMES*100)
         integer(c["width"],2,4096)
         integer(c["height"],2,4096)
-        require(c.get("effects",{}).get("rotation",0)==0 and c.get("prepared_rotation",0)==0,
-                "Rotation non qualifiée pour cet export animé")
+        angle=integer(c.get("effects",{}).get("rotation",0),0,359)
+        require(c.get("prepared_rotation",0)==0 and (not angle or c.get("native_rotation") is True),
+                "Rotation native requise pour cet export animé")
+        if angle:
+            rotated_budget+=count
         from ..effects import validate_effects
         validate_effects(c.get("effects",{}),count*int(Fraction(TICKS*den,num)),c["kind"])
         budget+=count
+    require(rotated_budget<=MAX_ROTATED_FRAMES,"Budget de rotation animée dépassé")
     require(budget<=MAX_LAYER_FRAMES,"Budget d'images par couche dépassé")
     validate_animation_layout(layout)
     tb=f"{den}/{num}"
@@ -66,16 +73,41 @@ def visual_filters(layout):
     for i,c in enumerate(clips,1):
         start,count,source=c["start"],c["duration"],c["source_in"]
         rows=video_tables(layout,c)
-        # Apply opacity before animated resizing, at constant input geometry.
-        # Multiplication preserves the alpha channel of transparent PNGs.
-        alpha=table_expression([row[4] for row in rows],"N")
-        fw=table_expression([row[2] for row in rows],"n")
-        fh=table_expression([row[3] for row in rows],"n")
-        filters.append(f"[{i}:v]trim=start_frame={source}:end_frame={source+count},"
-                       f"settb={tb},setpts=N,format=gbrap,"
-                       f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*({alpha})/1000000',"
-                       f"scale=w='{fw}':h='{fh}':eval=frame:flags=bilinear,setsar=1,"
-                       f"format=yuva420p,settb={tb},setpts=N+{start}[layer{i}]")
+        angle=c.get("effects",{}).get("rotation",0)
+        if angle:
+            # One independent static-size branch per frame. A constant transparent
+            # canvas avoids rotate/pad reinitialization as animated scale changes.
+            # Bounded by MAX_ROTATED_FRAMES; no long-timeline qualification here.
+            from math import ceil,hypot
+            side=2*ceil(max(hypot(row[2],row[3]) for row in rows)/2)
+            require(side<=4400,"Surface de rotation excessive")
+            inputs="".join(f"[rot{i}_{j}]" for j in range(count))
+            filters.append(f"[{i}:v]trim=start_frame={source}:end_frame={source+count},"
+                           f"settb={tb},setpts=N,format=gbrap,split={count}{inputs}")
+            labels=[]
+            for j,(x,y,fw,fh,a) in enumerate(rows):
+                label=f"rotout{i}_{j}"
+                labels.append(f"[{label}]")
+                filters.append(f"[rot{i}_{j}]trim=start_frame={j}:end_frame={j+1},setpts=PTS-STARTPTS,"
+                    f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*{a}/1000000',"
+                    f"scale={fw}:{fh}:flags=bilinear,setsar=1,format=rgba,"
+                    f"pad={side}:{side}:(ow-iw)/2:(oh-ih)/2:color=black@0,"
+                    f"rotate={angle}*PI/180:ow=iw:oh=ih:c=black@0,"
+                    f"format=yuva420p[{label}]")
+            filters.append("".join(labels)+f"concat=n={count}:v=1:a=0,settb={tb},setpts=N+{start}[layer{i}]")
+            # Center of the rotated layer must be identical to native rect center.
+            rows=[(x+(fw-side)//2,y+(fh-side)//2,fw,fh,a) for x,y,fw,fh,a in rows]
+        else:
+            # Apply opacity before animated resizing, at constant input geometry.
+            # Multiplication preserves the alpha channel of transparent PNGs.
+            alpha=table_expression([row[4] for row in rows],"N")
+            fw=table_expression([row[2] for row in rows],"n")
+            fh=table_expression([row[3] for row in rows],"n")
+            filters.append(f"[{i}:v]trim=start_frame={source}:end_frame={source+count},"
+                           f"settb={tb},setpts=N,format=gbrap,"
+                           f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*({alpha})/1000000',"
+                           f"scale=w='{fw}':h='{fh}':eval=frame:flags=bilinear,setsar=1,"
+                           f"format=yuva420p,settb={tb},setpts=N+{start}[layer{i}]")
         # Offset tables use global frame numbers; prepend the first value.
         x=table_expression([rows[0][0]]*start+[row[0] for row in rows],"round(t*FPS)").replace("FPS",fps)
         y=table_expression([rows[0][1]]*start+[row[1] for row in rows],"round(t*FPS)").replace("FPS",fps)

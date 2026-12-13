@@ -472,6 +472,88 @@ def check_automation(*,export=False):
         print(json.dumps(report))
 
 
+
+def check_rotated_automation():
+    """Real MLT / FFmpeg parity on a transparent, asymmetric PNG with mixed curves."""
+    from ai_studio.studio.models import TICKS
+    from ai_studio.studio.render.automation import visual_filters
+    from copy import deepcopy
+    ffmpeg=shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("FFmpeg absent")
+    step=TICKS//25
+    def linear(a,b):
+        return {"interpolation":"linear","points":[{"offset":0,"value":a},{"offset":10*step,"value":b}]}
+    def bezier(a,b):
+        return {"interpolation":"bezier","points":[
+            {"offset":0,"value":a,"in_value":a,"out_value":a},
+            {"offset":10*step,"value":b,"in_value":b,"out_value":b}]}
+    with tempfile.TemporaryDirectory(prefix="studio-rotated-automation-") as name:
+        folder=Path(name)
+        for file,color in (("black.mp4","black"),("red.mp4","red")):
+            subprocess.run([ffmpeg,"-nostdin","-v","error","-f","lavfi","-i",
+                f"color={color}:s=320x180:r=25:d=2","-an","-c:v","libx264","-g","1",
+                "-threads","1","-pix_fmt","yuv420p",str(folder/file)],check=True,timeout=30)
+        # Standard-library RGBA source, not dependent on Pillow.
+        import struct,zlib
+        def chunk(tag,data):
+            return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data)&0xffffffff)
+        pixels=b"".join(b"\x00"+b"".join(bytes((0,0,255,0 if x<40 else 128 if y<45 else 255))
+                    for x in range(160)) for y in range(90))
+        png=b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",160,90,8,6,0,0,0))+chunk(b"IDAT",zlib.compress(pixels))+chunk(b"IEND",b"")
+        (folder/"alpha.png").write_bytes(png)
+        results=[]
+        for angle in (0,45,90,135,270,359):
+            top={"id":"top","file":"alpha.png","kind":"image","width":160,"height":90,
+                 "start":10,"source_in":0,"duration":20,"native_rotation":True,
+                 "effects":{"rotation":angle},"automation":{
+                 "x":bezier(-20000,20000),"y":{**linear(-10000,10000),"interpolation":"hold"},
+                 "scale":linear(40000,60000),"opacity":linear(25000,75000)}}
+            layout={"width":320,"height":180,"fps_num":25,"fps_den":1,"total":50,
+                    "dynamic":True,"automation_preview":True,"clips":[
+                    {"id":"base","file":"red.mp4","kind":"video","width":320,"height":180,
+                     "start":0,"source_in":0,"duration":50},top]}
+            original=deepcopy(layout)
+            graph_file=folder/"automation.ffgraph"
+            graph_file.write_text(";\n".join(visual_filters(layout)),encoding="ascii")
+            output=folder/f"rotation-{angle}.mp4"
+            # Script input avoids Windows command-line length limits.
+            version=subprocess.check_output([ffmpeg,"-version"],text=True,timeout=10).splitlines()[0]
+            import re
+            match=re.search(r"ffmpeg version\s+(\d+)",version)
+            option="-/filter_complex" if match and int(match.group(1))>=7 else "-filter_complex_script"
+            subprocess.run([ffmpeg,"-nostdin","-v","error","-filter_complex_threads","1",
+                "-i",str(folder/"black.mp4"),"-i",str(folder/"red.mp4"),
+                "-loop","1","-framerate","25","-i",str(folder/"alpha.png"),
+                option,str(graph_file),"-map","[vout]","-frames:v","50","-an",
+                "-c:v","libx264","-crf","18","-threads","1","-pix_fmt","yuv420p",str(output)],
+                check=True,timeout=120)
+            exported=subprocess.check_output([ffmpeg,"-nostdin","-v","error","-i",str(output),
+                "-an","-threads","1","-pix_fmt","rgb24","-f","rawvideo","-"],timeout=30)
+            size=320*180*3
+            if len(exported)!=50*size:
+                raise RuntimeError("Nombre d'images divergent")
+            graph=DynamicGraph(initialize(folder),layout,folder,folder/"black.mp4")
+            metrics=[]
+            try:
+                for pos in reversed(range(50)):
+                    actual=exported[pos*size:(pos+1)*size]
+                    native=graph.frame(pos)
+                    mae=sum(abs(a-b) for a,b in zip(actual,native))/size
+                    large=sum(max(abs(actual[i+j]-native[i+j]) for j in range(3))>48
+                              for i in range(0,size,3))/(320*180)
+                    if mae>12 or large>.10:
+                        raise RuntimeError(f"Rotation {angle}, image {pos}: MAE {mae:.3f}, pixels {large:.3f}")
+                    metrics.append((mae,large))
+                if layout!=original:
+                    raise RuntimeError("Layout modifié")
+            finally:
+                del graph
+                gc.collect()
+            results.append({"angle":angle,"frames":len(metrics),"max_rgb_mae":round(max(m[0] for m in metrics),4),
+                            "max_large_error_fraction":round(max(m[1] for m in metrics),5)})
+        print(json.dumps({"status":"ok","scope":"candidate PNG alpha, animated position/scale/opacity and static rotation","cases":results}))
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     modes=parser.add_mutually_exclusive_group()
@@ -481,6 +563,7 @@ def main():
     modes.add_argument("--check-rotation-matrix",action="store_true")
     modes.add_argument("--check-automation",action="store_true")
     modes.add_argument("--check-automation-export",action="store_true")
+    modes.add_argument("--check-rotated-automation",action="store_true")
     args=parser.parse_args()
     if args.check_png:
         check_png()
@@ -494,6 +577,8 @@ def main():
         check_automation()
     elif args.check_automation_export:
         check_automation(export=True)
+    elif args.check_rotated_automation:
+        check_rotated_automation()
     else:
         check_video()
 

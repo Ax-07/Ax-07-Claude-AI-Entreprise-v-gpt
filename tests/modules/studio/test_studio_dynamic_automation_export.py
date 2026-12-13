@@ -46,7 +46,7 @@ class DynamicAutomationExportTest(unittest.TestCase):
         for change in ({"automation_preview":False},{"total":361},{"fps_den":0}):
             with self.assertRaises(StudioError):
                 visual_filters({**layout,**change})
-        for effects in ({"rotation":45},{"scale":0}):
+        for effects in ({"rotation":360},{"scale":0}):
             bad=deepcopy(layout)
             bad["clips"][0]["effects"]=effects
             with self.assertRaises(StudioError):
@@ -55,3 +55,23 @@ class DynamicAutomationExportTest(unittest.TestCase):
         bad["clips"][0]["automation"]["volume"]=bad["clips"][0]["automation"]["x"]
         with self.assertRaises(StudioError):
             visual_filters(bad)
+
+    def test_rotated_graph_bounded_and_centered(self):
+        layout=fixture()
+        clip=layout["clips"][0]
+        clip["effects"]={"rotation":45}
+        before=deepcopy(layout)
+        graph=";".join(visual_filters(layout))
+        self.assertEqual(layout,before)
+        self.assertIn("split=20",graph)
+        self.assertIn("rotate=45*PI/180:ow=iw:oh=ih:c=black@0",graph)
+        self.assertIn("concat=n=20:v=1:a=0",graph)
+        self.assertIn("color=black@0",graph)
+        clip["native_rotation"]=False
+        with self.assertRaises(StudioError):
+            visual_filters(layout)
+        clip["native_rotation"]=True
+        clip["duration"]=121
+        layout["total"]=150
+        with self.assertRaises(StudioError):
+            visual_filters(layout)
