@@ -100,3 +100,39 @@ class AudioTest(unittest.TestCase):
             out3.mkdir()
             with self.assertRaisesRegex(StudioError,"écrêté"):
                 a.mix({**LAYOUT,"audio":[clips[0]]*10},sources,out3,None,time.monotonic()+30)
+
+    def test_native_animated_mix(self):
+        from ai_studio.studio.models import TICKS
+        cid="c"*32
+        c={"id":cid,"asset_id":A,"start":TICKS,"source_in":TICKS//2,"duration":2*TICKS,
+           "effects":{"gain_db":0}}
+        curves={cid:{"volume":{"interpolation":"linear","points":[{"offset":0,"value":0},
+                    {"offset":2*TICKS,"value":100000}]}}}
+        track={"hidden":False,"muted":False,"clips":[c]}
+        snapshot={"document":{"tracks":[track]}}
+        clips=a.audio_plan(snapshot,{A:{"kind":"audio"}},automation=curves)
+        self.assertEqual(clips[0]["automation"],curves[cid])
+        with tempfile.TemporaryDirectory() as name:
+            root=Path(name)
+            sources=root/"sources"
+            sources.mkdir()
+            out=root/"out"
+            out.mkdir()
+            pcm=array("h",[10000,-10000])*144000
+            if sys.byteorder!="little":pcm.byteswap()
+            with wave.open(str(sources/(A+".wav")),"wb") as w:
+                w.setparams((2,2,48000,0,"NONE","not compressed"))
+                w.writeframes(pcm.tobytes())
+            raw=a.mix({**LAYOUT,"audio":clips},sources,out,None,time.monotonic()+60)
+            self.assertEqual(len(raw),192000*4)
+            self.assertEqual(raw[:48000*4],bytes(48000*4))
+            self.assertEqual(raw[144000*4:],bytes(48000*4))
+            vals=array("h")
+            vals.frombytes(raw)
+            if sys.byteorder!="little":vals.byteswap()
+            for local in (24000,48000,72000):
+                i=2*(48000+local)
+                self.assertAlmostEqual(vals[i],10000*local/96000,delta=2)
+                self.assertAlmostEqual(vals[i+1],-10000*local/96000,delta=2)
+        track["muted"]=True
+        self.assertEqual(a.audio_plan(snapshot,{A:{"kind":"audio"}},automation=curves),[])

@@ -142,7 +142,7 @@ def carry_revision(store,conn,pid,source_revision,new_revision,base,*,structural
 
 
 def monitor_curves(store,pid,revision):
-    """Read a validated visual automation map without changing the legacy snapshot."""
+    """Read a validated audiovisual automation map without changing the legacy snapshot."""
     with store.transaction() as conn:
         current=store.current(conn,pid)
         store._expect(store.row(conn,pid),revision)
@@ -162,7 +162,6 @@ def monitor_curves(store,pid,revision):
             curves=saved.get("automation")
             if curves:
                 clips[cid]["automation"]=curves
-                if assets[saved["asset_id"]]["kind"] in ("video","image"):
-                    result[cid]=curves
+                result[cid]=curves
         validate_preview_document(base,assets)
         return result

@@ -241,12 +241,14 @@ def project_sources(session,snapshot,cancel,cache=None,*,automation=None):
     with prepared_proxies(session,snapshot,cancel=cancel,cache=cache) as proxies:
         pm.validate_sources(layout,proxies)
         from .project_dynamic import prepare_layout
-        if not prepare_layout(layout,snapshot,proxies,cancel,time.monotonic()+120,automation=automation):
-            require(not automation,"Composition animée non qualifiée pour ce montage")
+        visual={cid:curves for cid,curves in (automation or {}).items()
+                if any(k in curves for k in ("x","y","scale","opacity"))}
+        if not prepare_layout(layout,snapshot,proxies,cancel,time.monotonic()+120,automation=visual):
+            require(not visual,"Composition animée non qualifiée pour ce montage")
             pm.prepare_visual(layout,proxies,cancel,time.monotonic()+120)
         root=next(iter(proxies.values()))["path"].parent
         require(all(p["path"].parent==root for p in proxies.values()),"Dossier proxy divergent")
-        layout["audio"]=audio.audio_plan(snapshot,proxies)
+        layout["audio"]=audio.audio_plan(snapshot,proxies,automation=automation)
         yield layout,root,recheck
 
 
