@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {trajectoryDelta,moveTrajectoryClip,moveTrajectoryPoint} from '../src/features/studio/trajectory-edit.ts';
+const T=240000,aid='a'.repeat(32),cid='b'.repeat(32),tid='c'.repeat(32);
+const clip={id:cid,asset_id:aid,start:T,source_in:0,duration:2*T,effects:{y:10},automation:{x:{interpolation:'linear',points:[{offset:0,value:0},{offset:T,value:20000}]}}};
+const doc={schema_version:3,name:'Fixture',archived:false,settings:{width:320,height:180,fps_num:30,fps_den:1},asset_ids:[aid],tracks:[{id:tid,type:'overlay',name:'V1',locked:false,muted:false,hidden:false,clips:[clip]}]};
+const assets=new Map([[aid,{id:aid,kind:'image',duration_ticks:0}]]);
+test('pointer delta normalized and bounded',()=>{assert.deepEqual(trajectoryDelta({x:20,y:10},32,-18,320,180),{x:30,y:0});assert.deepEqual(trajectoryDelta({x:90,y:0},320,-360,320,180),{x:100,y:-100});});
+test('move preserves time and creates missing axis with initial anchor',()=>{const c=moveTrajectoryClip(clip,T,{x:30,y:-20});assert.deepEqual(c.automation.x.points,[{offset:0,value:0},{offset:T,value:30000}]);assert.deepEqual(c.automation.y.points,[{offset:0,value:10000},{offset:T,value:-20000}]);assert.equal(clip.automation.y,undefined);});
+test('commit validates document and rejects locked clips or nonkeys',()=>{const d=moveTrajectoryPoint(doc,assets,cid,T,{x:30,y:10});assert.equal(d.tracks[0].clips[0].automation.x.points[1].value,30000);assert.throws(()=>moveTrajectoryPoint(doc,assets,cid,T/2,{x:0,y:0}));assert.throws(()=>moveTrajectoryPoint({...doc,tracks:[{...doc.tracks[0],locked:true}]},assets,cid,T,{x:0,y:0}));});
+test('bezier key move preserves temporal handles and translates value handles',()=>{const c={...clip,automation:{x:{interpolation:'bezier',points:[{offset:0,value:0,in_value:0,out_value:0},{offset:T,value:20000,in_value:10000,out_value:30000,in_time:500000000}]}}};const a=moveTrajectoryClip(c,T,{x:30,y:10});assert.deepEqual(a.automation.x.points[1],{offset:T,value:30000,in_value:20000,out_value:40000,in_time:500000000});});
