@@ -139,3 +139,30 @@ def carry_revision(store,conn,pid,source_revision,new_revision,base,*,structural
         raw=validate_preview_document(doc,assets)
         conn.execute("INSERT INTO studio_automation_drafts VALUES(?,?,?,?,?)",
                      (target_pid or pid,new_revision,cid,1,raw))
+
+
+def monitor_curves(store,pid,revision):
+    """Read a validated visual automation map without changing the legacy snapshot."""
+    with store.transaction() as conn:
+        current=store.current(conn,pid)
+        store._expect(store.row(conn,pid),revision)
+        if not _exists(conn):
+            return {}
+        base=deepcopy(current["document"])
+        base["schema_version"]=3
+        clips=_clips(base)
+        assets=store.assets(conn)
+        result={}
+        for row in conn.execute("SELECT clip_id,document FROM studio_automation_drafts WHERE project_id=? AND revision=?",
+                                (pid,revision)):
+            cid=row["clip_id"]
+            doc=json.loads(row["document"])
+            validate_preview_document(doc,assets)
+            saved=_clips(doc)[cid]
+            curves=saved.get("automation")
+            if curves:
+                clips[cid]["automation"]=curves
+                if assets[saved["asset_id"]]["kind"] in ("video","image"):
+                    result[cid]=curves
+        validate_preview_document(base,assets)
+        return result

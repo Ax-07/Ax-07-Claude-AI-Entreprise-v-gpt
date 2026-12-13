@@ -71,3 +71,16 @@ class PersistenceTest(unittest.TestCase):
         self.assertEqual(self.s.get(self.pid),self.base)
         self.assertEqual(load(self.s,self.pid,2,self.cid)["document"],self.doc)
 
+
+    def test_monitor_curves_are_revision_bound(self):
+        from ai_studio.studio.automation_persistence import monitor_curves
+        self.assertEqual(monitor_curves(self.s,self.pid,2),{})
+        save(self.s,self.pid,2,self.cid,0,self.doc)
+        expected=self.doc["tracks"][0]["clips"][0]["automation"]
+        self.assertEqual(monitor_curves(self.s,self.pid,2),{self.cid:expected})
+        self.assertEqual(self.s.get(self.pid),self.base)
+        moved=deepcopy(self.base["document"])
+        moved["tracks"][0]["clips"][0]["start"]=TICKS
+        self.s.change(self.pid,2,"save",moved)
+        self.assertEqual(monitor_curves(self.s,self.pid,3),{self.cid:expected})
+        with self.assertRaises(Conflict):monitor_curves(self.s,self.pid,2)

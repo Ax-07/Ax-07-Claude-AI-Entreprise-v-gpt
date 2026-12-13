@@ -35,18 +35,19 @@ def available(server):
 
 
 class Monitor:
-    def __init__(self,owner,port,snap,cache=None,media=None):
+    def __init__(self,owner,port,snap,cache=None,media=None,automation=None):
         self.id=uuid.uuid4().hex
         self.owner=owner
         self.project=snap["id"]
         self.revision=snap["revision"]
         self.snapshot=snap
         self.media=media
+        self.automation=automation or {}
         self.box=player.Mailbox(memory=sys.platform=="win32")
         self.target=None
         self.stale=False
         session=ProjectSession(port,f"{auth.cookie_name(port)}={owner}")
-        self.thread=Thread(target=player.worker,args=(self.box,lambda cancel:player.project_sources(session,snap,cancel,cache)),
+        self.thread=Thread(target=player.worker,args=(self.box,lambda cancel:player.project_sources(session,snap,cancel,cache,automation=self.automation)),
                            name="studio-web-monitor")
 
     def owned(self,owner):
@@ -59,7 +60,7 @@ class Monitor:
         active=self.alive()
         state,message,layout,result=self.box.view()
         if self.stale:
-            state,message="stale","Révision modifiée : ferme puis prépare une nouvelle session."
+            state,message="stale","Montage ou automation modifié : prépare une nouvelle session."
         elif self.box.stop.is_set() and active:
             state,message="stopping","Libération des ressources…"
         elif not active and state in ("preparing","ready"):
@@ -92,7 +93,12 @@ def _current(server,store,token):
     if current.alive() and not current.box.stop.is_set():
         try:
             latest=snapshot(store,current.project)
-            if latest["revision"]!=current.revision:
+            from .automation_persistence import monitor_curves
+            curves=monitor_curves(store,current.project,latest["revision"])
+            if curves!=getattr(current,"automation",{}) or (curves and latest["revision"]!=current.revision):
+                current.stale=True
+                current.box.stop.set()
+            elif latest["revision"]!=current.revision:
                 from .project_dynamic import revision_delta
                 state,_,layout,_=current.box.view()
                 updates=revision_delta(current.snapshot,latest,layout) if layout and state=="ready" else None
@@ -152,7 +158,9 @@ def command(handler,store,parts,data):
                 server.native_proxy_cache=ProxyCache()
                 server.native_proxy_scope=(token,pid)
             media=media_manifest(store,pid,str(rev))["media"]
-            current=Monitor(token,server.server_port,snap,server.native_proxy_cache,media)
+            from .automation_persistence import monitor_curves
+            curves=monitor_curves(store,pid,rev)
+            current=Monitor(token,server.server_port,snap,server.native_proxy_cache,media,automation=curves)
             server.native_monitor=current
             current.thread.start()
         elif len(parts)==2 and parts[1] in ("seek","close"):

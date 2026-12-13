@@ -101,13 +101,14 @@ def prepare_rotation(folder,clip,cancel,deadline,limit=128*1024*1024):
                 "Cadence ou durée du proxy orienté divergente")
     return {**clip,"file":target.name,"width":w,"height":h,"prepared_rotation":rotation}
 
-def prepare_layout(layout,snapshot,proxies,cancel,deadline):
+def prepare_layout(layout,snapshot,proxies,cancel,deadline,*,automation=None):
     """Select the qualified affine path, preserving opaque neutral video semantics."""
     from .project_media_transport import _check
     from .effects import VISUAL
     from . import project_mlt as pm
     # Keep the qualified playlist for simple neutral projects.
-    if "visual_layers" not in layout:
+    automation=automation or {}
+    if "visual_layers" not in layout and not automation:
         return False
     clips=[]
     step=Fraction(TICKS*layout["fps_den"],layout["fps_num"])
@@ -123,12 +124,14 @@ def prepare_layout(layout,snapshot,proxies,cancel,deadline):
             w,h=proxy["width"],proxy["height"]
             # The legacy compositor paints black padding for a neutral video.
             # An affine layer would reveal lower tracks instead. Keep fallback.
-            if proxy["kind"]=="video" and not effects and w*layout["height"]!=h*layout["width"]:
+            if proxy["kind"]=="video" and not effects and c["id"] not in automation and w*layout["height"]!=h*layout["width"]:
                 return False
             clip={"id":c["id"],"file":proxy["path"].name,"kind":proxy["kind"],
                   "width":w,"height":h,"start":int(c["start"]/step),
                   "source_in":int(c["source_in"]/step),"duration":int(c["duration"]/step),
                   "effects":effects}
+            if c["id"] in automation:
+                clip["automation"]=deepcopy(automation[c["id"]])
             if proxy["kind"]=="video":
                 clip.update(frames=proxy["frames"],fps_num=proxy["fps_num"],fps_den=proxy["fps_den"])
             clips.append(clip)
@@ -138,6 +141,9 @@ def prepare_layout(layout,snapshot,proxies,cancel,deadline):
         c["native_rotation"]=True
     layout["dynamic"]=True
     layout["clips"]=clips
+    if automation:
+        layout["automation_preview"]=True
+        validate_animation_layout(layout)
     return True
 
 LIVE_FIELDS={"x":(-100,100),"y":(-100,100),"scale":(25,200),"opacity":(0,100)}
