@@ -5,13 +5,42 @@ from math import gcd
 import shutil
 from .project_proxies import input_args,run,probe
 from .effects import DEFAULTS
+from .automation_curves import evaluate, validate_envelopes, UNIT, MAX_DOCUMENT_POINTS, VISUAL as ANIMATED_VISUAL
 from .models import require, integer, TICKS
 
 
+def validate_animation_layout(layout):
+    """Candidate-only envelopes on dynamic visual layers, in clip-local ticks."""
+    step=Fraction(TICKS*layout["fps_den"],layout["fps_num"])
+    count=0
+    for clip in layout["clips"]:
+        if "automation" not in clip:
+            continue
+        require(layout.get("automation_preview") is True and layout.get("dynamic") is True,
+                "Automation dynamique non activée")
+        require(step.denominator==1 and clip.get("kind") in ("video","image"),
+                "Automation dynamique incompatible")
+        require(isinstance(clip["automation"],dict) and bool(clip["automation"]),
+                "Automation vide")
+        count+=validate_envelopes(clip["automation"],clip["duration"]*int(step),ANIMATED_VISUAL)
+        require(count<=MAX_DOCUMENT_POINTS,"Trop de points d'automation")
+
+
+def frame_effects(layout,clip,pos,override=None):
+    e={**DEFAULTS,**clip.get("effects",{})}
+    if "automation" in clip:
+        require(layout.get("automation_preview") is True,"Automation dynamique non activée")
+        offset=(pos-clip["start"])*Fraction(TICKS*layout["fps_den"],layout["fps_num"])
+        for key,curve in clip["automation"].items():
+            e[key]=evaluate(curve,offset)/UNIT
+    e.update(override or {})
+    return e
+
+
 def rect(layout,clip,pos,override=None):
-    e={**DEFAULTS,**clip.get("effects",{}),**(override or {})}
+    e=frame_effects(layout,clip,pos,override)
     w,h=layout["width"],layout["height"]
-    sw,sh=max(2,w*e["scale"]//200*2),max(2,h*e["scale"]//200*2)
+    sw,sh=max(2,int(w*e["scale"]//200)*2),max(2,int(h*e["scale"]//200)*2)
     aw,ah=clip["width"],clip["height"]
     if clip.get("native_rotation"):
         integer(e["rotation"],-360,360)
@@ -162,6 +191,7 @@ def revision_delta(before,after,layout):
 
 class DynamicGraph:
     def __init__(self,mlt,layout,folder,black):
+        validate_animation_layout(layout)
         self.mlt,self.layout=mlt,layout
         self.repository=mlt.Factory().init(None)
         p=self.profile=mlt.Profile()

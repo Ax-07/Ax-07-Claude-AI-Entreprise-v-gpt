@@ -111,3 +111,38 @@ class DynamicGeometryTest(unittest.TestCase):
         self.assertEqual(clip["effects"],{"scale":60,"rotation":45})
         graph.apply_updates({"c":{**values,"rotation":0}})
         self.assertEqual(clip["effects"],{"scale":60})
+
+    def test_candidate_animation_frame_geometry(self):
+        from ai_studio.studio.project_dynamic import frame_effects, validate_animation_layout
+        from ai_studio.studio.models import StudioError
+        step=TICKS//25
+        def curve(a,b):
+            return {"interpolation":"linear","points":[{"offset":0,"value":a},{"offset":10*step,"value":b}]}
+        clip={"kind":"image","width":320,"height":180,"start":10,"duration":20,
+              "native_rotation":True,"effects":{"x":90,"rotation":45},
+              "automation":{"x":curve(-20000,20000),"scale":curve(40000,80000),
+                            "opacity":curve(25000,75000)}}
+        layout={"width":320,"height":180,"fps_num":25,"fps_den":1,"dynamic":True,
+                "automation_preview":True,"clips":[clip]}
+        validate_animation_layout(layout)
+        self.assertEqual(rect(layout,clip,15),"64 36 192 108 0.500000")
+        self.assertEqual(frame_effects(layout,clip,15)["rotation"],45)
+        self.assertEqual(rect(layout,clip,15,{"x":10}),"96 36 192 108 0.500000")
+        self.assertEqual(rect(layout,clip,15),"64 36 192 108 0.500000")
+        self.assertEqual(clip["effects"]["x"],90)
+        self.assertEqual(rect(layout,clip,10),"32 54 128 72 0.250000")
+        layout.pop("automation_preview")
+        with self.assertRaises(StudioError):
+            validate_animation_layout(layout)
+
+    def test_candidate_animation_fractional_and_invalid(self):
+        from ai_studio.studio.project_dynamic import frame_effects, validate_animation_layout
+        from ai_studio.studio.models import StudioError
+        clip={"kind":"video","start":0,"duration":10,"automation":{"x":{"interpolation":"linear",
+              "points":[{"offset":0,"value":0},{"offset":28800,"value":1000}]}}}
+        layout={"fps_num":25,"fps_den":1,"dynamic":True,"automation_preview":True,"clips":[clip]}
+        validate_animation_layout(layout)
+        self.assertAlmostEqual(float(frame_effects(layout,clip,1)["x"]),1/3)
+        clip["automation"]["volume"]=clip["automation"]["x"]
+        with self.assertRaises(StudioError):
+            validate_animation_layout(layout)

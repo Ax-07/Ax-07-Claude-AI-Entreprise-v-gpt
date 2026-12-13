@@ -372,6 +372,72 @@ def check_rotation_matrix():
                           "sources":results,"cases":len(timings),"median_ms":round(median(timings),3),"max_ms":max(timings)}))
 
 
+def check_automation():
+    """Candidate v3: actual MLT frames, local time, reverse seeks and overrides."""
+    from statistics import median
+    from ai_studio.studio.models import TICKS
+    from copy import deepcopy
+    ffmpeg=shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise RuntimeError("FFmpeg absent")
+    step=TICKS//25
+    def curve(a,b,mode="linear"):
+        return {"interpolation":mode,"points":[{"offset":0,"value":a},{"offset":10*step,"value":b}]}
+    with tempfile.TemporaryDirectory(prefix="studio-native-automation-") as name:
+        folder=Path(name)
+        for file,color in (("black.mp4","black"),("red.mp4","red"),("blue.mp4","blue")):
+            subprocess.run([ffmpeg,"-nostdin","-v","error","-f","lavfi","-i",
+                            f"color={color}:s=320x180:r=25:d=2","-an","-c:v","libx264",
+                            "-g","1","-threads","1","-pix_fmt","yuv420p",str(folder/file)],check=True,timeout=30)
+        top={"id":"top","file":"blue.mp4","kind":"video","width":320,"height":180,
+             "start":10,"source_in":5,"duration":20,"native_rotation":True,
+             "effects":{"x":90,"scale":25,"opacity":10},"automation":{
+             "x":curve(-20000,20000),"y":curve(-10000,10000),
+             "scale":curve(40000,60000),"opacity":curve(25000,75000)}}
+        layout={"width":320,"height":180,"fps_num":25,"fps_den":1,"total":50,
+                "dynamic":True,"automation_preview":True,"clips":[
+                {"id":"base","file":"red.mp4","kind":"video","width":320,"height":180,
+                 "start":0,"source_in":0,"duration":50},top]}
+        original=deepcopy(layout)
+        graph=DynamicGraph(initialize(folder),layout,folder,folder/"black.mp4")
+        timings=[]
+        def expect(raw,x,y,alpha):
+            i=(y*320+x)*3
+            expected=(254*(1-alpha),0,254*alpha)
+            actual=raw[i:i+3]
+            if max(abs(a-b) for a,b in zip(actual,expected))>40:
+                raise RuntimeError(f"Automation pixel ({x},{y}): {tuple(actual)} != {expected}")
+        try:
+            for pos in (9,10,12,15,18,20,29,30,49,20,15,10,9):
+                start=time.perf_counter()
+                raw=graph.frame(pos)
+                timings.append(round((time.perf_counter()-start)*1000,3))
+                if not 10<=pos<30:
+                    expect(raw,160,90,0)
+                    continue
+                u=min(1,(pos-10)/10)
+                cx=160+round(320*(-.2+.4*u))
+                cy=90+round(180*(-.1+.2*u))
+                alpha=.25+.5*u
+                expect(raw,cx,cy,alpha)
+                half=320*(.4+.2*u)/2
+                expect(raw,round(cx-half+8),cy,alpha)
+                if cx+half+8<320:
+                    expect(raw,round(cx+half+8),cy,0)
+                expect(raw,5,5,0)
+            baseline=graph.frame(15)
+            raw=graph.preview(15,{"clip":"top","values":{"x":30}})
+            expect(raw,256,90,.5)
+            expect(raw,160,90,0)
+            if graph.frame(15)!=baseline or layout!=original:
+                raise RuntimeError("Le geste a modifié la courbe persistante")
+        finally:
+            del graph
+            gc.collect()
+        print(json.dumps({"status":"ok","scope":"candidate v3 native visual curves, seeks and transient overrides",
+                          "frames":len(timings),"median_ms":round(median(timings),3),"max_ms":max(timings)}))
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     modes=parser.add_mutually_exclusive_group()
@@ -379,6 +445,7 @@ def main():
     modes.add_argument("--check-formats",action="store_true")
     modes.add_argument("--check-gestures",action="store_true")
     modes.add_argument("--check-rotation-matrix",action="store_true")
+    modes.add_argument("--check-automation",action="store_true")
     args=parser.parse_args()
     if args.check_png:
         check_png()
@@ -388,6 +455,8 @@ def main():
         check_gestures()
     elif args.check_rotation_matrix:
         check_rotation_matrix()
+    elif args.check_automation:
+        check_automation()
     else:
         check_video()
 
