@@ -438,3 +438,11 @@ html[data-studio-transform-cursor="rotate"],html[data-studio-transform-cursor="r
 .hq-inspector-value > input[type="range"] { flex:1; }
 .hq-inspector-value > input:not([type="range"]) { flex:1; min-width:0; }
 .hq-inspector-value:has(input[type="range"]) > input:not([type="range"]) { flex:0 0 4rem; width:4rem; }
+
+/* Studio workspace presets: keep components mounted to retain unsaved form state. */
+.hq-studio-mode-content:not([hidden]) { display:contents; }
+.hq-studio-modes { display:flex; flex-wrap:wrap; gap:.3rem; padding:.3rem; margin-bottom:.35rem; border:1px solid var(--border); background:var(--card); border-radius:var(--radius-sm); }
+.hq-studio-workspace > .hq-studio-mode-content > .hq-studio-upper { border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--background); }
+.hq-studio-workspace > .hq-studio-mode-content > section[aria-label="Timeline"] > .cn-card { border-radius:0; box-shadow:none; }
+.hq-studio-workspace > .hq-studio-mode-content > section[aria-label="Timeline"] > .cn-card > .cn-card-header { border-bottom:1px solid var(--border); padding-bottom:.4rem; }
+@container (max-width:759px) { .hq-studio-workspace > .hq-studio-mode-content > .hq-studio-upper { gap:1px; background:var(--border); } }

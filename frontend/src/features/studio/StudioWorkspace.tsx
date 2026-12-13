@@ -1,10 +1,11 @@
 import {useRef,useState,type ReactNode,type PointerEvent,type KeyboardEvent} from 'react';
-import {GripVertical,GripHorizontal,RotateCcw,PanelLeft,PanelRight,Clapperboard,Maximize2,Minimize2} from 'lucide-react';
+import {GripVertical,GripHorizontal,RotateCcw,PanelLeft,PanelRight,Clapperboard,Maximize2,Minimize2,AudioLines,Image,Upload,Palette} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {defaultLayout,resizeDelta,resizeLayout,sizesFor,type Handle,type WorkspaceLayout} from './workspace-layout';
 
+import {modePreset,type StudioMode} from './workspace-modes';
 const labels={left:'Largeur de la médiathèque',right:'Largeur de l’inspecteur',height:'Hauteur des panneaux'};
-export default function StudioWorkspace({media,monitor,inspector,timeline}:{media:ReactNode;monitor:ReactNode;inspector:ReactNode;timeline:ReactNode}){
+export default function StudioWorkspace({media,monitor,inspector,timeline,delivery,mode,onMode,modeDisabled}:{media:ReactNode;monitor:ReactNode;inspector:ReactNode;timeline:ReactNode;delivery:ReactNode;mode:StudioMode;onMode:(mode:StudioMode)=>void;modeDisabled:boolean}){
  const [layout,setLayout]=useState<WorkspaceLayout>(defaultLayout);
  const [mediaVisible,setMediaVisible]=useState(true),[inspectorVisible,setInspectorVisible]=useState(true);
  const [expanded,setExpanded]=useState(false);
@@ -41,8 +42,13 @@ export default function StudioWorkspace({media,monitor,inspector,timeline}:{medi
   </div>;
  }
  return <div ref={root} className="hq-studio-workspace min-w-0" data-left={layout.left} data-right={layout.right} data-height={layout.height} data-media-visible={mediaVisible} data-inspector-visible={inspectorVisible} data-timeline-expanded={expanded}>
+  <nav className="hq-studio-modes" aria-label="Espaces de travail Studio">
+   {([{id:'edit',label:'Édition',Icon:Clapperboard},{id:'audio',label:'Audio',Icon:AudioLines},{id:'graphics',label:'Graphismes',Icon:Image},{id:'delivery',label:'Livraison',Icon:Upload}] as const).map(({id,label,Icon})=><Button key={id} type="button" size="sm" variant={mode===id?'default':'ghost'} aria-pressed={mode===id} disabled={modeDisabled} onClick={()=>{if(mode===id)return;const preset=modePreset(id);setLayout({left:preset.left,right:preset.right,height:preset.height});setMediaVisible(true);setInspectorVisible(true);setExpanded(false);onMode(id);}}><Icon/>{label}</Button>)}
+   <Button type="button" size="sm" variant="ghost" disabled title="Étalonnage non disponible"><Palette/>Étalonnage · à venir</Button>
+  </nav>
+  <div className="hq-studio-mode-content" hidden={mode==='delivery'}>
   <div className="hq-studio-workbar" role="group" aria-label="Disposition du Studio">
-   <span className="hq-studio-workspace-title"><Clapperboard className="size-4" aria-hidden="true"/>Édition</span>
+   <span className="hq-studio-workspace-title"><Clapperboard className="size-4" aria-hidden="true"/>{mode==='audio'?'Mixage et automation':mode==='graphics'?'Composition et transformations':'Montage multipiste'}</span>
    <div className="flex flex-wrap items-center gap-1">
     <Button type="button" size="sm" variant={mediaVisible?'secondary':'ghost'} aria-pressed={mediaVisible} aria-controls="studio-media" onClick={()=>{setExpanded(false);setMediaVisible(v=>!v);}}><PanelLeft/>Médias</Button>
     <Button type="button" size="sm" variant={inspectorVisible?'secondary':'ghost'} aria-pressed={inspectorVisible} aria-controls="studio-inspector" onClick={()=>{setExpanded(false);setInspectorVisible(v=>!v);}}><PanelRight/>Inspecteur</Button>
@@ -59,5 +65,7 @@ export default function StudioWorkspace({media,monitor,inspector,timeline}:{medi
   </div>
   {!expanded&&handle('height')}
   <section id="studio-timeline" aria-label="Timeline" className="min-w-0">{timeline}</section>
+  </div>
+  <section hidden={mode!=='delivery'} aria-label="Livraison">{delivery}</section>
  </div>;
 }
