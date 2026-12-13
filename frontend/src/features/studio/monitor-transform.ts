@@ -39,11 +39,19 @@ export function snapAxis(raw:number,extent:number,frame:number,viewport:number,b
  if(bypass||viewport<=0||frame<=0)return {value:free,guide:-1};
  const targets=[(extent/frame-1)*50,0,(1-extent/frame)*50];
  let value=free,guide=-1,distance=9;
- targets.forEach((target,i)=>{const gap=Math.abs(raw-target)*viewport/100;if(target>=-100&&target<=100&&gap<distance){distance=gap;value=clamp(target,-100,100);guide=i;}});
+ // Prefer the center when edges coincide with it (full-frame media).
+ for(const i of [1,0,2]){const target=targets[i],gap=Math.abs(raw-target)*viewport/100;if(target>=-100&&target<=100&&gap<distance){distance=gap;value=clamp(target,-100,100);guide=i;}}
  return {value,guide};
 }
 
 /** Only changes to source identity or source time invalidate browser decoders. */
 export function visualMediaKey(items:Visual[],head:number){
  return JSON.stringify(items.map(i=>[i.clip.id,i.asset.id,i.asset.sha256,i.asset.kind,i.asset.kind==='video'?i.clip.source_in+head-i.clip.start:0]));
+}
+
+/** Eight handles, with opposite corners sharing the correct diagonal. */
+export function resizeCursor(x:number,y:number):'ew-resize'|'ns-resize'|'nwse-resize'|'nesw-resize'{
+ if(x===0)return 'ns-resize';
+ if(y===0)return 'ew-resize';
+ return x===y?'nwse-resize':'nesw-resize';
 }

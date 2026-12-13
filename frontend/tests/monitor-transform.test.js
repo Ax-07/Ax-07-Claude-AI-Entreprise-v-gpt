@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {geometry,snapAxis,moveTransform,scaleTransform,rotationTransform,transformedEffects,visuals,visualMediaKey} from '../src/features/studio/monitor-transform.ts';
+import {geometry,snapAxis,resizeCursor,moveTransform,scaleTransform,rotationTransform,transformedEffects,visuals,visualMediaKey} from '../src/features/studio/monitor-transform.ts';
 const t={x:0,y:0,scale:100,rotation:0};
 test('déplacement en pourcentage et bornes',()=>{assert.deepEqual(moveTransform(t,160,-90,320,180),{...t,x:50,y:-50});assert.equal(moveTransform(t,999,0,320,180).x,100);});
 test('échelle et rotation discrète',()=>{assert.equal(scaleTransform(t,0,0,100,0,50,0).scale,50);assert.equal(scaleTransform(t,0,0,100,0,1000,0).scale,200);assert.equal(rotationTransform(t,0,0,0,-100,100,0).rotation,90);assert.equal(rotationTransform(t,0,0,0,-100,-100,0).rotation,270);});
@@ -16,4 +16,14 @@ test('source decoder key ignores affine changes but tracks video time and media 
  assert.notEqual(key,visualMediaKey(items,16));
  assert.notEqual(key,visualMediaKey([{clip,asset:{...asset,sha256:'new'}}],15));
  const still=[{clip,asset:{...asset,kind:'image'}}];assert.equal(visualMediaKey(still,15),visualMediaKey(still,16));
+});
+
+test('all eight cursor directions',()=>{
+ assert.deepEqual([[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]].map(([x,y])=>resizeCursor(x,y)),['nwse-resize','ns-resize','nesw-resize','ew-resize','ew-resize','nesw-resize','ns-resize','nwse-resize']);
+});
+test('center guide wins coincident edges on both axes',()=>{
+ assert.deepEqual(snapAxis(0,320,320,640),{value:0,guide:1});
+ assert.deepEqual(snapAxis(0,180,180,360),{value:0,guide:1});
+ assert.deepEqual(snapAxis(-24,90,180,360),{value:-25,guide:0});
+ assert.deepEqual(snapAxis(24,90,180,360),{value:25,guide:2});
 });

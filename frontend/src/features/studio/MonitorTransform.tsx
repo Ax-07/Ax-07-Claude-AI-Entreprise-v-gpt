@@ -1,11 +1,11 @@
 import {useEffect,useLayoutEffect,useRef,useState,type PointerEvent} from 'react';
-import {geometry,snapAxis,rotationTransform,scaleTransform,transform,transformedEffects,visuals,visualMediaKey,type Transform,type Visual} from './monitor-transform';
+import {geometry,snapAxis,resizeCursor,rotationTransform,scaleTransform,transform,transformedEffects,visuals,visualMediaKey,type Transform,type Visual} from './monitor-transform';
 import {previewOpacity} from './effects';
 import {streamHref} from './timeline';
 import {TICKS,type Asset,type Doc} from './model';
 
 export type TransformControls={doc:Doc;assets:Map<string,Asset>;selected:string|null;onSelect:(id:string)=>void;onTransform:(item:Visual,effects:Record<string,number>)=>void};
-type Gesture={item:Visual;initial:Transform;value:Transform;pointer:number;sx:number;sy:number;guideX?:number;guideY?:number;mode:'move'|'scale'|'rotate';native?:boolean};
+type Gesture={item:Visual;initial:Transform;value:Transform;pointer:number;sx:number;sy:number;guideX?:number;guideY?:number;mode:'move'|'scale'|'rotate';native?:boolean;cursor:string};
 export default function MonitorTransform({controls,head,width:w,height:h,editable,snapEnabled,revision,confirmedRevision,pendingWrite,onLatency,nativePreview,onPreview,onPreviewEnd}:{controls:TransformControls;head:number;width:number;height:number;editable:boolean;snapEnabled:boolean;revision:number;confirmedRevision:number|null;pendingWrite:boolean;onLatency:(ms:number)=>void;nativePreview:boolean;onPreview:(clip:string,value:Transform)=>void;onPreviewEnd:()=>void}){
  const {doc,assets,selected,onSelect,onTransform}=controls;
  const items=visuals(doc,assets,head),item=items.find(v=>v.clip.id===selected);
@@ -36,9 +36,10 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
   return()=>{alive=false;for(const el of local.values()){el.onerror=null;if(el instanceof HTMLVideoElement){el.onloadedmetadata=null;el.onseeked=null;el.onloadeddata=null;el.pause();el.removeAttribute('src');el.load();}else{el.onload=null;el.removeAttribute('src');}}};
  },[mediaKey]);
  const endPreviewRef=useRef(onPreviewEnd);endPreviewRef.current=onPreviewEnd;
- function cancel(){if(gesture.current?.native)endPreviewRef.current();gesture.current=null;setDraft(null);}
+ function cancel(){const active=gesture.current;gesture.current=null;setDraft(null);if(active?.native)endPreviewRef.current();if(active&&svg.current?.hasPointerCapture(active.pointer))svg.current.releasePointerCapture(active.pointer);}
+ useLayoutEffect(()=>{if(!draft)return;const root=document.documentElement;root.setAttribute("data-studio-transform-cursor",draft.cursor);return()=>root.removeAttribute("data-studio-transform-cursor");},[draft?.cursor]);
  useEffect(()=>()=>endPreviewRef.current(),[]);
- useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&gesture.current){e.preventDefault();e.stopImmediatePropagation();cancel();}};window.addEventListener('keydown',key,true);window.addEventListener('blur',cancel);return()=>{window.removeEventListener('keydown',key,true);window.removeEventListener('blur',cancel);};},[]);
+ useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&gesture.current){e.preventDefault();e.stopImmediatePropagation();cancel();}};document.addEventListener('keydown',key,true);window.addEventListener('blur',cancel);return()=>{document.removeEventListener('keydown',key,true);window.removeEventListener('blur',cancel);};},[]);
  useEffect(()=>{cancel();},[head,revision,editable]);
  useLayoutEffect(()=>{
   if(!held)return;
@@ -61,11 +62,11 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
   }
  },[display,loaded,head,doc,assets,w,h]);
  function point(e:PointerEvent){const r=svg.current!.getBoundingClientRect();return {x:(e.clientX-r.left)*w/r.width,y:(e.clientY-r.top)*h/r.height};}
- function begin(e:PointerEvent,item:Visual,mode:Gesture['mode']){
+ function begin(e:PointerEvent,item:Visual,mode:Gesture['mode'],cursor:string){
   if(!editable||heldRef.current||e.button!==0||gesture.current)return;e.preventDefault();e.stopPropagation();onSelect(item.clip.id);
   if(item.track.locked)return;
   const {x,y}=point(e),initial=transform(item.clip);
-  const g={item,initial,value:initial,pointer:e.pointerId,sx:x,sy:y,mode,native:nativePreview&&mode!=='rotate'};gesture.current=g;setDraft(g);svg.current!.setPointerCapture(e.pointerId);
+  const g={item,initial,value:initial,pointer:e.pointerId,sx:x,sy:y,mode,cursor,native:nativePreview&&mode!=='rotate'};gesture.current=g;setDraft(g);svg.current!.setPointerCapture(e.pointerId);
  }
  function move(e:PointerEvent){const g=gesture.current;if(!g||g.pointer!==e.pointerId)return;const {x,y}=point(e),b=geometry(w,h,g.item.asset,g.initial);
   let value=g.initial,guideX=-1,guideY=-1;
@@ -90,17 +91,17 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
  return <>
   {display&&!display.native&&loaded&&<canvas ref={preview} width={w} height={h} className="hq-native-transform-preview" aria-label="Aperçu local de transformation"/>}
   <svg ref={svg} viewBox={`0 0 ${w} ${h}`} className="hq-native-transform-overlay" style={{pointerEvents:editable&&!held?undefined:"none"}} aria-label="Transformation des clips" data-montage-gesture={draft?'active':undefined} onPointerMove={move} onPointerUp={end} onPointerCancel={cancel} onLostPointerCapture={cancel}>
-   {items.map(i=>{const g=geometry(w,h,i.asset,transform(i.clip));return <rect key={i.clip.id} x={g.cx-g.width/2} y={g.cy-g.height/2} width={g.width} height={g.height} fill="transparent" pointerEvents={editable&&!held?"all":"none"} className={i.track.locked?'cursor-not-allowed':'cursor-move'} onPointerDown={e=>begin(e,i,'move')}/>;})}
-   {draft&&draft.guideX!==undefined&&draft.guideX>=0&&<line x1={Math.max(1,Math.min(w-1,draft.guideX*w/2))} x2={Math.max(1,Math.min(w-1,draft.guideX*w/2))} y1={0} y2={h} stroke="#59e5ca" strokeWidth="1.5" vectorEffect="non-scaling-stroke" pointerEvents="none"/>}
-   {draft&&draft.guideY!==undefined&&draft.guideY>=0&&<line y1={Math.max(1,Math.min(h-1,draft.guideY*h/2))} y2={Math.max(1,Math.min(h-1,draft.guideY*h/2))} x1={0} x2={w} stroke="#59e5ca" strokeWidth="1.5" vectorEffect="non-scaling-stroke" pointerEvents="none"/>}
+   {items.map(i=>{const g=geometry(w,h,i.asset,transform(i.clip));return <rect key={i.clip.id} x={g.cx-g.width/2} y={g.cy-g.height/2} width={g.width} height={g.height} fill="transparent" pointerEvents={editable&&!held?"all":"none"} className={i.track.locked?'cursor-not-allowed':'cursor-move'} onPointerDown={e=>begin(e,i,'move','move')}/>;})}
    {chosen&&b&&<g>
     <rect x={b.cx-b.width/2} y={b.cy-b.height/2} width={b.width} height={b.height} stroke="#fff" fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
     {!chosen.track.locked&&(editable||held)&&<>
-     {[-1,0,1].flatMap(x=>[-1,0,1].filter(y=>x!==0||y!==0).map(y=><rect key={x+':'+y} x={b.cx+x*b.width/2-handle/2} y={b.cy+y*b.height/2-handle/2} width={handle} height={handle} fill="white" stroke="#111" vectorEffect="non-scaling-stroke" className="cursor-nwse-resize" onPointerDown={e=>begin(e,chosen,'scale')}/>))}
+     {[-1,0,1].flatMap(x=>[-1,0,1].filter(y=>x!==0||y!==0).map(y=><rect key={x+':'+y} x={b.cx+x*b.width/2-handle/2} y={b.cy+y*b.height/2-handle/2} width={handle} height={handle} fill="white" stroke="#111" vectorEffect="non-scaling-stroke" style={{cursor:resizeCursor(x,y)}} onPointerDown={e=>begin(e,chosen,'scale',resizeCursor(x,y))}/>))}
      <line x1={b.cx} y1={b.cy-b.height/2} x2={b.cx} y2={b.cy-b.height/2-handle*2} stroke="white" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
-     <circle cx={b.cx} cy={b.cy-b.height/2-handle*2} r={handle*.65} fill="white" stroke="#111" className="cursor-crosshair" onPointerDown={e=>begin(e,chosen,'rotate')}/>
+     <circle cx={b.cx} cy={b.cy-b.height/2-handle*2} r={handle*.65} fill="white" stroke="#111" className="hq-studio-rotate-cursor" onPointerDown={e=>begin(e,chosen,'rotate','rotate')}/>
     </>}
    </g>}
+   {draft&&draft.guideX!==undefined&&draft.guideX>=0&&<line x1={Math.max(1,Math.min(w-1,draft.guideX*w/2))} x2={Math.max(1,Math.min(w-1,draft.guideX*w/2))} y1={0} y2={h} stroke="#59e5ca" strokeWidth="2" strokeDasharray="6 3" vectorEffect="non-scaling-stroke" pointerEvents="none" className="hq-native-snap-guide"/>}
+   {draft&&draft.guideY!==undefined&&draft.guideY>=0&&<line y1={Math.max(1,Math.min(h-1,draft.guideY*h/2))} y2={Math.max(1,Math.min(h-1,draft.guideY*h/2))} x1={0} x2={w} stroke="#59e5ca" strokeWidth="2" strokeDasharray="6 3" vectorEffect="non-scaling-stroke" pointerEvents="none" className="hq-native-snap-guide"/>}
   </svg>
   {draft&&<span className="absolute z-30 bottom-1 left-1 bg-black/80 text-white text-xs px-1 pointer-events-none">{draft.value.x} / {draft.value.y} % · {draft.value.scale} % · {draft.value.rotation}°{draft.native?' · aperçu MLT':!loaded?' · cadre seul (média non prêt)':' · aperçu local'}</span>}
  </>;
