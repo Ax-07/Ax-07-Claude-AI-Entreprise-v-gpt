@@ -404,3 +404,10 @@ html[data-studio-transform-cursor="rotate"],html[data-studio-transform-cursor="r
 @container (max-width:759px) {
   .hq-studio-native-player .hq-native-frame-image { max-height:20rem; }
 }
+
+/* Studio timeline: true controls and bounded grid; no fabricated media preview. */
+.hq-timeline-scroll { scrollbar-width:thin; overscroll-behavior:contain; }
+.hq-timeline-svg { display:block; font-family:inherit; }
+.hq-timeline-track-control { cursor:pointer; }
+.hq-timeline-track-control[aria-disabled="true"] { cursor:default; opacity:.5; }
+.hq-timeline-track-control:focus-visible { outline:2px solid var(--ring); }
