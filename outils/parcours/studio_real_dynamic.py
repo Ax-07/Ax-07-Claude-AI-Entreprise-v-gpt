@@ -372,7 +372,7 @@ def check_rotation_matrix():
                           "sources":results,"cases":len(timings),"median_ms":round(median(timings),3),"max_ms":max(timings)}))
 
 
-def check_automation():
+def check_automation(*,export=False):
     """Candidate v3: actual MLT frames, local time, reverse seeks and overrides."""
     from statistics import median
     from ai_studio.studio.models import TICKS
@@ -399,8 +399,25 @@ def check_automation():
                 {"id":"base","file":"red.mp4","kind":"video","width":320,"height":180,
                  "start":0,"source_in":0,"duration":50},top]}
         original=deepcopy(layout)
+        exported=None
+        if export:
+            from ai_studio.studio.render.automation import visual_filters
+            graph_file=folder/"automation.ffgraph"
+            graph_file.write_text(";\n".join(visual_filters(layout)),encoding="ascii")
+            output=folder/"automation.mp4"
+            # Small bounded graph: direct argument avoids FFmpeg version-specific script flags.
+            subprocess.run([ffmpeg,"-nostdin","-v","error","-filter_complex_threads","1",
+                "-i",str(folder/"black.mp4"),"-i",str(folder/"red.mp4"),"-i",str(folder/"blue.mp4"),
+                "-filter_complex",graph_file.read_text(encoding="ascii"),"-map","[vout]",
+                "-frames:v","50","-an","-c:v","libx264","-crf","18","-threads","1",
+                "-pix_fmt","yuv420p",str(output)],check=True,timeout=60)
+            exported=subprocess.check_output([ffmpeg,"-nostdin","-v","error","-i",str(output),
+                "-an","-threads","1","-pix_fmt","rgb24","-f","rawvideo","-"],timeout=30)
+            if len(exported)!=50*320*180*3:
+                raise RuntimeError("Export : nombre d'images RGB divergent")
         graph=DynamicGraph(initialize(folder),layout,folder,folder/"black.mp4")
         timings=[]
+        metrics=[]
         def expect(raw,x,y,alpha):
             i=(y*320+x)*3
             expected=(254*(1-alpha),0,254*alpha)
@@ -425,6 +442,18 @@ def check_automation():
                 if cx+half+8<320:
                     expect(raw,round(cx+half+8),cy,0)
                 expect(raw,5,5,0)
+            if exported is not None:
+                size=320*180*3
+                for pos in reversed(range(50)):
+                    actual=exported[pos*size:(pos+1)*size]
+                    native=graph.frame(pos)
+                    # Compare all RGB components, and reject gross localized differences.
+                    error=sum(abs(a-b) for a,b in zip(actual,native))/size
+                    large=sum(max(abs(actual[i+j]-native[i+j]) for j in range(3))>48
+                              for i in range(0,size,3))/(320*180)
+                    if error>12 or large>.10:
+                        raise RuntimeError(f"Parité dynamique à {pos}: MAE {error:.3f}, pixels {large:.3f}")
+                    metrics.append((error,large))
             baseline=graph.frame(15)
             raw=graph.preview(15,{"clip":"top","values":{"x":30}})
             expect(raw,256,90,.5)
@@ -434,8 +463,13 @@ def check_automation():
         finally:
             del graph
             gc.collect()
-        print(json.dumps({"status":"ok","scope":"candidate v3 native visual curves, seeks and transient overrides",
-                          "frames":len(timings),"median_ms":round(median(timings),3),"max_ms":max(timings)}))
+        report={"status":"ok","scope":"candidate v3 native visual curves, seeks and transient overrides",
+                "frames":len(timings),"median_ms":round(median(timings),3),"max_ms":max(timings)}
+        if metrics:
+            report.update(export_frames=len(metrics),max_rgb_mae=round(max(v[0] for v in metrics),4),
+                          max_large_error_fraction=round(max(v[1] for v in metrics),5),
+                          scope="candidate H264 export vs dynamic MLT; full RGB comparison on synthetic fixture")
+        print(json.dumps(report))
 
 
 def main():
@@ -446,6 +480,7 @@ def main():
     modes.add_argument("--check-gestures",action="store_true")
     modes.add_argument("--check-rotation-matrix",action="store_true")
     modes.add_argument("--check-automation",action="store_true")
+    modes.add_argument("--check-automation-export",action="store_true")
     args=parser.parse_args()
     if args.check_png:
         check_png()
@@ -457,6 +492,8 @@ def main():
         check_rotation_matrix()
     elif args.check_automation:
         check_automation()
+    elif args.check_automation_export:
+        check_automation(export=True)
     else:
         check_video()
 
