@@ -422,3 +422,5 @@ html[data-studio-transform-cursor="rotate"],html[data-studio-transform-cursor="r
 .hq-automation-svg { width:100%; height:210px; display:block; touch-action:none; user-select:none; border:1px solid var(--border); }
 .hq-automation-point { cursor:move; touch-action:none; }
 @container (max-width:550px) { .hq-automation-body { grid-template-columns:minmax(0,1fr); } .hq-automation-tools { flex-direction:row; flex-wrap:wrap; border:0; } }
+
+.hq-automation-handle { cursor:crosshair; touch-action:none; }
