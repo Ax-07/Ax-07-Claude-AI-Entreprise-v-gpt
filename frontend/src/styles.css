@@ -358,11 +358,13 @@ body:has(.hq-confirmation-dialog[open]) { overflow: hidden; }
 
 
 /* Studio: gesture cursor follows pointer capture even outside the monitor. */
-.hq-studio-rotate-cursor { cursor:url("./assets/studio-rotate.png") 16 16, crosshair; }
+.hq-studio-rotate-cursor { cursor:none; }
 .hq-native-snap-guide { filter:drop-shadow(0 0 1px #000); }
 html[data-studio-transform-cursor="move"],html[data-studio-transform-cursor="move"] * { cursor:move !important; }
 html[data-studio-transform-cursor="ew-resize"],html[data-studio-transform-cursor="ew-resize"] * { cursor:ew-resize !important; }
 html[data-studio-transform-cursor="ns-resize"],html[data-studio-transform-cursor="ns-resize"] * { cursor:ns-resize !important; }
 html[data-studio-transform-cursor="nwse-resize"],html[data-studio-transform-cursor="nwse-resize"] * { cursor:nwse-resize !important; }
 html[data-studio-transform-cursor="nesw-resize"],html[data-studio-transform-cursor="nesw-resize"] * { cursor:nesw-resize !important; }
-html[data-studio-transform-cursor="rotate"],html[data-studio-transform-cursor="rotate"] * { cursor:url("./assets/studio-rotate.png") 16 16, crosshair !important; }
+html[data-studio-transform-cursor="rotate"],html[data-studio-transform-cursor="rotate"] * { cursor:none !important; }
+
+.hq-studio-rotation-pointer { position:fixed; z-index:2147483647; width:32px; height:32px; transform:translate(-50%,-50%); pointer-events:none; overflow:visible; }

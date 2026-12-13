@@ -1,4 +1,5 @@
 import {useEffect,useLayoutEffect,useRef,useState,type PointerEvent} from 'react';
+import {createPortal} from 'react-dom';
 import {geometry,snapAxis,resizeCursor,rotationTransform,scaleTransform,transform,transformedEffects,visuals,visualMediaKey,type Transform,type Visual} from './monitor-transform';
 import {previewOpacity} from './effects';
 import {streamHref} from './timeline';
@@ -11,6 +12,7 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
  const items=visuals(doc,assets,head),item=items.find(v=>v.clip.id===selected);
  const svg=useRef<SVGSVGElement>(null),preview=useRef<HTMLCanvasElement>(null),gesture=useRef<Gesture|null>(null);
  const [draft,setDraft]=useState<Gesture|null>(null),[loaded,setLoaded]=useState(false);
+ const [rotationPointer,setRotationPointer]=useState<{x:number;y:number}|null>(null);
  const nodes=useRef(new Map<string,HTMLImageElement|HTMLVideoElement>());
  const mediaKey=visualMediaKey(items,head);
  const sourceItems=useRef(items);sourceItems.current=items;
@@ -36,7 +38,7 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
   return()=>{alive=false;for(const el of local.values()){el.onerror=null;if(el instanceof HTMLVideoElement){el.onloadedmetadata=null;el.onseeked=null;el.onloadeddata=null;el.pause();el.removeAttribute('src');el.load();}else{el.onload=null;el.removeAttribute('src');}}};
  },[mediaKey]);
  const endPreviewRef=useRef(onPreviewEnd);endPreviewRef.current=onPreviewEnd;
- function cancel(){const active=gesture.current;gesture.current=null;setDraft(null);if(active?.native)endPreviewRef.current();if(active&&svg.current?.hasPointerCapture(active.pointer))svg.current.releasePointerCapture(active.pointer);}
+ function cancel(){const active=gesture.current;gesture.current=null;setDraft(null);setRotationPointer(null);if(active?.native)endPreviewRef.current();if(active&&svg.current?.hasPointerCapture(active.pointer))svg.current.releasePointerCapture(active.pointer);}
  useLayoutEffect(()=>{if(!draft)return;const root=document.documentElement;root.setAttribute("data-studio-transform-cursor",draft.cursor);return()=>root.removeAttribute("data-studio-transform-cursor");},[draft?.cursor]);
  useEffect(()=>()=>endPreviewRef.current(),[]);
  useEffect(()=>{const key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&gesture.current){e.preventDefault();e.stopImmediatePropagation();cancel();}};document.addEventListener('keydown',key,true);window.addEventListener('blur',cancel);return()=>{document.removeEventListener('keydown',key,true);window.removeEventListener('blur',cancel);};},[]);
@@ -65,10 +67,12 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
  function begin(e:PointerEvent,item:Visual,mode:Gesture['mode'],cursor:string){
   if(!editable||heldRef.current||e.button!==0||gesture.current)return;e.preventDefault();e.stopPropagation();onSelect(item.clip.id);
   if(item.track.locked)return;
+  if(mode==='rotate')setRotationPointer({x:e.clientX,y:e.clientY});
+  else setRotationPointer(null);
   const {x,y}=point(e),initial=transform(item.clip);
   const g={item,initial,value:initial,pointer:e.pointerId,sx:x,sy:y,mode,cursor,native:nativePreview&&mode!=='rotate'};gesture.current=g;setDraft(g);svg.current!.setPointerCapture(e.pointerId);
  }
- function move(e:PointerEvent){const g=gesture.current;if(!g||g.pointer!==e.pointerId)return;const {x,y}=point(e),b=geometry(w,h,g.item.asset,g.initial);
+ function move(e:PointerEvent){const g=gesture.current;if(!g||g.pointer!==e.pointerId)return;if(g.mode==='rotate')setRotationPointer({x:e.clientX,y:e.clientY});const {x,y}=point(e),b=geometry(w,h,g.item.asset,g.initial);
   let value=g.initial,guideX=-1,guideY=-1;
   if(g.mode==='move'){
    const rect=svg.current!.getBoundingClientRect(),bypass=!snapEnabled||e.shiftKey;
@@ -97,12 +101,13 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
     {!chosen.track.locked&&(editable||held)&&<>
      {[-1,0,1].flatMap(x=>[-1,0,1].filter(y=>x!==0||y!==0).map(y=><rect key={x+':'+y} x={b.cx+x*b.width/2-handle/2} y={b.cy+y*b.height/2-handle/2} width={handle} height={handle} fill="white" stroke="#111" vectorEffect="non-scaling-stroke" style={{cursor:resizeCursor(x,y)}} onPointerDown={e=>begin(e,chosen,'scale',resizeCursor(x,y))}/>))}
      <line x1={b.cx} y1={b.cy-b.height/2} x2={b.cx} y2={b.cy-b.height/2-handle*2} stroke="white" vectorEffect="non-scaling-stroke" pointerEvents="none"/>
-     <circle cx={b.cx} cy={b.cy-b.height/2-handle*2} r={handle*.65} fill="white" stroke="#111" className="hq-studio-rotate-cursor" onPointerDown={e=>begin(e,chosen,'rotate','rotate')}/>
+     <circle cx={b.cx} cy={b.cy-b.height/2-handle*2} r={handle*.65} fill="white" stroke="#111" className="hq-studio-rotate-cursor" onPointerEnter={e=>{if(editable&&!held&&!gesture.current&&e.pointerType!=='touch')setRotationPointer({x:e.clientX,y:e.clientY});}} onPointerMove={e=>{if(editable&&!held&&!gesture.current&&e.pointerType!=='touch')setRotationPointer({x:e.clientX,y:e.clientY});}} onPointerLeave={()=>{if(gesture.current?.mode!=='rotate')setRotationPointer(null);}} onPointerDown={e=>begin(e,chosen,'rotate','rotate')}/>
     </>}
    </g>}
    {draft&&draft.guideX!==undefined&&draft.guideX>=0&&<line x1={Math.max(1,Math.min(w-1,draft.guideX*w/2))} x2={Math.max(1,Math.min(w-1,draft.guideX*w/2))} y1={0} y2={h} stroke="#59e5ca" strokeWidth="2" strokeDasharray="6 3" vectorEffect="non-scaling-stroke" pointerEvents="none" className="hq-native-snap-guide"/>}
    {draft&&draft.guideY!==undefined&&draft.guideY>=0&&<line y1={Math.max(1,Math.min(h-1,draft.guideY*h/2))} y2={Math.max(1,Math.min(h-1,draft.guideY*h/2))} x1={0} x2={w} stroke="#59e5ca" strokeWidth="2" strokeDasharray="6 3" vectorEffect="non-scaling-stroke" pointerEvents="none" className="hq-native-snap-guide"/>}
   </svg>
+  {rotationPointer&&editable&&!held&&createPortal(<svg aria-hidden="true" className="hq-studio-rotation-pointer" style={{left:rotationPointer.x,top:rotationPointer.y}} viewBox="0 0 32 32"><path d="M25 13 A10 10 0 1 0 23 24 M25 5 V14 H16" fill="none" stroke="#111" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round"/><path d="M25 13 A10 10 0 1 0 23 24 M25 5 V14 H16" fill="none" stroke="white" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/></svg>,document.body)}
   {draft&&<span className="absolute z-30 bottom-1 left-1 bg-black/80 text-white text-xs px-1 pointer-events-none">{draft.value.x} / {draft.value.y} % · {draft.value.scale} % · {draft.value.rotation}°{draft.native?' · aperçu MLT':!loaded?' · cadre seul (média non prêt)':' · aperçu local'}</span>}
  </>;
 }
