@@ -261,15 +261,15 @@ export default function NativePlayback({session,suspended=false,projectRevision,
   window.addEventListener('pagehide',pause);
   return()=>{document.removeEventListener('keydown',keyboard);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',pause);};
  });
- return <div className="grid gap-2" aria-busy={suspended}>
-  <div className="relative min-h-48 bg-black rounded-lg flex items-center justify-center overflow-hidden">
+ return <div className="hq-studio-native-player grid gap-1" aria-busy={suspended}>
+  <div className="hq-studio-viewer relative bg-black flex items-center justify-center overflow-hidden">
    <div className="hq-native-frame"><canvas ref={canvas} width={width} height={height} className="hq-native-frame-image" aria-label="Moniteur MLT natif"/>{transformControls&&!playing&&!starting&&!scrubbing&&!probeRunning&&!error&&<MonitorTransform controls={transformControls} head={position*step} width={width} height={height} editable={!suspended&&shown===position} snapEnabled={snapEnabled} revision={projectRevision} confirmedRevision={!suspended&&shown===position?confirmedRevision:null} pendingWrite={pendingWrite} onLatency={recordLatency} nativePreview={session.layout?.preview===true} onPreview={previewGesture} onPreviewEnd={finishGesture}/>}</div>
    {(suspended||shown===null)&&!error&&<p role="status" className="absolute bottom-2 right-2 rounded bg-black/70 text-xs text-white p-2">{suspended?"Actualisation du montage…":"Décodage de l’image…"}</p>}
   </div>
   {gestureError&&<p role="status" className="text-xs text-destructive">{gestureError}</p>}
   <fieldset disabled={suspended||gestureBusy} className="grid gap-2 min-w-0 border-0 p-0 m-0">
   {transformControls&&<p className="text-xs text-muted-foreground" role="status">{playing?"Transformations : mettre en pause.":shown===null||shown!==position||scrubbing||starting||probeRunning?"Transformations : attendre l’image finale.":error?"Transformations indisponibles.":"Transformations : clique sur un média dans l’image pour le sélectionner et le déplacer."}</p>}
-  <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Commandes de lecture native">
+  <div className="hq-studio-transport flex flex-wrap items-center justify-center gap-1" role="group" aria-label="Commandes de lecture native">
    <Button type="button" size="icon-sm" variant="outline" aria-label="Première image" title="Première image" onClick={()=>seek(0)}><SkipBack/></Button>
    <Button type="button" size="icon-sm" variant="outline" aria-label="Image précédente" title="Image précédente" onClick={()=>seek(position-1)}><StepBack/></Button>
    <Button type="button" size="icon" aria-label={playing?'Pause':'Lire'} title={playing?'Pause':'Lire (Espace)'} disabled={!!error||scrubbing||audioState==='loading'||audioState==='error'||(!playing&&!starting&&shown!==position)} onClick={()=>void toggle()}>{playing?<Pause/>:<Play/>}</Button>
@@ -288,8 +288,10 @@ export default function NativePlayback({session,suspended=false,projectRevision,
   <input type="range" min={0} max={total-1} step={1} value={position} aria-label="Position du moniteur natif" className="w-full accent-primary" onPointerDown={e=>{if(e.button===0){pause();setScrubbing(true);}}} onPointerUp={()=>setScrubbing(false)} onPointerCancel={()=>setScrubbing(false)} onLostPointerCapture={()=>setScrubbing(false)} onBlur={()=>setScrubbing(false)} onChange={e=>seek(Number(e.target.value))}/>
   {!playing&&shown!==null&&shown!==position&&!error&&<p role="status" className="text-xs text-muted-foreground">{scrubbing?'Scrub : aperçu intermédiaire':'Position finale en cours de décodage'} · image {shown} / cible {position}.</p>}
   <p className="text-xs text-muted-foreground tabular-nums">{playing?(audioState==='ready'?'Lecture audio/vidéo':'Lecture sans piste sonore'):'Pause'} · tête : {position} · {fps_num}/{fps_den} i/s · {stats.count} images affichées / {stats.skipped} sautées lors de la dernière lecture · {stats.fps.toFixed(1)} i/s effectives.{audioState==='ready'?' · retard vidéo max observé : '+maxLag+' image(s).':''}</p>
+  <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Performances du moniteur</summary>
   {transformLatency!==null&&<p className="text-xs text-muted-foreground tabular-nums">Dernière transformation : {transformLatency.toFixed(1)} ms entre relâchement et image native confirmée.</p>}
   {timing&&<p className="text-xs text-muted-foreground tabular-nums">Dernière image : {timing.native?`MLT ${(timing.native.decodeUs/1000).toFixed(1)} ms · IPC ${(timing.native.ipcUs/1000).toFixed(1)} ms · serveur ${(timing.native.serverUs/1000).toFixed(1)} ms · `:''}requête complète {timing.httpMs.toFixed(1)} ms · canvas {timing.paintMs.toFixed(1)} ms.</p>}
+  </details>
   <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Mesures de qualification WebView2</summary>
    <div className="grid gap-2 pt-2">
     <p>Dernière lecture terminée et latence de stabilisation après relâchement du scrub. Mesures du canvas et de l’horloge audio de rendu, pas de l’écran ou du haut-parleur physique.</p>

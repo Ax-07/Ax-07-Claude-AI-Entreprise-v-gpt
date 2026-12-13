@@ -1,12 +1,15 @@
 import {useRef,useState,type ReactNode,type PointerEvent,type KeyboardEvent} from 'react';
-import {GripVertical,GripHorizontal,RotateCcw} from 'lucide-react';
+import {GripVertical,GripHorizontal,RotateCcw,PanelLeft,PanelRight,Clapperboard,Maximize2,Minimize2} from 'lucide-react';
 import {Button} from '@/components/ui/button';
 import {defaultLayout,resizeDelta,resizeLayout,sizesFor,type Handle,type WorkspaceLayout} from './workspace-layout';
 
 const labels={left:'Largeur de la médiathèque',right:'Largeur de l’inspecteur',height:'Hauteur des panneaux'};
 export default function StudioWorkspace({media,monitor,inspector,timeline}:{media:ReactNode;monitor:ReactNode;inspector:ReactNode;timeline:ReactNode}){
  const [layout,setLayout]=useState<WorkspaceLayout>(defaultLayout);
+ const [mediaVisible,setMediaVisible]=useState(true),[inspectorVisible,setInspectorVisible]=useState(true);
+ const [expanded,setExpanded]=useState(false);
  const root=useRef<HTMLDivElement>(null);
+ function reset(){setLayout(defaultLayout);setMediaVisible(true);setInspectorVisible(true);setExpanded(false);}
  const drag=useRef<{handle:Handle;pointer:number;start:number;width:number;layout:WorkspaceLayout}|null>(null);
  function begin(e:PointerEvent<HTMLDivElement>,handle:Handle){
   if(e.button!==0||drag.current||!root.current)return;
@@ -37,16 +40,24 @@ export default function StudioWorkspace({media,monitor,inspector,timeline}:{medi
    {vertical?<GripVertical className="size-4" aria-hidden="true"/>:<GripHorizontal className="size-4" aria-hidden="true"/>}
   </div>;
  }
- return <div ref={root} className="hq-studio-workspace min-w-0" data-left={layout.left} data-right={layout.right} data-height={layout.height}>
-  <div className="flex items-center justify-between gap-2 pb-2"><span className="text-xs text-muted-foreground">Espace de montage</span><Button type="button" variant="ghost" size="sm" onClick={()=>setLayout(defaultLayout)}><RotateCcw className="size-4"/>Réinitialiser les panneaux</Button></div>
-  <div className="hq-studio-upper" id="studio-upper">
-   <section id="studio-media" aria-label="Médiathèque" className="hq-studio-pane">{media}</section>
-   {handle('left')}
-   <section aria-label="Moniteur" className="hq-studio-pane">{monitor}</section>
-   {handle('right')}
-   <section id="studio-inspector" aria-label="Inspecteur" className="hq-studio-pane">{inspector}</section>
+ return <div ref={root} className="hq-studio-workspace min-w-0" data-left={layout.left} data-right={layout.right} data-height={layout.height} data-media-visible={mediaVisible} data-inspector-visible={inspectorVisible} data-timeline-expanded={expanded}>
+  <div className="hq-studio-workbar" role="group" aria-label="Disposition du Studio">
+   <span className="hq-studio-workspace-title"><Clapperboard className="size-4" aria-hidden="true"/>Édition</span>
+   <div className="flex flex-wrap items-center gap-1">
+    <Button type="button" size="sm" variant={mediaVisible?'secondary':'ghost'} aria-pressed={mediaVisible} aria-controls="studio-media" onClick={()=>{setExpanded(false);setMediaVisible(v=>!v);}}><PanelLeft/>Médias</Button>
+    <Button type="button" size="sm" variant={inspectorVisible?'secondary':'ghost'} aria-pressed={inspectorVisible} aria-controls="studio-inspector" onClick={()=>{setExpanded(false);setInspectorVisible(v=>!v);}}><PanelRight/>Inspecteur</Button>
+    <Button type="button" size="sm" variant={expanded?'secondary':'ghost'} aria-pressed={expanded} aria-controls="studio-upper studio-timeline" onClick={()=>setExpanded(v=>!v)}>{expanded?<Minimize2/>:<Maximize2/>}{expanded?'Restaurer la vue':'Agrandir la timeline'}</Button>
+    <Button type="button" variant="ghost" size="icon-sm" title="Réinitialiser les panneaux" aria-label="Réinitialiser les panneaux" onClick={reset}><RotateCcw/></Button>
+   </div>
   </div>
-  {handle('height')}
-  <section aria-label="Timeline" className="min-w-0">{timeline}</section>
+  <div className="hq-studio-upper" id="studio-upper" hidden={expanded}>
+   <section id="studio-media" aria-label="Médiathèque" className="hq-studio-pane" hidden={!mediaVisible}>{media}</section>
+   {mediaVisible&&handle('left')}
+   <section aria-label="Moniteur" className="hq-studio-pane hq-studio-monitor-pane">{monitor}</section>
+   {inspectorVisible&&handle('right')}
+   <section id="studio-inspector" aria-label="Inspecteur" className="hq-studio-pane" hidden={!inspectorVisible}>{inspector}</section>
+  </div>
+  {!expanded&&handle('height')}
+  <section id="studio-timeline" aria-label="Timeline" className="min-w-0">{timeline}</section>
  </div>;
 }
