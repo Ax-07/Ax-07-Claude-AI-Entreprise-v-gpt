@@ -5,6 +5,7 @@ import {Input} from '@/components/ui/input';
 import {candidateDocument,replaceEnvelope,allowedParameters,type AnimatedDoc} from './automation-document';
 import {keyframeState,toggleKeyframe,applyKeyframeValues} from './keyframe-controls';
 import {BOUNDS,type Parameter} from './automation-curves';
+import {convertInterpolation} from './bezier-handles';
 import {effectLabels} from './effects';
 import {seconds} from './timeline';
 import type {Asset,Clip,Doc,Track} from './model';
@@ -47,8 +48,9 @@ export default function AutomationInspector({doc,clip,track,assets,head,seek,dis
      <Button type="button" size="icon-sm" variant={s.atKey?'default':'ghost'} className={s.atKey?'text-primary-foreground':s.hasCurve?'text-primary':''} aria-label={effectLabels[param]+(s.atKey?' : supprimer l’image clé':' : ajouter une image clé')} aria-pressed={s.atKey} title={s.atKey?'Supprimer l’image clé':'Ajouter une image clé'} disabled={blocked||!s.active} onClick={()=>edit(d=>toggleKeyframe(d,assets,clip.id,param,head))}><Diamond fill={s.atKey?'currentColor':'none'}/></Button>
      <Button type="button" size="icon-sm" variant="ghost" aria-label={effectLabels[param]+' : image clé suivante'} disabled={disabled||s.next===null} onClick={()=>{if(s.next!==null)seek(s.next);}}><ChevronRight/></Button>
     </div>
-    {curve&&<div className="flex flex-wrap gap-1"><Button type="button" size="sm" variant={curve.interpolation==='linear'?'secondary':'ghost'} disabled={blocked} onClick={()=>edit(d=>replaceEnvelope(d,assets,clip.id,param,{...curve,interpolation:'linear'}))}>Linéaire</Button><Button type="button" size="sm" variant={curve.interpolation==='hold'?'secondary':'ghost'} disabled={blocked} onClick={()=>edit(d=>replaceEnvelope(d,assets,clip.id,param,{...curve,interpolation:'hold'}))}>Maintien</Button></div>}
+    {curve&&<div className="flex flex-wrap gap-1"><Button type="button" size="sm" variant={curve.interpolation==='linear'?'secondary':'ghost'} disabled={blocked} onClick={()=>edit(d=>replaceEnvelope(d,assets,clip.id,param,convertInterpolation(curve,'linear')))}>Linéaire</Button><Button type="button" size="sm" variant={curve.interpolation==='hold'?'secondary':'ghost'} disabled={blocked} onClick={()=>edit(d=>replaceEnvelope(d,assets,clip.id,param,convertInterpolation(curve,'hold')))}>Maintien</Button><Button type="button" size="sm" variant={curve.interpolation==='bezier'?'secondary':'ghost'} disabled={blocked} onClick={()=>edit(d=>replaceEnvelope(d,assets,clip.id,param,convertInterpolation(curve,'bezier')))}>Bézier</Button></div>}
    </div>;})}
+   <p className="text-xs text-muted-foreground">Tangentes spatiales : X et Y en Bézier, mêmes instants de clés et mêmes poignées temporelles. Place la tête sur une clé commune.</p>
    {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
   </div>
  </details>;

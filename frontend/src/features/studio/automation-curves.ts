@@ -47,7 +47,15 @@ export function evaluate(c:Curve,offset:number):number{
 }
 /** Create or replace a keyframe on a linear/hold curve, without mutating input. */
 export function upsertPoint(curve:Curve|undefined,offset:number,value:number,duration:number,param:Parameter):Curve{
- if(curve&&(!validCurve(curve,duration,param)||!['linear','hold'].includes(curve.interpolation)))throw Error('Courbe non compatible avec cette commande.');
+ if(curve&&!validCurve(curve,duration,param))throw Error('Courbe non compatible avec cette commande.');
+ if(curve&&(curve.interpolation==='bezier'||curve.interpolation==='mixed')){
+  const old=curve.points.find(p=>p.offset===offset);
+  if(!old)throw Error('Insertion sur Bézier : découpe de segment non disponible.');
+  const [lo,hi]=BOUNDS[param],shift=(v:number)=>Math.max(lo*UNIT,Math.min(hi*UNIT,v+value-old.value));
+  const next={...curve,points:curve.points.map(p=>p.offset===offset?{...p,value,in_value:shift(p.in_value!),out_value:shift(p.out_value!)}:{...p})};
+  if(!validCurve(next,duration,param))throw Error('Image clé hors limites.');
+  return next;
+ }
  const next:Curve={interpolation:curve?.interpolation??'linear',points:[...(curve?.points??[]).filter(p=>p.offset!==offset).map(p=>({...p})),{offset,value}].sort((a,b)=>a.offset-b.offset)};
  if(!validCurve(next,duration,param))throw Error('Image clé hors limites.');
  return next;

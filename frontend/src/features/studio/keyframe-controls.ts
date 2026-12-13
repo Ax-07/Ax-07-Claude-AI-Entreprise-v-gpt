@@ -16,7 +16,7 @@ export function toggleKeyframe(doc:AnimatedDoc,assets:Map<string,Asset>,id:strin
  const s=keyframeState(clip,param,head,240000*doc.settings.fps_den/doc.settings.fps_num);
  if(!s.active)throw Error('Place la tête sur une image du clip.');
  const curve=clip.automation?.[param];
- if(curve&&!['linear','hold'].includes(curve.interpolation))throw Error('Édition des tangentes non disponible dans cet inspecteur.');
+ if(curve&&!['linear','hold'].includes(curve.interpolation))throw Error('Ajout ou suppression sur Bézier : repasse en linéaire avant cette opération.');
  if(!s.atKey)return setKeyframe(doc,assets,id,param,head,s.value);
  const points=curve!.points.filter(p=>p.offset!==head-clip.start);
  return replaceEnvelope(doc,assets,id,param,points.length?{...curve!,points}:null);

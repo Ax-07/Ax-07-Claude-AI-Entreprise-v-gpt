@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {convertInterpolation,spatialHandles,moveSpatialHandle} from '../src/features/studio/bezier-handles.ts';
+import {evaluate,validCurve,upsertPoint} from '../src/features/studio/automation-curves.ts';
+const curve={interpolation:'linear',points:[{offset:0,value:0},{offset:100,value:40000}]};
+const b=convertInterpolation(curve,'bezier');
+const clip={id:'a',asset_id:'b',start:0,source_in:0,duration:200,automation:{x:b,y:b}};
+test('conversion has valid default easing and reversible point values',()=>{assert.equal(validCurve(b,200,'x'),true);assert.equal(evaluate(b,50),20000);assert.deepEqual(convertInterpolation(b,'linear'),curve);});
+test('spatial handles require synchronized axes',()=>{assert.deepEqual(spatialHandles(clip,0).map(h=>h.side),['out']);assert.deepEqual(spatialHandles(clip,100).map(h=>h.side),['in']);assert.deepEqual(spatialHandles({...clip,automation:{x:b,y:curve}},0),[]);});
+test('drag changes only paired spatial controls',()=>{const next=moveSpatialHandle(clip,0,'out',30,-20);assert.equal(next.automation.x.points[0].out_value,30000);assert.equal(next.automation.y.points[0].out_value,-20000);assert.equal(next.automation.x.points[0].value,0);assert.equal(b.points[0].out_value,0);assert.throws(()=>moveSpatialHandle(clip,0,'in',0,0));});
+test('numeric edits on existing bezier key preserve handle offsets',()=>{const a=moveSpatialHandle(clip,0,'out',30,-20);const c=upsertPoint(a.automation.x,0,10000,200,'x');assert.equal(c.points[0].out_value,40000);assert.throws(()=>upsertPoint(b,50,10000,200,'x'));});

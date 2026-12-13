@@ -7,8 +7,9 @@ import {TICKS,type Asset,type Doc} from './model';
 import type {AnimatedClip} from './automation-document';
 import AutomationTrajectory from './AutomationTrajectory';
 import type {XY} from './trajectory-edit';
+import type {Side} from './bezier-handles';
 
-export type TransformControls={doc:Doc;assets:Map<string,Asset>;selected:string|null;animatedClip?:AnimatedClip;onTrajectoryMove?:(offset:number,value:XY,base:AnimatedClip)=>void;onTrajectorySeek?:(head:number)=>void;onSelect:(id:string)=>void;onTransform:(item:Visual,effects:Record<string,number>)=>void};
+export type TransformControls={doc:Doc;assets:Map<string,Asset>;selected:string|null;animatedClip?:AnimatedClip;onTrajectoryMove?:(offset:number,value:XY,base:AnimatedClip)=>void;onTrajectorySeek?:(head:number)=>void;onTrajectoryHandle?:(offset:number,side:Side,value:XY,base:AnimatedClip)=>void;onSelect:(id:string)=>void;onTransform:(item:Visual,effects:Record<string,number>)=>void};
 type Gesture={item:Visual;initial:Transform;value:Transform;pointer:number;sx:number;sy:number;guideX?:number;guideY?:number;mode:'move'|'scale'|'rotate';native?:boolean;cursor:string};
 export default function MonitorTransform({controls,head,width:w,height:h,editable,snapEnabled,revision,confirmedRevision,pendingWrite,onLatency,nativePreview,onPreview,onPreviewEnd}:{controls:TransformControls;head:number;width:number;height:number;editable:boolean;snapEnabled:boolean;revision:number;confirmedRevision:number|null;pendingWrite:boolean;onLatency:(ms:number)=>void;nativePreview:boolean;onPreview:(clip:string,value:Transform)=>void;onPreviewEnd:()=>void}){
  const {doc,assets,selected,onSelect,onTransform}=controls;
@@ -108,7 +109,7 @@ export default function MonitorTransform({controls,head,width:w,height:h,editabl
      <circle cx={b.cx} cy={b.cy-b.dh/2-handle*2} r={handle*.65} fill="white" stroke="#111" className="hq-studio-rotate-cursor" onPointerEnter={e=>{if(editable&&!held&&!gesture.current&&e.pointerType!=='touch')setRotationPointer({x:e.clientX,y:e.clientY});}} onPointerMove={e=>{if(editable&&!held&&!gesture.current&&e.pointerType!=='touch')setRotationPointer({x:e.clientX,y:e.clientY});}} onPointerLeave={()=>{if(gesture.current?.mode!=='rotate')setRotationPointer(null);}} onPointerDown={e=>begin(e,chosen,'rotate','rotate')}/>
     </>}
    </g>}
-   {item&&controls.animatedClip?.id===item.clip.id&&!draft&&!held&&<AutomationTrajectory key={item.clip.id+':'+revision} clip={controls.animatedClip} head={head} width={w} height={h} editable={editable&&!item.track.locked} onMove={controls.onTrajectoryMove} onSeek={controls.onTrajectorySeek}/>}
+   {item&&controls.animatedClip?.id===item.clip.id&&!draft&&!held&&<AutomationTrajectory key={item.clip.id+':'+revision} clip={controls.animatedClip} head={head} width={w} height={h} editable={editable&&!item.track.locked} onMove={controls.onTrajectoryMove} onSeek={controls.onTrajectorySeek} onHandle={controls.onTrajectoryHandle}/>}
    {draft&&draft.guideX!==undefined&&draft.guideX>=0&&<line x1={Math.max(1,Math.min(w-1,draft.guideX*w/2))} x2={Math.max(1,Math.min(w-1,draft.guideX*w/2))} y1={0} y2={h} stroke="#59e5ca" strokeWidth="2" strokeDasharray="6 3" vectorEffect="non-scaling-stroke" pointerEvents="none" className="hq-native-snap-guide"/>}
    {draft&&draft.guideY!==undefined&&draft.guideY>=0&&<line y1={Math.max(1,Math.min(h-1,draft.guideY*h/2))} y2={Math.max(1,Math.min(h-1,draft.guideY*h/2))} x1={0} x2={w} stroke="#59e5ca" strokeWidth="2" strokeDasharray="6 3" vectorEffect="non-scaling-stroke" pointerEvents="none" className="hq-native-snap-guide"/>}
   </svg>
