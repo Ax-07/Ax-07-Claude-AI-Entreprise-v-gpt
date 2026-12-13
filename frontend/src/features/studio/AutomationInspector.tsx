@@ -25,7 +25,7 @@ export default function AutomationInspector({doc,clip,track,assets,head,seek,dis
  const asset=clip.asset_id?assets.get(clip.asset_id):undefined;
  const parameters=asset?allowedParameters(track.type,asset.kind):[];
  if(!parameters.length)return null;
- const blocked=disabled||track.locked||doc.archived;
+ const blocked=disabled||track.locked||track.hidden||doc.archived;
  const current=candidate?.tracks.flatMap(t=>t.clips).find(c=>c.id===clip.id)??clip;
  const step=240000*doc.settings.fps_den/doc.settings.fps_num;
  function edit(fn:(d:AnimatedDoc)=>AnimatedDoc){
@@ -33,8 +33,8 @@ export default function AutomationInspector({doc,clip,track,assets,head,seek,dis
   try{setCandidate(fn(candidate??candidateDocument(doc,assets)));setError('');}
   catch(e){setError(e instanceof Error?e.message:'Automation invalide.');}
  }
- return <details className="mt-3 rounded-lg border p-2"><summary className="cursor-pointer text-sm font-medium">Images clés {asset?.kind==='audio'?'audio':'vidéo'} · expérimental</summary>
-  <div className="mt-2 grid gap-2">
+ return <details className="hq-inspector-section" open><summary>Images clés {asset?.kind==='audio'?'audio':'vidéo'}</summary>
+  <div className="grid gap-2 p-2">
    <p className="text-xs text-muted-foreground">Enregistre les images clés pour les appliquer au moniteur natif. L’export de production ne consomme pas encore ces courbes.</p>
    <div className="flex items-center justify-between gap-1"><span className="text-xs tabular-nums">Tête : {seconds(head)} s</span><Button type="button" variant="ghost" size="icon-sm" title="Revenir à la version enregistrée" aria-label="Revenir à la version enregistrée" disabled={!dirty||blocked} onClick={()=>{setCandidate(null);setAuto(false);setError('');}}><RotateCcw/></Button></div>
    {candidate&&<div className="flex flex-wrap items-center gap-1"><span className="text-xs text-muted-foreground">{dirty?'Modifications non enregistrées':saved?'Enregistré sur disque':'Brouillon local'}</span><Button type="button" size="sm" variant="outline" disabled={!dirty||blocked} onClick={onKeep}>Enregistrer</Button></div>}
