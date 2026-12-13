@@ -1,0 +1,51 @@
+import {useState} from 'react';
+import {ChevronLeft,ChevronRight,Diamond,RotateCcw} from 'lucide-react';
+import {Button} from '@/components/ui/button';
+import {Input} from '@/components/ui/input';
+import {candidateDocument,setKeyframe,replaceEnvelope,allowedParameters,type AnimatedDoc} from './automation-document';
+import {keyframeState,toggleKeyframe} from './keyframe-controls';
+import {BOUNDS,type Parameter} from './automation-curves';
+import {effectLabels} from './effects';
+import {seconds} from './timeline';
+import type {Asset,Clip,Doc,Track} from './model';
+
+type Props={doc:Doc;clip:Clip;track:Track;assets:Map<string,Asset>;head:number;seek:(head:number)=>void;disabled:boolean};
+function ValueField({value,disabled,param,apply}:{value:number;disabled:boolean;param:Parameter;apply:(value:number)=>void}){
+ const [draft,setDraft]=useState(String(Number(value.toFixed(3))));
+ const [lo,hi]=BOUNDS[param];
+ return <Input aria-label={effectLabels[param]+' : valeur candidate'} type="number" min={lo} max={hi} step={.001} value={draft} disabled={disabled}
+  className="h-7 min-w-0 px-1 text-right tabular-nums text-xs" onChange={e=>setDraft(e.target.value)}
+  onBlur={()=>{if(draft.trim()&&Number(draft)!==value)apply(Number(draft));}}
+  onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.currentTarget.blur();}if(e.key==='Escape'){e.preventDefault();setDraft(String(Number(value.toFixed(3))));}}}/>;
+}
+export default function AutomationInspector({doc,clip,track,assets,head,seek,disabled}:Props){
+ const [candidate,setCandidate]=useState<AnimatedDoc|null>(null),[error,setError]=useState('');
+ const asset=clip.asset_id?assets.get(clip.asset_id):undefined;
+ const parameters=asset?allowedParameters(track.type,asset.kind).filter(p=>['x','y','scale','opacity'].includes(p)):[];
+ if(!parameters.length)return null;
+ const blocked=disabled||track.locked||doc.archived;
+ const current=candidate?.tracks.flatMap(t=>t.clips).find(c=>c.id===clip.id)??clip;
+ const step=240000*doc.settings.fps_den/doc.settings.fps_num;
+ function edit(fn:(d:AnimatedDoc)=>AnimatedDoc){
+  if(blocked)return;
+  try{setCandidate(fn(candidate??candidateDocument(doc,assets)));setError('');}
+  catch(e){setError(e instanceof Error?e.message:'Automation invalide.');}
+ }
+ return <details className="mt-3 rounded-lg border p-2"><summary className="cursor-pointer text-sm font-medium">Images clés · expérimental</summary>
+  <div className="mt-2 grid gap-2">
+   <p className="text-xs text-muted-foreground">Brouillon local : non enregistré, non appliqué au moniteur ni à l’export. Effacé lors d’un changement de clip ou de révision.</p>
+   <div className="flex items-center justify-between gap-1"><span className="text-xs tabular-nums">Tête : {seconds(head)} s</span><Button type="button" variant="ghost" size="icon-sm" title="Effacer le brouillon" aria-label="Effacer le brouillon" disabled={!candidate||blocked} onClick={()=>{setCandidate(null);setError('');}}><RotateCcw/></Button></div>
+   {parameters.map(param=>{const s=keyframeState(current,param,head,step);const curve=candidate?.tracks.flatMap(t=>t.clips).find(c=>c.id===clip.id)?.automation?.[param];return <div key={param} className="grid gap-1">
+    <div className="flex items-center justify-between text-xs"><span>{effectLabels[param]}</span><span className="text-muted-foreground">{s.count} point{s.count===1?'':'s'}</span></div>
+    <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-0.5">
+     <ValueField key={head+':'+s.value+':'+s.count} value={s.value} disabled={blocked||!s.active} param={param} apply={v=>edit(d=>setKeyframe(d,assets,clip.id,param,head,v))}/>
+     <Button type="button" size="icon-sm" variant="ghost" aria-label={effectLabels[param]+' : image clé précédente'} disabled={disabled||s.previous===null} onClick={()=>{if(s.previous!==null)seek(s.previous);}}><ChevronLeft/></Button>
+     <Button type="button" size="icon-sm" variant={s.atKey?'default':'ghost'} className={s.atKey?'text-primary-foreground':s.hasCurve?'text-primary':''} aria-label={effectLabels[param]+(s.atKey?' : supprimer l’image clé':' : ajouter une image clé')} aria-pressed={s.atKey} title={s.atKey?'Supprimer l’image clé':'Ajouter une image clé'} disabled={blocked||!s.active} onClick={()=>edit(d=>toggleKeyframe(d,assets,clip.id,param,head))}><Diamond fill={s.atKey?'currentColor':'none'}/></Button>
+     <Button type="button" size="icon-sm" variant="ghost" aria-label={effectLabels[param]+' : image clé suivante'} disabled={disabled||s.next===null} onClick={()=>{if(s.next!==null)seek(s.next);}}><ChevronRight/></Button>
+    </div>
+    {curve&&<div className="flex flex-wrap gap-1"><Button type="button" size="sm" variant={curve.interpolation==='linear'?'secondary':'ghost'} disabled={blocked} onClick={()=>edit(d=>replaceEnvelope(d,assets,clip.id,param,{...curve,interpolation:'linear'}))}>Linéaire</Button><Button type="button" size="sm" variant={curve.interpolation==='hold'?'secondary':'ghost'} disabled={blocked} onClick={()=>edit(d=>replaceEnvelope(d,assets,clip.id,param,{...curve,interpolation:'hold'}))}>Maintien</Button></div>}
+   </div>;})}
+   {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
+  </div>
+ </details>;
+}
