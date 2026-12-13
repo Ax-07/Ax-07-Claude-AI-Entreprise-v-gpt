@@ -21,3 +21,28 @@ export function toggleKeyframe(doc:AnimatedDoc,assets:Map<string,Asset>,id:strin
  const points=curve!.points.filter(p=>p.offset!==head-clip.start);
  return replaceEnvelope(doc,assets,id,param,points.length?{...curve!,points}:null);
 }
+
+/** Auto mode only keys explicitly changed properties. Manual mode edits existing keys only.
+ * A first key keeps the evaluated value before the edit at the start of the clip.
+ * All edits are atomic to the caller; an invalid property never publishes a partial draft.
+ */
+export function applyKeyframeValues(doc:AnimatedDoc,assets:Map<string,Asset>,id:string,head:number,values:Partial<Record<Parameter,number>>,auto:boolean):AnimatedDoc{
+ const clip=doc.tracks.flatMap(t=>t.clips).find(c=>c.id===id);
+ if(!clip)throw Error('Clip introuvable.');
+ const step=240000*doc.settings.fps_den/doc.settings.fps_num;
+ let next=doc;
+ for(const [key,value] of Object.entries(values)){
+  const param=key as Parameter;
+  if(!['x','y','scale','opacity','volume','gain_db'].includes(param)||typeof value!=='number'||!Number.isFinite(value))throw Error('Valeur d’automation invalide.');
+  const s=keyframeState(clip,param,head,step);
+  if(!s.active)throw Error('Place la tête sur une image du clip.');
+  if(!auto&&!s.atKey)throw Error('Ajoute une image clé ou active Auto Keyframe.');
+  if(Math.round(s.value*1000)===Math.round(value*1000))continue;
+  if(auto&&!s.hasCurve&&head>clip.start){
+   // Anchor the existing static value at local zero, even when clip start is off-grid.
+   next=replaceEnvelope(next,assets,id,param,{interpolation:'linear',points:[{offset:0,value:Math.round(effectiveValue(clip,param,0)*1000)}]});
+  }
+  next=setKeyframe(next,assets,id,param,head,value);
+ }
+ return next;
+}
