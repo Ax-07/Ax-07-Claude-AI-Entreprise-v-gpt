@@ -91,3 +91,17 @@ class VisualExportTest(unittest.TestCase):
                 self.assertLess(max(raw[i*4:i*4+4]),15)
             for i in (359,360,720,749):
                 self.assertGreater(min(raw[i*4:i*4+4]),220)
+
+
+    def test_graph_file_option_compatibility(self):
+        from ai_studio.studio.render.ffmpeg import graph_file_option
+        from ai_studio.studio.models import StudioError
+        for version,option in ((b"ffmpeg version 6.1.2","-filter_complex_script"),
+                               (b"ffmpeg version 7.1","-/filter_complex"),
+                               (b"ffmpeg version n8.0.1","-/filter_complex")):
+            with patch("ai_studio.studio.render.ffmpeg.subprocess.run",return_value=SimpleNamespace(stdout=version)) as run:
+                self.assertEqual(graph_file_option("ffmpeg-test"),option)
+                self.assertEqual(run.call_args.args[0],["ffmpeg-test","-version"])
+        with patch("ai_studio.studio.render.ffmpeg.subprocess.run",return_value=SimpleNamespace(stdout=b"unknown")):
+            with self.assertRaises(StudioError):
+                graph_file_option("ffmpeg-test")

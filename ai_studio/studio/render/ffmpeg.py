@@ -1,6 +1,7 @@
 """Commandes locales bornées, sans shell, et validation FFprobe."""
 import json
 import math
+import re
 import subprocess
 from fractions import Fraction
 from pathlib import Path
@@ -18,6 +19,20 @@ def tool(cfg, name):
     value = _which(cfg, name)
     require(value, name+" introuvable")
     return str(Path(value).absolute())
+
+
+def graph_file_option(binary):
+    """Select the file-loading syntax for the actual configured FFmpeg binary."""
+    try:
+        result=subprocess.run([binary,"-version"],stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                              check=True,timeout=10)
+        require(len(result.stdout)<=128000,"Version FFmpeg invalide")
+    except (OSError,subprocess.SubprocessError):
+        raise StudioError("Impossible de déterminer la version FFmpeg") from None
+    match=re.search(rb"ffmpeg version (?:n)?(\d+)",result.stdout)
+    require(match is not None,"Version FFmpeg non reconnue")
+    return "-/filter_complex" if int(match[1])>=7 else "-filter_complex_script"
 
 
 def input_options(clip, path, fps):
@@ -83,7 +98,7 @@ def command(cfg, plan, paths, has_audio, output, *, controls=None, graph_path=No
         # Private, exclusively created graph file: avoid the Windows command-line limit.
         with graph_path.open("x",encoding="ascii") as target:
             target.write(graph)
-        graph_args=["-filter_complex_script",str(graph_path.resolve())]
+        graph_args=[graph_file_option(args[0]),str(graph_path.resolve())]
     else:
         require(len(graph)<=16000,"Graphe long : fichier de filtres privé requis")
         graph_args=["-filter_complex",graph]
