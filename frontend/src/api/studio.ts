@@ -7,7 +7,7 @@ import type {Asset} from '../features/studio/model.ts';
 import {parseAnimatedDoc,type AnimatedDoc} from '../features/studio/automation-document.ts';
 import * as Templates from '../features/studio/templates.ts';
 import * as Arrangements from '../features/studio/arrangements.ts';
-import {parseWaveform} from '../features/studio/waveform.ts';
+import {parseWaveform,parseAudioEnvelopes} from '../features/studio/waveform.ts';
 type IO={signal?:AbortSignal;fetcher?:typeof fetch};
 const root='/api/studio-edit';
 function projectPath(id:string){if(!ident(id))throw new ApiError(400,'Projet invalide.');return '/projects/'+id;}
@@ -261,4 +261,8 @@ export function saveAutomation(base:Project,clip:string,version:number,document:
 export function getWaveform(asset:Asset,io:IO={}){
  if(!ident(asset.id)||asset.kind!=='audio')throw new ApiError(400,'Source audio invalide.');
  return request('/assets/'+asset.id+'/waveform',x=>parseWaveform(x,asset),io);
+}
+
+export function loadAudioEnvelopes(base:Project,assets:Map<string,Asset>,io:IO={}){
+ return request(projectPath(base.id)+'/audio-envelopes?revision='+base.revision,x=>parseAudioEnvelopes(x,base,assets),io);
 }

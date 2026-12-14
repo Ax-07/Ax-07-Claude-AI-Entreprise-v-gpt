@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {columns,parseWaveform,waveformGain,effectiveColumns} from '../src/features/studio/waveform.ts';
+import {columns,parseWaveform,waveformGain,effectiveColumns,parseAudioEnvelopes,timelineEnvelopes} from '../src/features/studio/waveform.ts';
 test('stereo peak validation, trim and display aggregation',()=>{
  const asset={id:'a'.repeat(32),sha256:'b'.repeat(64),duration_ticks:400};
  const w={schema:1,asset_id:asset.id,sha256:asset.sha256,duration_ticks:400,peaks:[[-1,2,-3,4],[-5,6,-7,8],[-9,10,-11,12],[-13,14,-15,16]]};
@@ -39,4 +39,22 @@ test('hold, Bezier and silence are reflected without mutating source peaks',()=>
  assert.ok(waveformGain(clip,100,{volume:bezier})<.25);
  assert.equal(waveformGain(clip,200,{volume:bezier}),.5);
  assert.ok(waveformGain(clip,300,{volume:bezier})>.75);
+});
+
+test('revision-bound compact envelopes prioritize drafts, deletion and live preview',()=>{
+ const id='b'.repeat(32),aid='a'.repeat(32),pid='c'.repeat(32),key=pid+':2:'+id;
+ const clip={id,asset_id:aid,duration:400};
+ const base={id:pid,revision:2,document:{tracks:[{clips:[clip]}]}};
+ const assets=new Map([[aid,{kind:'audio'}]]);
+ const volume={interpolation:'hold',points:[{offset:0,value:100000}]};
+ const quiet={interpolation:'hold',points:[{offset:0,value:0}]};
+ const saved=parseAudioEnvelopes({project_id:pid,revision:2,envelopes:{[id]:{volume}}},base,assets);
+ assert.deepEqual(saved,{[id]:{volume}});
+ assert.equal(parseAudioEnvelopes({project_id:pid,revision:1,envelopes:{}},base,assets),null);
+ assert.equal(parseAudioEnvelopes({project_id:pid,revision:2,envelopes:{[id]:{x:volume}}},base,assets),null);
+ const draft={doc:{tracks:[{clips:[clip]}]},dirty:true};
+ assert.equal(timelineEnvelopes(base,saved,{[key]:draft},null)[id].volume,undefined);
+ assert.equal(timelineEnvelopes(base,saved,{}, {key,envelope:{volume:quiet}})[id].volume,quiet);
+ assert.equal(timelineEnvelopes(base,saved,{}, {key:pid+':1:'+id,envelope:{volume:quiet}})[id].volume,volume);
+ assert.equal(saved[id].volume,volume);
 });

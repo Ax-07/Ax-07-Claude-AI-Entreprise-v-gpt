@@ -109,6 +109,14 @@ def _handle(handler, cfg, db, method, parts, q):
             if len(parts) == 3 and parts[0] == "assets" and parts[2] == "thumbnail":
                 from .thumbnail import serve
                 return serve(handler, cfg, store, parts[1])
+            if len(parts)==3 and parts[0]=="projects" and parts[2]=="audio-envelopes":
+                from .automation_persistence import monitor_curves
+                revision=q("revision")
+                require(isinstance(revision,str) and re.fullmatch(r"[1-9][0-9]{0,15}",revision),"Révision invalide")
+                curves=monitor_curves(store,parts[1],int(revision))
+                audio={cid:{k:v for k,v in values.items() if k in ("volume","gain_db")}
+                       for cid,values in curves.items() if any(k in values for k in ("volume","gain_db"))}
+                return handler._send(200,{"project_id":parts[1],"revision":int(revision),"envelopes":audio})
             if len(parts)==4 and parts[0]=="projects" and parts[2]=="automation":
                 from .automation_persistence import load
                 revision=q("revision")

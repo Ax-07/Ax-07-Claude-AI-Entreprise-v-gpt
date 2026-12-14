@@ -1,5 +1,6 @@
-import type {Asset,Clip} from './model.ts';
-import {evaluate,UNIT,type Curve} from './automation-curves.ts';
+import type {Asset,Clip,Project} from './model.ts';
+import {evaluate,UNIT,validCurve,MAX_DOCUMENT_POINTS,type Curve} from './automation-curves.ts';
+import type {Drafts} from './automation-drafts.ts';
 export type AudioEnvelope={volume?:Curve;gain_db?:Curve};
 /** Same pre-limiter gain law as the native PCM automation compiler, in clip-local ticks. */
 export function waveformGain(clip:Pick<Clip,'duration'|'effects'>,offset:number,curves:AudioEnvelope={}){
@@ -37,4 +38,34 @@ export function columns(w:Waveform,start:number,duration:number,width:number):Pe
   for(let j=a;j<b;j++){const p=w.peaks[j];lo=Math.min(lo,p[0]);hi=Math.max(hi,p[1]);rl=Math.min(rl,p[2]);rh=Math.max(rh,p[3]);}
   return [lo,hi,rl,rh];
  });
+}
+
+export type AudioEnvelopes=Record<string,AudioEnvelope>;
+export function parseAudioEnvelopes(value:unknown,base:Project,assets:Map<string,Asset>):AudioEnvelopes|null{
+ const record=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+ if(!record(value)||value.project_id!==base.id||value.revision!==base.revision||!record(value.envelopes))return null;
+ const clips=new Map(base.document.tracks.flatMap(t=>t.clips).map(c=>[c.id,c]));
+ const result:AudioEnvelopes={};let count=0;
+ for(const [id,env] of Object.entries(value.envelopes)){
+  const c=clips.get(id);
+  if(!c||!c.asset_id||assets.get(c.asset_id)?.kind!=='audio'||!record(env)||!Object.keys(env).length)return null;
+  const parsed:AudioEnvelope={};
+  for(const [k,curve] of Object.entries(env)){
+   if(k!=='volume'&&k!=='gain_db'||!validCurve(curve,c.duration,k))return null;
+   count+=curve.points.length;if(count>MAX_DOCUMENT_POINTS)return null;
+   parsed[k]=curve;
+  }
+  result[id]=parsed;
+ }
+ return result;
+}
+export function timelineEnvelopes(base:Project,saved:AudioEnvelopes,drafts:Drafts,live:{key:string;envelope:AudioEnvelope}|null):AudioEnvelopes{
+ const result={...saved},prefix=base.id+':'+base.revision+':';
+ for(const [key,entry] of Object.entries(drafts)){
+  if(!key.startsWith(prefix))continue;
+  const id=key.slice(prefix.length),c=entry.doc.tracks.flatMap(t=>t.clips).find(c=>c.id===id);
+  if(c)result[id]={volume:c.automation?.volume,gain_db:c.automation?.gain_db};
+ }
+ if(live?.key.startsWith(prefix))result[live.key.slice(prefix.length)]=live.envelope;
+ return result;
 }

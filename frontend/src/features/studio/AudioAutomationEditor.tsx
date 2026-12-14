@@ -2,6 +2,7 @@ import {useMemo,useRef,useState,type PointerEvent} from 'react';
 import {Button} from '@/components/ui/button';
 import {Diamond,Trash2,ChevronLeft,ChevronRight} from 'lucide-react';
 import ClipWaveform from './ClipWaveform';
+import type {AudioEnvelope} from './waveform';
 import {candidateDocument,effectiveValue,replaceEnvelope,setKeyframe,allowedParameters,type AnimatedDoc} from './automation-document';
 import {BOUNDS,UNIT,type Curve,type Parameter} from './automation-curves';
 import {graphPosition,graphPath,moveGraphPoint,graphHandles,moveGraphHandle,smoothGraph,type GraphSide} from './automation-graph';
@@ -10,8 +11,8 @@ import {seconds} from './timeline';
 import {effectLabels} from './effects';
 import type {Asset,Clip,Doc,Track} from './model';
 const W=900,H=200;
-type Props={doc:Doc;clip:Clip;track:Track;asset:Asset;assets:Map<string,Asset>;candidate:AnimatedDoc|null;head:number;seek:(n:number)=>void;disabled:boolean;dirty:boolean;setCandidate:(d:AnimatedDoc)=>void;save:()=>void;pause:()=>void};
-export default function ClipAutomationEditor({doc,clip,track,asset,assets,candidate,head,seek,disabled,dirty,setCandidate,save,pause}:Props){
+type Props={doc:Doc;clip:Clip;track:Track;asset:Asset;assets:Map<string,Asset>;candidate:AnimatedDoc|null;head:number;seek:(n:number)=>void;disabled:boolean;dirty:boolean;setCandidate:(d:AnimatedDoc)=>void;save:()=>void;pause:()=>void;onWaveformPreview?:(envelope:AudioEnvelope|null)=>void};
+export default function ClipAutomationEditor({doc,clip,track,asset,assets,candidate,head,seek,disabled,dirty,setCandidate,save,pause,onWaveformPreview}:Props){
  const parameters=allowedParameters(track.type,asset.kind),audio=asset.kind==='audio';
  const [chosen,setParam]=useState<Parameter>(audio?'volume':'x'),[selected,setSelected]=useState<number|null>(null),[error,setError]=useState(''),[preview,setPreview]=useState<Curve|null>(null);
  const param=parameters.includes(chosen)?chosen:parameters[0]??'x';
@@ -38,8 +39,8 @@ export default function ClipAutomationEditor({doc,clip,track,asset,assets,candid
   if(d.side){const p=local(e);return moveGraphHandle(d.curve,d.offset,d.side,p.x*clip.duration/W,(hi-p.y/H*(hi-lo))*UNIT,clip.duration,param);}
   return moveGraphPoint(d.curve,d.offset,coordinate(e),clip.duration,param);
  }
- function move(e:PointerEvent<SVGCircleElement>){const d=drag.current;if(!d||d.pointer!==e.pointerId||blocked)return;try{setPreview(changed(e,d));setError('');}catch(e){setError(e instanceof Error?e.message:'Déplacement invalide.');}}
- function cancel(){drag.current=null;setPreview(null);}
+ function move(e:PointerEvent<SVGCircleElement>){const d=drag.current;if(!d||d.pointer!==e.pointerId||blocked)return;try{const next=changed(e,d);setPreview(next);if(audio)onWaveformPreview?.({...effectiveEnvelope,[param]:next});setError('');}catch(e){setError(e instanceof Error?e.message:'Déplacement invalide.');}}
+ function cancel(){drag.current=null;setPreview(null);onWaveformPreview?.(null);}
  function finish(e:PointerEvent<SVGCircleElement>){const d=drag.current;if(!d||d.pointer!==e.pointerId)return;cancel();if(blocked)return;try{if(Math.hypot(e.clientX-d.clientX,e.clientY-d.clientY)<2){if(!d.side)seek(clip.start+d.offset);return;}const next=changed(e,d);edit(()=>replaceEnvelope(d.document,assets,clip.id,param,next));if(!d.side){const p=coordinate(e);setSelected(p.offset);seek(clip.start+p.offset);}}catch(e){setError(e instanceof Error?e.message:'Déplacement invalide.');}}
  function remove(){if(selected===null||!curve)return;if(curve.interpolation==='bezier'||curve.interpolation==='mixed'){setError('Passe en linéaire avant de supprimer une clé Bézier.');return;}edit(()=>{const points=curve.points.filter(p=>p.offset!==selected);return replaceEnvelope(source(),assets,clip.id,param,points.length?{...curve,points}:null);});setSelected(null);}
  function navigate(direction:number){const points=curve?.points??[],offset=head-clip.start;const p=direction<0?points.filter(p=>p.offset<offset).at(-1):points.find(p=>p.offset>offset&&p.offset<clip.duration);if(p){pause();seek(clip.start+p.offset);setSelected(p.offset);}}
