@@ -105,3 +105,31 @@ class PersistenceTest(unittest.TestCase):
             require_static_export(conn,self.pid,2,set())
             with self.assertRaises(Conflict):
                 require_static_export(conn,self.pid,2,{self.cid})
+
+    def test_revisioned_automation_undo_redo_and_branch(self):
+        from ai_studio.studio.automation_persistence import monitor_curves
+        first=save(self.s,self.pid,2,self.cid,0,self.doc,history=True)
+        self.assertEqual(first["revision"],3)
+        self.assertTrue(first["project"]["can_undo"])
+        self.assertEqual(first["project"]["document"],self.base["document"])
+        self.assertEqual(save(self.s,self.pid,3,self.cid,1,self.doc,history=True),first)
+        changed=deepcopy(self.doc)
+        changed["tracks"][0]["clips"][0]["automation"]["x"]["points"][0]["out_value"]=15000
+        second=save(self.s,self.pid,3,self.cid,1,changed,history=True)
+        self.assertEqual(second["revision"],4)
+        self.s.change(self.pid,4,"undo")
+        self.assertEqual(load(self.s,self.pid,5,self.cid)["document"],self.doc)
+        self.s.change(self.pid,5,"undo")
+        self.assertEqual(monitor_curves(self.s,self.pid,6),{})
+        self.s.change(self.pid,6,"redo")
+        self.assertEqual(load(self.s,self.pid,7,self.cid)["document"],self.doc)
+        self.s.change(self.pid,7,"redo")
+        self.assertEqual(load(self.s,self.pid,8,self.cid)["document"],changed)
+        self.s.change(self.pid,8,"undo")
+        cleared=deepcopy(self.doc)
+        del cleared["tracks"][0]["clips"][0]["automation"]
+        branch=save(self.s,self.pid,9,self.cid,1,cleared,history=True)
+        self.assertFalse(branch["project"]["can_redo"])
+        self.assertEqual(monitor_curves(self.s,self.pid,10),{})
+        self.s.change(self.pid,10,"undo")
+        self.assertEqual(load(self.s,self.pid,11,self.cid)["document"],self.doc)

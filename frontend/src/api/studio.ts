@@ -247,7 +247,15 @@ export function loadAutomation(base:Project,clip:string,assets:Map<string,Asset>
 }
 export function saveAutomation(base:Project,clip:string,version:number,document:AnimatedDoc,assets:Map<string,Asset>,io:IO={}){
  if(!parseAnimatedDoc(document,assets)||!Number.isSafeInteger(version)||version<0)throw new ApiError(400,'Brouillon invalide.');
- return request(automationPath(base,clip),x=>{const r=parseSavedAutomation(x,base,clip,assets);return r&&r.version>=version&&r.version<=version+1&&equal(r.document,document)?r:null;},io,{expected_revision:base.revision,expected_version:version,document});
+ return request(automationPath(base,clip),x=>{
+  if(!record(x))return null;
+  const project=parseProject(x.project);
+  if(!project||project.id!==base.id||!equal(project.document,base.document)||![base.revision,base.revision+1].includes(project.revision))return null;
+  const r=parseSavedAutomation(x,project,clip,assets);
+  if(!r||!equal(r.document,document))return null;
+  if(project.revision===base.revision?r.version!==version:r.version!==1||!project.can_undo||project.can_redo)return null;
+  return {...r,project};
+ },io,{expected_revision:base.revision,expected_version:version,document});
 }
 
 export function getWaveform(asset:Asset,io:IO={}){

@@ -91,10 +91,13 @@ export default function MontagePage({id}:{id:string}){
   lock.current=true;setSaving(true);setError('');setPlaying(false);
   try{
    const r=await saveAutomation(p,selected,savedAutomation.data.version,candidate,assets);
-   qc.setQueryData(['studio-automation',automationKey],r);
-   setAutomationGeneration(v=>v+1);
+   const nextKey=r.project.id+':'+r.project.revision+':'+selected;
+   qc.setQueryData(['studio-automation',nextKey],{version:r.version,document:r.document});
    changeDrafts(updateDraft(draftsRef.current,automationKey,null));
-   setFeedback('Automation enregistrée sur disque · révision '+p.revision+'.');
+   qc.setQueryData(['studio','project',p.id],r.project);
+   setAutomationGeneration(v=>v+1);
+   setFeedback('Automation enregistrée · révision '+r.project.revision+' · historique disponible.');
+   await qc.invalidateQueries({queryKey:['studio']});
   }catch(e){if(e instanceof UncertainWriteError||e instanceof ApiError&&e.status===409)setBlocked(true);setError(e instanceof Error?e.message:'Sauvegarde non confirmée.');}
   finally{setSaving(false);lock.current=false;}
  }

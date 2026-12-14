@@ -47,7 +47,7 @@ def load(store,pid,revision,cid):
         return _read(conn,pid,revision,cid)
 
 
-def save(store,pid,revision,cid,version,document):
+def save(store,pid,revision,cid,version,document,*,history=False):
     integer(version,0,2**53-2)
     with store.transaction(True) as conn:
         base,track=_base(store,conn,pid,revision,cid)
@@ -67,7 +67,7 @@ def save(store,pid,revision,cid,version,document):
         if old["version"]!=version:
             raise Conflict("Brouillon modifié : relis avant de sauvegarder")
         if old["document"]==document:
-            return old
+            return {**old,"project":store.current(conn,pid)} if history else old
         # Enforce the aggregate budget before committing any individual draft.
         combined=deepcopy(base)
         combined["schema_version"]=3
@@ -81,6 +81,22 @@ def save(store,pid,revision,cid,version,document):
         if curves:
             clips[cid]["automation"]=deepcopy(curves)
         validate_preview_document(combined,store.assets(conn))
+        if history:
+            # Keep the legacy document and history kind compatible with all readers.
+            # Only the sidecar differs between the two immutable revisions.
+            from .repository import stamp
+            project=store.row(conn,pid)
+            head=revision+1
+            now=stamp()
+            conn.execute("INSERT INTO studio_revisions VALUES(?,?,?,?,?,?,?)",
+                         (pid,head,project["cursor"],"save",head,store.revision(conn,pid,revision)["document"],now))
+            carry_revision(store,conn,pid,revision,head,base)
+            conn.execute("DELETE FROM studio_automation_drafts WHERE project_id=? AND revision=? AND clip_id=?",
+                         (pid,head,cid))
+            conn.execute("INSERT INTO studio_automation_drafts VALUES(?,?,?,?,?)",(pid,head,cid,1,raw))
+            conn.execute("UPDATE studio_projects SET head=?,cursor=?,redo='[]',updated=? WHERE id=?",
+                         (head,head,now,pid))
+            return {**_read(conn,pid,head,cid),"project":store.current(conn,pid)}
         conn.execute("""INSERT INTO studio_automation_drafts VALUES(?,?,?,?,?)
             ON CONFLICT(project_id,revision,clip_id) DO UPDATE SET version=excluded.version,document=excluded.document""",
             (pid,revision,cid,version+1,raw))

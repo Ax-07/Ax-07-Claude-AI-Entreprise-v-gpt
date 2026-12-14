@@ -173,7 +173,7 @@ def _handle(handler, cfg, db, method, parts, q):
             if len(parts)==4 and parts[0]=="projects" and parts[2]=="automation":
                 from .automation_persistence import save
                 fields(data,("expected_revision","expected_version","document"))
-                return handler._send(200,save(store,parts[1],data["expected_revision"],parts[3],data["expected_version"],data["document"]))
+                return handler._send(200,save(store,parts[1],data["expected_revision"],parts[3],data["expected_version"],data["document"],history=True))
             if parts == ["projects"]:
                 fields(data, ("name", "preset"))
                 return handler._send(201, store.create(data["name"], data["preset"]))
