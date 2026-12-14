@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Pause,Play,SkipBack,SkipForward,StepBack,StepForward,Volume2,VolumeX} from 'lucide-react';
 import {Button} from '@/components/ui/button';
-import {sampleNativeFrame,previewNativeFrame,nativeFrameRGBA,getNativePCM,type NativePCM,type MonitorSession,type NativeTiming} from '@/api/studio';
+import {sampleNativeFrame,previewNativeFrame,nativeFrameRGBA,getNativePCM,type MonitorSession,type NativeTiming} from '@/api/studio';
 import {TICKS} from './model';
 import MonitorTransform,{type TransformControls} from './MonitorTransform';
 import {GestureQueue} from './gesture-queue';
@@ -36,11 +36,12 @@ export default function NativePlayback({session,suspended=false,projectRevision,
  const committed=useRef({position,scrubbing,playing});
  const [probeRunning,setProbeRunning]=useState(false),[probeReport,setProbeReport]=useState<ScrubProbeReport|null>(null);
  function finishMeasurement(now:number){const run=measurement.current;if(!run)return;measurement.current=null;setReport(run.finish(now,reason.current));}
- const audio=useRef<NativeAudio|null>(null),pcm=useRef<NativePCM|null>(null);
+ const audio=useRef<NativeAudio|null>(null),pcm=useRef<{samples:number}|null>(null);
  const [audioState,setAudioState]=useState<'loading'|'silent'|'ready'|'error'>('loading');
  const [audioError,setAudioError]=useState(''),[starting,setStarting]=useState(false),[volume,setVolume]=useState(.18),[muted,setMuted]=useState(false);
  const startToken=useRef(0),mounted=useRef(false),headRef=useRef(position),lag=useRef(0);
  const [maxLag,setMaxLag]=useState(0);
+ const audioVolume=useRef(muted?0:volume);
  useLayoutEffect(()=>{
   mounted.current=true;
   return()=>{mounted.current=false;startToken.current++;audio.current?.close();audio.current=null;pcm.current=null;};
@@ -50,13 +51,18 @@ export default function NativePlayback({session,suspended=false,projectRevision,
   const abort=new AbortController();
   setAudioState('loading');setAudioError('');
   const requested=session;
-  void Promise.resolve().then(()=>abort.signal.aborted?null:getNativePCM(requested,{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(60000)])})).then(data=>{
+  void Promise.resolve().then(()=>abort.signal.aborted?null:getNativePCM(requested,{signal:AbortSignal.any([abort.signal,AbortSignal.timeout(60000)])})).then(async data=>{
    if(abort.signal.aborted||!data||suspendedRef.current||current.current.revision!==requested.revision)return;
-   pcm.current=data;setAudioState(data.samples?'ready':'silent');
+   const prepared=data.samples?await NativeAudio.prepare(data.pcm,data.samples,audioVolume.current,abort.signal):null;
+   if(abort.signal.aborted||!mounted.current||suspendedRef.current||current.current.revision!==requested.revision){prepared?.close();return;}
+   audio.current?.close();audio.current=prepared;
+   prepared?.volume(audioVolume.current);
+   // The final AudioBuffer owns the converted samples; release the raw PCM.
+   pcm.current={samples:data.samples};setAudioState(data.samples?'ready':'silent');
   }).catch(e=>{if(!abort.signal.aborted&&!suspendedRef.current&&current.current.revision===requested.revision){setAudioState('error');setAudioError(e instanceof Error?e.message:'Mixage non reçu.');}});
   return()=>abort.abort();
  },[session.id,session.revision,suspended]);
- useLayoutEffect(()=>{audio.current?.volume(muted?0:volume);},[muted,volume]);
+ useLayoutEffect(()=>{audioVolume.current=muted?0:volume;audio.current?.volume(audioVolume.current);},[muted,volume]);
  useLayoutEffect(()=>{
   const revisionChanged=activeRevision.current!==session.revision;
   const resumed=suspendedRef.current&&!suspended;
@@ -234,7 +240,7 @@ export default function NativePlayback({session,suspended=false,projectRevision,
    const data=pcm.current;
    if(!data)throw Error('Mixage non confirmé.');
    if(data.samples){
-    audio.current??=new NativeAudio(data.pcm,data.samples,muted?0:volume);
+    if(!audio.current)throw Error('Mixage audio non préparé.');
     // Appelé directement depuis le geste utilisateur, avant toute autre attente.
     await audio.current.resume();
    }

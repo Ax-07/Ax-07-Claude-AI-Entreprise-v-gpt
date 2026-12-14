@@ -12,6 +12,19 @@ export function splitPCM(pcm:Uint8Array,left:Float32Array,right:Float32Array){
  const view=new DataView(pcm.buffer,pcm.byteOffset,pcm.byteLength);
  for(let i=0;i<left.length;i++){left[i]=view.getInt16(i*4,true)/32768;right[i]=view.getInt16(i*4+2,true)/32768;}
 }
+/** Prepare directly into the final AudioBuffer, yielding between bounded chunks.
+ * No extra full-size planar arrays; abort before touching the next chunk. */
+export async function fillPCM(pcm:Uint8Array,left:Float32Array,right:Float32Array,signal:AbortSignal,yieldTask=()=>new Promise<void>(resolve=>setTimeout(resolve,0))){
+ if(left.length!==right.length||pcm.length!==left.length*4)throw Error('Mixage PCM tronqué.');
+ const chunk=65536;
+ for(let start=0;start<left.length;start+=chunk){
+  signal.throwIfAborted();
+  const end=Math.min(start+chunk,left.length);
+  splitPCM(pcm.subarray(start*4,end*4),left.subarray(start,end),right.subarray(start,end));
+  if(end<left.length)await yieldTask();
+ }
+ signal.throwIfAborted();
+}
 export class NativeAudio {
  private ctx:AudioContext;
  private gain:GainNode;
@@ -20,15 +33,24 @@ export class NativeAudio {
  private startTime=0;
  private endTime=0;
  private origin=0;
- constructor(pcm:Uint8Array,samples:number,volume:number){
+ constructor(pcm:Uint8Array|null,samples:number,volume:number){
   this.ctx=new AudioContext({latencyHint:'interactive'});
   try{
    this.buffer=this.ctx.createBuffer(2,samples,AUDIO_RATE);
-   splitPCM(pcm,this.buffer.getChannelData(0),this.buffer.getChannelData(1));
+   if(pcm!==null)splitPCM(pcm,this.buffer.getChannelData(0),this.buffer.getChannelData(1));
    this.gain=this.ctx.createGain();
    this.gain.gain.value=volume;
    this.gain.connect(this.ctx.destination);
   }catch(e){void this.ctx.close().catch(()=>{});throw e;}
+ }
+ static async prepare(pcm:Uint8Array,samples:number,volume:number,signal:AbortSignal){
+  signal.throwIfAborted();
+  if(pcm.length!==samples*4||!Number.isSafeInteger(samples)||samples<1||samples>14400000)throw Error('Mixage PCM hors limites.');
+  const audio=new NativeAudio(null,samples,volume);
+  try{
+   await fillPCM(pcm,audio.buffer.getChannelData(0),audio.buffer.getChannelData(1),signal);
+   return audio;
+  }catch(e){audio.close();throw e;}
  }
  async resume(){
   let timer:ReturnType<typeof setTimeout>|undefined;

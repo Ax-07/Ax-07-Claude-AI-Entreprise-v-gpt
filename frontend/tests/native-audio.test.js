@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {NativeAudio,frameSample,audioPosition,splitPCM} from '../src/features/studio/native-audio.ts';
+import {NativeAudio,frameSample,audioPosition,splitPCM,fillPCM} from '../src/features/studio/native-audio.ts';
 import {NativeClock} from '../src/features/studio/native-clock.ts';
 
 test('PCM signé little endian et canaux stéréo',()=>{
@@ -51,4 +51,21 @@ test('source Web Audio : offset, fin, volume, pause et fermeture',async()=>{
   a.start(0,30,1);a.close();
   assert.equal(ctx.sources[1].stopped,true);assert.equal(ctx.state,'closed');
  }finally{globalThis.AudioContext=before;}
+});
+
+test('chunked PCM preparation is exact and cancellable between chunks',async()=>{
+ const samples=131073,raw=new Uint8Array(samples*4),view=new DataView(raw.buffer);
+ for(let i=0;i<samples;i++){view.setInt16(i*4,(i%65536)-32768,true);view.setInt16(i*4+2,32767-(i%65536),true);}
+ const left=new Float32Array(samples),right=new Float32Array(samples);
+ const expectedL=new Float32Array(samples),expectedR=new Float32Array(samples);
+ splitPCM(raw,expectedL,expectedR);
+ let yields=0;
+ await fillPCM(raw,left,right,new AbortController().signal,async()=>{yields++;});
+ assert.equal(yields,2);
+ assert.deepEqual(left,expectedL);assert.deepEqual(right,expectedR);
+ const controller=new AbortController();
+ left.fill(0);right.fill(0);
+ await assert.rejects(fillPCM(raw,left,right,controller.signal,async()=>controller.abort()),{name:'AbortError'});
+ assert.equal(left[0],-1);assert.equal(left[65536],0);
+ await assert.rejects(fillPCM(raw,left,right.subarray(1),new AbortController().signal));
 });
