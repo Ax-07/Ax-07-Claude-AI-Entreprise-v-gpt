@@ -40,9 +40,15 @@ def snapshot(store, pid, expected, name):
         row = store.row(conn, pid)
         store._expect(row, expected)
         document = json.loads(store.revision(conn, pid, expected)["document"])
-        result=plan(document, store.assets(conn), name)
-        from ..automation_persistence import require_static_export
-        require_static_export(conn,pid,expected,{c["id"] for c in result["clips"]})
+        assets=store.assets(conn)
+        result=plan(document,assets,name)
+        from ..automation_persistence import export_audio_curves
+        export_audio_curves(conn,pid,expected,result["clips"],assets)
+        from .audio import automated_entries
+        from .automation_audio import plan_audio
+        entries=automated_entries(result)
+        if entries:
+            plan_audio([c for _,c in entries],result["duration_ticks"])
         from ..provenance import history
         from ..templates.models import ALLOWED_LICENSES
         versions={}

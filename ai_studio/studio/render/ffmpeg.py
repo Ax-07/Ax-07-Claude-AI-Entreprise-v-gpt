@@ -60,7 +60,7 @@ def audio_present(cfg, clip, path):
     return present
 
 
-def command(cfg, plan, paths, has_audio, output):
+def command(cfg, plan, paths, has_audio, output, *, controls=None):
     s=plan["settings"]
     fps=f'{s["fps_num"]}/{s["fps_den"]}'
     duration=secs(plan["duration_ticks"])
@@ -73,7 +73,12 @@ def command(cfg, plan, paths, has_audio, output):
             continue
         indexes[n]=len(indexes)+1
         args+=input_options(c,paths[c["asset_id"]].resolve(),fps)
-    graph=";".join(video_filters(plan,indexes)+audio_filters(plan,indexes,has_audio))
+    gain_indexes={}
+    for n,path in sorted((controls or {}).items()):
+        require(has_audio[n],"Source audio animée absente")
+        gain_indexes[n]=len(indexes)+1+len(gain_indexes)
+        args+=["-protocol_whitelist","file","-format_whitelist","f32le","-f","f32le","-ar","48000","-ac","2","-i",str(path.resolve())]
+    graph=";".join(video_filters(plan,indexes)+audio_filters(plan,indexes,has_audio,gain_indexes))
     return args+["-filter_complex",graph,"-map","[vout]","-map","[aout]",
                  "-t",duration,"-r",fps,"-c:v","libx264","-preset",s["preset"],"-crf",str(s["crf"]),
                  "-threads","2","-pix_fmt","yuv420p","-c:a","aac","-b:a",s["audio_bitrate"],

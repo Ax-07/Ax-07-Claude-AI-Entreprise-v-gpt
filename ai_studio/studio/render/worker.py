@@ -68,7 +68,11 @@ def disk_usage(root):
 def copy_inputs(queue,job,temp):
     plan=job["plan"]
     unique={c["asset_id"]:c for c in plan["clips"] if c["asset_id"] is not None}
-    require(disk_usage(queue.root)+sum(c["size"] for c in unique.values())+MAX_OUTPUT+24*1024*1024<=MAX_DISK,
+    from .audio import automated_entries
+    from .automation_audio import plan_audio
+    entries=automated_entries(plan)
+    budget=plan_audio([c for _,c in entries],plan["duration_ticks"])[1] if entries else 0
+    require(disk_usage(queue.root)+sum(c["size"] for c in unique.values())+MAX_OUTPUT+24*1024*1024+budget<=MAX_DISK,
             "Quota physique des exports atteint")
     paths={}
     for aid,c in unique.items():
@@ -158,7 +162,23 @@ def run_one(cfg,queue,should_stop=None):
                     raise StudioError("Export annulé")
                 from .captions import prepare
                 prepare(cfg,job["plan"],temp)
-                run_process(queue,job,command(cfg,job["plan"],paths,has_audio,output),folder,should_stop)
+                from .audio import automated_entries
+                from .automation_audio import write_controls
+                entries=automated_entries(job["plan"])
+                if entries:
+                    deadline=time.monotonic()+MAX_SECONDS
+                    def check_controls():
+                        if queue.progress(jid,0):
+                            raise StudioError("Export annulé")
+                        if should_stop is not None and should_stop():
+                            raise StudioError(STOPPED)
+                        require(time.monotonic()<deadline,"Délai de préparation audio dépassé")
+                    gains=write_controls([c for _,c in entries],job["plan"]["duration_ticks"],temp,check=check_controls)
+                    controls=dict(zip((n for n,_ in entries),gains))
+                    args=command(cfg,job["plan"],paths,has_audio,output,controls=controls)
+                else:
+                    args=command(cfg,job["plan"],paths,has_audio,output)
+                run_process(queue,job,args,folder,should_stop)
                 if queue.progress(jid,99):
                     raise StudioError("Export annulé")
                 result=validate_output(cfg,job["plan"],output)
