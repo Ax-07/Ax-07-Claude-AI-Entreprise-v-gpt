@@ -209,7 +209,7 @@ def require_static_export(conn,pid,revision,active_ids):
             raise Conflict("Export E1 indisponible : ce montage contient des automations actives. Le rendu animé de production n'est pas encore qualifié.")
 
 
-def export_audio_curves(conn,pid,revision,clips,assets):
+def export_curves(conn,pid,revision,clips,assets):
     """Freeze supported curves in the same read transaction as the E1 plan."""
     if not _exists(conn):
         return
@@ -224,6 +224,9 @@ def export_audio_curves(conn,pid,revision,clips,assets):
         curves=_clips(doc)[row["clip_id"]].get("automation")
         if not curves:
             continue
-        if c["kind"]!="audio" or not set(curves)<= {"volume","gain_db"}:
-            raise Conflict("Export E1 indisponible : ce montage contient des automations actives visuelles non qualifiées.")
+        allowed={"volume","gain_db"} if c["kind"]=="audio" else {"x","y","scale","opacity"} if c["kind"] in ("video","image") else set()
+        require(set(curves)<=allowed,"Propriété animée incompatible avec le rendu")
         c["automation"]=deepcopy(curves)
+        if c["kind"] in ("image","video"):
+            c["width"]=assets[c["asset_id"]]["width"]
+            c["height"]=assets[c["asset_id"]]["height"]

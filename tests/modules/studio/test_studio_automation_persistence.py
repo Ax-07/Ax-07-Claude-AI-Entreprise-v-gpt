@@ -89,14 +89,20 @@ class PersistenceTest(unittest.TestCase):
         from ai_studio.studio.render.planner import snapshot
         from ai_studio.studio.render.jobs import Queue
         self.assertTrue(snapshot(self.s,self.pid,2,"standard")["clips"])
-        save(self.s,self.pid,2,self.cid,0,self.doc)
+        animated=deepcopy(self.doc)
+        # 2 seconds at normal project FPS is supported; force the rotation gate instead.
+        base=deepcopy(self.base["document"])
+        base["tracks"][0]["clips"][0]["effects"]={"rotation":90}
+        self.s.change(self.pid,2,"save",base)
+        animated["tracks"][0]["clips"][0]["effects"]={"rotation":90}
+        save(self.s,self.pid,3,self.cid,0,animated)
         with self.assertRaisesRegex(Conflict,"automations actives"):
-            Queue(self.s).enqueue(self.pid,2,"standard")
+            Queue(self.s).enqueue(self.pid,3,"standard")
         self.assertEqual(Queue(self.s).list(self.pid),[])
-        cleared=deepcopy(self.doc)
+        cleared=deepcopy(animated)
         del cleared["tracks"][0]["clips"][0]["automation"]
-        save(self.s,self.pid,2,self.cid,1,cleared)
-        self.assertTrue(snapshot(self.s,self.pid,2,"standard")["clips"])
+        save(self.s,self.pid,3,self.cid,1,cleared)
+        self.assertTrue(snapshot(self.s,self.pid,3,"standard")["clips"])
 
     def test_export_guard_ignores_inactive_ids(self):
         from ai_studio.studio.automation_persistence import require_static_export

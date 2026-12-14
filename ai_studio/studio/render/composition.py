@@ -31,6 +31,11 @@ def video_filters(plan, indexes):
         i = indexes[n]
         trim = f'trim=start={secs(c["source_in"])}:duration={secs(c["duration"])}'
         e={**DEFAULTS,**c.get("effects",{})}
+        if c.get("automation"):
+            from .visual_automation import layer_filters
+            filters.extend(layer_filters(plan,c,i,n,previous,target))
+            previous=target
+            continue
         if any(e[k]!=DEFAULTS[k] for k in ("scale","x","y","rotation","opacity","video_in","video_out")):
             sw,sh=max(2,w*e["scale"]//200*2),max(2,h*e["scale"]//200*2)
             geometry=scaled_rotation_filter(sw,sh,e["rotation"])

@@ -42,8 +42,10 @@ def snapshot(store, pid, expected, name):
         document = json.loads(store.revision(conn, pid, expected)["document"])
         assets=store.assets(conn)
         result=plan(document,assets,name)
-        from ..automation_persistence import export_audio_curves
-        export_audio_curves(conn,pid,expected,result["clips"],assets)
+        from ..automation_persistence import export_curves
+        export_curves(conn,pid,expected,result["clips"],assets)
+        from .visual_automation import validate_plan
+        validate_plan(result)
         from .audio import automated_entries
         from .automation_audio import plan_audio
         entries=automated_entries(result)

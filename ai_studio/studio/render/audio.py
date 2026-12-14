@@ -5,7 +5,7 @@ from ..effects import DEFAULTS
 
 
 def automated_entries(plan):
-    return [(n,c) for n,c in enumerate(plan["clips"]) if c.get("automation")]
+    return [(n,c) for n,c in enumerate(plan["clips"]) if c["kind"]=="audio" and c.get("automation")]
 
 
 def audio_filters(plan, indexes, has_audio, gain_indexes=None):
