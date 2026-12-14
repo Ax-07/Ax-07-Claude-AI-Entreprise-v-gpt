@@ -92,6 +92,7 @@ class PersistenceTest(unittest.TestCase):
         animated=deepcopy(self.doc)
         # 2 seconds at normal project FPS is supported; force the rotation gate instead.
         base=deepcopy(self.base["document"])
+        base["schema_version"]=2  # Static effects are a v2 feature.
         base["tracks"][0]["clips"][0]["effects"]={"rotation":90}
         self.s.change(self.pid,2,"save",base)
         animated["tracks"][0]["clips"][0]["effects"]={"rotation":90}
