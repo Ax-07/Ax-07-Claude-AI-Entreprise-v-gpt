@@ -60,7 +60,7 @@ def audio_present(cfg, clip, path):
     return present
 
 
-def command(cfg, plan, paths, has_audio, output, *, controls=None):
+def command(cfg, plan, paths, has_audio, output, *, controls=None, graph_path=None):
     s=plan["settings"]
     fps=f'{s["fps_num"]}/{s["fps_den"]}'
     duration=secs(plan["duration_ticks"])
@@ -79,7 +79,15 @@ def command(cfg, plan, paths, has_audio, output, *, controls=None):
         gain_indexes[n]=len(indexes)+1+len(gain_indexes)
         args+=["-protocol_whitelist","file","-format_whitelist","f32le","-f","f32le","-ar","48000","-ac","2","-i",str(path.resolve())]
     graph=";".join(video_filters(plan,indexes)+audio_filters(plan,indexes,has_audio,gain_indexes))
-    return args+["-filter_complex",graph,"-map","[vout]","-map","[aout]",
+    if graph_path is not None:
+        # Private, exclusively created graph file: avoid the Windows command-line limit.
+        with graph_path.open("x",encoding="ascii") as target:
+            target.write(graph)
+        graph_args=["-filter_complex_script",str(graph_path.resolve())]
+    else:
+        require(len(graph)<=16000,"Graphe long : fichier de filtres privé requis")
+        graph_args=["-filter_complex",graph]
+    return args+graph_args+["-map","[vout]","-map","[aout]",
                  "-t",duration,"-r",fps,"-c:v","libx264","-preset",s["preset"],"-crf",str(s["crf"]),
                  "-threads","2","-pix_fmt","yuv420p","-c:a","aac","-b:a",s["audio_bitrate"],
                  "-ar","48000","-ac","2","-movflags","+faststart","-fs",str(MAX_OUTPUT),

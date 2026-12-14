@@ -175,9 +175,15 @@ def run_one(cfg,queue,should_stop=None):
                         require(time.monotonic()<deadline,"Délai de préparation audio dépassé")
                     gains=write_controls([c for _,c in entries],job["plan"]["duration_ticks"],temp,check=check_controls)
                     controls=dict(zip((n for n,_ in entries),gains))
-                    args=command(cfg,job["plan"],paths,has_audio,output,controls=controls)
                 else:
-                    args=command(cfg,job["plan"],paths,has_audio,output)
+                    controls={}
+                visual=any(c.get("automation") and c["kind"] in ("video","image") for c in job["plan"]["clips"])
+                options={}
+                if controls:
+                    options["controls"]=controls
+                if visual:
+                    options["graph_path"]=temp/"render.ffgraph"
+                args=command(cfg,job["plan"],paths,has_audio,output,**options)
                 run_process(queue,job,args,folder,should_stop)
                 if queue.progress(jid,99):
                     raise StudioError("Export annulé")

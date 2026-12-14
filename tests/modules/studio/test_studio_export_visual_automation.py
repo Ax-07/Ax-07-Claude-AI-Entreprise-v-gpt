@@ -51,3 +51,43 @@ class VisualExportTest(unittest.TestCase):
                     "-frames:v","1","-vf","scale=2:2,format=gray","-f","rawvideo","-"],timeout=30)
             self.assertLess(max(center(.25)),15)
             self.assertGreater(min(center(1.5)),220)
+
+
+    def test_numeric_block_boundaries(self):
+        from ai_studio.studio.render.visual_automation import frame_expression
+        self.assertEqual(frame_expression([7]*360+[9]*360+[11],"N"),
+                         "if(lt(N,360),7,if(lt(N,720),9,11))")
+        self.assertEqual(frame_expression([0]*360+[1,2],"n"),
+                         "if(lt(n,360),0,if(lt(n,361),1,2))")
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),"FFmpeg absent")
+    def test_long_original_image_across_numeric_blocks(self):
+        from ai_studio.studio.render.visual_automation import validate_plan
+        with tempfile.TemporaryDirectory() as name:
+            folder=Path(name)
+            src=folder/"source.png"
+            subprocess.run([shutil.which("ffmpeg"),"-v","error","-f","lavfi","-i","color=white:s=32x32",
+                            "-frames:v","1","-threads","1",str(src)],check=True,timeout=30)
+            duration=25*TICKS
+            step=TICKS//30
+            c={"id":"b"*32,"asset_id":"a"*32,"kind":"image","suffix":".png","width":32,"height":32,
+               "start":0,"source_in":0,"duration":duration,"muted":True,
+               "automation":{"opacity":{"interpolation":"hold","points":[
+                   {"offset":0,"value":0},{"offset":359*step,"value":100000},
+                   {"offset":361*step,"value":0},{"offset":720*step,"value":100000}]}}}
+            plan={"duration_ticks":duration,"settings":{"width":32,"height":32,"fps_num":30,"fps_den":1,
+                   "preset":"veryfast","crf":18,"audio_bitrate":"128k"},"clips":[c]}
+            validate_plan(plan)
+            output=folder/"out.mp4"
+            graph=folder/"graph.ffgraph"
+            with patch("ai_studio.studio.render.ffmpeg.tool",side_effect=lambda cfg,n:shutil.which(n)):
+                args=command(None,plan,{c["asset_id"]:src},[False],output,graph_path=graph)
+                subprocess.run(args,check=True,stdout=subprocess.DEVNULL,timeout=90)
+                validate_output(None,plan,output)
+            raw=subprocess.check_output([shutil.which("ffmpeg"),"-v","error","-i",str(output),
+                "-map","0:v:0","-vf","scale=2:2,format=gray","-f","rawvideo","-"],timeout=30)
+            self.assertEqual(len(raw),750*4)
+            for i in (0,358,361,719):
+                self.assertLess(max(raw[i*4:i*4+4]),15)
+            for i in (359,360,720,749):
+                self.assertGreater(min(raw[i*4:i*4+4]),220)
