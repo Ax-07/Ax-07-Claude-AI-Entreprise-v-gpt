@@ -16,7 +16,7 @@ import uuid
 from .. import auth
 from . import project_player as player, project_mlt, project_audio
 from .models import require, fields, integer, ident, Conflict, StudioError
-from .native_projects import snapshot, media_manifest
+from .native_projects import monitor_snapshot, media_manifest
 from .project_local_transport import ProjectSession
 from .proxy_cache import ProxyCache
 
@@ -35,7 +35,7 @@ def available(server):
 
 
 class Monitor:
-    def __init__(self,owner,port,snap,cache=None,media=None,automation=None):
+    def __init__(self,owner,port,snap,cache=None,media=None,automation=None,automation_key=None):
         self.id=uuid.uuid4().hex
         self.owner=owner
         self.project=snap["id"]
@@ -43,6 +43,7 @@ class Monitor:
         self.snapshot=snap
         self.media=media
         self.automation=automation or {}
+        self.automation_key=automation_key
         self.box=player.Mailbox(memory=sys.platform=="win32")
         self.target=None
         self.stale=False
@@ -92,9 +93,8 @@ def _current(server,store,token):
         return None
     if current.alive() and not current.box.stop.is_set():
         try:
-            latest=snapshot(store,current.project)
-            from .automation_persistence import monitor_curves
-            curves=monitor_curves(store,current.project,latest["revision"])
+            latest,key,curves=monitor_snapshot(store,current.project,
+                getattr(current,"automation_key",None),getattr(current,"automation",None))
             if curves!=getattr(current,"automation",{}) or (curves and latest["revision"]!=current.revision):
                 current.stale=True
                 current.box.stop.set()
@@ -108,9 +108,12 @@ def _current(server,store,token):
                     current.snapshot=latest
                     current.revision=latest["revision"]
                     current.target=None
+                    current.automation_key=key
                 else:
                     current.stale=True
                     current.box.stop.set()
+            else:
+                current.automation_key=key
         except StudioError:
             current.stale=True
             current.box.stop.set()
@@ -144,7 +147,7 @@ def command(handler,store,parts,data):
             old=getattr(server,"native_monitor",None)
             if old and (old.alive() or old.box.unconfirmed):
                 raise Conflict("Un moniteur est déjà actif ou son arrêt n'est pas confirmé.")
-            snap=snapshot(store,pid)
+            snap,key,curves=monitor_snapshot(store,pid)
             if snap["revision"]!=rev:
                 raise Conflict("Projet modifié : relis le montage")
             require(not snap["document"]["archived"],"Projet archivé")
@@ -158,9 +161,7 @@ def command(handler,store,parts,data):
                 server.native_proxy_cache=ProxyCache()
                 server.native_proxy_scope=(token,pid)
             media=media_manifest(store,pid,str(rev))["media"]
-            from .automation_persistence import monitor_curves
-            curves=monitor_curves(store,pid,rev)
-            current=Monitor(token,server.server_port,snap,server.native_proxy_cache,media,automation=curves)
+            current=Monitor(token,server.server_port,snap,server.native_proxy_cache,media,automation=curves,automation_key=key)
             server.native_monitor=current
             current.thread.start()
         elif len(parts)==2 and parts[1] in ("seek","close"):

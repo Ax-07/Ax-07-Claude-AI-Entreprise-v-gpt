@@ -170,30 +170,42 @@ def carry_revision(store,conn,pid,source_revision,new_revision,base,*,structural
                      (target_pid or pid,new_revision,cid,1,raw))
 
 
+def monitor_curve_token(conn,pid,revision):
+    """Cheap exact revision/sidecar version key; no JSON decoding."""
+    if not _exists(conn):
+        return ()
+    return tuple((r["clip_id"],r["version"]) for r in conn.execute(
+        "SELECT clip_id,version FROM studio_automation_drafts WHERE project_id=? AND revision=? ORDER BY clip_id",
+        (pid,revision)))
+
+
+def _monitor_curves(conn,pid,revision,document,assets):
+    if not _exists(conn):
+        return {}
+    base=deepcopy(document)
+    base["schema_version"]=3
+    clips=_clips(base)
+    result={}
+    for row in conn.execute("SELECT clip_id,document FROM studio_automation_drafts WHERE project_id=? AND revision=?",
+                            (pid,revision)):
+        cid=row["clip_id"]
+        doc=json.loads(row["document"])
+        validate_preview_document(doc,assets)
+        saved=_clips(doc)[cid]
+        curves=saved.get("automation")
+        if curves:
+            clips[cid]["automation"]=curves
+            result[cid]=curves
+    validate_preview_document(base,assets)
+    return result
+
+
 def monitor_curves(store,pid,revision):
     """Read a validated audiovisual automation map without changing the legacy snapshot."""
     with store.transaction() as conn:
         current=store.current(conn,pid)
         store._expect(store.row(conn,pid),revision)
-        if not _exists(conn):
-            return {}
-        base=deepcopy(current["document"])
-        base["schema_version"]=3
-        clips=_clips(base)
-        assets=store.assets(conn)
-        result={}
-        for row in conn.execute("SELECT clip_id,document FROM studio_automation_drafts WHERE project_id=? AND revision=?",
-                                (pid,revision)):
-            cid=row["clip_id"]
-            doc=json.loads(row["document"])
-            validate_preview_document(doc,assets)
-            saved=_clips(doc)[cid]
-            curves=saved.get("automation")
-            if curves:
-                clips[cid]["automation"]=curves
-                result[cid]=curves
-        validate_preview_document(base,assets)
-        return result
+        return _monitor_curves(conn,pid,revision,current["document"],store.assets(conn))
 
 
 def require_static_export(conn,pid,revision,active_ids):

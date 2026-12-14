@@ -142,3 +142,31 @@ class PersistenceTest(unittest.TestCase):
         self.assertEqual(monitor_curves(self.s,self.pid,10),{})
         self.s.change(self.pid,10,"undo")
         self.assertEqual(load(self.s,self.pid,11,self.cid)["document"],self.doc)
+
+
+    def test_monitor_snapshot_reuses_curves_but_rechecks_rights_and_revision(self):
+        from ai_studio.studio.native_projects import monitor_snapshot
+        from ai_studio.studio import automation_persistence as persistence
+        save(self.s,self.pid,2,self.cid,0,self.doc)
+        snap,key,curves=monitor_snapshot(self.s,self.pid)
+        with patch.object(persistence,"_monitor_curves",wraps=persistence._monitor_curves) as validate:
+            with patch("ai_studio.studio.native_projects.require_no_creative_use") as rights:
+                again,key2,reused=monitor_snapshot(self.s,self.pid,key,curves)
+                self.assertEqual(again,snap)
+                self.assertEqual(key2,key)
+                self.assertIs(reused,curves)
+                validate.assert_not_called()
+                rights.assert_called_once()
+            changed=deepcopy(self.doc)
+            changed["tracks"][0]["clips"][0]["automation"]["x"]["points"][0]["out_value"]=15000
+            save(self.s,self.pid,2,self.cid,1,changed)
+            _,key3,new=monitor_snapshot(self.s,self.pid,key,curves)
+            self.assertNotEqual(key3,key)
+            self.assertNotEqual(new,curves)
+            validate.assert_called_once()
+            self.s.change(self.pid,2,"save",{**self.base["document"],"name":"New"})
+            latest,key4,carried=monitor_snapshot(self.s,self.pid,key3,new)
+            self.assertEqual(latest["revision"],3)
+            self.assertNotEqual(key4,key3)
+            self.assertEqual(carried,new)
+            self.assertEqual(validate.call_count,2)

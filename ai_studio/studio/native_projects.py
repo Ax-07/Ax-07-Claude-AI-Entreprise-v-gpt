@@ -28,9 +28,10 @@ def catalog(store, offset=""):
                 "projects":result}
 
 
-def _projection(store,conn,current):
+def _projection(store,conn,current,*,all_assets=None):
     doc=current["document"]
-    all_assets=store.assets(conn)
+    if all_assets is None:
+        all_assets=store.assets(conn)
     validate(doc,all_assets)
     require_no_creative_use(conn,doc["asset_ids"])
     assets={}
@@ -44,6 +45,25 @@ def _projection(store,conn,current):
 def snapshot(store,pid):
     with store.transaction() as conn:
         return _projection(store,conn,store.current(conn,ident(pid)))
+
+
+def monitor_snapshot(store,pid,previous_key=None,previous_curves=None):
+    """One consistent read for the validated snapshot and automation state.
+
+    Cache only curves for an unchanged revision and sidecar versions. Rights,
+    document and media validation in the native projection remain unconditional.
+    """
+    from .automation_persistence import monitor_curve_token, _monitor_curves
+    with store.transaction() as conn:
+        current=store.current(conn,ident(pid))
+        assets=store.assets(conn)
+        snap=_projection(store,conn,current,all_assets=assets)
+        key=(pid,snap["revision"],monitor_curve_token(conn,pid,snap["revision"]))
+        if key==previous_key and previous_curves is not None:
+            curves=previous_curves
+        else:
+            curves=_monitor_curves(conn,pid,snap["revision"],snap["document"],assets)
+        return snap,key,curves
 
 
 def save(store,pid,expected,document):
