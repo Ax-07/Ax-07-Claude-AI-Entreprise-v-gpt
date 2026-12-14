@@ -5,6 +5,7 @@ import {gesturePreview,type GestureMode,type GesturePreview} from './clip-gestur
 import {groupPreview,selectClips,type GroupPreview} from './group-gesture';
 import {MEDIA_DRAG_TYPE,mediaDropPreview,matchesMediaDrag,type MediaDrag,type DropPreview} from './media-drop';
 import ClipWaveform from './ClipWaveform';
+import ClipThumbnails from './ClipThumbnails';
 import type {AudioEnvelopes} from './waveform';
 import {trackCode,rulerTicks,rulerLabel} from './timeline-appearance';
 const HEADER=184,ROW=58,TOP=32;
@@ -129,6 +130,7 @@ export default function Timeline({doc,assets,head,zoom,selected,editable,magnet,
    {cw>12&&<line x1={x+2} x2={x+cw-2} y1={y+19} y2={y+19} stroke={stripe} opacity=".5" pointerEvents="none"/>}
    {cw>25&&<text x={x+Math.min(11,handle+4)} y={y+13} fontSize="10" fill="#ffffff" pointerEvents="none">{clipLabel(c,assets).slice(0,Math.max(1,Math.floor((cw-20)/7)))}</text>}
    {asset?.kind==='audio'&&cw>=20&&<ClipWaveform asset={asset} clip={c} x={x+2} y={y+21} width={cw-4} height={ROW-35} envelope={envelopes?.[c.id]??EMPTY_ENVELOPE} compact/>}
+   {asset&&asset.kind!=='audio'&&cw>=32&&!t.hidden&&!ghostIds.has(c.id)&&<ClipThumbnails asset={asset} clip={c} x={x+2} y={y+21} width={cw-4} height={ROW-35}/>}
    {showHandles&&<><rect data-trim="left" x={x} y={y} width={handle} height={ROW-12} rx="2" fill={stripe} opacity={selected.includes(c.id) ? .8 : .35} className="cursor-ew-resize"><title>Ajuster le début</title></rect><rect data-trim="right" x={x+cw-handle} y={y} width={handle} height={ROW-12} rx="2" fill={stripe} opacity={selected.includes(c.id) ? .8 : .35} className="cursor-ew-resize"><title>Ajuster la fin</title></rect></>}
    <title>{clipLabel(c,assets)} · {seconds(c.duration)} s</title>
   </g>;

@@ -108,6 +108,10 @@ def _handle(handler, cfg, db, method, parts, q):
                 return serve(handler,cfg,store,parts[1])
             if len(parts) == 3 and parts[0] == "assets" and parts[2] == "thumbnail":
                 from .thumbnail import serve
+                tick=q("tick")
+                if tick is not None and tick!="":
+                    require(isinstance(tick,str) and re.fullmatch(r"[0-9]{1,10}",tick),"Instant de vignette invalide")
+                    return serve(handler,cfg,store,parts[1],tick=int(tick))
                 return serve(handler, cfg, store, parts[1])
             if len(parts)==3 and parts[0]=="projects" and parts[2]=="audio-envelopes":
                 from .automation_persistence import monitor_curves
