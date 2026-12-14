@@ -90,12 +90,14 @@ class PersistenceTest(unittest.TestCase):
         from ai_studio.studio.render.jobs import Queue
         self.assertTrue(snapshot(self.s,self.pid,2,"standard")["clips"])
         animated=deepcopy(self.doc)
-        # 2 seconds at normal project FPS is supported; force the rotation gate instead.
+        # Exceed the qualified rotated frame budget (120 frames).
         base=deepcopy(self.base["document"])
         base["schema_version"]=2  # Static effects are a v2 feature.
         base["tracks"][0]["clips"][0]["effects"]={"rotation":90}
+        base["tracks"][0]["clips"][0]["duration"]=5*TICKS
         self.s.change(self.pid,2,"save",base)
         animated["tracks"][0]["clips"][0]["effects"]={"rotation":90}
+        animated["tracks"][0]["clips"][0]["duration"]=5*TICKS
         save(self.s,self.pid,3,self.cid,0,animated)
         with self.assertRaisesRegex(Conflict,"automations actives"):
             Queue(self.s).enqueue(self.pid,3,"standard")
